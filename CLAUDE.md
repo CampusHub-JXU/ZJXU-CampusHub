@@ -4,7 +4,50 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**嘉大通 (Jiadatong)** — 嘉兴学院校园服务聚合 App，将校园内分散的服务整合到一个 Flutter App 中。功能模块：课表查询、成绩查询、校园卡、服务大厅、设置。
+**嘉兴大学-校园门户** — 嘉兴学院校园服务聚合 App，将校园内分散的服务整合到一个 Flutter App 中。功能模块：课表查询、成绩查询、校园卡、服务大厅、设置。
+
+## MCP Tools Priority
+
+本项目涉及大量逆向工程需求（逆向学校教务系统 API），**优先使用 Chrome DevTools MCP** 进行调试和分析：
+
+1. **Chrome DevTools MCP**（首选）
+   - 用于抓包分析教务系统 HTTP/HTTPS 请求
+   - 分析请求头、Cookie、表单数据、响应结构
+   - 逆向 JavaScript 加密/签名逻辑
+   - 调试 WebView 中的网页行为
+
+2. **Flutter DevTools**（次选）
+   - 调试 Flutter UI 和状态
+   - 网络请求监控（仅限应用内直接发起的请求）
+
+### 逆向工作流程
+
+当需要逆向新的教务系统接口时：
+
+1. **使用 Chrome DevTools MCP 抓包**：
+   ```
+   - 启动 Chrome DevTools 监听目标网站
+   - 捕获登录、查询等关键操作的完整请求/响应
+   - 分析请求参数、Headers、Cookie 变化
+   - 如有加密，定位并分析前端 JavaScript 加密逻辑
+   ```
+
+2. **提取关键信息**：
+   - 请求 URL、Method、Headers
+   - 表单参数或 JSON Payload
+   - 响应数据结构
+   - 必要的 Cookie/Session 机制
+
+3. **在 Flutter 中实现**：
+   - 在 `lib/core/network/` 中实现对应 API 调用
+   - 使用 `DioClient` 配置必要的拦截器
+   - 在 `lib/features/<module>/` 中实现对应 Service 和 Page
+
+### 注意事项
+
+- 教务系统可能有反爬机制，注意控制请求频率
+- 部分接口可能需要特定的 `Referer` 或 `User-Agent`
+- 登录流程可能涉及验证码、Token 等，需要完整逆向整个流程
 
 ## Commands
 
@@ -56,3 +99,63 @@ lib/
 ```
 
 新功能模块放在 `lib/features/<module_name>/` 下，页面文件命名为 `<module_name>_page.dart`，并在 `lib/app/routes.dart` 中注册路由。
+
+## Claude + Codex 协作模式
+
+**Claude 做 Planner，Codex 做 Executor。**
+
+- **Claude（规划者）**：负责分析需求、拆解任务、制定详细实现计划（包括具体文件路径、修改内容、代码结构设计）。大多数时候 Claude 应输出清晰、可执行的计划，而非直接动手写大量代码。
+- **Codex（执行者）**：适合干重活——接收 Claude 的详细计划后，负责批量代码编写、重构、文件创建等实现工作。
+- **分工原则**：
+  - 小改动（几行代码、单文件修改）：Claude 直接完成即可。
+  - 中大型任务（多文件改动、新功能模块、大规模重构）：Claude 先出详细计划，再委派给 Codex 执行。
+  - Claude 在计划中应包含：要改哪些文件、每个文件的具体改动、新建文件的完整路径和内容概要、需要注意的边界情况。
+- **使用方式**：通过 `/codex` skill 调用 Codex，传入详细的任务描述和文件引用（`@file` 语法）。
+
+## Android 模拟器时区配置
+
+本项目面向中国用户，开发测试时需要使用东八区时区。
+
+### 快速启动（推荐）
+
+使用项目提供的脚本启动模拟器，自动配置东八区：
+
+```powershell
+# PowerShell 脚本（推荐）
+.\tools\emulator_zh.ps1
+
+# 或指定模拟器名称
+.\tools\emulator_zh.ps1 -EmulatorName "Pixel_9"
+```
+
+```cmd
+:: 或 CMD/Batch
+.\tools\emulator_zh.bat
+.\tools\emulator_zh.bat Pixel_9
+```
+
+### 手动配置
+
+如果模拟器已在运行：
+
+```bash
+# 设置时区为东八区
+adb shell settings put global time_zone GMT+8
+
+# 禁用自动时间和时区
+adb shell settings put global auto_time 0
+adb shell settings put global auto_time_zone 0
+
+# 设置24小时制
+adb shell settings put system time_12_24 24
+
+# 验证
+adb shell date
+adb shell settings get global time_zone
+```
+
+### 从命令行启动时指定时区
+
+```bash
+emulator -avd Pixel_9 -timezone Asia/Shanghai
+```

@@ -1,15 +1,42 @@
 # AGENTS.md
 
-Guidance for agentic coding assistants working in `jiadatong`.
+Guidance for agentic coding assistants working in this repository.
 This file is derived from current repo state (`CLAUDE.md`, `pubspec.yaml`, `analysis_options.yaml`, and `lib/`).
 
 ## Project Snapshot
-- App: **嘉大通 (Jiadatong)**, a Flutter campus portal for 嘉兴大学.
+- App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
 - Stack: Flutter + Dart 3 + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`).
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
+
+## MCP Tools Priority (Reverse Engineering Focus)
+
+本项目核心挑战是**逆向学校教务系统 API**，因此 MCP 工具使用优先级如下：
+
+| 优先级 | MCP 工具 | 用途 |
+|-------|---------|------|
+| **P0** | **Chrome DevTools MCP** | 抓包分析教务系统 HTTP/HTTPS 请求、逆向 JS 加密、分析 Cookie/Session 机制 |
+| P1 | Flutter DevTools | Flutter UI 调试、应用内网络监控 |
+
+### 逆向工程工作流
+
+1. **需求分析**：确定需要逆向的教务功能（如课表查询、成绩查询）
+2. **Chrome DevTools 抓包**：
+   - 在浏览器中打开教务系统
+   - 使用 Chrome DevTools MCP 捕获关键操作的网络请求
+   - 分析请求 URL、Headers、Payload、Response 结构
+   - 如有加密/签名，定位前端 JS 代码并逆向算法
+3. **API 封装**：在 `lib/core/network/` 或对应 feature 的 service 中实现
+4. **UI 开发**：在 `lib/features/<module>/` 中实现页面
+
+### 关键注意点
+
+- 教务系统通常有反爬机制，需控制请求频率
+- 注意处理登录态（Cookie/JWT）的获取和刷新
+- 验证码识别可能需要额外处理
+- 部分接口需要特定 Headers（如 `Referer`, `X-Requested-With`）
 
 ## Rule Files (Cursor/Copilot)
 - `.cursor/rules/`: not found
@@ -18,7 +45,7 @@ This file is derived from current repo state (`CLAUDE.md`, `pubspec.yaml`, `anal
 No additional Cursor/Copilot rule files are active.
 
 ## Build / Lint / Test Commands
-Run commands at repo root: `E:\Coding\vibecoding\jiadatong`
+Run commands at repo root: `<repository-root>`
 
 ### Setup
 ```bash
@@ -147,3 +174,30 @@ Follow Dart/Flutter defaults first, then these project conventions.
 4. Run relevant tests (`flutter test` or single-file command).
 5. Avoid new state-management frameworks unless requested.
 6. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
+
+## Android Emulator Setup
+
+When working with the Android emulator for this China-focused app:
+
+### Recommended: Use the provided script
+```powershell
+.\tools\emulator_zh.ps1          # PowerShell
+.\tools\emulator_zh.bat          # CMD
+```
+
+### Manual timezone setup (if needed)
+```bash
+# Set timezone to GMT+8 (China Standard Time)
+adb shell settings put global time_zone GMT+8
+adb shell settings put global auto_time 0
+adb shell settings put global auto_time_zone 0
+
+# Verify
+adb shell date
+adb shell settings get global time_zone  # Should output: GMT+8
+```
+
+### Launch from command line with timezone
+```bash
+emulator -avd <emulator_name> -timezone Asia/Shanghai
+```
