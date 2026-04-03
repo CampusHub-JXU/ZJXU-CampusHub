@@ -172,8 +172,72 @@ Follow Dart/Flutter defaults first, then these project conventions.
 2. Make minimal edits consistent with nearby code.
 3. Run `flutter analyze` after changes.
 4. Run relevant tests (`flutter test` or single-file command).
-5. Avoid new state-management frameworks unless requested.
-6. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
+5. **MANDATORY**: After completing changes in each round/session, **you MUST commit the changes**. Follow the commit workflow below.
+6. Avoid new state-management frameworks unless requested.
+7. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
+
+## Git Commit Workflow (MANDATORY)
+
+> **重要规则：每完成一轮修改（或一个完整功能单元），必须进行提交。**
+
+### 何时提交
+- 完成一个功能模块的开发后
+- 完成一轮代码修改后（即使是很小的改动）
+- 修复一个 bug 后
+- 重构代码后
+- 任何会话结束前
+
+### 提交流程
+
+```bash
+# 1. 检查修改状态
+git status
+git diff
+
+# 2. 暂存所有修改（包括新增、删除、修改的文件）
+git add -A
+
+# 3. 创建提交（使用清晰的中文描述）
+git commit -m "<type>: <description>
+
+<detailed description if needed>
+
+- 变更点1
+- 变更点2"
+
+# 4. 推送到远程仓库
+git push
+```
+
+### 提交信息格式
+
+使用中文描述，格式：
+
+```
+<type>: <简短描述>
+
+<可选的详细描述>
+
+<可选的变更点列表>
+```
+
+**Type 分类：**
+- `feat`: 新功能
+- `fix`: 修复 bug
+- `refactor`: 重构（不改变功能）
+- `docs`: 文档更新
+- `style`: 代码格式调整（不影响功能）
+- `test`: 测试相关
+- `chore`: 构建/工具相关
+
+**示例：**
+```
+feat: 添加宿舍电费查询模块
+
+- 新增 DormElectricityService 用于电费查询
+- 新增 DormElectricityPage 展示电费信息
+- 支持自动查询和阈值预警功能
+```
 
 ## Android Emulator Setup
 

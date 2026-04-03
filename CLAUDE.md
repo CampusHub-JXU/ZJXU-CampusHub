@@ -112,6 +112,48 @@ lib/
   - Claude 在计划中应包含：要改哪些文件、每个文件的具体改动、新建文件的完整路径和内容概要、需要注意的边界情况。
 - **使用方式**：通过 `/codex` skill 调用 Codex，传入详细的任务描述和文件引用（`@file` 语法）。
 
+## Git Commit 规则（强制）
+
+> **⚠️ 重要：每完成一轮修改后，必须进行 Git 提交。**
+
+### 提交时机
+- 每完成一个功能单元/模块
+- 每轮会话结束前
+- Bug 修复完成后
+- 代码重构完成后
+
+### 提交流程
+```bash
+# 检查修改
+git status
+git diff
+
+# 暂存并提交
+git add -A
+git commit -m "<type>: <description>"
+
+# 推送
+git push
+```
+
+### Commit Message 格式（中文）
+- `feat`: 新功能
+- `fix`: 修复
+- `refactor`: 重构
+- `docs`: 文档
+- `style`: 格式
+- `test`: 测试
+- `chore`: 工具
+
+**示例：**
+```
+feat: 添加宿舍电费查询功能
+
+- 新增 DormElectricityService
+- 新增电费查询页面
+- 支持阈值预警
+```
+
 ## Android 模拟器时区配置
 
 本项目面向中国用户，开发测试时需要使用东八区时区。
