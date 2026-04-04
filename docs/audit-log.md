@@ -27,3 +27,18 @@
 **关联文件**:
 - 	ools/flutter_with_system_proxy.ps1
 
+## 2026-04-05 00:27:00
+
+**提交哈希**: $hash
+**修改类型**: chore
+**修改范围**: android/build.gradle.kts, android/settings.gradle.kts, tools/flutter_with_system_proxy.ps1
+**修改摘要**: 配置 Gradle 阿里云镜像并统一 Flutter 国内源环境变量。
+**详细说明**:
+- 在 allprojects 与 pluginManagement 仓库中增加阿里云 google/public/jcenter 镜像
+- 保留官方仓库作为回退，避免单镜像故障导致完全不可用
+- 脚本启动时固定写入 PUB_HOSTED_URL 与 FLUTTER_STORAGE_BASE_URL
+**关联文件**:
+- ndroid/build.gradle.kts
+- ndroid/settings.gradle.kts
+- 	ools/flutter_with_system_proxy.ps1
+
