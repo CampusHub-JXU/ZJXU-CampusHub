@@ -13,3 +13,17 @@
 - `android/gradle/wrapper/gradle-wrapper.properties`
 - `android/.gitignore`
 
+## 2026-04-05 00:16:44
+
+**提交哈希**: $hash
+**修改类型**: chore
+**修改范围**: tools/flutter_with_system_proxy.ps1
+**修改摘要**: 新增按系统代理同步并执行 Flutter 的一键脚本。
+**详细说明**:
+- 读取 Windows 用户系统代理配置（ProxyEnable/ProxyServer）
+- 将系统代理强制映射到当前终端 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY
+- 当系统代理关闭时自动清理代理变量，避免 Gradle 继承旧值
+- 支持参数透传到 flutter，并提供 -SkipFlutter 仅同步代理模式
+**关联文件**:
+- 	ools/flutter_with_system_proxy.ps1
+
