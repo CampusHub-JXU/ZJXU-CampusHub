@@ -116,3 +116,21 @@
 - lib/features/schedule/schedule_page.dart
 - pubspec.yaml
 
+## 2026-04-05 22:15:00
+
+**提交哈希**: `f1e1588`
+**修改类型**: feat
+**修改范围**: 性能优化、依赖管理、设置页
+**修改摘要**: Phase 2 性能优化 + 依赖引入
+**详细说明**:
+- settings_page: 代理切换改用 Future.microtask 避免阻塞动画 (Task 2.1)
+- home_page: 4 次独立刷新合并为 Future.wait + _refreshAll() (Task 2.1)
+- notice_service: 缓存 Dio 实例替代每次创建新 Dio() (Task 2.1)
+- 新增依赖: connectivity_plus, internet_connection_checker_plus, package_info_plus (Task 2.2)
+- settings_page: 底部显示 App 版本号 (Task 2.2)
+**关联文件**:
+- lib/features/settings/settings_page.dart
+- lib/features/home/home_page.dart
+- lib/features/notice/notice_service.dart
+- pubspec.yaml
+
