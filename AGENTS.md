@@ -178,7 +178,39 @@ Follow Dart/Flutter defaults first, then these project conventions.
 
 ## Git Commit Workflow (MANDATORY)
 
-> **重要规则：每完成一轮修改（或一个完整功能单元），必须进行提交。**
+> **重要规则：每完成一轮修改（或一个完整功能单元），必须进行提交，并追加审计日志。**
+
+### 审计日志要求（强制）
+每次完成代码修改并提交后，**必须**在 `docs/audit-log.md` 中追加审计日志条目，记录本次修改的关键信息。
+
+**审计日志条目格式：**
+```markdown
+## YYYY-MM-DD HH:mm:ss
+
+**提交哈希**: `<commit-hash>`
+**修改类型**: feat/fix/refactor/docs/style/test/chore
+**修改范围**: <受影响的模块或文件>
+**修改摘要**: <一句话描述变更>
+**详细说明**:
+- 变更点1
+- 变更点2
+- ...
+**关联文件**:
+- `lib/features/xxx/xxx_page.dart`
+- `lib/features/xxx/xxx_service.dart`
+```
+
+**追加日志命令（在提交后执行）：**
+```bash
+# 获取最新提交哈希
+$hash = git rev-parse --short HEAD
+
+# 在 docs/audit-log.md 追加条目（示例）
+echo "## $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" >> docs/audit-log.md
+echo "" >> docs/audit-log.md
+echo "**提交哈希**: \`$hash\`" >> docs/audit-log.md
+# ... 追加其他字段
+```
 
 ### 何时提交
 - 完成一个功能模块的开发后

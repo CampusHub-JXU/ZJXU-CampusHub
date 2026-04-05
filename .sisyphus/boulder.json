@@ -1,0 +1,62 @@
+{
+  "active_plan": "E:\\Coding\\vibecoding\\jiaxingdaxue\\.sisyphus\\plans\\homepage-refactor.md",
+  "started_at": "2026-04-05T14:54:58.944Z",
+  "session_ids": [
+    "ses_2a1eb873fffe7puoZZUHgwyr2K",
+    "ses_2a1daf025ffey6ka23aYSUOW18",
+    "ses_2a1d2408bffeGJ9m5qxaIWAD7C",
+    "ses_2a1b84a4effe7lEH0bHm9OW4NQ",
+    "ses_2a1b4cabcffeRUZDmfjbKeKb0p",
+    "ses_2a1af1648ffemUrQGV7rxZvd2I",
+    "ses_2a1a899e5ffetnBbz91nsKBChN"
+  ],
+  "plan_name": "homepage-refactor",
+  "agent": "atlas",
+  "task_sessions": {
+    "todo:1": {
+      "task_key": "todo:1",
+      "task_label": "1",
+      "task_title": "移除死代码 + 清理状态变量",
+      "session_id": "ses_2a1daf025ffey6ka23aYSUOW18",
+      "agent": "Sisyphus-Junior",
+      "category": "quick",
+      "updated_at": "2026-04-05T15:01:53.462Z"
+    },
+    "todo:2": {
+      "task_key": "todo:2",
+      "task_label": "2",
+      "task_title": "替换 SliverAppBar 为固定酒红色头部卡片 + 重构布局",
+      "session_id": "ses_2a1b84a4effe7lEH0bHm9OW4NQ",
+      "agent": "Sisyphus-Junior",
+      "category": "visual-engineering",
+      "updated_at": "2026-04-05T15:36:02.627Z"
+    },
+    "todo:3": {
+      "task_key": "todo:3",
+      "task_label": "3",
+      "task_title": "替换 TodayOverview 为扁平统计栏",
+      "session_id": "ses_2a1b4cabcffeRUZDmfjbKeKb0p",
+      "agent": "Sisyphus-Junior",
+      "category": "visual-engineering",
+      "updated_at": "2026-04-05T15:41:48.100Z"
+    },
+    "todo:4": {
+      "task_key": "todo:4",
+      "task_label": "4",
+      "task_title": "服务网格紧凑化",
+      "session_id": "ses_2a1af1648ffemUrQGV7rxZvd2I",
+      "agent": "Sisyphus-Junior",
+      "category": "visual-engineering",
+      "updated_at": "2026-04-05T15:47:52.962Z"
+    },
+    "todo:5": {
+      "task_key": "todo:5",
+      "task_label": "5",
+      "task_title": "最终打磨 + 暗色模式适配",
+      "session_id": "ses_2a1a899e5ffetnBbz91nsKBChN",
+      "agent": "Sisyphus-Junior",
+      "category": "visual-engineering",
+      "updated_at": "2026-04-05T15:57:07.226Z"
+    }
+  }
+}

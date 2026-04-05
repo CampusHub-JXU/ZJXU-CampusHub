@@ -1,7 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(codex:*)"
+      "Bash(codex:*)",
+      "Bash(xargs grep:*)",
+      "Read(//c/Users/FHfanshu/.claude/plans/**)",
+      "Bash(mkdir -p \"C:/Users/FHfanshu/.claude/plans/\")"
     ]
   }
 }
