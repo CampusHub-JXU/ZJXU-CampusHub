@@ -73,3 +73,46 @@
 - lib/core/auth/zhengfang_auth.dart
 - lib/shared/widgets/login_widget.dart
 
+## 2026-04-05 22:02:16
+
+**提交哈希**: `57705a0`
+**修改类型**: feat
+**修改范围**: lib/core/logging, lib/main.dart, lib/features/settings, lib/shared/widgets/webview_page.dart, lib/core/network/dio_client.dart
+**修改摘要**: 添加集中式日志系统 AppLogger
+**详细说明**:
+- 新增 AppLogger 单例：debug/info/error 三级日志，500 条环形缓冲
+- 文件存储 app_YYYYMMDD.log，3 天自动轮转
+- PII 脱敏：学号、密码、JSESSIONID、手机号自动替换为 [REDACTED]
+- kDebugMode 编译期门控，生产环境零开销
+- SharedPreferences 持久化开关，设置页新增调试日志切换
+- DioClient 添加日志拦截器记录 HTTP 请求/响应/错误
+- WebView 控制台日志改用 AppLogger 统一输出
+**关联文件**:
+- lib/core/logging/app_logger.dart
+- lib/core/network/dio_client.dart
+- lib/features/settings/settings_page.dart
+- lib/main.dart
+- lib/shared/widgets/webview_page.dart
+
+## 2026-04-05 22:07:00
+
+**提交哈希**: `8264ec5`
+**修改类型**: feat
+**修改范围**: 宿舍电量、课表、依赖管理
+**修改摘要**: Phase 1 基础设施修复 — 宿舍电量明文流量 + 课表重叠课程 + path_provider
+**详细说明**:
+- 新增 network_security_config.xml 仅允许 jdhq.wap.zjxu.edu.cn 明文通信 (Task 1.2)
+- AndroidManifest 添加 networkSecurityConfig 属性 (Task 1.2)
+- DormElectricityService 区分网络超时/连接失败，新增 lastError getter (Task 1.2)
+- DormElectricityPage 显示「请确认已连接校园网络」错误提示 (Task 1.2)
+- 课表 _DayColumn 改用 Map<int, List<CourseEntry>> 支持同时段多门课 (Task 1.3)
+- 冲突课程用 Union-Find 分组，Row 并排渲染 (Task 1.3)
+- 添加 path_provider 依赖供 AppLogger 文件存储使用 (Task 1.1 补充)
+**关联文件**:
+- android/app/src/main/res/xml/network_security_config.xml
+- android/app/src/main/AndroidManifest.xml
+- lib/features/dorm_electricity/dorm_electricity_service.dart
+- lib/features/dorm_electricity/dorm_electricity_page.dart
+- lib/features/schedule/schedule_page.dart
+- pubspec.yaml
+
