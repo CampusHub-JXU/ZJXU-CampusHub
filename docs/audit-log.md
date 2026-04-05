@@ -56,3 +56,20 @@
 **关联文件**:
 - lib/shared/widgets/ship_card.dart
 
+
+## 2026-04-05 14:08:39
+
+**提交哈希**: $hash
+**修改类型**: fix
+**修改范围**: lib/core/auth/zhengfang_auth.dart, lib/shared/widgets/login_widget.dart
+**修改摘要**: 排查并修复正方教务登录失败的会话初始化与结果判定问题
+**详细说明**:
+- 登录前增加上下文预热，先获取登录页并缓存 csrftoken
+- 验证码请求与登录提交补充 Referer/Origin 等关键头，提高与网页端一致性
+- 扩展登录成功判定逻辑，避免仅匹配 index_initMenu 导致误判
+- 强化登录失败提示提取并补充验证码加载失败提示
+- 登录表单保留密码原始输入，避免 trim 导致密码失真
+**关联文件**:
+- lib/core/auth/zhengfang_auth.dart
+- lib/shared/widgets/login_widget.dart
+
