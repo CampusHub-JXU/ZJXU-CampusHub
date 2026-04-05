@@ -42,3 +42,17 @@
 - ndroid/settings.gradle.kts
 - 	ools/flutter_with_system_proxy.ps1
 
+
+## 2026-04-05 13:52:59
+
+**提交哈希**: $hash
+**修改类型**: fix
+**修改范围**: lib/shared/widgets/ship_card.dart
+**修改摘要**: 修复 ShipCard 在 Flutter 3.41.6 下的 InkWell 参数不兼容问题
+**详细说明**:
+- 移除 InkWell 上不受支持的 clipBehavior 命名参数
+- 使用 ClipRRect 对点击区域进行圆角裁剪
+- 保留 ShipCard 的 clipBehavior 可配置能力
+**关联文件**:
+- lib/shared/widgets/ship_card.dart
+
