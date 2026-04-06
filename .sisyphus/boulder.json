@@ -1,5 +1,5 @@
 {
-  "active_plan": "E:\\Coding\\vibecoding\\jiaxingdaxue\\.sisyphus\\plans\\homepage-refactor.md",
+  "active_plan": "F:\\Coding\\vibecoding\\jiaxingdaxue\\.sisyphus\\plans\\homepage-refactor.md",
   "started_at": "2026-04-05T14:54:58.944Z",
   "session_ids": [
     "ses_2a1eb873fffe7puoZZUHgwyr2K",
@@ -8,7 +8,13 @@
     "ses_2a1b84a4effe7lEH0bHm9OW4NQ",
     "ses_2a1b4cabcffeRUZDmfjbKeKb0p",
     "ses_2a1af1648ffemUrQGV7rxZvd2I",
-    "ses_2a1a899e5ffetnBbz91nsKBChN"
+    "ses_2a1a899e5ffetnBbz91nsKBChN",
+    "ses_2a1a17289ffeZgP4PgCYLKZgBC",
+    "ses_2a1a1715dffehVO9vfrsbhGnT1",
+    "ses_2a1a1153cffe6Ulu47Y1LdeUWE",
+    "ses_2a1a0a902ffeS25Pb0CWqMF613",
+    "ses_2a1a0a9f2ffePKqb5bh5k6M6vn",
+    "ses_2a1a0470affeyCLh8Vztn51Og6"
   ],
   "plan_name": "homepage-refactor",
   "agent": "atlas",
@@ -57,6 +63,15 @@
       "agent": "Sisyphus-Junior",
       "category": "visual-engineering",
       "updated_at": "2026-04-05T15:57:07.226Z"
+    },
+    "final-wave:f1": {
+      "task_key": "final-wave:f1",
+      "task_label": "F1",
+      "task_title": "**Plan Compliance Audit** — `oracle`",
+      "session_id": "ses_2a1a0470affeyCLh8Vztn51Og6",
+      "agent": "Sisyphus-Junior",
+      "category": "unspecified-high",
+      "updated_at": "2026-04-05T16:01:28.359Z"
     }
   }
 }
