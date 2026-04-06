@@ -148,3 +148,16 @@
 **关联文件**:
 - `lib/features/schedule/schedule_page.dart`
 - `lib/features/home/home_page.dart`
+
+## 2026-04-06 13:11:23
+
+**提交哈希**: `a17139e`
+**修改类型**: fix
+**修改范围**: lib/features/schedule/schedule_page.dart
+**修改摘要**: 仅渲染当前查看周课程
+**详细说明**:
+- 按当前查看周过滤课表数据，只保留该周实际生效的课程
+- 避免把其他周次课程一起渲染到同一天中
+- 修复课表出现额外细列、视觉上超过七列的问题
+**关联文件**:
+- `lib/features/schedule/schedule_page.dart`
