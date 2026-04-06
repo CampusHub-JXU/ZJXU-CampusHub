@@ -161,3 +161,21 @@
 - 修复课表出现额外细列、视觉上超过七列的问题
 **关联文件**:
 - `lib/features/schedule/schedule_page.dart`
+
+## 2026-04-06 13:20:41
+
+**提交哈希**: `98f61ee`
+**修改类型**: fix
+**修改范围**: lib/shared/widgets/webview_page.dart, lib/features/service_hall/service_hall_page.dart, lib/features/campus_card/campus_card_page.dart, lib/features/home/home_page.dart
+**修改摘要**: 精简校园卡入口并改进 WebView 诊断
+**详细说明**:
+- 过滤 WebView 中 DingTalk bridge 注入噪音日志，补充主框架加载与错误日志
+- 为 Android WebView 启用 `useHybridComposition`，并增加疑似白屏检测
+- 将服务大厅入口改为完整首页路由，避免进入空白壳页
+- 首页校园卡卡片右下角新增付款码快捷入口
+- 校园卡页删除占位交易记录，仅保留充值和账单两个动作卡片
+**关联文件**:
+- `lib/shared/widgets/webview_page.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/home/home_page.dart`
