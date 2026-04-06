@@ -133,3 +133,18 @@
 - 收紧窄课程块的文案展示策略，修复 `RenderFlex overflow`
 **关联文件**:
 - `lib/features/schedule/schedule_page.dart`
+
+## 2026-04-06 13:09:08
+
+**提交哈希**: `a0d37e5`
+**修改类型**: fix
+**修改范围**: lib/features/schedule/schedule_page.dart, lib/features/home/home_page.dart
+**修改摘要**: 移除课表周次横条与首页不可用按钮
+**详细说明**:
+- 删除课表页顶部周次选择横条，保留左右滑动切周能力
+- 让课表内容从日期头直接开始，减少顶部冗余信息
+- 删除首页下节课卡片中的“签到”和“导航去这里”按钮
+- 清理对应的无用私有组件定义
+**关联文件**:
+- `lib/features/schedule/schedule_page.dart`
+- `lib/features/home/home_page.dart`
