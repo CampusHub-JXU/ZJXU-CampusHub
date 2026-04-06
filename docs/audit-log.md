@@ -107,3 +107,15 @@
 **关联文件**:
 - `lib/features/home/home_page.dart`
 
+## 2026-04-06 12:55:36
+
+**提交哈希**: `2a90aef`
+**修改类型**: fix
+**修改范围**: lib/features/home/home_page.dart
+**修改摘要**: 统一首页成绩查询卡片宽度
+**详细说明**:
+- 为成绩查询卡片增加 `width: double.infinity`
+- 修复右侧列中成绩卡片按内容收缩导致的视觉宽度不一致
+- 保持首页公告、成绩、更多服务三张卡片的列宽表现一致
+**关联文件**:
+- `lib/features/home/home_page.dart`
