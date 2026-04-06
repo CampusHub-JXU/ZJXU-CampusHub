@@ -179,3 +179,27 @@
 - `lib/features/service_hall/service_hall_page.dart`
 - `lib/features/campus_card/campus_card_page.dart`
 - `lib/features/home/home_page.dart`
+## 2026-04-06 13:51:50
+
+**提交哈希**: `bad124c`
+**修改类型**: feat
+**修改范围**: lib/features/schedule, lib/core/auth, lib/shared/widgets, lib/features/service_hall, lib/features/campus_card, lib/features/home, test/features/schedule
+**修改摘要**: 支持课表调补停课解析并新增统一认证原生登录保护页
+**详细说明**:
+- 解析教务系统待阅事项中的调课、补课、停课消息，并生成按周生效的有效课表
+- 课表页恢复展示非本周课程灰色占位，同时保持本周课程优先渲染，减少被细列挤压的问题
+- 首页下节课计算改为使用有效课表，避免遗漏调课或补课后的课程
+- 新增统一认证原生登录服务与验证码表单，并将服务大厅、校园卡充值和账单入口改为登录后再进入 WebView
+- 为课表消息解析与有效课表构建补充单元测试
+**关联文件**:
+- `lib/features/schedule/schedule_service.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/credential_store.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `test/features/schedule/schedule_service_test.dart`
+
