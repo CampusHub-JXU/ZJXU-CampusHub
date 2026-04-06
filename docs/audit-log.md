@@ -203,3 +203,16 @@
 - `lib/features/campus_card/campus_card_page.dart`
 - `test/features/schedule/schedule_service_test.dart`
 
+## 2026-04-06 14:09:12
+
+**提交哈希**: `0921d2b`
+**修改类型**: refactor
+**修改范围**: lib/features/home/home_page.dart
+**修改摘要**: 调整首页服务卡片布局并移除重复成绩入口
+**详细说明**:
+- 将首页原快捷服务区拆分为宿舍电费卡片和学习服务卡片
+- 扩展更多服务卡片，减少首页右下角留白
+- 删除重复的成绩入口，仅保留右上角成绩查询卡片
+**关联文件**:
+- `lib/features/home/home_page.dart`
+
