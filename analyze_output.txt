@@ -1,0 +1,6 @@
+Analyzing jiaxingdaxue...                                       
+
+   info - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre - lib\features\dorm_electricity\dorm_electricity_settings_page.dart:163:25 - deprecated_member_use
+   info - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre - lib\features\dorm_electricity\dorm_electricity_settings_page.dart:185:27 - deprecated_member_use
+
+2 issues found. (ran in 7.2s)

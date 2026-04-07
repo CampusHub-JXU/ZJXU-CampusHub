@@ -4,7 +4,20 @@
       "Bash(codex:*)",
       "Bash(xargs grep:*)",
       "Read(//c/Users/FHfanshu/.claude/plans/**)",
-      "Bash(mkdir -p \"C:/Users/FHfanshu/.claude/plans/\")"
+      "Bash(mkdir -p \"C:/Users/FHfanshu/.claude/plans/\")",
+      "Bash(git fetch:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "mcp__chrome-devtools__new_page",
+      "mcp__chrome-devtools__take_snapshot",
+      "mcp__chrome-devtools__list_network_requests",
+      "mcp__chrome-devtools__get_network_request",
+      "mcp__chrome-devtools__evaluate_script",
+      "Bash(curl -s -L \"https://webvpn.zjxu.edu.cn/http/77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a/cas/login?service=https%3A%2F%2Fwebvpn.zjxu.edu.cn%2Flogin%3Fcas_login%3Dtrue\")",
+      "Bash(curl -s -I -c cookies.txt -b cookies.txt \"https://webvpn.zjxu.edu.cn/http/77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a/cas/captcha.html?vpn-1&t=123456\")",
+      "Bash(curl:*)",
+      "Bash(flutter analyze:*)"
     ]
   }
 }
