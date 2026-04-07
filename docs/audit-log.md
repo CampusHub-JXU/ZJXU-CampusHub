@@ -1,3 +1,17 @@
+## 2026-04-07 16:33:44
+
+**提交哈希**: `1bc8e9d`
+**修改类型**: feat
+**修改范围**: README.md, lib/features/home/home_page.dart
+**修改摘要**: 首页 UI 优化与寝室服务链接
+**详细说明**:
+- README license 改为 All Rights Reserved
+- 寝室服务按钮可点击跳转到宿舍服务网页
+- 成绩查询卡片添加右箭头角标
+**关联文件**:
+- `README.md`
+- `lib/features/home/home_page.dart`
+
 ## 2026-04-04 23:36:04
 
 **提交哈希**: `6f6b69b`
