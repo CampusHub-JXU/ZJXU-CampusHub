@@ -1,3 +1,19 @@
+## 2026-04-08 00:24:10
+
+**提交哈希**: `0d574e7`
+**修改类型**: fix
+**修改范围**: 登录模块 (zhengfang_auth.dart, login_widget.dart)
+**修改摘要**: 修复 WebVPN 登录并添加自动 fallback 功能
+**详细说明**:
+- 修复 WebVPN CAS 验证码字段名: captcha → veriyCode (实际表单字段名)
+- 修正 WebVPN 验证码 URL 路径为正确路径
+- 添加自动检测网络环境功能，非校园网自动切换到 WebVPN 登录
+- WebVPN 一卡通认证成功后同步 Cookie 到 WebView
+- 添加 lt 参数到 WebVPN CAS 登录请求
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/login_widget.dart`
+
 ## 2026-04-07 20:30:00
 
 **提交哈希**: `7f5704a`
@@ -313,3 +329,19 @@
 - `lib/features/campus_card/campus_card_payment_page.dart`
 - `lib/shared/widgets/webview_page.dart`
 - `android/app/src/main/res/xml/network_security_config.xml`
+## 
+
+**提交哈希**: `0d574e7`
+**修改类型**: fix
+**修改范围**: 登录模块 (zhengfang_auth.dart, login_widget.dart)
+**修改摘要**: 修复 WebVPN 登录并添加自动 fallback 功能
+**详细说明**:
+- 修复 WebVPN CAS 验证码字段名: captcha → veriyCode (实际表单字段名)
+- 修正 WebVPN 验证码 URL 路径为正确路径
+- 添加自动检测网络环境功能，非校园网自动切换到 WebVPN 登录
+- WebVPN 一卡通认证成功后同步 Cookie 到 WebView
+- 添加 lt 参数到 WebVPN CAS 登录请求
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/login_widget.dart`
+
