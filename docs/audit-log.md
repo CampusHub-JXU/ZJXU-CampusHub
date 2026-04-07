@@ -216,3 +216,54 @@
 **关联文件**:
 - `lib/features/home/home_page.dart`
 
+
+## 2026-04-07 00:00:00
+
+**提交哈希**: `2f17da0`
+**修改类型**: fix
+**修改范围**: campus_card, webview_page, unified_auth_protected_webview_page
+**修改摘要**: 消费码改用服务大厅 CAS 入口，修复 DingTalk bridge 注入时机与 SSO fragment 剥离问题
+**详细说明**:
+- 消费码页面从 CCB 直链改为服务大厅 CAS 认证入口（UnifiedAuthProtectedWebViewPage）
+- WebViewPage 将 DingTalk bridge mock 移至 AT_DOCUMENT_START 注入，防止 dingtalk.open.js 先执行导致 notInDingTalk 错误
+- 修复服务大厅 SSO 登录后 fragment id= 参数被剥离问题，检测到 /wfw 无 id 时自动重载原始 URL
+- UnifiedAuthProtectedWebViewPage 新增 Cookie 重同步逻辑，CAS 重定向时先尝试重同步再重载
+- CampusCardService 新增 paymentCodeServiceHallUrl 和 serviceHallCasServiceUrl 常量
+**关联文件**:
+- `lib/features/campus_card/campus_card_payment_page.dart`
+- `lib/features/campus_card/campus_card_service.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+
+## 2026-04-07 00:01:00
+
+**提交哈希**: `f2f9e6a`
+**修改类型**: feat
+**修改范围**: dorm_electricity, home, unified_auth
+**修改摘要**: 首页展示宿舍电费余量，电费设置恢复已保存配置
+**详细说明**:
+- 首页新增宿舍电费余量展示，与校园卡余额并列刷新
+- DormElectricitySettingsPage 加载时自动恢复已保存的楼栋/房间配置
+- DormElectricityService 修复电费正则（可选冒号、dotAll）并补充调试日志
+- unified_auth syncCookiesToWebView 改用带路径的完整 URI 以正确匹配子路径 cookie
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `lib/features/dorm_electricity/dorm_electricity_settings_page.dart`
+- `lib/core/auth/unified_auth.dart`
+
+## 2026-04-07 00:02:00
+
+**提交哈希**: `adc266a`
+**修改类型**: refactor
+**修改范围**: schedule
+**修改摘要**: 课表提取 ScheduleSlotTimes 工具类并改进单双周解析
+**详细说明**:
+- 新增 ScheduleSlotTimes 工具类，集中管理节次时间映射
+- isInWeek 支持"单/双"周修饰符
+- 课表页面使用 ScheduleSlotTimes 替换内联时间常量
+**关联文件**:
+- `lib/features/schedule/schedule_model.dart`
+- `lib/features/schedule/schedule_page.dart`
