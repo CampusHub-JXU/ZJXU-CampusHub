@@ -1,3 +1,20 @@
+## 2026-04-07 20:30:00
+
+**提交哈希**: `7f5704a`
+**修改类型**: feat
+**修改范围**: home_page.dart, dorm_electricity_settings_page.dart, pubspec.yaml, assets/
+**修改摘要**: 首页课表卡片添加 SVG 纹理、优化下拉框 UI
+**详细说明**:
+- 新增 flutter_svg 依赖
+- 首页课表卡片添加装饰性 SVG 背景纹理
+- 优化下拉框 isExpanded 和文本溢出显示
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_settings_page.dart`
+- `pubspec.yaml`
+- `pubspec.lock`
+- `assets/header_texture.svg`
+
 ## 2026-04-07 16:33:44
 
 **提交哈希**: `1bc8e9d`
