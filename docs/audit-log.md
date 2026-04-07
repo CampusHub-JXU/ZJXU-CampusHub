@@ -267,3 +267,18 @@
 **关联文件**:
 - `lib/features/schedule/schedule_model.dart`
 - `lib/features/schedule/schedule_page.dart`
+
+## 2026-04-07 00:10:00
+
+**提交哈希**: `dfb0369`
+**修改类型**: fix
+**修改范围**: campus_card_payment_page, webview_page, network_security_config
+**修改摘要**: 消费码自动跳转付款码页、修复白屏误检测、允许 ecard 明文流量
+**详细说明**:
+- CampusCardPaymentPage 注入 JS 自动点击消费码，首页付款码按钮直达付款码页
+- webview_page 白屏检测加 readyState==complete 条件，避免 SPA 加载中误触发
+- network_security_config 新增 ecard.zjxu.edu.cn 明文流量例外，修复备用消费码加载失败
+**关联文件**:
+- `lib/features/campus_card/campus_card_payment_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `android/app/src/main/res/xml/network_security_config.xml`
