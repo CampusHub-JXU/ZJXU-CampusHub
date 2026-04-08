@@ -1,3 +1,19 @@
+## 2026-04-08 09:55:00
+
+**提交哈希**: `c40ffc4`
+**修改类型**: fix
+**修改范围**: WebVPN CAS 登录 (zhengfang_auth.dart)
+**修改摘要**: 修复 WebVPN CAS 登录发送明文密码和重定向处理错误
+**详细说明**:
+- 密码字段从明文改为 AES 加密密文（encryptedPassword），与浏览器行为一致
+- 禁用 Dio 自动 followRedirects，改为手动检测 302 + location 判断登录成功
+- 新增 `_followWebVpnRedirectChain` 方法，跟随完整 4 跳重定向链建立 session cookie
+- 通过 Chrome DevTools 抓包验证：POST 返回 302 → ticket → token-login → 首页
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+
+---
+
 ## 2026-04-08 00:24:10
 
 **提交哈希**: `0d574e7`
