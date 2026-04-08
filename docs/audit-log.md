@@ -849,3 +849,17 @@
 - `lib/core/network/dio_client.dart`
 - `lib/features/home/home_page.dart`
 - `test/features/home/home_page_test.dart`
+
+## 2026-04-08 20:02:00
+
+**提交哈希**: `2684f41`
+**修改类型**: fix
+**修改范围**: 首页/校园卡卡片
+**修改摘要**: 调整首页校园卡卡片的余额与付款码布局
+**详细说明**:
+- 将卡片左上角入口改为“校园卡”标题文字，弱化装饰图标
+- 将余额主信息上移，并改为 `金额 + 元` 的显示样式
+- 将付款码入口移动到左下角，改为带背景的长方形可点击区域
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `docs/audit-log.md`
