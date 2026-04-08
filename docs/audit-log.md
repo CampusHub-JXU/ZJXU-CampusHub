@@ -1087,3 +1087,21 @@
 - `lib/features/my/my_page.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 22:51:16
+
+**提交哈希**: `1267da4`
+**修改类型**: fix
+**修改范围**: 教务服务入口与 WebView 会话恢复
+**修改摘要**: 修复教务显示已登录但进入服务仍跳回登录页的问题
+**详细说明**:
+- 新增教务受保护 WebView 页面，在命中 `login_slogin.html` 时自动重同步 Cookie 并重载一次
+- 我的页改为进入专用教务服务路由，不再在进入前执行容易误判的教务会话校验
+- 在教务受保护页中兜底回退到应用内登录表单，避免继续停留在原始网页登录页
+- 补充教务登录 URL 识别测试，覆盖直连和 WebVPN 场景
+**关联文件**:
+- `lib/features/my/my_page.dart`
+- `lib/features/my/academic_service_page.dart`
+- `lib/shared/widgets/zhengfang_protected_webview_page.dart`
+- `test/shared/widgets/zhengfang_protected_webview_page_test.dart`
+- `docs/audit-log.md`
+
