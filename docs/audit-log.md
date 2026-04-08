@@ -864,6 +864,21 @@
 - `lib/features/dorm_electricity/dorm_electricity_service.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 21:40:00
+
+**提交哈希**: `8757a3d`
+**修改类型**: fix
+**修改范围**: 宿舍电费/页面加载体验
+**修改摘要**: 为宿舍电费请求增加总超时兜底并展示具体错误原因
+**详细说明**:
+- 为宿舍电费相关请求增加 12 秒总超时，避免 DNS 或连接阶段长时间卡住
+- 在总超时场景下继续保留系统代理回退逻辑
+- 将寝室电费页错误横幅改为直接展示具体错误信息，方便判断是超时、解析失败还是域名解析问题
+**关联文件**:
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `lib/features/dorm_electricity/dorm_electricity_page.dart`
+- `docs/audit-log.md`
+
 ## 2026-04-08 20:36:00
 
 **提交哈希**: `e3950b4`
