@@ -830,3 +830,22 @@
 **关联文件**:
 - `lib/features/home/home_page.dart`
 - `docs/audit-log.md`
+
+## 2026-04-08 19:25:53
+
+**提交哈希**: `903ef90`
+**修改类型**: feat
+**修改范围**: 启动流程、首页、网络初始化、测试
+**修改摘要**: 拆分应用 warm-up 阶段并优化首页首帧渲染速度
+**详细说明**:
+- 新增 `AppBootstrapController`，将首帧前初始化收敛为主题与学期信息，其他恢复逻辑改为首帧后执行
+- 为 `DioClient` 和依赖网络客户端的认证/公告/成绩/畅行嘉大服务补充幂等惰性初始化，避免启动期 `LateInitializationError`
+- 首页改为先展示占位态，再在本地缓存恢复后同步回填校园卡、电费与下节课数据，并异步补刷新
+- 新增 `HomePage` 与 `DioClient` 启动相关测试，验证首帧占位和 warm-up 后回填行为
+- 本地回归 `flutter analyze`、`flutter test` 与 `flutter run --profile --trace-startup -d emulator-5554`，首帧时间由 `1993ms` 降至 `1057ms`
+**关联文件**:
+- `lib/main.dart`
+- `lib/app/app_bootstrap_controller.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/features/home/home_page.dart`
+- `test/features/home/home_page_test.dart`
