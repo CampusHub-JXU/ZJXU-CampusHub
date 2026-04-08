@@ -497,6 +497,28 @@
 - 校园卡余额自动抓取成功后不再直接同步 pop，而是改为 post-frame 的 maybePop，避免 go_router 栈被错误弹空
 **关联文件**:
 - lib/features/home/home_page.dart
+
+## 2026-04-08 13:24:43
+
+**提交哈希**: `2307a68`
+**修改类型**: feat
+**修改范围**: schedule, home, auth, main, test
+**修改摘要**: 课表接入本地缓存与条件刷新，并在首页展示一卡通/教务状态
+**详细说明**:
+- 新增课表缓存快照、学期上下文与调停课规则序列化能力，按学号和学期持久化到本地
+- ScheduleService 改为缓存优先、按 7 天/1 天窗口分别刷新基础课表和调停课提醒，并合并同学期并发刷新
+- 课表页支持未登录时继续查看本地缓存课表，并显示缓存更新时间与刷新提示
+- 首页下节课改为读取当前学期缓存，新增一卡通/教务登录状态与课表缓存时间展示
+- 补充课表缓存相关测试，并顺手清理宿舍电费设置页与教务认证中的分析告警
+**关联文件**:
+- `lib/features/schedule/schedule_service.dart`
+- `lib/features/schedule/schedule_cache_snapshot.dart`
+- `lib/features/schedule/schedule_change_rule.dart`
+- `lib/features/schedule/schedule_term_context.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/main.dart`
+- `test/features/schedule/schedule_service_test.dart`
 - lib/features/campus_card/campus_card_page.dart
 
 ## 2026-04-08 11:02:03
