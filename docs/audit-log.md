@@ -1059,3 +1059,17 @@
 - `lib/core/auth/zhengfang_auth.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 22:38:46
+
+**提交哈希**: `e754f3b`
+**修改类型**: fix
+**修改范围**: 教务登录上下文与CSRF流程
+**修改摘要**: 识别教务已登录重定向并跳过 CSRF 初始化失败分支
+**详细说明**:
+- 在获取 CSRF 时识别 login_slogin 重定向到 index 的已登录会话
+- 新增上下文已登录标记，避免将已登录会话误判为初始化异常
+- 登录流程中在已登录上下文下直接返回成功，避免重复刷新验证码
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `docs/audit-log.md`
+
