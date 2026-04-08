@@ -411,3 +411,21 @@
 - 新增畅行嘉大卡片，点击跳转到指定离返校页面 URL
 **关联文件**:
 - `lib/features/home/home_page.dart`
+
+## 2026-04-08 10:26:29
+
+**提交哈希**: `7afceff`
+**修改类型**: feat
+**修改范围**: changxing_jiada, home, routes, main
+**修改摘要**: 畅行嘉大入口改为原生 Dart 页面，替代 H5 登录与申请列表浏览
+**详细说明**:
+- 新增畅行嘉大原生模块：验证码获取、账号登录、token 持久化、用户信息与申请列表拉取
+- 首页畅行嘉大小组件改为跳转原生页面，不再打开 WebView H5 链接
+- 新增 changxing-jiada 路由，并在应用启动时恢复畅行嘉大会话 token
+**关联文件**:
+- `lib/features/changxing_jiada/changxing_jiada_model.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/app/routes.dart`
+- `lib/main.dart`
