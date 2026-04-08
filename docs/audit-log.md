@@ -803,6 +803,20 @@
 - `lib/features/home/home_page.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 20:36:00
+
+**提交哈希**: `e3950b4`
+**修改类型**: fix
+**修改范围**: 首页/校园卡卡片
+**修改摘要**: 修复付款码胶囊左移后触发的容器断言异常
+**详细说明**:
+- 将付款码胶囊的负 `margin` 写法改为 `Transform.translate`
+- 保留按钮整体左移 4px 的视觉效果
+- 避免触发 `Container` 对非负 `margin` 的断言限制
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `docs/audit-log.md`
+
 ## 2026-04-08 20:24:00
 
 **提交哈希**: `519a6c7`
