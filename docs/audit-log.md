@@ -850,6 +850,20 @@
 - `lib/core/auth/unified_auth.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 21:28:00
+
+**提交哈希**: `5158e16`
+**修改类型**: fix
+**修改范围**: 宿舍电费/寝室服务网络请求
+**修改摘要**: 为宿舍电费相关请求增加系统代理回退与域名解析失败提示
+**详细说明**:
+- 为宿舍电费查询、楼栋列表、房间列表接口增加直连失败后的系统代理重试
+- 针对 `Failed host lookup` 增加更明确的错误提示，提示关闭“忽略系统代理”或连接校园网
+- 缓解 `jdhq.wap.zjxu.edu.cn` 在模拟器或代理环境下无法解析的问题
+**关联文件**:
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `docs/audit-log.md`
+
 ## 2026-04-08 20:36:00
 
 **提交哈希**: `e3950b4`
