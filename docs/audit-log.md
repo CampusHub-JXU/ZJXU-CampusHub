@@ -1105,3 +1105,20 @@
 - `test/shared/widgets/zhengfang_protected_webview_page_test.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 22:59:21
+
+**提交哈希**: `458d30a`
+**修改类型**: fix
+**修改范围**: 教务 WebView Cookie 接管
+**修改摘要**: 修复教务原生登录态无法稳定接管到 WebView 的问题
+**详细说明**:
+- 教务 WebView 首次加载时追加原生 Cookie 与 Referer 请求头，减少首次请求落回登录页的概率
+- 同步到 WebView 前定向清理教务域旧 Cookie，避免历史 `JSESSIONID` 与当前会话冲突
+- 将教务受保护页的恢复策略改为重建 WebView 实例，避免同一登录页回调重入导致的 `MissingPluginException`
+- 为同步后的 WebView Cookie 增加调试日志，便于继续定位会话下发情况
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/shared/widgets/zhengfang_protected_webview_page.dart`
+- `docs/audit-log.md`
+
