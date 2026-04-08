@@ -498,3 +498,15 @@
 **关联文件**:
 - lib/features/home/home_page.dart
 - lib/features/campus_card/campus_card_page.dart
+
+## 2026-04-08 11:02:03
+
+**提交哈希**: e4c0c15
+**修改类型**: style
+**修改范围**: home
+**修改摘要**: 调整学习服务中畅行嘉大入口的底色与图标底板配色
+**详细说明**:
+- 将畅行嘉大入口卡片背景改为更浅的薄荷白，减少灰绿脏感
+- 提亮图标底板颜色，让绿色圆环箭头图标更协调
+**关联文件**:
+- lib/features/home/home_page.dart
