@@ -644,3 +644,16 @@
 - 避免 `selected` 为空集合触发 Flutter 断言导致页面崩溃
 **关联文件**:
 - `lib/features/changxing_jiada/changxing_back_school_form_page.dart`
+
+## 2026-04-08 15:45:17
+
+**提交哈希**: `9af78d0`
+**修改类型**: style
+**修改范围**: home/课表头部卡片
+**修改摘要**: 将下节课程标题标签调整为胶囊圆角并补充细边框
+**详细说明**:
+- 课程标题容器圆角从 `BorderRadius.circular(4)` 调整为 `BorderRadius.circular(999)`
+- 新增半透明白色边框，提升在红色渐变背景上的视觉分层
+- 保持现有布局与文案不变，仅优化显示样式
+**关联文件**:
+- `lib/features/home/home_page.dart`
