@@ -345,3 +345,28 @@
 - `lib/core/auth/zhengfang_auth.dart`
 - `lib/shared/widgets/login_widget.dart`
 
+## 2026-04-08 15:20:00
+
+**提交哈希**: `65e166d`
+**修改类型**: fix
+**修改范围**: auth, home
+**修改摘要**: 修复 WebVPN CAS 登录 AES 密钥，拆分寝室服务卡片
+**详细说明**:
+- 修复 AES 加密密钥从错误的 `__vpn_host_crypt_key` 改为正确的 `key_value_123456`
+- 将宿舍电费卡片中的寝室服务按钮移除，拆分为独立宽幅卡片
+- 简化更多服务卡片布局
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/home/home_page.dart`
+
+## 2026-04-08 10:00:36
+
+**提交哈希**: `5baebe1`
+**修改类型**: fix
+**修改范围**: home
+**修改摘要**: 首页校园卡余额未登录提示增加未刷新说明
+**详细说明**:
+- 首页校园卡余额组件在未获取余额时提示改为“余额未刷新，请先登录一卡通”
+- 保持余额刷新逻辑与页面跳转行为不变
+**关联文件**:
+- `lib/features/home/home_page.dart`
