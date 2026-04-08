@@ -429,3 +429,30 @@
 - `lib/features/home/home_page.dart`
 - `lib/app/routes.dart`
 - `lib/main.dart`
+
+## 2026-04-08 10:38:45
+
+**提交哈希**: 5a6defc
+**修改类型**: fix
+**修改范围**: changxing_jiada, shared/widgets
+**修改摘要**: 畅行嘉大登录页改为复用统一认证登录组件样式
+**详细说明**:
+- 移除畅行嘉大页面自定义账号密码验证码表单，统一为项目现有登录视觉风格
+- 为 UnifiedAuthLoginWidget 增加可注入的凭据加载、验证码加载与登录提交流程回调
+- 畅行嘉大页面接入原生服务登录回调，登录成功后自动拉取个人信息与申请列表
+**关联文件**:
+- lib/features/changxing_jiada/changxing_jiada_page.dart
+- lib/shared/widgets/unified_auth_login_widget.dart
+
+## 2026-04-08 10:38:45
+
+**提交哈希**: 865dc26
+**修改类型**: fix
+**修改范围**: home
+**修改摘要**: 缩小畅行嘉大小组件图标并改为白底绿色圆环样式
+**详细说明**:
+- 畅行嘉大图标容器由绿色方形改为白底绿色圆环
+- 图标尺寸收紧为仅略大于箭头图标，提升紧凑感
+- 保持卡片点击跳转行为与文案不变
+**关联文件**:
+- lib/features/home/home_page.dart
