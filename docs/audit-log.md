@@ -1,4 +1,18 @@
-## 2026-04-08 10:10:00
+## 2026-04-08 10:20:00
+
+**提交哈希**: `4a9d596`
+**修改类型**: refactor
+**修改范围**: 宿舍电费设置页面、"我的"页面
+**修改摘要**: 优化宿舍电费设置页面代码结构，调整"我的"页面颜色测试
+**详细说明**:
+- 宿舍电费设置：删除冗余的_restoreSavedConfig方法，简化代码
+- 格式化代码，提高可读性
+- 我的页面：调整颜色测试
+**关联文件**:
+- `lib/features/dorm_electricity/dorm_electricity_settings_page.dart`
+- `lib/features/my/my_page.dart`
+
+---
 
 **提交哈希**: `cf761b8`
 **修改类型**: style
