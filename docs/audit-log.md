@@ -597,3 +597,24 @@
 - `lib/features/changxing_jiada/changxing_jiada_service.dart`
 - `tools/adb.exe`
 - `tools/fastboot.exe`
+
+## 2026-04-08 15:28:38
+
+**提交哈希**: `4a4d55b`
+**修改类型**: feat
+**修改范围**: changxing_jiada, routes, tests
+**修改摘要**: 完成畅行嘉大请假/离校/返校/超时四功能原生化与可编辑提交流程
+**详细说明**:
+- 新增请假、离校、返校、超时四个原生表单页面，支持新增与编辑回填
+- 扩展 `ChangxingJiadaService`，封装详情查询、地区级联、返校开关、附件上传及四类提交/编辑接口
+- 首页四按钮改为路由跳转，申请卡片仅待审核状态展示“编辑”入口并按类型分发
+- 新增表单校验工具与单元测试，覆盖手机号、时间顺序、返校原因长度、提交接口 path/payload 映射
+- 保持 token 注入与 `500001` 失效处理逻辑一致，提交成功后返回并刷新申请列表
+**关联文件**:
+- `lib/app/routes.dart`
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `lib/features/changxing_jiada/changxing_leave_form_page.dart`
+- `lib/features/changxing_jiada/changxing_back_school_form_page.dart`
+- `lib/features/changxing_jiada/changxing_overtime_form_page.dart`
+- `test/features/changxing_jiada/changxing_jiada_service_submit_mapping_test.dart`
