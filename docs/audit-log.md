@@ -618,3 +618,16 @@
 - `lib/features/changxing_jiada/changxing_back_school_form_page.dart`
 - `lib/features/changxing_jiada/changxing_overtime_form_page.dart`
 - `test/features/changxing_jiada/changxing_jiada_service_submit_mapping_test.dart`
+
+## 2026-04-08 15:36:19
+
+**提交哈希**: `3a6f1d5`
+**修改类型**: fix
+**修改范围**: android/gradle
+**修改摘要**: 移除仓库级 Gradle 强制代理，修复 file_picker 依赖下载 TLS 握手失败
+**详细说明**:
+- 删除 `android/gradle.properties` 中固定 `127.0.0.1:7890` 的 HTTP/HTTPS 代理配置
+- 保留项目镜像仓库策略，避免本地代理未启动或握手异常导致 Maven Central 下载失败
+- 本地执行 `flutter build apk --debug` 已验证可成功构建
+**关联文件**:
+- `android/gradle.properties`
