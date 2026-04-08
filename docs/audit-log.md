@@ -484,3 +484,17 @@
 - 畅行嘉大恢复为固定小方块按钮，避免横向撑满整列
 **关联文件**:
 - lib/features/home/home_page.dart
+
+## 2026-04-08 10:58:51
+
+**提交哈希**: 9985229
+**修改类型**: fix
+**修改范围**: home, campus_card
+**修改摘要**: 畅行嘉大并入学习服务入口并修复校园卡余额抓取后的自动关闭崩溃
+**详细说明**:
+- 删除首页独立的畅行嘉大卡片，占位改由学习服务列表承载
+- 将学习服务中的空教室入口替换为畅行嘉大，并使用畅行嘉大专属绿色圆环箭头图标
+- 校园卡余额自动抓取成功后不再直接同步 pop，而是改为 post-frame 的 maybePop，避免 go_router 栈被错误弹空
+**关联文件**:
+- lib/features/home/home_page.dart
+- lib/features/campus_card/campus_card_page.dart
