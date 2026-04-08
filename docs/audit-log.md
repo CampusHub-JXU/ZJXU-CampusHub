@@ -631,3 +631,16 @@
 - 本地执行 `flutter build apk --debug` 已验证可成功构建
 **关联文件**:
 - `android/gradle.properties`
+
+## 2026-04-08 15:40:48
+
+**提交哈希**: `4751dd2`
+**修改类型**: fix
+**修改范围**: changxing_jiada/返校登记页面
+**修改摘要**: 修复返校登记报到状态分段按钮在未选择状态下的断言崩溃
+**详细说明**:
+- 为 `SegmentedButton<int>` 增加 `emptySelectionAllowed: true`
+- 保持 `_backStatus` 初始为空时不默认选中任何报到状态
+- 避免 `selected` 为空集合触发 Flutter 断言导致页面崩溃
+**关联文件**:
+- `lib/features/changxing_jiada/changxing_back_school_form_page.dart`
