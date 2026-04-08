@@ -802,3 +802,17 @@
 **关联文件**:
 - `lib/features/home/home_page.dart`
 - `docs/audit-log.md`
+
+## 2026-04-08 18:57:36
+
+**提交哈希**: `9830c95`
+**修改类型**: fix
+**修改范围**: 首页/校园卡卡片布局
+**修改摘要**: 将校园卡卡片改为四角对齐布局，修复固定高度下的底部溢出
+**详细说明**:
+- 将校园卡卡片主体从纵向 `Column` 改为 `Stack`
+- 使用 `Align` 分别定位左上钱包图标、右上付款码、左下余额和右下箭头
+- 去掉固定间距堆叠造成的高度挤压，避免 `RenderFlex overflowed by 19 pixels`
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `docs/audit-log.md`
