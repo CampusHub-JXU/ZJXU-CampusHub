@@ -581,3 +581,19 @@
 - `lib/features/schedule/schedule_page.dart`
 - `lib/features/dorm_electricity/dorm_electricity_service.dart`
 - `lib/core/auth/unified_auth.dart`
+
+## 2026-04-08 14:46:10
+
+**提交哈希**: `5868816`
+**修改类型**: chore
+**修改范围**: changxing_jiada, tools, repository root
+**修改摘要**: 同步本地改动并整理工具文件目录结构
+**详细说明**:
+- 提交 `changxing_jiada` 页面与服务的本地代码调整
+- 将 `adb/fastboot` 等工具文件从仓库根目录迁移到 `tools/` 目录
+- 删除根目录临时文件 `analyze_output.txt` 与 `cookies.txt`
+**关联文件**:
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `tools/adb.exe`
+- `tools/fastboot.exe`
