@@ -1029,3 +1029,19 @@
 - `lib/core/auth/unified_auth.dart`
 - `docs/audit-log.md`
 
+## 2026-04-08 22:28:26
+
+**提交哈希**: `794e61e`
+**修改类型**: fix
+**修改范围**: 教务认证状态与WebView进入流程
+**修改摘要**: 修复教务显示已登录但进入服务仍跳转登录页的问题
+**详细说明**:
+- 新增教务会话有效性校验接口，检测到重定向登录时自动标记登出
+- 在我的页进入教务服务前执行会话校验，失效时自动跳转教务登录页
+- 修正教务 Cookie 同步中的双斜杠 URL 拼接问题
+- 补充 index 页面 URI 的 Cookie 同步，提升 WebView 复用会话命中率
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/my/my_page.dart`
+- `docs/audit-log.md`
+
