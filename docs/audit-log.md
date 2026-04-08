@@ -557,3 +557,27 @@
 - 右侧箭头随卡片内容改为自然垂直居中，与校园公告和更多服务更一致
 **关联文件**:
 - lib/features/home/home_page.dart
+
+## 2026-04-08 14:43:06
+
+**提交哈希**: `2f3f16c`
+**修改类型**: feat
+**修改范围**: app/routes, home, my, schedule, dorm_electricity, auth, main, docs
+**修改摘要**: 新增主页/我的 MD3 底栏导航并完成状态迁移、刷新节流与课表首开性能优化
+**详细说明**:
+- 新增 `StatefulShellRoute` 根壳与标准 MD3 `NavigationBar`，一级导航改为“主页/我的”
+- 新增“我的”页与一卡通/教务登录入口页，首页头部仅保留下节课与课表缓存状态
+- 首页返回刷新改为定向刷新，移除返回即全量 `_refreshAll` 链路，减少无效请求
+- 宿舍电费服务新增本地缓存与 30 分钟窗口，主页优先命中缓存，详情页支持强制刷新
+- 课表页改为首帧后刷新 + 按周懒计算视图，关闭隐式预构建以降低首次进入卡顿
+- `UnifiedAuthService` 与 `ZhengfangAuth` 增加状态通知，页面可自动同步登录态
+- 新增 `docs/design-guidelines.md` 设计规范并补充电费缓存单测
+**关联文件**:
+- `docs/design-guidelines.md`
+- `lib/app/routes.dart`
+- `lib/app/app_shell_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/my/my_page.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `lib/core/auth/unified_auth.dart`
