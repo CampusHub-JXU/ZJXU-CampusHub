@@ -1,3 +1,32 @@
+## 2026-04-09 23:52:56
+
+**提交哈希**: `8f3efaa`
+**修改类型**: feat
+**修改范围**: 第二课堂入口、校园卡充值、课表、通用 WebView
+**修改摘要**: 新增第二课堂统一认证入口，并优化校园卡充值流程与课表周视图性能。
+**详细说明**:
+- 新增第二课堂路由与首页入口，并补充统一认证登录态识别范围
+- 扩展通用 WebView 与受保护 WebView 的导航回调和钉钉环境模拟开关
+- 新增校园卡充值中转页，支持拉起微信充值、复制链接，并修复成功跳转后的提示上下文风险
+- 优化课表周次区间解析缓存、邻近周视图预热和非本周课程展示逻辑
+- 补充首页入口、统一认证、校园卡充值页和课表周次解析测试
+**关联文件**:
+- `lib/app/routes.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/campus_card/campus_card_recharge_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/schedule/schedule_model.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `test/core/auth/unified_auth_test.dart`
+- `test/features/campus_card/campus_card_recharge_page_test.dart`
+- `test/features/home/home_page_test.dart`
+- `test/features/schedule/schedule_model_test.dart`
+
+---
+
 ## 2026-04-08 22:15:00
 
 **提交哈希**: `dc07552`
