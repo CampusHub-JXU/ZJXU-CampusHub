@@ -5,18 +5,6 @@
       "type": "local",
       "command": ["npx", "-y", "chrome-devtools-mcp@latest"],
       "enabled": true
-    },
-    "grok-search": {
-      "type": "local",
-      "command": ["uvx", "--from", "git+https://github.com/GuDaStudio/GrokSearch@grok-with-tavily", "grok-search"],
-      "enabled": true,
-      "environment": {
-        "GROK_API_URL": "https://api.fhfanshu.xyz/v1",
-        "GROK_API_KEY": "sk-OAOgu59eCDpmv9s1zalRzKPh2YkcYPvSMQU0IzgUw8z84Yk6",
-        "GROK_MODEL": "grok-4.20-beta-0309-non-reasoning",
-        "TAVILY_API_KEY": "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",
-        "TAVILY_API_URL": "https://api.tavily.com"
-      }
     }
   }
 }
