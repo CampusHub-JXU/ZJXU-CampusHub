@@ -1,3 +1,32 @@
+## 2026-04-10 00:38:13
+
+**提交哈希**: `34bb8ce`
+**修改类型**: feat
+**修改范围**: WebVPN 入口、畅行嘉大、校园卡充值、通用 WebView
+**修改摘要**: 统一 WebVPN 一卡通入口路径，并修复图书馆白屏与微信拉起流程。
+**详细说明**:
+- 将第二课堂和图书馆入口切换为 WebVPN 代理 WebView，统一走一卡通认证
+- 为畅行嘉大补齐 WebVPN 登录链路与 API 代理，支持在校外环境下正常登录和加载数据
+- 新增原生微信拉起通道，优化校园卡充值跳转体验
+- 为通用 WebView 增加被 WebVPN 拒绝的微信 SDK stub 拦截，避免图书馆首页因脚本报错白屏
+**关联文件**:
+- `android/app/src/main/kotlin/edu/zjxu/jiaxinguniversityportal/MainActivity.kt`
+- `lib/app/routes.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/core/wechat/wechat_launcher.dart`
+- `lib/features/campus_card/campus_card_recharge_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/shared/widgets/webvpn_cas_login_widget.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+- `test/core/auth/unified_auth_test.dart`
+- `test/core/auth/zhengfang_auth_test.dart`
+- `test/features/campus_card/campus_card_recharge_page_test.dart`
+
+---
+
 ## 2026-04-09 23:59:34
 
 **提交哈希**: `3f0530c`
