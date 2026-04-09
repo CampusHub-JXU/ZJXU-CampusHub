@@ -1453,3 +1453,18 @@
 - `lib/features/campus_card/campus_card_payment_page.dart`
 - `lib/features/changxing_jiada/changxing_jiada_service.dart`
 - `test/features/settings/settings_page_test.dart`
+
+---
+
+## 2026-04-09 23:20:13
+
+**提交哈希**: `fd83ec5`
+**修改类型**: docs
+**修改范围**: `README.md`
+**修改摘要**: 将本地 README 同步为开源版说明并补充致谢信息
+**详细说明**:
+- 将根目录 README 调整为开源版仓库当前的文档结构与运行说明
+- 在致谢中补充学校 H5 基础设施开发者说明
+- 统一本地项目对外展示文案，减少两个 README 内容漂移
+**关联文件**:
+- `README.md`
