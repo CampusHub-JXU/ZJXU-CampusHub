@@ -1428,3 +1428,28 @@
 - `lib/features/campus_card/campus_card_payment_page.dart`
 - `test/features/campus_card/ecard_service_test.dart`
 - `pubspec.yaml`
+
+---
+
+## 2026-04-09 22:58:27
+
+**提交哈希**: `83d130d`
+**修改类型**: feat
+**修改范围**: WebView、设置、校园卡、畅行嘉大
+**修改摘要**: 优化统一认证 WebView 导航与应用显示设置，并补强校园卡和畅行嘉大相关登录链路。
+**详细说明**:
+- 新增应用字号控制器与设置页滑杆，启动时恢复字号配置
+- 为服务大厅和消费码页面补充返回主页、WebView 内返回与路由观察能力
+- 优化统一认证重同步后的 service URL 回跳，并补充真实登录页/回跳 URL 判定测试
+- 校园卡充值改为拉起微信认证页，消费码页补充建行 WebView 入口与备用码轮询逻辑
+- 修正畅行嘉大 CAS 中转链路判定，避免服务大厅桥接页被误判为统一认证失效
+- 调整首页付款码缩放布局与课表暗色模式配色，补充对应回归测试
+**关联文件**:
+- `lib/app/app.dart`
+- `lib/app/text_scale_controller.dart`
+- `lib/features/settings/settings_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+- `lib/features/campus_card/campus_card_payment_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `test/features/settings/settings_page_test.dart`
