@@ -1568,3 +1568,16 @@
 - 修复RenderFlex overflowed by 12 pixels on the right错误
 **关联文件**:
 - `lib/features/home/home_page.dart`
+
+## 2026-04-10 00:56:52
+
+**提交哈希**: `274e77a`
+**修改类型**: feat
+**修改范围**: 校园卡二级菜单
+**修改摘要**: 为校园卡二级菜单添加箭头角标
+**详细说明**:
+- 为校园卡充值和账单卡片添加右下角箭头角标
+- 使用Stack定位箭头在卡片右下角
+- 保持卡片原有布局和样式不变
+**关联文件**:
+- `lib/features/campus_card/campus_card_page.dart`
