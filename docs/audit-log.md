@@ -1594,3 +1594,20 @@
 - 确保箭头与副标题文本基线对齐
 **关联文件**:
 - `lib/features/home/home_page.dart`
+
+## 2026-04-10 01:10:00
+
+**提交哈希**: `de4085d`
+**修改类型**: fix
+**修改范围**: 校园卡充值模块、项目配置
+**修改摘要**: 提取硬编码 WeChat App ID 到 AppConfig，修复密钥泄露告警
+**详细说明**:
+- 新建 `lib/core/config/app_config.dart`，集中管理第三方 App ID 和 URL 常量
+- 重构 `campus_card_recharge_page.dart`，移除内联硬编码，改用 `AppConfig.xiaofubaoRechargeUri`
+- 重构测试用例，使用 `AppConfig` 引用替代硬编码 URL 字符串
+- 将 `logcat_dump.txt` 加入 `.gitignore` 并从 git 跟踪中移除
+**关联文件**:
+- `lib/core/config/app_config.dart`
+- `lib/features/campus_card/campus_card_recharge_page.dart`
+- `test/features/campus_card/campus_card_recharge_page_test.dart`
+- `.gitignore`
