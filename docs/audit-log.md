@@ -1391,3 +1391,20 @@
 - `test/shared/widgets/unified_auth_login_widget_test.dart`
 
 ---
+
+## 2026-04-09 16:51:00
+
+**提交哈希**: `f09755a`
+**修改类型**: fix
+**修改范围**: 教务登录网络异常处理
+**修改摘要**: 修复教务系统DNS解析失败(SocketException)时的优雅降级
+**详细说明**:
+- 网络自动检测：直连和WebVPN均不可达时直接提示用户，不再继续请求验证码
+- `_refreshCaptcha` 捕获 `DioException`，区分连接错误和一般网络错误，提供针对性提示
+- `DioClient` 拦截器将 connectionError/connectionTimeout/receiveTimeout 降级为 debug 日志，避免刷屏
+- 所有 48 个测试通过
+**关联文件**:
+- `lib/core/network/dio_client.dart`
+- `lib/shared/widgets/login_widget.dart`
+
+---
