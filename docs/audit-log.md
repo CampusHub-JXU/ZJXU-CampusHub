@@ -17,6 +17,24 @@
 
 ---
 
+## 2026-04-09 13:25:36
+
+**提交哈希**: `b6e4360`
+**修改类型**: chore
+**修改范围**: `.sisyphus`、仓库根目录工具依赖
+**修改摘要**: 清理西西弗斯产物并移除根目录冗余 ADB 相关 DLL
+**详细说明**:
+- 删除不再使用的 `.sisyphus` 规划与笔记文件
+- 删除仓库根目录下已不再保留的 ADB 相关 DLL 文件
+- 保留 `tools/` 下本地 ADB 文件为未跟踪状态，不纳入版本控制
+**关联文件**:
+- `.sisyphus/boulder.json`
+- `.sisyphus/notepads/homepage-refactor/learnings.md`
+- `.sisyphus/plans/homepage-refactor.md`
+- `AdbWinApi.dll`
+- `AdbWinUsbApi.dll`
+- `libwinpthread-1.dll`
+
 ## 2026-04-09 13:22:07
 
 **提交哈希**: `3f1475e`
