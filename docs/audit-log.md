@@ -1122,3 +1122,21 @@
 - `lib/shared/widgets/zhengfang_protected_webview_page.dart`
 - `docs/audit-log.md`
 
+## 2026-04-09 12:30:00
+
+**提交哈希**: `5ff1719`
+**修改类型**: fix
+**修改范围**: 教务登录认证、首页UI、WebView
+**修改摘要**: 修复教务登录旧会话 Cookie 误判及多项 UI 问题
+**详细说明**:
+- 修复 _refreshCsrfToken 检测到 302 重定向到首页时误判为已有有效会话的 bug
+- 旧 JSESSIONID Cookie 导致 Dio 请求被 302 到首页，跳过 CSRF 获取，WebView 白屏
+- 现在检测到 302 时先清除所有 Cookie，再重新请求登录页获取真实 CSRF Token
+- 提取 _extractCsrfFromHtml 方法复用 HTML 解析逻辑
+- 修复 home_page.dart 付款码按钮 Row 溢出（Flexible 包裹 Text）
+- 修复 webview_page.dart 多处 setState after dispose 内存泄漏
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/home/home_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+
