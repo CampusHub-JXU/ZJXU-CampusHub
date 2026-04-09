@@ -17,6 +17,31 @@
 
 ---
 
+## 2026-04-09 13:16:22
+
+**提交哈希**: `0808c71`
+**修改类型**: fix
+**修改范围**: 统一认证、我的页、受保护 WebView
+**修改摘要**: 修复统一认证登录态误判并统一一卡通相关认证文案
+**详细说明**:
+- 为统一认证补充会话校验逻辑，避免仅凭本地 session 标记误判已登录
+- 我的页在展示统一认证和教务状态前先执行校验，减少“显示已登录但点进去还要重新认证”的情况
+- 统一认证受保护 WebView 在进入服务页前先确认会话有效，失效时直接回登录界面
+- 统一“一卡通/统一认证”相关文案，并补充统一认证状态与识别测试
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/my/my_page.dart`
+- `lib/features/my/unified_auth_login_page.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/campus_card/campus_card_payment_page.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+- `test/core/auth/unified_auth_test.dart`
+- `test/features/my/my_page_test.dart`
+
+---
+
 ## 2026-04-08 10:20:00
 
 **提交哈希**: `4a9d596`
@@ -1197,3 +1222,29 @@
 **提交哈希**: `5e2a698`
 **修改类型**: fix
 **修改范围**: 首页卡片UI
+**修改摘要**: 修复首页卡片文本截断和换行问题
+**详细说明**:
+- 调整寝室服务卡片的内边距和图标大小，提供更合适的文本空间
+- 为更多服务卡片添加文本溢出处理，防止换行显示
+- 保持寝室服务卡片的省略号显示，确保文本过长时优雅截断
+**关联文件**:
+- `lib/features/home/home_page.dart`
+
+---
+
+## 2026-04-09 13:12:40
+
+**提交哈希**: `51c1e5b`
+**修改类型**: fix
+**修改范围**: 首页付款码按钮、学习服务卡片
+**修改摘要**: 修复付款码显示不全并优化学习服务卡片布局
+**详细说明**:
+- 移除付款码文本的Flexible包装，确保文本完整显示
+- 重新设计学习服务卡片布局，将三个项目水平排列
+- 新增_buildLearningServiceItem方法，统一学习服务项样式
+- 删除不再使用的_buildServiceListTile和_buildChangxingJiadaLearningTile方法
+**关联文件**:
+- `lib/features/home/home_page.dart`
+
+---
+
