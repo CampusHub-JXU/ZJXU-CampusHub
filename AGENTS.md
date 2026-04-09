@@ -1,15 +1,29 @@
 # AGENTS.md
 
 Guidance for agentic coding assistants working in this repository.
-This file is derived from current repo state (`CLAUDE.md`, `pubspec.yaml`, `analysis_options.yaml`, and `lib/`).
 
 ## Project Snapshot
 - App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
-- Stack: Flutter + Dart 3 + Material 3 + `go_router` + `dio`.
+- Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
-- State: Flutter local state only (`StatefulWidget` + `setState`).
+- State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
+- Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` with `PageView` for bottom tab navigation (首页 / 我的).
+
+## Key Dependencies
+- `go_router ^14.0.0` — 路由
+- `dio ^5.7.0` + `cookie_jar` + `dio_cookie_manager` — 网络 & Cookie 持久化
+- `flutter_secure_storage ^9.2.2` — 凭证存储
+- `pointycastle ^3.9.1` — 加密（RSA/AES 等）
+- `flutter_inappwebview ^6.1.5` — 内嵌 WebView
+- `html ^0.15.6` — HTML 解析
+- `shared_preferences ^2.3.0` — 轻量 KV 存储
+- `connectivity_plus ^6.0.0` + `internet_connection_checker_plus ^2.5.0` — 网络状态检测
+- `path_provider ^2.1.0` — 文件路径
+- `file_picker ^10.1.9` — 文件选择
+- `flutter_svg ^2.0.0` — SVG 渲染
+- `package_info_plus ^8.0.0` — 应用信息
 
 ## MCP Tools Priority (Reverse Engineering Focus)
 
@@ -38,11 +52,54 @@ This file is derived from current repo state (`CLAUDE.md`, `pubspec.yaml`, `anal
 - 验证码识别可能需要额外处理
 - 部分接口需要特定 Headers（如 `Referer`, `X-Requested-With`）
 
-## Rule Files (Cursor/Copilot)
-- `.cursor/rules/`: not found
-- `.cursorrules`: not found
-- `.github/copilot-instructions.md`: not found
-No additional Cursor/Copilot rule files are active.
+## Repository Structure
+```text
+lib/
+  main.dart
+  app/
+    app.dart                     # MaterialApp.router 根组件
+    app_bootstrap_controller.dart # 启动初始化编排
+    app_shell_page.dart          # 底部导航 Shell（首页 + 我的）
+    routes.dart                  # GoRouter 路由表
+    theme.dart                   # AppTheme（light + dark）
+    theme_mode_controller.dart   # 主题模式控制
+  core/
+    auth/
+      credential_store.dart      # 凭证安全存储
+      unified_auth.dart          # 统一认证登录
+      zhengfang_auth.dart        # 正方教务登录
+    logging/
+      app_logger.dart            # 日志系统（PII 脱敏、环形缓冲、文件轮转）
+    network/
+      cookie_interceptor.dart    # Cookie 拦截器（平台抽象）
+      cookie_interceptor_io.dart
+      cookie_interceptor_stub.dart
+      dio_client.dart            # 单例 Dio 客户端
+      network_settings.dart      # 网络设置
+      proxy_mode.dart            # 代理模式
+      proxy_mode_io.dart
+      proxy_mode_stub.dart
+    semester/
+      semester_calendar.dart     # 学期日历（周次计算）
+  features/
+    campus_card/                 # 校园卡（余额、充值、流水）
+    changxing_jiada/             # 长兴嘉大请假/返校/销假/加班
+    dorm_electricity/            # 宿舍电费查询
+    grades/                      # 成绩查询
+    home/                        # 首页
+    my/                          # 我的（登录入口、教务服务）
+    notice/                      # 通知公告
+    schedule/                    # 课表查询
+    service_hall/                # 服务大厅
+    settings/                    # 设置
+  shared/
+    widgets/                     # 通用组件（login_widget, webview_page 等）
+```
+
+Feature 文件命名约定:
+- Page: `<module_name>_page.dart`
+- Service: `<module_name>_service.dart`
+- Model: `<module_name>_model.dart`
 
 ## Build / Lint / Test Commands
 Run commands at repo root: `<repository-root>`
@@ -66,41 +123,16 @@ Lint config is inherited from `package:flutter_lints/flutter.yaml` via `analysis
 ### Tests
 ```bash
 flutter test
-```
-```bash
 flutter test test/path/to/file_test.dart
-```
-```bash
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
-Current state: no committed tests yet under `test/`; add tests when implementing/changing logic.
+当前测试覆盖范围: `test/core/auth/`, `test/core/network/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, settings), `test/shared/widgets/`。
 
 ### Build
 ```bash
 flutter build apk
 flutter build ios
 ```
-
-## Repository Structure
-```text
-lib/
-  main.dart
-  app/
-    app.dart
-    routes.dart
-    theme.dart
-  core/
-    auth/
-    network/
-  features/
-    <module>/
-  shared/
-    widgets/
-```
-Feature naming convention:
-- Page: `<module_name>_page.dart`
-- Service: `<module_name>_service.dart`
-- Model: `<module_name>_model.dart`
 
 ## Code Style Guidelines
 Follow Dart/Flutter defaults first, then these project conventions.
@@ -147,6 +179,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Preserve cookie/session handling through existing cookie interceptor setup.
 - Store credentials only via `CredentialStore` (`flutter_secure_storage`).
 - Never log plaintext credentials, tokens, or cookies.
+- 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
 
 ### Error Handling
 - Catch `DioException` for network failures with user-friendly messages.
