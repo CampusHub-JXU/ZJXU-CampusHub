@@ -1162,8 +1162,7 @@
 - `test/shared/widgets/zhengfang_protected_webview_page_test.dart`
 - `test/core/auth/zhengfang_auth_test.dart`
 
-## 
-2026-04-09 12:52:52
+## 2026-04-09 12:52:52
 
 **提交哈希**: `4d2f26e`
 **修改类型**: fix
@@ -1176,3 +1175,25 @@
 - 进入 H5 的 URL 按当前教务连接模式动态拼接，并附带 `_t` 时间戳参数
 **关联文件**:
 - `lib/features/my/my_page.dart`
+
+## 2026-04-09 13:07:52
+
+**提交哈希**: `7514f27`
+**修改类型**: feat
+**修改范围**: 教务 WebView / 外部 H5 页面
+**修改摘要**: 为教务网页登录页增加底部快捷填充条，复用已保存账号密码
+**详细说明**:
+- 在 WebView 中识别教务登录页和统一认证登录页，只在登录场景显示快捷填充条
+- 复用已保存的教务/一卡通账号密码，支持一键填充、仅填账号、仅填密码
+- 对未记住凭据场景增加明确提示，提示先用应用内登录一次后即可复用
+- 为教务 H5 外部路由开启快捷填充能力，并补充登录页识别测试
+**关联文件**:
+- `lib/shared/widgets/webview_page.dart`
+- `lib/app/routes.dart`
+- `lib/features/my/my_page.dart`
+- `test/shared/widgets/webview_page_test.dart`
+
+## 2026-04-09 13:01:37
+**提交哈希**: `5e2a698`
+**修改类型**: fix
+**修改范围**: 首页卡片UI
