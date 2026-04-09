@@ -1408,3 +1408,23 @@
 - `lib/shared/widgets/login_widget.dart`
 
 ---
+## 2026-04-09 18:09:30
+
+**提交哈希**: `bd14ba2`
+**修改类型**: feat
+**修改范围**: campus_card（消费码）
+**修改摘要**: 逆向ecard API实现Flutter原生消费码，脱离WebView
+**详细说明**:
+- 通过Chrome DevTools MCP抓包分析ecard系统HTTP请求
+- 从app.js的uaSg模块逆向发现Sign算法：MD5(params_values_sorted_by_key_joined_with_| + | + secret_key)
+- Secret key: ok15we1@oid8x5afd@
+- 新增 EcardService 封装ecard API（QueryAccInfo/QueryAccAuth/GetQRCode/GetQRCodeInfo）
+- 重写 CampusCardPaymentPage 从WebView方式改为原生QR码显示（使用qr_flutter）
+- 消费码加载速度从4+跳WebView中转提升为直接API调用
+- 支持QR码状态轮询和支付结果展示
+- 新增19个单元测试覆盖MD5/Sign生成/Base64编解码
+**关联文件**:
+- `lib/features/campus_card/ecard_service.dart`
+- `lib/features/campus_card/campus_card_payment_page.dart`
+- `test/features/campus_card/ecard_service_test.dart`
+- `pubspec.yaml`
