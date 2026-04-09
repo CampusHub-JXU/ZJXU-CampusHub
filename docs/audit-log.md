@@ -1140,3 +1140,24 @@
 - `lib/features/home/home_page.dart`
 - `lib/shared/widgets/webview_page.dart`
 
+
+## 
+2026-04-09 12:47:39
+
+**提交哈希**: `83ecbc8`
+**修改类型**: fix
+**修改范围**: 教务登录、WebVPN 路由、课表请求
+**修改摘要**: 修复教务系统在 WebVPN 模式下误判登录成功并继续走直连请求的问题
+**详细说明**:
+- 修复 WebVPN `/login` 被识别为教务登录成功，导致验证码和登录请求继续使用失效会话的问题
+- 统一教务服务 URL 构建、WebView 受保护页 URL 解析和 WebVPN Cookie 头注入逻辑
+- 让课表相关请求和 Referer 跟随当前连接模式使用正确地址
+- 补充教务登录 URL 识别与模式化 URL 构建测试
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/features/my/academic_service_page.dart`
+- `lib/features/schedule/schedule_service.dart`
+- `lib/shared/widgets/zhengfang_protected_webview_page.dart`
+- `test/shared/widgets/zhengfang_protected_webview_page_test.dart`
+- `test/core/auth/zhengfang_auth_test.dart`
