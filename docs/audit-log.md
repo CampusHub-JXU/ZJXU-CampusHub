@@ -1161,3 +1161,18 @@
 - `lib/shared/widgets/zhengfang_protected_webview_page.dart`
 - `test/shared/widgets/zhengfang_protected_webview_page_test.dart`
 - `test/core/auth/zhengfang_auth_test.dart`
+
+## 
+2026-04-09 12:52:52
+
+**提交哈希**: `4d2f26e`
+**修改类型**: fix
+**修改范围**: 我的页/教务系统入口
+**修改摘要**: 将我的页教务系统卡片拆分为登录按钮和直接进入 H5 按钮
+**详细说明**:
+- 教务系统卡片主按钮固定为“登录”，不再在登录成功后自动改成进入服务
+- 新增“进入教务系统”按钮，直接打开教务系统 H5 页面
+- 已登录状态下进入 H5 前先同步教务 Cookie，减少重新登录概率
+- 进入 H5 的 URL 按当前教务连接模式动态拼接，并附带 `_t` 时间戳参数
+**关联文件**:
+- `lib/features/my/my_page.dart`
