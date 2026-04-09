@@ -1247,6 +1247,20 @@
 **关联文件**:
 - `lib/shared/widgets/webview_page.dart`
 - `lib/app/routes.dart`
+
+## 2026-04-09 15:48:00
+
+**提交哈希**: `482961a`
+**修改类型**: fix
+**修改范围**: 设置页面/主题模式
+**修改摘要**: 优化设置页面主题模式显示，修复文本换行问题
+**详细说明**:
+- 为"跟随系统"文本添加`overflow: TextOverflow.ellipsis`和`softWrap: false`防止换行
+- 删除SegmentedButton下方重复的描述ListTile（跟随系统自适应描述）
+- 保持"跟随系统"文本清晰可读，避免在某些机型上出现换行问题
+- 所有测试通过，flutter analyze无错误
+**关联文件**:
+- `lib/features/settings/settings_page.dart`
 - `lib/features/my/my_page.dart`
 - `test/shared/widgets/webview_page_test.dart`
 
@@ -1339,5 +1353,41 @@
 - 现在两个widget高度均为66px
 **关联文件**:
 - `lib/features/home/home_page.dart`
+
+---
+
+## 2026-04-09 15:54:36
+
+**提交哈希**: `20f6fe9`
+**修改类型**: fix
+**修改范围**: 首页学习服务卡片-畅行嘉大
+**修改摘要**: 恢复畅行嘉大的独立点击跳转功能
+**详细说明**:
+- 将畅行嘉大从通用_buildLearningServiceItem改为独立方法_buildChangxingJiadaTile
+- 恢复点击跳转到changxing-jiada路由
+- 保留暗色模式适配和统一水平列表布局样式
+**关联文件**:
+- `lib/features/home/home_page.dart`
+
+---
+
+## 2026-04-09 16:35:00
+
+**提交哈希**: `2e8d645`
+**修改类型**: fix
+**修改范围**: 统一认证登录页 / VS Code 调试模式 ANR 修复
+**修改摘要**: 修复VS Code调试模式下打开统一认证登录页时ANR死机的问题
+**详细说明**:
+- `_bootstrapLoginState` 先同步检查 `isLoggedIn`，若已有活跃会话直接回调 `onLoginSuccess`，跳过所有网络IO
+- `_refreshLoginContext` 在 `_sessionActive` 已为 true 时跳过网络请求，直接返回空上下文
+- `prepareLogin` 在 `_sessionActive` 为 true 时立即返回 true，不走网络
+- 在 `_bootstrapLoginState` 各阶段间插入 `Future.delayed(Duration.zero)` 让主线程有机会处理事件循环
+- 新增测试：验证 session 快速短路（isLoggedIn 为 true 时跳过 prepareLogin 网络）
+- 新增测试：验证 widget 在 isLoggedIn 为 true 时跳过 sessionPreflight 和 captcha
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `test/core/auth/unified_auth_test.dart`
+- `test/shared/widgets/unified_auth_login_widget_test.dart`
 
 ---
