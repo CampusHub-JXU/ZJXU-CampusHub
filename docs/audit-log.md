@@ -1555,3 +1555,16 @@
 - 修改成绩查询卡片布局为Row，使用MainAxisAlignment.spaceBetween
 **关联文件**:
 - `lib/features/home/home_page.dart`
+
+## 2026-04-10 00:55:03
+
+**提交哈希**: `3d44777`
+**修改类型**: fix
+**修改范围**: 首页付款码区域
+**修改摘要**: 修复付款码区域Row溢出问题
+**详细说明**:
+- 将箭头移入付款码按钮内部，避免Row宽度溢出
+- 保持箭头与付款码文本基线对齐
+- 修复RenderFlex overflowed by 12 pixels on the right错误
+**关联文件**:
+- `lib/features/home/home_page.dart`
