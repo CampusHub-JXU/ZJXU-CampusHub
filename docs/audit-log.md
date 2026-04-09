@@ -1581,3 +1581,16 @@
 - 保持卡片原有布局和样式不变
 **关联文件**:
 - `lib/features/campus_card/campus_card_page.dart`
+
+## 2026-04-10 00:59:58
+
+**提交哈希**: `fd2d85e`
+**修改类型**: fix
+**修改范围**: 首页宿舍电费卡片
+**修改摘要**: 修复宿舍电费卡片箭头与副标题基线对齐问题
+**详细说明**:
+- 将宿舍电费卡片箭头移入副标题同一行
+- 使用Row和MainAxisAlignment.spaceBetween布局
+- 确保箭头与副标题文本基线对齐
+**关联文件**:
+- `lib/features/home/home_page.dart`
