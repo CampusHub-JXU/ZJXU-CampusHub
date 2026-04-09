@@ -42,6 +42,7 @@ Guidance for agentic coding assistants working in this repository.
    - 使用 Chrome DevTools MCP 捕获关键操作的网络请求
    - 分析请求 URL、Headers、Payload、Response 结构
    - 如有加密/签名，定位前端 JS 代码并逆向算法
+   - 涉及教务系统页面结构、登录态判断、Cookie/Session 行为时，优先直接用 Chrome DevTools MCP 抓真实页面和网络数据，不要用 `webfetch`、网页摘要或搜索结果替代，除非用户明确允许
 3. **API 封装**：在 `lib/core/network/` 或对应 feature 的 service 中实现
 4. **UI 开发**：在 `lib/features/<module>/` 中实现页面
 
