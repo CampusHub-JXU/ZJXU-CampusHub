@@ -1,3 +1,17 @@
+## 2026-04-10 20:58:00
+
+**提交哈希**: `3d5920a`
+**修改类型**: feat
+**修改范围**: lib/shared/widgets/webview_page.dart, lib/shared/widgets/qr_scanner_page.dart, pubspec.yaml
+**修改摘要**: 实现 wx.scanQRCode 桥接，支持 H5 页面调用原生扫码
+**详细说明**:
+- 在微信 SDK stub（_buildWeChatSdkStubResponse）中添加 scanQRCode 方法
+- scanQRCode 通过 flutter_inappwebview JS Handler（wxScanQRCode）桥接到 Flutter 原生扫码
+- 新增 QrScannerPage 使用 mobile_scanner 包实现原生二维码/条码扫描
+- 扫码结果通过 Promise 回传给 H5 页面的 wx.scanQRCode onSuccess 回调
+- 支持扫码取消时调用 onError 回调传递 cancel 信息
+- pubspec.yaml 添加 mobile_scanner: ^6.0.5 依赖
+
 ## 2026-04-10 20:30:00
 
 **提交哈希**: `daea2b1`
