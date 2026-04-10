@@ -1929,3 +1929,18 @@
 - 对 `200 null` 和 `404` 两种场景统一走创建 release 分支，避免卡在 `Failed to resolve Gitee release id`
 **关联文件**:
 - `.github/workflows/sync-github-release-to-gitee.yml`
+
+## 2026-04-11 00:58:10
+
+**提交哈希**: `acc6beb`
+**修改类型**: fix
+**修改范围**: 版本配置、Gitee Release 同步工作流
+**修改摘要**: 将应用版本修正为 0.2.2+3，并补强 Gitee Release 上传链路的日志、超时与重试配置。
+**详细说明**:
+- 更新 `pubspec.yaml` 版本号到 `0.2.2+3`，修复设置页与安装包元数据仍显示 `0.1.4` 的问题
+- 确认 Android release 构建产物输出 `versionName=0.2.2`、`versionCode=3`
+- 为 `sync-github-release-to-gitee.yml` 增加关键日志输出，便于定位同步阶段问题
+- 为 Gitee APK 上传请求补充连接超时、总超时和重试参数，降低大文件上传失败概率
+**关联文件**:
+- `pubspec.yaml`
+- `.github/workflows/sync-github-release-to-gitee.yml`
