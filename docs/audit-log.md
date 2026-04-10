@@ -1782,3 +1782,30 @@
 - `lib/features/home/home_page.dart`
 - `lib/features/notice/notice_service.dart`
 - `pubspec.yaml`
+
+## 2026-04-10 20:30:00
+
+**提交哈希**: `7fa833c`
+**修改类型**: feat
+**修改范围**: Android 快捷方式、课表调课面板、通知模块重构、校园卡页面
+**修改摘要**: 添加 Android 桌面快捷方式、课表调课提醒面板及通知模块重构
+**详细说明**:
+- 新增 AppShortcutService（MethodChannel）+ MainActivity Kotlin 侧支持桌面快捷方式创建及 Deep Link 处理
+- 新增 Android shortcuts.xml 静态快捷方式配置和 strings.xml 资源
+- 校园卡页面新增「添加至桌面」操作卡片（仅 Android）
+- 课表页新增 _ScheduleChangePanel 展示调课/停课/补课提醒（取前 3 条）
+- Notice model 精简，移除废弃 fromClassAdjustment/fromNews 工厂方法
+- notice_list_page 文案改为「通知公告」，fetchMoreNotices 方法名修正
+- main.dart 初始化 AppShortcutService
+- 新增 campus_card_page、notice_service、schedule_page 测试
+**关联文件**:
+- `lib/core/shortcut/app_shortcut_service.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/notice/notice_list_page.dart`
+- `lib/features/notice/notice_model.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/main.dart`
+- `android/app/src/main/AndroidManifest.xml`
+- `android/app/src/main/kotlin/edu/zjxu/jiaxinguniversityportal/MainActivity.kt`
+- `android/app/src/main/res/values/strings.xml`
+- `android/app/src/main/res/xml/shortcuts.xml`
