@@ -1,3 +1,31 @@
+## 2026-04-10 22:52:46
+
+**提交哈希**: `631cd66`
+**修改类型**: fix
+**修改范围**: lib/core/auth/, lib/core/network/, lib/features/campus_card/, lib/features/home/, lib/features/schedule/, lib/features/settings/, lib/shared/widgets/, test/core/
+**修改摘要**: 拆分统一认证与教务会话存储，并优化代理回退和相关页面交互
+**详细说明**:
+- 为统一认证和教务系统拆分独立的 Dio 实例与 CookieJar，避免不同登录域共享会话状态
+- 为统一认证、WebVPN CAS 与教务关键请求补充系统代理回退逻辑，提升忽略系统 HTTP 代理场景下的兼容性
+- 校园卡页改为手动触发余额查询，调整充值文案并优化首页卡片点击反馈
+- 课表页在未登录时点击刷新会先跳转登录，设置页明确系统 HTTP 代理开关的适用范围
+- 补充 DioClient 初始化行为与统一认证、教务 URL 识别相关测试
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/campus_card/campus_card_recharge_page.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/schedule/schedule_page.dart`
+- `lib/features/settings/settings_page.dart`
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/login_widget.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `test/core/auth/unified_auth_test.dart`
+- `test/core/auth/zhengfang_auth_test.dart`
+- `test/core/network/dio_client_test.dart`
+
 ## 2026-04-10 20:58:00
 
 **提交哈希**: `3d5920a`
