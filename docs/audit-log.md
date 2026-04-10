@@ -1677,3 +1677,21 @@
 - `lib/features/changxing_jiada/changxing_jiada_page.dart`
 - `lib/features/my/unified_auth_login_page.dart`
 - `lib/features/my/academic_system_login_page.dart`
+
+## 2026-04-11 01:45:00
+
+**提交哈希**: `<pending>`
+**修改类型**: fix
+**修改范围**: 统一认证 WebVPN 登录链路
+**修改摘要**: 修复畅行嘉大和教务非校园网场景误走直连统一认证导致 WebVPN session 缺失
+**详细说明**:
+- 为 `UnifiedAuthLoginWidget` 增加 `forceWebVpn` 开关，允许调用方显式要求建立 WebVPN 登录态
+- 强制 WebVPN 模式下跳过 `UnifiedAuthService.isLoggedIn` 的直连短路，避免“统一认证已登录但 WebVPN 未登录”的假成功
+- 为统一认证弹窗 `showUnifiedAuthLoginModal` 透传 `forceWebVpn` 参数
+- 将教务系统非校园网的一卡通认证前置流程切换为 `forceWebVpn: true`
+- 将畅行嘉大的一卡通认证流程切换为 `forceWebVpn: true`，确保 `cas_wap_login` 前已获得 WebVPN session
+**关联文件**:
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/login_widget.dart`
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
