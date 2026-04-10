@@ -1709,3 +1709,18 @@
 - 在准备 WebVPN 会话前显式切换 `ZhengfangAuth` 到 `webVpn` 模式，修复 `syncWebVpnCookiesToWebView()` 在直连模式下空转的问题
 **关联文件**:
 - `lib/shared/widgets/webvpn_protected_webview_page.dart`
+
+## 2026-04-11 02:10:00
+
+**提交哈希**: `<pending>`
+**修改类型**: fix
+**修改范围**: WebVPN 页面首进体验
+**修改摘要**: 为 WebVPN 页面增加首进前置 session 校验，避免先闪网页登录页再切原生登录
+**详细说明**:
+- 在 `ZhengfangAuth` 新增按目标 URL 校验 WebVPN 代理会话的方法 `validateWebVpnProxySession`
+- `WebVpnProtectedWebViewPage` 初始化时先校验目标页面的 WebVPN session，再决定直接加载 WebView 还是先提示登录
+- 保持网络异常场景下的宽松策略：校验失败时仍继续尝试加载页面，不直接误判为未登录
+- 减少图书馆、第二课堂等 WebVPN-only 页面首次进入时先闪网页登录页的体验问题
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
