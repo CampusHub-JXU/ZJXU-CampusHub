@@ -1809,3 +1809,17 @@
 - `android/app/src/main/kotlin/edu/zjxu/jiaxinguniversityportal/MainActivity.kt`
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/main/res/xml/shortcuts.xml`
+
+## 2026-04-10 20:01:26
+
+**提交哈希**: `0b05f8b`
+**修改类型**: fix
+**修改范围**: 校园卡页面
+**修改摘要**: 将校园卡页的桌面快捷方式入口收进右上角菜单并收敛操作区视觉层级
+**详细说明**:
+- 将 Android 的「添加至桌面」从独立大卡片改为 AppBar 右上角更多菜单入口
+- 保留充值和账单两个高频主操作，避免低频操作占据主内容区
+- 将余额卡顶部的刷新与显隐切换改为标准 `IconButton` 交互
+- 为操作卡补充最小高度与文本截断，减少空白感和布局松散问题
+**关联文件**:
+- `lib/features/campus_card/campus_card_page.dart`
