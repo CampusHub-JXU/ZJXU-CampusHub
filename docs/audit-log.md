@@ -1758,3 +1758,27 @@
 - 保留课程格点击详情交互，同时恢复 `Material + InkWell`，避免点击语义和反馈在重构中退化
 **关联文件**:
 - `lib/features/schedule/schedule_page.dart`
+
+
+## 2026-04-10 19:36:25
+
+**提交哈希**: `8644706`
+**修改类型**: feat
+**修改范围**: sjjx_notice 模块、首页学习服务、路由、notice 修复
+**修改摘要**: 添加实践教学管理平台通知列表功能
+**详细说明**:
+- 新增 SjjxNotice 模型，支持分类标签（学科竞赛/毕业设计/实验教学/实践平台/创新训练）及分类颜色映射
+- 新增 SjjxNoticeService 服务，从 sjjx.zjxu.edu.cn 抓取通知公告列表（GBK 编码），使用 charset 包解码
+- 新增 SjjxNoticeListPage 页面，含分类筛选器、下拉刷新、点击跳转 WebView 详情
+- 首页学习服务卡片新增「实践通知」入口（蓝色，Icons.science_outlined）
+- 路由表添加 /sjjx-notice-list
+- pubspec.yaml 添加 charset: ^2.0.1 依赖
+- 修复 notice_service.dart 空安全运算符警告
+**关联文件**:
+- `lib/features/sjjx_notice/sjjx_notice_model.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `lib/features/sjjx_notice/sjjx_notice_list_page.dart`
+- `lib/app/routes.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/notice/notice_service.dart`
+- `pubspec.yaml`
