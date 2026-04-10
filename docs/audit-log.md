@@ -1,3 +1,24 @@
+## 2026-04-10 20:17:00
+
+**提交哈希**: `c2ed6d7`
+**修改类型**: fix
+**修改范围**: lib/core/auth/zhengfang_auth.dart, lib/shared/widgets/unified_auth_login_widget.dart, lib/shared/widgets/webvpn_protected_webview_page.dart, lib/shared/widgets/unified_auth_protected_webview_page.dart, lib/features/schedule/schedule_page.dart
+**修改摘要**: 修复 WebVPN 已认证状态下验证码加载 404 的问题
+**详细说明**:
+- 新增 WebVpnAlreadyAuthenticatedException 异常类，检测 WebVPN CAS 会话已有效的情况
+- fetchWebVpnCasCaptcha 检测 /login 重定向到非 CAS 登录页（如 getUserDetail）时，判断为已认证状态
+- 已认证时跟随重定向链建立会话 Cookie，抛出 WebVpnAlreadyAuthenticatedException
+- 登录组件捕获该异常后直接触发 onLoginSuccess 回调，跳过验证码输入
+- validateWebVpnProxySession 增加 SSO 重定向链自动恢复逻辑
+- 添加 newca.zjxu.edu.cn 的 WebVPN 代理前缀映射
+- 课表页面及相关组件同步更新
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+- `lib/shared/widgets/unified_auth_protected_webview_page.dart`
+- `lib/features/schedule/schedule_page.dart`
+
 ## 2026-04-10 16:15:00
 
 **提交哈希**: `3ec6f89`
