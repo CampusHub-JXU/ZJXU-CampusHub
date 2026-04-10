@@ -1611,3 +1611,23 @@
 - `lib/features/campus_card/campus_card_recharge_page.dart`
 - `test/features/campus_card/campus_card_recharge_page_test.dart`
 - `.gitignore`
+
+## 2026-04-10 15:01:25
+
+**提交哈希**: `12c274b`
+**修改类型**: feat
+**修改范围**: 登录流程、更新检查、版本配置
+**修改摘要**: 统一登录改为原生弹窗并接入 GitHub Release 更新检查
+**详细说明**:
+- 新增 `LoginShell` 与 `AuthRequiredView`，统一认证和教务登录改为原生弹窗交互
+- 课表、成绩和受保护 WebView 页面接入新的登录提示流程，减少跳转登录页
+- 新增 GitHub Release 更新模型、服务和检查器，首页静默检查并在设置页支持手动检查
+- 首页右上角新增更新提示入口，检测到新版本时可直接查看更新说明并跳转下载
+- 将应用版本号调整为 `0.1.4+2`，与 `0.1.x` release 版本体系对齐
+**关联文件**:
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/auth_required_view.dart`
+- `lib/core/update/update_service.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/settings/settings_page.dart`
+- `pubspec.yaml`
