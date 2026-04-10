@@ -1898,3 +1898,21 @@
 - 为操作卡补充最小高度与文本截断，减少空白感和布局松散问题
 **关联文件**:
 - `lib/features/campus_card/campus_card_page.dart`
+
+## 2026-04-11 00:25:00
+
+**提交哈希**: `d18ccf8`
+**修改类型**: feat
+**修改范围**: 更新检查、更新工作流、更新测试
+**修改摘要**: 将应用更新检查切换为优先使用 Gitee 镜像，并新增 GitHub Release 同步到 Gitee 的工作流。
+**详细说明**:
+- 更新检查优先请求 Gitee Release 最新版本，失败后自动回退到 GitHub Release
+- 为 Gitee Release 增加独立解析逻辑，兼容 tag 页面回退链接与资源提取
+- 补充 Gitee 解析和回退相关测试，覆盖镜像可用与镜像失败两种场景
+- 新增 GitHub Release 同步到 Gitee Release 的工作流，便于国内镜像分发 APK
+**关联文件**:
+- `lib/core/update/update_model.dart`
+- `lib/core/update/update_service.dart`
+- `test/core/update/update_model_test.dart`
+- `test/core/update/update_service_test.dart`
+- `.github/workflows/sync-github-release-to-gitee.yml`
