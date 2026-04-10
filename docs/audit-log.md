@@ -1744,3 +1744,17 @@
 - `lib/features/changxing_jiada/changxing_jiada_page.dart`
 - `lib/shared/widgets/webvpn_protected_webview_page.dart`
 - `test/shared/widgets/unified_auth_login_widget_test.dart`
+
+## 2026-04-11 02:35:00
+
+**提交哈希**: `<pending>`
+**修改类型**: refactor
+**修改范围**: schedule
+**修改摘要**: 优化课表页分页滚动与课程格渲染，降低重绘开销并微调非本周课程视觉层次
+**详细说明**:
+- 为课表周分页和课表纵向滚动统一使用 `ClampingScrollPhysics`，收敛滚动行为
+- 为每周课表、每日列和课程格增加 `RepaintBoundary`，减少翻页和局部更新时的重绘范围
+- 精简课程格配色计算，按当前周/非当前周分别混合底色与强调色，提升层次稳定性
+- 保留课程格点击详情交互，同时恢复 `Material + InkWell`，避免点击语义和反馈在重构中退化
+**关联文件**:
+- `lib/features/schedule/schedule_page.dart`
