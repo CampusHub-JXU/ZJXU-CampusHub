@@ -1,3 +1,24 @@
+## 2026-04-10 16:15:00
+
+**提交哈希**: `3ec6f89`
+**修改类型**: refactor
+**修改范围**: lib/shared/widgets/login_shell.dart, lib/shared/widgets/login_widget.dart, lib/shared/widgets/unified_auth_login_widget.dart
+**修改摘要**: 优化登录界面视觉细节，解决拼凑感和对齐问题
+**详细说明**:
+- 统一 banner 卡片与表单区域水平边距为 16px，消除左右边距不一致
+- 表单区域使用 Center + ConstrainedBox(maxWidth: 400) 垂直居中，修复头重脚轻问题
+- 验证码行移除硬编码 SizedBox(height:56)，改为 CrossAxisAlignment.center 对齐，验证码图片添加与输入框一致的边框样式
+- 按钮文字 letterSpacing 从 2 调整为 0.3，移除「登 录」多余空格
+- 输入框 enabled 边框从 BorderSide.none 改为淡灰色 0.8px 边框，提升视觉质感
+- 关闭按钮缩小至 36px，减少对水印 Logo 的遮挡；Row 改为 center 对齐
+- 副标题增加行高 1.4 与底部留白；badge 标签移除多余描边，垂直居中
+**关联文件**:
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/login_widget.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+
+---
+
 ## 2026-04-10 00:38:13
 
 **提交哈希**: `34bb8ce`
@@ -1631,3 +1652,28 @@
 - `lib/features/home/home_page.dart`
 - `lib/features/settings/settings_page.dart`
 - `pubspec.yaml`
+
+## 2026-04-11 01:30:00
+
+**提交哈希**: `<pending>`
+**修改类型**: refactor
+**修改范围**: 登录体系统一重构
+**修改摘要**: 统一一卡通登录页，合并三个登录组件为一个，实现 WebVPN 模式无感切换
+**详细说明**:
+- 增强 `UnifiedAuthLoginWidget`，新增 `UnifiedAuthMode` 枚举（direct/webVpn）和自动网络检测逻辑
+- 启动时自动检测 newca.zjxu.edu.cn 直连可达性，不可达时切换到 WebVPN CAS 模式
+- WebVPN 模式通过 `ZhengfangAuth.loginWebVpnCas()` 完成一卡通认证，完全无感切换
+- 精简 `LoginWidget`，移除内嵌的 WebVPN CAS 一卡通认证步骤（_authenticateCas、_buildWebVpnCasForm 等）
+- 非校园网环境下，教务登录改为先弹统一认证 Modal 完成一卡通认证，再自动继续教务登录
+- 删除 `WebVpnCasLoginWidget`，其功能完全由统一认证组件覆盖
+- 畅行嘉大页面改用 `showUnifiedAuthLoginModal` 替代内嵌 `WebVpnCasLoginWidget`
+- 在 `UnifiedAuthService` 新增 `checkDirectReachable()` 和 `checkWebVpnReachable()` 网络检测静态方法
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `lib/shared/widgets/login_widget.dart`
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/webvpn_cas_login_widget.dart`（已删除）
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/my/unified_auth_login_page.dart`
+- `lib/features/my/academic_system_login_page.dart`
