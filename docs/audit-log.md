@@ -1695,3 +1695,17 @@
 - `lib/shared/widgets/login_shell.dart`
 - `lib/shared/widgets/login_widget.dart`
 - `lib/features/changxing_jiada/changxing_jiada_page.dart`
+
+## 2026-04-11 02:00:00
+
+**提交哈希**: `<pending>`
+**修改类型**: fix
+**修改范围**: WebVPN 受保护页面
+**修改摘要**: 为 WebVPN 页面补上原生登录兜底与 WebVPN 模式强制切换
+**详细说明**:
+- 为 `WebVpnProtectedWebViewPage` 增加登录页检测，命中 `/login` 或 `/cas/login` 时切换到应用内登录流程
+- 新增原生认证兜底视图，用户取消弹窗后仍可通过页面按钮重新发起一卡通认证
+- 登录成功后重建 WebView，并重新同步 WebVPN Cookie，避免停留在旧登录页实例
+- 在准备 WebVPN 会话前显式切换 `ZhengfangAuth` 到 `webVpn` 模式，修复 `syncWebVpnCookiesToWebView()` 在直连模式下空转的问题
+**关联文件**:
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
