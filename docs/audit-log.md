@@ -1724,3 +1724,23 @@
 **关联文件**:
 - `lib/core/auth/zhengfang_auth.dart`
 - `lib/shared/widgets/webvpn_protected_webview_page.dart`
+
+## 2026-04-11 02:20:00
+
+**提交哈希**: `<pending>`
+**修改类型**: refactor
+**修改范围**: WebVPN 登录辅助流程、WebVPN 页面过渡态、测试
+**修改摘要**: 抽取可复用的 WebVPN 认证/校验入口，并补齐 WebVPN 页面首进校验中的过渡体验
+**详细说明**:
+- 新增 `showWebVpnUnifiedAuthModal`，统一封装 WebVPN 一卡通认证弹窗，避免各调用点重复传 `forceWebVpn`
+- 新增 `validateWebVpnTargetSession`，统一切换到 WebVPN 模式并校验目标 URL 的代理会话
+- 教务非校园网流程与畅行嘉大流程切换为复用新的 WebVPN 登录弹窗入口
+- WebVPN 受保护页面补充明确的“正在校验 WebVPN 登录态”过渡视图，减少加载阶段的黑盒感
+- 更新 `UnifiedAuthLoginWidget` 相关测试，使其只校验 `showHeader: false` 的真实目标，避免依赖异步登录态副作用
+**关联文件**:
+- `lib/shared/widgets/login_shell.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/shared/widgets/login_widget.dart`
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+- `test/shared/widgets/unified_auth_login_widget_test.dart`
