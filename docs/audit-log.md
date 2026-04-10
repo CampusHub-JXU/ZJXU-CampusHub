@@ -1916,3 +1916,16 @@
 - `test/core/update/update_model_test.dart`
 - `test/core/update/update_service_test.dart`
 - `.github/workflows/sync-github-release-to-gitee.yml`
+
+## 2026-04-11 00:40:00
+
+**提交哈希**: `bc7d954`
+**修改类型**: fix
+**修改范围**: Gitee Release 同步工作流
+**修改摘要**: 修复 Gitee tag 查询返回 `200 null` 时工作流误判为已有 release，导致无法继续创建 release 并上传 APK。
+**详细说明**:
+- 复现并确认 Gitee `releases/tags/{tag}` 在 release 不存在时会返回 `200` 且 body 为 `null`
+- 调整工作流逻辑，仅在响应体中能解析出 `id` 时复用已有 release
+- 对 `200 null` 和 `404` 两种场景统一走创建 release 分支，避免卡在 `Failed to resolve Gitee release id`
+**关联文件**:
+- `.github/workflows/sync-github-release-to-gitee.yml`
