@@ -1,3 +1,15 @@
+## 2026-04-10 20:30:00
+
+**提交哈希**: `daea2b1`
+**修改类型**: fix
+**修改范围**: lib/shared/widgets/webvpn_protected_webview_page.dart
+**修改摘要**: 为 WebVPN CAS SSO 自动重定向增加 5 秒超时回退机制
+**详细说明**:
+- 新增 _casLoginPageSeenAt 字段记录首次命中 CAS 登录页时间
+- 当 WebVPN 已认证且 CAS 登录页带 service 参数时，等待 SSO 自动重定向
+- 若 5 秒后仍在 CAS 登录页且未触发登录提示，强制弹出手动登录
+- 离开 CAS 登录页时清除计时器，避免误触发
+
 ## 2026-04-10 20:17:00
 
 **提交哈希**: `c2ed6d7`
