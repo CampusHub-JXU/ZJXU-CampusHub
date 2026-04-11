@@ -1,3 +1,20 @@
+## 2026-04-12 01:45:00
+
+**提交哈希**: `37cb347`
+**修改类型**: fix
+**修改范围**: lib/core/auth/zhengfang_auth.dart, lib/features/sjjx_notice/sjjx_notice_service.dart
+**修改摘要**: 修复实践通知(sjjx)无法加载问题
+**详细说明**:
+- sjjx.zjxu.edu.cn 不在校园网直连范围内，需通过 WebVPN 访问
+- 添加 sjjx.zjxu.edu.cn 的 WebVPN 加密主机前缀 (77726476706e69737468656265737421e3fd4b84692a62486b468ca88d1b203b)
+- looksLikeSjjxResponseNeedsUnifiedAuth 增加 WebVPN 登录页检测(isZhengfangGatewayLoginUrl)
+- _getThroughUnifiedAuth 在统一认证失败时降级到 _getThroughWebVpn
+- _getThroughUnifiedAuth 在回退后仍命中登录页时降级到 _getThroughWebVpn
+- 简化 DioException 回退流程：统一认证失败直接走 _getThroughUnifiedAuth（内含 WebVPN 降级）
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+
 ## 2026-04-12 01:10:00
 
 **提交哈希**: `05dc01e`
