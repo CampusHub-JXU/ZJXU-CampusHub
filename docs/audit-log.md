@@ -11,6 +11,18 @@
 - `pubspec.yaml`
 - `AGENTS.md`
 
+## 2026-04-11 20:27:42
+
+**提交哈希**: `pending`
+**修改类型**: chore
+**修改范围**: .github/workflows/release-to-public-and-gitee.yml
+**修改摘要**: 移除 release changelog 中的构建来源说明
+**详细说明**:
+- 删除发布脚本生成中文更新日志时的“构建来源”条目
+- 保留版本号、对比版本、发布时间和安装说明
+**关联文件**:
+- `.github/workflows/release-to-public-and-gitee.yml`
+
 ## 2026-04-12 02:16:00
 
 **提交哈希**: `d222c0b`
