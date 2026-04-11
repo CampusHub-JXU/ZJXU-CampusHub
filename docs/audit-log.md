@@ -1,3 +1,30 @@
+## 2026-04-11 23:32:00
+
+**提交哈希**: `ae8cb7b`
+**修改类型**: refactor
+**修改范围**: lib/core/logging/, lib/core/auth/, lib/core/network/, lib/shared/widgets/, lib/features/settings/, lib/features/campus_card/, lib/features/dorm_electricity/, test/, AGENTS.md, docs/design-guidelines.md
+**修改摘要**: 重构日志系统并修复日志相关测试基线，统一高噪音链路的分类与验证约束。
+**详细说明**:
+- 重写 `AppLogger`，补齐日志分类、`warn` 级别、运行时过滤配置、文件落盘与全局异常接入
+- 将 WebView、network、auth 等高噪音链路迁移到分类日志，默认压低 lifecycle/console/verbose 输出，只保留关键故障与决策信号
+- 设置页新增日志级别与高噪音开关，便于按需排障
+- 补齐校园卡、电费、更新检查、快捷方式、微信拉起等外围模块日志分类迁移
+- 修复 `PopupMenuButton`、余额卡、更新弹窗、成绩服务等测试基线问题，并为缓存型 service 补充测试 reset 钩子
+- 更新 AGENTS 与设计规范文档，沉淀新的日志与测试协作约束
+**关联文件**:
+- `lib/core/logging/app_logger.dart`
+- `lib/main.dart`
+- `lib/features/settings/settings_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `test/features/campus_card/campus_card_page_test.dart`
+- `AGENTS.md`
+- `docs/design-guidelines.md`
+
 ## 2026-04-11 21:20:00
 
 **提交哈希**: `fc14837`
