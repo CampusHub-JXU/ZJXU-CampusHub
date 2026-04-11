@@ -1,3 +1,18 @@
+## 2026-04-12 02:08:00
+
+**提交哈希**: `79eefc7`
+**修改类型**: fix
+**修改范围**: lib/core/auth/zhengfang_auth.dart, lib/features/sjjx_notice/sjjx_notice_service.dart
+**修改摘要**: 修正实践通知的 WebVPN 网关会话恢复链路
+**详细说明**:
+- 新增 WebVPN 网关级会话恢复入口，统一认证改为使用 `https://webvpn.zjxu.edu.cn/login?cas_login=true` 作为 service 建立 WebVPN session
+- 实践通知列表请求不再以前置目标页校验驱动，而是围绕 WebVPN proxy url 本身做恢复与重试
+- 避免误用 `ydd` 一卡通统一认证链路去恢复 `sjjx` 的 WebVPN 目标会话
+- 保留 WebVPN 登录页检测与单次重试，失败时统一收敛为 WebVPN 会话不可用
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+
 ## 2026-04-12 01:58:00
 
 **提交哈希**: `d1427bb`
