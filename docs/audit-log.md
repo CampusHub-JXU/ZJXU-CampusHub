@@ -1,3 +1,21 @@
+## 2026-04-11 21:20:00
+
+**提交哈希**: `fc14837`
+**修改类型**: chore
+**修改范围**: .github/workflows/, AGENTS.md, docs/design-guidelines.md
+**修改摘要**: 将发版构建迁移到 dev 仓统一构建并分发到 public GitHub 与 Gitee。
+**详细说明**:
+- 新增 dev 仓 `release-to-public-and-gitee.yml`，由 GitHub Actions 在 dev 仓内构建 APK
+- 同一份构建产物由 workflow 直接分发到 public GitHub Release 与 Gitee public Release
+- 删除旧的 GitHub Release 到 Gitee 的二段同步 workflow，避免链路重复
+- 为 `workflow_dispatch` 增加 `dry_run` 开关，便于先做不分发的构建验链
+- 更新双仓库发布协作约束说明
+**关联文件**:
+- `.github/workflows/release-to-public-and-gitee.yml`
+- `.github/workflows/sync-github-release-to-gitee.yml`
+- `AGENTS.md`
+- `docs/design-guidelines.md`
+
 ## 2026-04-11 20:38:00
 
 **提交哈希**: 待提交
