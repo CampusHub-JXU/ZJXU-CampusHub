@@ -115,6 +115,7 @@ lib/
     dorm_electricity/                 # 宿舍电费（查询、设置、缓存）
     grades/                           # 成绩查询
     home/                             # 首页（服务入口、课表卡片、状态栏）
+    library/                          # 图书馆入口（统一认证 + WebVPN 会话兜底）
     my/                               # 我的（登录入口、教务服务）
     notice/                           # 通知公告
     schedule/                         # 课表查询（调停课、周视图、缓存）
