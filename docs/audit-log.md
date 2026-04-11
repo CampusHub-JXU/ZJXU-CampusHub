@@ -13,7 +13,7 @@
 
 ## 2026-04-11 20:51:12
 
-**提交哈希**: `pending`
+**提交哈希**: `bb74e89`
 **修改类型**: fix
 **修改范围**: .github/workflows/release-to-public-and-gitee.yml
 **修改摘要**: 过滤 release changelog 中的审计日志与仓库说明提交
