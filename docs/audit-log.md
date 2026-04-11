@@ -11,6 +11,18 @@
 - `pubspec.yaml`
 - `AGENTS.md`
 
+## 2026-04-11 20:51:12
+
+**提交哈希**: `pending`
+**修改类型**: fix
+**修改范围**: .github/workflows/release-to-public-and-gitee.yml
+**修改摘要**: 过滤 release changelog 中的审计日志与仓库说明提交
+**详细说明**:
+- changelog 只统计代码相关提交，避免把审计日志里的旧版本号带进当前 release
+- 同时排除 `AGENTS.md`，减少文档类噪音提交干扰发布说明
+**关联文件**:
+- `.github/workflows/release-to-public-and-gitee.yml`
+
 ## 2026-04-11 20:27:42
 
 **提交哈希**: `3e47f1f`
