@@ -2,8 +2,17 @@
 
 Guidance for agentic coding assistants working in this repository.
 
+## Repository Model
+
+本项目采用 **双仓库模型**：
+- **dev 仓库（闭源）**：主开发仓库，包含完整的专有实现（WebVPN 逆向、加密算法等）
+- **public 仓库（开源）**：开源镜像，移除了闭源专有内容，仅保留公共功能
+
+AGENTS.md 仅存在于 **dev 仓库**中，public 仓库通过 CI/CD 从 dev 仓库同步。
+
 ## Project Snapshot
 - App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
+- Version: `0.2.2+3`
 - Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
@@ -15,7 +24,7 @@ Guidance for agentic coding assistants working in this repository.
 - `go_router ^14.0.0` — 路由
 - `dio ^5.7.0` + `cookie_jar` + `dio_cookie_manager` — 网络 & Cookie 持久化
 - `flutter_secure_storage ^9.2.2` — 凭证存储
-- `pointycastle ^3.9.1` — 加密（RSA/AES 等）
+- `pointycastle ^3.9.1` — 加密（RSA/AES/MD5 等逆向工程算法）
 - `flutter_inappwebview ^6.1.5` — 内嵌 WebView
 - `html ^0.15.6` — HTML 解析
 - `shared_preferences ^2.3.0` — 轻量 KV 存储
@@ -23,7 +32,9 @@ Guidance for agentic coding assistants working in this repository.
 - `path_provider ^2.1.0` — 文件路径
 - `file_picker ^10.1.9` — 文件选择
 - `flutter_svg ^2.0.0` — SVG 渲染
-- `package_info_plus ^8.0.0` — 应用信息
+- `qr_flutter ^4.1.0` — QR 码生成
+- `mobile_scanner ^6.0.5` — 原生扫码
+- `charset ^2.0.1` — 编码处理
 
 ## MCP Tools Priority (Reverse Engineering Focus)
 
@@ -56,45 +67,66 @@ Guidance for agentic coding assistants working in this repository.
 ## Repository Structure
 ```text
 lib/
-  main.dart
+  main.dart                           # 入口
   app/
-    app.dart                     # MaterialApp.router 根组件
-    app_bootstrap_controller.dart # 启动初始化编排
-    app_shell_page.dart          # 底部导航 Shell（首页 + 我的）
-    routes.dart                  # GoRouter 路由表
-    theme.dart                   # AppTheme（light + dark）
-    theme_mode_controller.dart   # 主题模式控制
+    app.dart                          # MaterialApp.router 根组件
+    app_bootstrap_controller.dart      # 启动初始化编排
+    app_shell_page.dart               # 底部导航 Shell（首页 + 我的）
+    app_route_observer.dart           # 路由观察器
+    routes.dart                       # GoRouter 路由表
+    theme.dart                        # AppTheme（light + dark）
+    theme_mode_controller.dart        # 主题模式控制
+    text_scale_controller.dart        # 字体缩放控制
   core/
     auth/
-      credential_store.dart      # 凭证安全存储
-      unified_auth.dart          # 统一认证登录
-      zhengfang_auth.dart        # 正方教务登录
+      credential_store.dart           # 凭证安全存储
+      unified_auth.dart               # 统一认证登录（含 WebVPN 直连检测）
+      zhengfang_auth.dart             # 正方教务登录（含 WebVPN CAS AES 加密）
+    config/
+      app_config.dart                 # 第三方 App ID/URL 配置
     logging/
-      app_logger.dart            # 日志系统（PII 脱敏、环形缓冲、文件轮转）
+      app_logger.dart                 # 日志系统（PII 脱敏、环形缓冲、文件轮转）
     network/
-      cookie_interceptor.dart    # Cookie 拦截器（平台抽象）
+      cookie_interceptor.dart         # Cookie 拦截器（平台抽象）
       cookie_interceptor_io.dart
       cookie_interceptor_stub.dart
-      dio_client.dart            # 单例 Dio 客户端
-      network_settings.dart      # 网络设置
-      proxy_mode.dart            # 代理模式
+      dio_client.dart                 # 单例 Dio 客户端
+      network_settings.dart           # 网络设置
+      proxy_mode.dart                 # 代理模式
       proxy_mode_io.dart
       proxy_mode_stub.dart
     semester/
-      semester_calendar.dart     # 学期日历（周次计算）
+      semester_calendar.dart          # 学期日历（周次计算）
+    shortcut/
+      app_shortcut_service.dart       # Android 桌面快捷方式
+    update/
+      update_model.dart               # 更新检查模型
+      update_service.dart             # GitHub/Gitee Release 更新检查
+    wechat/
+      wechat_launcher.dart            # 微信拉起通道
   features/
-    campus_card/                 # 校园卡（余额、充值、流水）
-    changxing_jiada/             # 长兴嘉大请假/返校/销假/加班
-    dorm_electricity/            # 宿舍电费查询
-    grades/                      # 成绩查询
-    home/                        # 首页
-    my/                          # 我的（登录入口、教务服务）
-    notice/                      # 通知公告
-    schedule/                    # 课表查询
-    service_hall/                # 服务大厅
-    settings/                    # 设置
+    campus_card/                      # 校园卡（余额、充值、消费码、账单）
+    changxing_jiada/                  # 长兴嘉大（请假/离校/返校/加班）
+    dorm_electricity/                 # 宿舍电费（查询、设置、缓存）
+    grades/                           # 成绩查询
+    home/                             # 首页（服务入口、课表卡片、状态栏）
+    my/                               # 我的（登录入口、教务服务）
+    notice/                           # 通知公告
+    schedule/                         # 课表查询（调停课、周视图、缓存）
+    service_hall/                     # 服务大厅
+    settings/                         # 设置（主题、代理、字号、更新检查）
+    sjjx_notice/                      # 实践教学通知（sjjx.zjxu.edu.cn）
   shared/
-    widgets/                     # 通用组件（login_widget, webview_page 等）
+    widgets/
+      login_widget.dart               # 教务登录组件
+      login_shell.dart                # 登录弹窗壳
+      unified_auth_login_widget.dart  # 统一认证登录（含 direct/webVpn 模式）
+      auth_required_view.dart         # 登录提示视图
+      webview_page.dart               # 通用 WebView
+      webvpn_protected_webview_page.dart  # WebVPN 受保护 WebView
+      unified_auth_protected_webview_page.dart  # 统一认证受保护 WebView
+      zhengfang_protected_webview_page.dart    # 教务受保护 WebView
+      qr_scanner_page.dart           # 原生扫码页
 ```
 
 Feature 文件命名约定:
@@ -127,7 +159,7 @@ flutter test
 flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
-当前测试覆盖范围: `test/core/auth/`, `test/core/network/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, settings), `test/shared/widgets/`。
+当前测试覆盖范围: `test/core/auth/`, `test/core/network/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, settings, sjjx_notice), `test/shared/widgets/`。
 
 ### Build
 ```bash
@@ -305,6 +337,36 @@ feat: 添加宿舍电费查询模块
 - 支持自动查询和阈值预警功能
 ```
 
+## AGENTS.md 维护约束（强制）
+
+**当发生以下重大变更时，必须更新本文件：**
+
+1. **仓库结构重大变更**
+   - 新增/删除/重命名 `lib/features/` 下的模块
+   - 新增/删除/重命名 `lib/core/` 下的核心服务
+   - 新增/删除/重命名 `lib/shared/widgets/` 下的共享组件
+   - `lib/app/` 下的架构调整（路由、主题、Shell 等）
+
+2. **依赖变更**
+   - `pubspec.yaml` 中新增/删除/升级核心依赖（影响 API 调用、加密、WebView 等）
+   - 新增/删除平台通道（MethodChannel/EventChannel）
+
+3. **认证/授权体系变更**
+   - 新增/替换登录方式
+   - 新增/删除 API 域名或 WebVPN 路由
+   - 加密算法变更
+
+4. **架构模式变更**
+   - 引入新的状态管理方案
+   - 引入新的路由方案
+   - 引入新的网络请求方案
+
+5. **双仓库模型变更**
+   - public 仓库同步策略调整
+   - dev/public 仓库拆分边界变化
+
+**更新 AGENTS.md 后，应同步更新 `docs/design-guidelines.md`（如存在）。**
+
 ## Android Emulator Setup
 
 When working with the Android emulator for this China-focused app:
@@ -331,3 +393,32 @@ adb shell settings get global time_zone  # Should output: GMT+8
 ```bash
 emulator -avd <emulator_name> -timezone Asia/Shanghai
 ```
+
+---
+
+## Recent Audit Log Summary
+
+> 以下为 `docs/audit-log.md` 的压缩摘要，完整日志请参阅 `docs/audit-log.md`。
+
+| 日期 | 哈希 | 类型 | 修改摘要 |
+|------|------|------|----------|
+| 2026-04-11 | `acc6beb` | fix | 版本修正 0.2.2+3，补强 Gitee Release 上传链路 |
+| 2026-04-11 | `bc7d954` | fix | 修复 Gitee tag 返回 200 null 时误判已有 release |
+| 2026-04-11 | `d18ccf8` | feat | 更新检查切换 Gitee 镜像，新增 GitHub→Gitee 同步工作流 |
+| 2026-04-11 | `02d8883` | refactor | 课表分页滚动优化，RepaintBoundary 减少重绘 |
+| 2026-04-11 | `01de721` | refactor | 抽取 WebVPN 认证/校验入口，补齐首进校验过渡态 |
+| 2026-04-11 | `db06034` | fix | WebVPN 页面首进前置 session 校验 |
+| 2026-04-11 | `9df42a2` | fix | WebVPN 受保护页原生登录兜底与模式强制切换 |
+| 2026-04-11 | `9d05d73` | fix | 修复非校园网场景误走直连导致 WebVPN session 缺失 |
+| 2026-04-11 | `b6ae559` | refactor | 统一登录体，合并三个登录组件，WebVPN 无感切换 |
+| 2026-04-10 | `12c274b` | feat | 统一登录弹窗，GitHub Release 更新检查 |
+| 2026-04-10 | `de4085d` | fix | 提取硬编码 WeChat App ID 到 AppConfig |
+| 2026-04-10 | `8644706` | feat | 实践教学通知模块 sjjx_notice |
+| 2026-04-10 | `7fa833c` | feat | Android 桌面快捷方式，课表调课提醒面板 |
+| 2026-04-10 | `631cd66` | fix | 拆分统一认证与教务会话存储，代理回退 |
+| 2026-04-10 | `3d5920a` | feat | wx.scanQRCode 桥接，原生扫码 |
+| 2026-04-10 | `daea2b1` | fix | WebVPN CAS SSO 自动重定向增加 5 秒超时 |
+| 2026-04-10 | `c2ed6d7` | fix | 修复 WebVPN 已认证状态下验证码加载 404 |
+| 2026-04-10 | `34bb8ce` | feat | WebVPN 一卡通入口统一，微信拉起通道 |
+
+(End of file - total 358 lines)
