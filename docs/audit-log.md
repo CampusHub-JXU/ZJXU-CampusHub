@@ -1,3 +1,18 @@
+## 2026-04-12 00:08:00
+
+**提交哈希**: `4fcefcf`
+**修改类型**: test
+**修改范围**: test/features/schedule/
+**修改摘要**: 补充课表缓存、调停课规则与学期上下文的单元测试覆盖。
+**详细说明**:
+- 为 `ScheduleCacheSnapshot` 增加 copyWith 清空时间戳与刷新判定测试
+- 为 `CourseChangeRule` 增加课程名归一化、冲突移除和未知类型默认值测试
+- 为 `ScheduleTermContext` 增加学年跨年计算和 JSON 往返验证
+**关联文件**:
+- `test/features/schedule/schedule_cache_snapshot_test.dart`
+- `test/features/schedule/schedule_change_rule_test.dart`
+- `test/features/schedule/schedule_term_context_test.dart`
+
 ## 2026-04-11 23:58:00
 
 **提交哈希**: `1bd53a8`
