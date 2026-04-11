@@ -1,3 +1,29 @@
+## 2026-04-11 23:58:00
+
+**提交哈希**: `1bd53a8`
+**修改类型**: feat
+**修改范围**: lib/features/notice/, lib/features/sjjx_notice/, lib/app/routes.dart, android/app/src/main/res/xml/network_security_config.xml, pubspec.yaml, test/, integration_test/
+**修改摘要**: 完善通知抓取链路并补齐测试基础设施与集成验证入口。
+**详细说明**:
+- 优化教务处通知与实践教学通知页面交互、过滤与外部 WebView 跳转链路
+- 补强通知抓取服务解析逻辑与实践通知分类处理
+- 为 `sjjx.zjxu.edu.cn` 增加 Android 明文流量白名单，保证实践通知源可访问
+- 引入 `integration_test`，补充 app 启动、主题、凭证存储、日志、网络设置、学期日历、微信拉起等测试覆盖
+- 新增测试辅助工具 `test/helpers/`，统一 mock adapter、pump 包装与测试环境重置
+- 为设置页、校园卡充值页、登录壳等组件补充或修正测试用例
+**关联文件**:
+- `lib/features/notice/notice_list_page.dart`
+- `lib/features/notice/notice_service.dart`
+- `lib/features/sjjx_notice/sjjx_notice_list_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `lib/app/routes.dart`
+- `android/app/src/main/res/xml/network_security_config.xml`
+- `pubspec.yaml`
+- `integration_test/app_test.dart`
+- `test/helpers/test_setup.dart`
+- `test/features/notice/notice_service_test.dart`
+- `test/features/sjjx_notice/sjjx_notice_service_test.dart`
+
 ## 2026-04-11 23:32:00
 
 **提交哈希**: `ae8cb7b`
