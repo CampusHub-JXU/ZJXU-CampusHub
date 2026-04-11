@@ -13,7 +13,7 @@
 
 ## 2026-04-11 20:27:42
 
-**提交哈希**: `pending`
+**提交哈希**: `3e47f1f`
 **修改类型**: chore
 **修改范围**: .github/workflows/release-to-public-and-gitee.yml
 **修改摘要**: 移除 release changelog 中的构建来源说明
