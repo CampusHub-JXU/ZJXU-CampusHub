@@ -1,3 +1,17 @@
+## 2026-04-11 20:38:00
+
+**提交哈希**: 待提交
+**修改类型**: fix
+**修改范围**: lib/core/auth/zhengfang_auth.dart
+**修改摘要**: 修复教务系统登录验证码始终失败的 bug
+**详细说明**:
+- 移除 login() 中提交登录前调用的 login_logoutAccount 请求
+- 该请求会销毁服务端 session，导致已获取的 CSRF token 和验证码全部失效
+- 每次输入验证码后登录都返回"验证码错误或已过期"就是这个原因
+- 增加登录请求前的 csrf 长度和模式诊断日志
+**关联文件**:
+- `lib/core/auth/zhengfang_auth.dart`
+
 ## 2026-04-10 22:52:46
 
 **提交哈希**: `631cd66`
@@ -1944,3 +1958,19 @@
 **关联文件**:
 - `pubspec.yaml`
 - `.github/workflows/sync-github-release-to-gitee.yml`
+
+## 2026-04-11 03:10:00
+
+**提交哈希**: `6d0f3a0`
+**修改类型**: docs
+**修改范围**: AGENTS.md
+**修改摘要**: 重写 AGENTS.md，补充双仓库模型、更新约束与审计日志摘要
+**详细说明**:
+- 新增「Repository Model」章节，明确 dev（闭源）和 public（开源）双仓库模型
+- 更新 Key Dependencies，补全 qr_flutter、mobile_scanner、charset 等依赖
+- 更新 Repository Structure，反映当前 sjjx_notice、AppConfig、AppShortcutService 等模块
+- 新增「AGENTS.md 维护约束」章节，规定仓库结构、依赖、认证体系等重大变更时必须更新 AGENTS.md
+- 在末尾添加「Recent Audit Log Summary」作为 audit-log.md 的压缩摘要
+- 更新 Recent Audit Log Summary 至最新提交记录
+**关联文件**:
+- `AGENTS.md`
