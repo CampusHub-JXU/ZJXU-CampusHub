@@ -219,6 +219,13 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
 
+### Logging Conventions
+- 使用 `AppLogger.instance.log(...)` 或分类快捷方法（如 `auth/network/webview/ui`），不要继续新增无分类字符串日志。
+- 日志级别使用原则：`debug` 仅保留排障细节，`info` 用于关键状态变化，`warn` 用于可恢复异常或回退分支，`error` 用于真实失败。
+- `webview` 与 `network` 明细日志默认视为高噪音信号，应受 `LogConfig` 开关控制，不要默认常开。
+- 需要捕获异常时优先传入 `error` / `stackTrace` 参数，不要把完整堆栈硬编码拼进 message。
+- 调整日志系统时，应同时检查 `main.dart` 全局异常捕获、`settings_page.dart` 调试开关与相关测试。
+
 ### Error Handling
 - Catch `DioException` for network failures with user-friendly messages.
 - Use broad `catch` as fallback to avoid UI crashes.
@@ -237,6 +244,9 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Prefer unit tests for model parsing and service mapping boundaries.
 - Use widget tests for state transitions (loading -> error -> content).
 - Name tests in `snake_case` and end files with `_test.dart`.
+- 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
+- 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
+- 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
 
 ## Agent Workflow Checklist
 1. Read related files first (`routes.dart`, feature page/service/model, core auth/network).

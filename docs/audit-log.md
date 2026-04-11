@@ -1,3 +1,71 @@
+## 2026-04-12 00:08:00
+
+**提交哈希**: `4fcefcf`
+**修改类型**: test
+**修改范围**: test/features/schedule/
+**修改摘要**: 补充课表缓存、调停课规则与学期上下文的单元测试覆盖。
+**详细说明**:
+- 为 `ScheduleCacheSnapshot` 增加 copyWith 清空时间戳与刷新判定测试
+- 为 `CourseChangeRule` 增加课程名归一化、冲突移除和未知类型默认值测试
+- 为 `ScheduleTermContext` 增加学年跨年计算和 JSON 往返验证
+**关联文件**:
+- `test/features/schedule/schedule_cache_snapshot_test.dart`
+- `test/features/schedule/schedule_change_rule_test.dart`
+- `test/features/schedule/schedule_term_context_test.dart`
+
+## 2026-04-11 23:58:00
+
+**提交哈希**: `1bd53a8`
+**修改类型**: feat
+**修改范围**: lib/features/notice/, lib/features/sjjx_notice/, lib/app/routes.dart, android/app/src/main/res/xml/network_security_config.xml, pubspec.yaml, test/, integration_test/
+**修改摘要**: 完善通知抓取链路并补齐测试基础设施与集成验证入口。
+**详细说明**:
+- 优化教务处通知与实践教学通知页面交互、过滤与外部 WebView 跳转链路
+- 补强通知抓取服务解析逻辑与实践通知分类处理
+- 为 `sjjx.zjxu.edu.cn` 增加 Android 明文流量白名单，保证实践通知源可访问
+- 引入 `integration_test`，补充 app 启动、主题、凭证存储、日志、网络设置、学期日历、微信拉起等测试覆盖
+- 新增测试辅助工具 `test/helpers/`，统一 mock adapter、pump 包装与测试环境重置
+- 为设置页、校园卡充值页、登录壳等组件补充或修正测试用例
+**关联文件**:
+- `lib/features/notice/notice_list_page.dart`
+- `lib/features/notice/notice_service.dart`
+- `lib/features/sjjx_notice/sjjx_notice_list_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `lib/app/routes.dart`
+- `android/app/src/main/res/xml/network_security_config.xml`
+- `pubspec.yaml`
+- `integration_test/app_test.dart`
+- `test/helpers/test_setup.dart`
+- `test/features/notice/notice_service_test.dart`
+- `test/features/sjjx_notice/sjjx_notice_service_test.dart`
+
+## 2026-04-11 23:32:00
+
+**提交哈希**: `ae8cb7b`
+**修改类型**: refactor
+**修改范围**: lib/core/logging/, lib/core/auth/, lib/core/network/, lib/shared/widgets/, lib/features/settings/, lib/features/campus_card/, lib/features/dorm_electricity/, test/, AGENTS.md, docs/design-guidelines.md
+**修改摘要**: 重构日志系统并修复日志相关测试基线，统一高噪音链路的分类与验证约束。
+**详细说明**:
+- 重写 `AppLogger`，补齐日志分类、`warn` 级别、运行时过滤配置、文件落盘与全局异常接入
+- 将 WebView、network、auth 等高噪音链路迁移到分类日志，默认压低 lifecycle/console/verbose 输出，只保留关键故障与决策信号
+- 设置页新增日志级别与高噪音开关，便于按需排障
+- 补齐校园卡、电费、更新检查、快捷方式、微信拉起等外围模块日志分类迁移
+- 修复 `PopupMenuButton`、余额卡、更新弹窗、成绩服务等测试基线问题，并为缓存型 service 补充测试 reset 钩子
+- 更新 AGENTS 与设计规范文档，沉淀新的日志与测试协作约束
+**关联文件**:
+- `lib/core/logging/app_logger.dart`
+- `lib/main.dart`
+- `lib/features/settings/settings_page.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `test/features/campus_card/campus_card_page_test.dart`
+- `AGENTS.md`
+- `docs/design-guidelines.md`
+
 ## 2026-04-11 21:20:00
 
 **提交哈希**: `fc14837`
