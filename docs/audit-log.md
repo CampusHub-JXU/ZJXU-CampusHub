@@ -1,3 +1,19 @@
+## 2026-04-12 01:10:00
+
+**提交哈希**: `05dc01e`
+**修改类型**: fix
+**修改范围**: lib/core/auth/unified_auth.dart, test/core/auth/unified_auth_test.dart
+**修改摘要**: 修复统一认证 validateSession 误判 CAS 票据重定向为会话失效
+**详细说明**:
+- 当 CAS 返回 302 重定向到非预定义服务域名（如 jwc.zjxu.edu.cn）但携带 ST- 票据参数时，validateSession 误将有效会话标记为已登出
+- 这导致通知公告和一卡通等需要统一认证的功能全部失败
+- 新增 urlHasCasTicket() 函数检测重定向 URL 中的 CAS Service Ticket（ST- 前缀）
+- validateSession 中 302 判断条件增加 urlHasCasTicket 检测
+- 补充相关单元测试用例
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `test/core/auth/unified_auth_test.dart`
+
 ## 2026-04-12 00:08:00
 
 **提交哈希**: `4fcefcf`
