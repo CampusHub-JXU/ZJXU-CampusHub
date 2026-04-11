@@ -6,9 +6,14 @@ Guidance for agentic coding assistants working in this repository.
 
 本项目采用 **双仓库模型**：
 - **dev 仓库（闭源）**：主开发仓库，包含完整的专有实现（WebVPN 逆向、加密算法等）
-- **public 仓库（开源）**：开源镜像，移除了闭源专有内容，仅保留公共功能
+- **public 仓库（开源）**：开源镜像，使用 GitHub Actions 同步 dev 仓库中的可公开代码
+
+凡是影响 App 构建、运行、登录、原生桥接、更新、跳转的代码，dev/public **必须保持一致**，否则 public 仓库产出的 release 将不可用。
+凡是仅服务于私有开发流程、内部文档、代理说明、逆向分析过程的文件，可以仅保留在 dev。
+不要为了“美化开源仓库”而删改运行必需实现；只要代码是 App 正常运行所依赖的，就应纳入 public 同步范围。
 
 AGENTS.md 仅存在于 **dev 仓库**中，public 仓库通过 CI/CD 从 dev 仓库同步。
+Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓库内构建 APK，并将同一产物分发到 public GitHub Release 与 Gitee public Release；public 仓库不再单独承担权威 APK 构建。
 
 ## Project Snapshot
 - App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
