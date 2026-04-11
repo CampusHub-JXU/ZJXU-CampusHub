@@ -17,7 +17,7 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 
 ## Project Snapshot
 - App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
-- Version: `0.2.2+3`
+- Version: `0.2.4+1`
 - Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
