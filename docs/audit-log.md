@@ -1,3 +1,20 @@
+## 2026-04-12 01:58:00
+
+**提交哈希**: `d1427bb`
+**修改类型**: refactor
+**修改范围**: lib/features/sjjx_notice/, test/features/sjjx_notice/, test/core/auth/
+**修改摘要**: 重构实践通知认证链路为 WebVPN 目标优先的单一路径
+**详细说明**:
+- 实践通知不再先走 sjjx 直连地址再回退，改为直接按 WebVPN 目标站点处理
+- 移除 sjjx service 中统一认证直连与 WebVPN 的嵌套回退，减少 CAS ticket 被无效消耗的链路
+- 保留 WebVPN 结果页的二次恢复，但只在 WebVPN 代理地址上重试一次
+- 新增 sjjx WebVPN 代理地址构建测试
+- 新增 WebVPN 登录页识别测试，并补强实践通知列表页识别逻辑
+**关联文件**:
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `test/features/sjjx_notice/sjjx_notice_service_test.dart`
+- `test/core/auth/zhengfang_auth_test.dart`
+
 ## 2026-04-12 01:45:00
 
 **提交哈希**: `37cb347`
