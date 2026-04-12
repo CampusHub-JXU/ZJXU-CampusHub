@@ -2308,3 +2308,19 @@
 - `test/features/service_hub/service_hub_page_test.dart`
 - `pubspec.yaml`
 - `AGENTS.md`
+
+## 2026-04-12 18:28:44
+
+**提交哈希**: `9525b63`
+**修改类型**: refactor
+**修改范围**: lib/features/service_hub/, test/features/service_hub/, AGENTS.md
+**修改摘要**: 统一功能页卡片的点击提示箭头样式与锚点规则，去除冗余动作文案。
+**详细说明**:
+- 将功能页卡片中的“进入服务”动作区收敛为统一的 `chevron_right_rounded` 提示，不再按卡片类型分别渲染动作文案
+- 按卡片高度规则统一箭头锚点：`h=1` 卡片右侧居中，`h>1` 卡片右下角，避免不同尺寸卡片的点击提示位置漂移
+- 为卡片内容区补充自适应内边距，给右侧或右下角的提示箭头预留安全空间
+- 为功能页测试补充箭头锚点 helper 断言与 UI 回归，并在 `AGENTS.md` 记录该交互约定
+**关联文件**:
+- `lib/features/service_hub/service_hub_page.dart`
+- `test/features/service_hub/service_hub_page_test.dart`
+- `AGENTS.md`
