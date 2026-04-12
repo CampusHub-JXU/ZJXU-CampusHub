@@ -2324,3 +2324,16 @@
 - `lib/features/service_hub/service_hub_page.dart`
 - `test/features/service_hub/service_hub_page_test.dart`
 - `AGENTS.md`
+
+## 2026-04-12 20:56:10
+
+**提交哈希**: `f2c6477`
+**修改类型**: fix
+**修改范围**: lib/core/config/
+**修改摘要**: 为功能入口配置加载增加内置兜底，避免首页学习服务因 YAML 资产异常而加载失败。
+**详细说明**:
+- 在 `FeatureEntryCatalog` 中内置一份默认功能入口配置，覆盖首页学习服务和功能页所需入口
+- 运行时优先读取 `assets/config/feature_entries.yaml`，若资产缺失或解析失败则自动回退到内置配置
+- 保持原有 YAML 驱动能力不变，同时消除首页“功能入口加载失败”的用户可见错误
+**关联文件**:
+- `lib/core/config/feature_entry_catalog.dart`
