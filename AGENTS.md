@@ -37,9 +37,11 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 - `path_provider ^2.1.0` — 文件路径
 - `file_picker ^10.1.9` — 文件选择
 - `flutter_svg ^2.0.0` — SVG 渲染
+- `flutter_staggered_grid_view ^0.7.0` — 功能页交错网格卡片布局
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理
+- `yaml ^3.1.3` — 功能入口静态配置解析
 
 ## MCP Tools Priority (Reverse Engineering Focus)
 
@@ -89,6 +91,7 @@ lib/
       zhengfang_auth.dart             # 正方教务登录（含 WebVPN CAS AES 加密）
     config/
       app_config.dart                 # 第三方 App ID/URL 配置
+      feature_entry_catalog.dart      # 功能入口 YAML 配置解析与卡片布局元数据
     logging/
       app_logger.dart                 # 日志系统（PII 脱敏、环形缓冲、文件轮转）
     network/
@@ -165,7 +168,7 @@ flutter test
 flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
-当前测试覆盖范围: `test/core/auth/`, `test/core/network/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, settings, sjjx_notice), `test/shared/widgets/`。
+当前测试覆盖范围: `test/core/auth/`, `test/core/config/`, `test/core/network/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, service_hub, settings, sjjx_notice), `test/shared/widgets/`。
 
 ### Build
 ```bash
