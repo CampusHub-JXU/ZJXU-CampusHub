@@ -1,3 +1,18 @@
+## 2026-04-12 13:32:48
+
+**提交哈希**: `8790e00`
+**修改类型**: fix
+**修改范围**: lib/features/service_hub/service_hub_page.dart, lib/features/second_classroom/second_classroom_page.dart, lib/shared/widgets/webvpn_protected_webview_page.dart
+**修改摘要**: 修复功能页卡片溢出，并把第二课堂最终页面改为直连打开
+**详细说明**:
+- 功能页卡片去掉固定高度与 `Spacer`，改为自适应高度布局，避免小屏或字体缩放下出现 RenderFlex overflow
+- 第二课堂保留 WebVPN 会话引导，但最终微信页改为直连打开，避免命中 WebVPN `wengine-vpn/denied` 拒绝页
+- WebVPN 保护页增加访问拒绝页识别，避免页面停留在 denied 页面无响应
+**关联文件**:
+- `lib/features/service_hub/service_hub_page.dart`
+- `lib/features/second_classroom/second_classroom_page.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+
 ## 2026-04-12 13:21:32
 
 **提交哈希**: `2e6cced`
