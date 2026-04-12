@@ -1,3 +1,17 @@
+## 2026-04-12 13:56:07
+
+**提交哈希**: `8e16454`
+**修改类型**: fix
+**修改范围**: lib/shared/widgets/webvpn_protected_webview_page.dart
+**修改摘要**: 阻止 WebVPN 已认证时重复弹登录的回环死机
+**详细说明**:
+- 服务大厅切到 WebVPN 保护页后，CAS 转发页命中会弹登录
+- 但 WebVPN 其实已认证，登录弹窗会立刻成功并重建 WebView
+- 重建后再次命中 CAS 转发页，形成死循环
+- 修复：弹登录前先检查 WebVPN/统一认证是否已登录，已登录则直接同步 cookie 重建 WebView
+**关联文件**:
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+
 ## 2026-04-12 13:32:48
 
 **提交哈希**: `8790e00`
