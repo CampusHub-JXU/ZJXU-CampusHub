@@ -1,3 +1,17 @@
+## 2026-04-12 13:21:32
+
+**提交哈希**: `2e6cced`
+**修改类型**: fix
+**修改范围**: lib/core/auth/unified_auth.dart, lib/core/auth/zhengfang_auth.dart
+**修改摘要**: 放宽 WebVPN 连通性探测超时并增加代理重试，减少弱网误判
+**详细说明**:
+- 统一认证与教务侧 WebVPN 预检查由 3 秒超时提升到 6 秒连接/接收与 8 秒整体等待
+- 统一认证 WebVPN 探测在忽略系统代理时增加一次系统代理重试，减少首次 DNS/TLS 建连误报不可达
+- 保持现有登录主流程不变，仅降低“无法连接 WebVPN”提示的误判概率
+**关联文件**:
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/zhengfang_auth.dart`
+
 ## 2026-04-12 12:59:48
 
 **提交哈希**: `dfaf499`
