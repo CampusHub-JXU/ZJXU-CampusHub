@@ -2337,3 +2337,23 @@
 - 保持原有 YAML 驱动能力不变，同时消除首页“功能入口加载失败”的用户可见错误
 **关联文件**:
 - `lib/core/config/feature_entry_catalog.dart`
+
+## 2026-04-12 21:15:39
+
+**提交哈希**: `69b7052`
+**修改类型**: refactor
+**修改范围**: assets/config/, lib/core/config/, lib/features/service_hub/, test/core/config/, test/features/service_hub/, AGENTS.md
+**修改摘要**: 为功能页卡片引入 compact/expanded 双断点布局配置，修正手机端大卡片过度占屏的问题。
+**详细说明**:
+- 将功能入口布局元数据从单一 `span` 升级为 `span.compact` / `span.expanded`，分别对应手机 2 列和宽屏 4 列布局
+- 功能页渲染时根据当前断点选择有效 span，并从有效 span 自动推导卡片类型与箭头锚点规则
+- 将服务大厅与畅行嘉大等卡片在手机端降级为更紧凑的横向布局，避免首屏被超大卡片撑出过多留白
+- 配置解析层保留对旧版单一 `span` 写法的兼容，并补充断点布局相关单元测试与 widget 测试
+- 在 `AGENTS.md` 记录功能页使用 `span.compact` / `span.expanded` 的响应式布局约定
+**关联文件**:
+- `assets/config/feature_entries.yaml`
+- `lib/core/config/feature_entry_catalog.dart`
+- `lib/features/service_hub/service_hub_page.dart`
+- `test/core/config/feature_entry_catalog_test.dart`
+- `test/features/service_hub/service_hub_page_test.dart`
+- `AGENTS.md`
