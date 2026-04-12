@@ -1,3 +1,17 @@
+## 2026-04-12 17:40:00
+
+**提交哈希**: `d154623`
+**修改类型**: fix
+**修改范围**: assets/config/feature_entries.yaml, lib/core/config/feature_entry_catalog.dart
+**修改摘要**: 统一功能页卡片尺寸配置并修复调试态 YAML 改动不生效的问题
+**详细说明**:
+- 将功能入口 YAML 中现有服务卡片尺寸统一为单格配置，便于观察和调整布局
+- 保留运行时从 YAML 读取卡片尺寸的机制，不改动服务页布局消费逻辑
+- 调试模式下取消 `FeatureEntryCatalog` 的单例缓存，避免修改 YAML 后页面继续使用旧配置
+**关联文件**:
+- `assets/config/feature_entries.yaml`
+- `lib/core/config/feature_entry_catalog.dart`
+
 ## 2026-04-12 13:56:07
 
 **提交哈希**: `8e16454`
