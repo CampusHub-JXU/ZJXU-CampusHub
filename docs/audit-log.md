@@ -12,6 +12,19 @@
 **关联文件**:
 - `lib/shared/widgets/webvpn_protected_webview_page.dart`
 
+## 2026-04-12 17:08:20
+
+**提交哈希**: `b610daf`
+**修改类型**: fix
+**修改范围**: lib/app/app_shell_page.dart
+**修改摘要**: 修复底栏点击“我的”时误跳到“功能”页的问题
+**详细说明**:
+- 移除 `AppShellPage` 中通过 `PageView` 手动驱动底栏页面切换的实现
+- 改为直接使用 `StatefulNavigationShell` 作为底栏内容容器，避免动画经过中间页时误触发分支切换
+- 保持底栏三项结构不变，仅修复索引同步错误
+**关联文件**:
+- `lib/app/app_shell_page.dart`
+
 ## 2026-04-12 16:57:42
 
 **提交哈希**: `de2dc5c`
