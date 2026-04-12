@@ -2286,3 +2286,25 @@
 - 更新 Recent Audit Log Summary 至最新提交记录
 **关联文件**:
 - `AGENTS.md`
+
+## 2026-04-12 18:17:52
+
+**提交哈希**: `d798b54`
+**修改类型**: feat
+**修改范围**: lib/core/config/, lib/features/service_hub/, lib/features/home/, assets/config/, pubspec.yaml, AGENTS.md
+**修改摘要**: 为功能页引入 YAML 配置驱动的卡片布局元数据，并将功能页升级为支持 2 列/4 列响应式交错网格。
+**详细说明**:
+- 新增 `assets/config/feature_entries.yaml` 与 `FeatureEntryCatalog`，统一维护功能入口的文案、图标、颜色、路由与卡片布局元数据
+- 功能页 `service_hub` 改为基于 `flutter_staggered_grid_view` 的交错网格，支持 `1x1`、`1x2`、`2x1`、`2x2` 四种卡片类型
+- 首页 `home` 的学习服务区改为复用同一份入口配置，仅保留轻量列表式呈现，不直接耦合卡片布局实现
+- 为功能入口配置解析、首页入口复用与功能页响应式布局补充测试，并在 `AGENTS.md` 中同步新增依赖与结构说明
+**关联文件**:
+- `assets/config/feature_entries.yaml`
+- `lib/core/config/feature_entry_catalog.dart`
+- `lib/features/service_hub/service_hub_page.dart`
+- `lib/features/home/home_page.dart`
+- `test/core/config/feature_entry_catalog_test.dart`
+- `test/features/home/home_page_test.dart`
+- `test/features/service_hub/service_hub_page_test.dart`
+- `pubspec.yaml`
+- `AGENTS.md`
