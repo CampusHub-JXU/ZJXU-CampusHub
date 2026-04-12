@@ -1,3 +1,16 @@
+## 2026-04-12 12:59:48
+
+**提交哈希**: `dfaf499`
+**修改类型**: fix
+**修改范围**: lib/features/second_classroom/second_classroom_page.dart
+**修改摘要**: 补强第二课堂匿名态自动恢复与微信页回落逻辑
+**详细说明**:
+- provider 认证入口或中间落地页命中后自动切回第二课堂微信页，减少用户停留在中转页面
+- 当微信页仍显示游客/ANONYMOUS 时自动重试一次认证引导，尽量恢复业务登录态
+- 保持第二课堂现有 WebVPN 与微信环境适配不变，仅补强页面内恢复链路
+**关联文件**:
+- `lib/features/second_classroom/second_classroom_page.dart`
+
 ## 2026-04-12 12:53:12
 
 **提交哈希**: `1d746f4`
