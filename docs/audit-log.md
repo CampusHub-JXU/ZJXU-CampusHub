@@ -1,3 +1,28 @@
+## 2026-04-12 12:53:12
+
+**提交哈希**: `1d746f4`
+**修改类型**: refactor
+**修改范围**: lib/app/, lib/features/service_hall/, lib/features/second_classroom/, lib/features/service_hub/, lib/shared/widgets/, test/
+**修改摘要**: 统一登录主路径到 WebVPN，新增底栏功能页并重构第二课堂入口
+**详细说明**:
+- 登录弹窗默认改为 WebVPN 主路径，减少登录表单因网络探测导致的重建与键盘抖动
+- 新增底栏“功能”页，以瀑布流卡片承载更多服务，主页现有布局与入口保持不变
+- 服务大厅切换到 WebVPN 保护页，统一校内 H5 主链路
+- 新增第二课堂专用页面，补充微信环境 WebView 配置，并改为先走 provider/CAS 建立会话后再进入页面
+- 补充底栏与登录组件相关测试，回归通过
+**关联文件**:
+- `lib/app/app_shell_page.dart`
+- `lib/app/routes.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/features/second_classroom/second_classroom_page.dart`
+- `lib/features/service_hub/service_hub_page.dart`
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `lib/shared/widgets/webview_page.dart`
+- `lib/shared/widgets/webvpn_protected_webview_page.dart`
+- `test/app/app_shell_page_test.dart`
+- `test/shared/widgets/unified_auth_login_widget_test.dart`
+
 ## 2026-04-11 20:15:15
 
 **提交哈希**: `c69d7fc`
