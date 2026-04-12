@@ -12,6 +12,22 @@
 **关联文件**:
 - `lib/shared/widgets/webvpn_protected_webview_page.dart`
 
+## 2026-04-12 16:57:42
+
+**提交哈希**: `de2dc5c`
+**修改类型**: fix
+**修改范围**: lib/shared/widgets/login_shell.dart, lib/shared/widgets/unified_auth_login_widget.dart, test/shared/widgets/unified_auth_login_widget_test.dart
+**修改摘要**: 恢复统一认证直连优先的默认登录策略，降低强制 WebVPN 引发的回归风险
+**详细说明**:
+- `showUnifiedAuthLoginModal` 默认不再强制 WebVPN，恢复为统一认证直连优先、WebVPN 兜底
+- 登录组件优先尝试统一认证直连上下文与验证码，只有直连不可达时再切换到 WebVPN
+- 保留显式 WebVPN 登录入口、弱网超时优化和第二课堂专项修复不变
+- 同步更新登录组件测试，保持默认登录表单行为断言一致
+**关联文件**:
+- `lib/shared/widgets/login_shell.dart`
+- `lib/shared/widgets/unified_auth_login_widget.dart`
+- `test/shared/widgets/unified_auth_login_widget_test.dart`
+
 ## 2026-04-12 13:32:48
 
 **提交哈希**: `8790e00`
