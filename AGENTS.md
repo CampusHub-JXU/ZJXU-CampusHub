@@ -24,7 +24,7 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
 - Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` with `PageView` for bottom tab navigation (首页 / 我的).
-- Feature Hub: `service_hub` uses YAML-driven staggered cards; cards with `h=1` show a right-centered chevron, cards with `h>1` show a bottom-right chevron to indicate tap affordance.
+- Feature Hub: `service_hub` uses YAML-driven staggered cards with `span.compact`/`span.expanded` responsive layout metadata; cards with `h=1` show a right-centered chevron, cards with `h>1` show a bottom-right chevron to indicate tap affordance.
 
 ## Key Dependencies
 - `go_router ^14.0.0` — 路由
