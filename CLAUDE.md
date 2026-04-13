@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**嘉兴大学-校园门户** — 嘉兴学院校园服务聚合 App，将校园内分散的服务整合到一个 Flutter App 中。功能模块：课表查询、成绩查询、校园卡、服务大厅、设置。
+**嘉兴大学-智能中台** — 嘉兴学院校园服务聚合 App，将校园内分散的服务整合到一个 Flutter App 中。功能模块：课表查询、成绩查询、校园卡、服务大厅、设置。
 
 ## MCP Tools Priority
 

@@ -16,7 +16,7 @@ AGENTS.md 仅存在于 **dev 仓库**中，public 仓库通过 CI/CD 从 dev 仓
 Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓库内构建 APK，并将同一产物分发到 public GitHub Release 与 Gitee public Release；public 仓库不再单独承担权威 APK 构建。
 
 ## Project Snapshot
-- App: **嘉兴大学-校园门户**, a Flutter campus portal for 嘉兴大学.
+- App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
 - Version: `0.2.4+1`
 - Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
@@ -24,7 +24,7 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
 - Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` with `PageView` for bottom tab navigation (首页 / 我的).
-- Feature Hub: `service_hub` uses YAML-driven staggered cards with `span.compact`/`span.expanded` responsive layout metadata; cards with `h=1` show a right-centered chevron, cards with `h>1` show a bottom-right chevron to indicate tap affordance.
+- Feature Hub: `service_hub` uses Dart-defined staggered card metadata in `lib/core/config/feature_entry_catalog.dart`, with `span.compact`/`span.expanded` responsive layout fields; cards with `h=1` show a right-centered chevron, cards with `h>1` show a bottom-right chevron to indicate tap affordance.
 
 ## Key Dependencies
 - `go_router ^14.0.0` — 路由
@@ -42,7 +42,6 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理
-- `yaml ^3.1.3` — 功能入口静态配置解析
 
 ## MCP Tools Priority (Reverse Engineering Focus)
 
@@ -92,7 +91,7 @@ lib/
       zhengfang_auth.dart             # 正方教务登录（含 WebVPN CAS AES 加密）
     config/
       app_config.dart                 # 第三方 App ID/URL 配置
-      feature_entry_catalog.dart      # 功能入口 YAML 配置解析与卡片布局元数据
+      feature_entry_catalog.dart      # 功能入口 Dart 配置与卡片布局元数据
     logging/
       app_logger.dart                 # 日志系统（PII 脱敏、环形缓冲、文件轮转）
     network/
