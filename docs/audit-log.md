@@ -2371,3 +2371,40 @@
 - `test/core/config/feature_entry_catalog_test.dart`
 - `test/features/service_hub/service_hub_page_test.dart`
 - `AGENTS.md`
+
+## 2026-04-13 09:59:28
+
+**提交哈希**: `872278f`
+**修改类型**: refactor
+**修改范围**: 全项目（包名、命名空间、类名、CI/CD、文档）
+**修改摘要**: 项目重命名 JXU-Portal → JXU-CampusHub（嘉兴大学-智能中台）
+**详细说明**:
+- Dart 包名 jiaxing_university_portal → jxu_campus_hub
+- Android namespace/applicationId edu.zjxu.jiaxinguniversityportal → edu.zjxu.jxucampushub
+- Android deep link scheme jiaxinguniversityportal → jxucampushub
+- Kotlin 包目录迁移至 edu/zjxu/jxucampushub/
+- MaterialApp title 嘉兴大学-校园门户 → 嘉兴大学-智能中台
+- Widget 类名 JiaxingUniversityApp → JXUCampusHubApp
+- Android label 嘉兴大学 → 智能中台
+- Dart MethodChannel 名称统一更新
+- CI/CD 仓库名 JXU-Portal → JXU-CampusHub
+- 110 处 package import 和测试引用批量更新
+- 设计规范文档标题更新
+**关联文件**:
+- pubspec.yaml
+- lib/app/app.dart
+- lib/main.dart
+- lib/core/wechat/wechat_launcher.dart
+- lib/core/shortcut/app_shortcut_service.dart
+- lib/features/settings/settings_page.dart
+- ndroid/app/build.gradle.kts
+- ndroid/app/src/main/AndroidManifest.xml
+- ndroid/app/src/main/res/xml/shortcuts.xml
+- ndroid/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt
+- .github/workflows/release-to-public-and-gitee.yml
+- README.md
+- AGENTS.md
+- CLAUDE.md
+- docs/design-guidelines.md
+- 	est/helpers/test_setup.dart
+- 全部 55 个测试文件的 import 语句
