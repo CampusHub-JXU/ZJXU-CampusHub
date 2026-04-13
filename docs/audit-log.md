@@ -1,3 +1,16 @@
+## 2026-04-13 09:40:00
+
+**提交哈希**: `a78698a`
+**修改类型**: fix
+**修改范围**: lib/features/changxing_jiada/changxing_jiada_service.dart
+**修改摘要**: 修复畅行嘉大登录误判 WebVPN 会话失效
+**详细说明**:
+- loginViaCas 改用 ensureWebVpnGatewaySession 替代 validateWebVpnTargetSession
+- cas_wap_login 正常 SSO 流程始终 302 到 CAS 登录页，validateWebVpnTargetSession 误将 /cas/login 重定向识别为会话失效
+- 仅校验 WebVPN 网关会话即可，CAS SSO 链路由 loginViaCas 手动跟随重定向链自行检测
+**关联文件**:
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+
 ## 2026-04-12 17:40:00
 
 **提交哈希**: `d154623`
