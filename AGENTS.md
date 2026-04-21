@@ -2,19 +2,6 @@
 
 Guidance for agentic coding assistants working in this repository.
 
-## Repository Model
-
-本项目采用 **双仓库模型**：
-- **dev 仓库（闭源）**：主开发仓库，包含完整的专有实现（WebVPN 逆向、加密算法等）
-- **public 仓库（开源）**：开源镜像，使用 GitHub Actions 同步 dev 仓库中的可公开代码
-
-凡是影响 App 构建、运行、登录、原生桥接、更新、跳转的代码，dev/public **必须保持一致**，否则 public 仓库产出的 release 将不可用。
-凡是仅服务于私有开发流程、内部文档、代理说明、逆向分析过程的文件，可以仅保留在 dev。
-不要为了“美化开源仓库”而删改运行必需实现；只要代码是 App 正常运行所依赖的，就应纳入 public 同步范围。
-
-AGENTS.md 仅存在于 **dev 仓库**中，public 仓库通过 CI/CD 从 dev 仓库同步。
-Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓库内构建 APK，并将同一产物分发到 public GitHub Release 与 Gitee public Release；public 仓库不再单独承担权威 APK 构建。
-
 ## Project Snapshot
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
 - Version: `0.2.4+1`
@@ -23,8 +10,8 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
-- Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` with `PageView` for bottom tab navigation (首页 / 我的).
-- Feature Hub: `service_hub` uses Dart-defined staggered card metadata in `lib/core/config/feature_entry_catalog.dart`, with `span.compact`/`span.expanded` responsive layout fields; cards with `h=1` show a right-centered chevron, cards with `h>1` show a bottom-right chevron to indicate tap affordance.
+- Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` for bottom tab navigation.
+- Feature Hub: service entry metadata is defined in `lib/core/config/feature_entry_catalog.dart`.
 
 ## Key Dependencies
 - `go_router ^14.0.0` — 路由
@@ -74,68 +61,78 @@ Release 构建以 dev 仓库为唯一权威来源：GitHub Actions 在 dev 仓�
 ## Repository Structure
 ```text
 lib/
-  main.dart                           # 入口
+  main.dart
   app/
-    app.dart                          # MaterialApp.router 根组件
-    app_bootstrap_controller.dart      # 启动初始化编排
-    app_shell_page.dart               # 底部导航 Shell（首页 + 我的）
-    app_route_observer.dart           # 路由观察器
-    routes.dart                       # GoRouter 路由表
-    theme.dart                        # AppTheme（light + dark）
-    theme_mode_controller.dart        # 主题模式控制
-    text_scale_controller.dart        # 字体缩放控制
+    app.dart
+    app_bootstrap_controller.dart
+    app_route_observer.dart
+    app_shell_page.dart
+    routes.dart
+    text_scale_controller.dart
+    theme.dart
+    theme_mode_controller.dart
   core/
     auth/
-      credential_store.dart           # 凭证安全存储
-      unified_auth.dart               # 统一认证登录（含 WebVPN 直连检测）
-      zhengfang_auth.dart             # 正方教务登录（含 WebVPN CAS AES 加密）
+      credential_store.dart
+      unified_auth.dart
+      zhengfang_auth.dart
     config/
-      app_config.dart                 # 第三方 App ID/URL 配置
-      feature_entry_catalog.dart      # 功能入口 Dart 配置与卡片布局元数据
+      app_config.dart
+      feature_entry_catalog.dart
+    crypto/
+      auth_crypto.dart
+      auth_crypto_config.dart
     logging/
-      app_logger.dart                 # 日志系统（PII 脱敏、环形缓冲、文件轮转）
+      app_logger.dart
     network/
-      cookie_interceptor.dart         # Cookie 拦截器（平台抽象）
+      cookie_interceptor.dart
       cookie_interceptor_io.dart
       cookie_interceptor_stub.dart
-      dio_client.dart                 # 单例 Dio 客户端
-      network_settings.dart           # 网络设置
-      proxy_mode.dart                 # 代理模式
+      dio_client.dart
+      network_settings.dart
+      proxy_mode.dart
       proxy_mode_io.dart
       proxy_mode_stub.dart
     semester/
-      semester_calendar.dart          # 学期日历（周次计算）
+      semester_calendar.dart
     shortcut/
-      app_shortcut_service.dart       # Android 桌面快捷方式
+      app_shortcut_service.dart
     update/
-      update_model.dart               # 更新检查模型
-      update_service.dart             # GitHub/Gitee Release 更新检查
+      update_checker.dart
+      update_model.dart
+      update_service.dart
     wechat/
-      wechat_launcher.dart            # 微信拉起通道
+      wechat_launcher.dart
   features/
-    campus_card/                      # 校园卡（余额、充值、消费码、账单）
-    changxing_jiada/                  # 长兴嘉大（请假/离校/返校/加班）
-    dorm_electricity/                 # 宿舍电费（查询、设置、缓存）
-    grades/                           # 成绩查询
-    home/                             # 首页（服务入口、课表卡片、状态栏）
-    library/                          # 图书馆入口（统一认证 + WebVPN 会话兜底）
-    my/                               # 我的（登录入口、教务服务）
-    notice/                           # 通知公告
-    schedule/                         # 课表查询（调停课、周视图、缓存）
-    service_hall/                     # 服务大厅
-    settings/                         # 设置（主题、代理、字号、更新检查）
-    sjjx_notice/                      # 实践教学通知（sjjx.zjxu.edu.cn）
+    campus_card/
+    changxing_jiada/
+    dorm_electricity/
+    grades/
+    home/
+    library/
+    my/
+    notice/
+    schedule/
+    second_classroom/
+    service_hall/
+    service_hub/
+    settings/
+    sjjx_notice/
   shared/
     widgets/
-      login_widget.dart               # 教务登录组件
-      login_shell.dart                # 登录弹窗壳
-      unified_auth_login_widget.dart  # 统一认证登录（含 direct/webVpn 模式）
-      auth_required_view.dart         # 登录提示视图
-      webview_page.dart               # 通用 WebView
-      webvpn_protected_webview_page.dart  # WebVPN 受保护 WebView
-      unified_auth_protected_webview_page.dart  # 统一认证受保护 WebView
-      zhengfang_protected_webview_page.dart    # 教务受保护 WebView
-      qr_scanner_page.dart           # 原生扫码页
+      auth_required_view.dart
+      balance_card.dart
+      login_shell.dart
+      login_widget.dart
+      qr_scanner_page.dart
+      scholar_button.dart
+      ship_card.dart
+      unified_auth_login_widget.dart
+      unified_auth_protected_webview_page.dart
+      update_dialog.dart
+      webview_page.dart
+      webvpn_protected_webview_page.dart
+      zhengfang_protected_webview_page.dart
 ```
 
 Feature 文件命名约定:
@@ -257,106 +254,10 @@ Follow Dart/Flutter defaults first, then these project conventions.
 2. Make minimal edits consistent with nearby code.
 3. Run `flutter analyze` after changes.
 4. Run relevant tests (`flutter test` or single-file command).
-5. **MANDATORY**: After completing changes in each round/session, **you MUST commit the changes**. Follow the commit workflow below.
-6. Avoid new state-management frameworks unless requested.
-7. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
+5. Avoid new state-management frameworks unless requested.
+6. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
 
-## Git Commit Workflow (MANDATORY)
-
-> **重要规则：每完成一轮修改（或一个完整功能单元），必须进行提交，并追加审计日志。**
-
-### 审计日志要求（强制）
-每次完成代码修改并提交后，**必须**在 `docs/audit-log.md` 中追加审计日志条目，记录本次修改的关键信息。
-
-**审计日志条目格式：**
-```markdown
-## YYYY-MM-DD HH:mm:ss
-
-**提交哈希**: `<commit-hash>`
-**修改类型**: feat/fix/refactor/docs/style/test/chore
-**修改范围**: <受影响的模块或文件>
-**修改摘要**: <一句话描述变更>
-**详细说明**:
-- 变更点1
-- 变更点2
-- ...
-**关联文件**:
-- `lib/features/xxx/xxx_page.dart`
-- `lib/features/xxx/xxx_service.dart`
-```
-
-**追加日志命令（在提交后执行）：**
-```bash
-# 获取最新提交哈希
-$hash = git rev-parse --short HEAD
-
-# 在 docs/audit-log.md 追加条目（示例）
-echo "## $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" >> docs/audit-log.md
-echo "" >> docs/audit-log.md
-echo "**提交哈希**: \`$hash\`" >> docs/audit-log.md
-# ... 追加其他字段
-```
-
-### 何时提交
-- 完成一个功能模块的开发后
-- 完成一轮代码修改后（即使是很小的改动）
-- 修复一个 bug 后
-- 重构代码后
-- 任何会话结束前
-
-### 提交流程
-
-```bash
-# 1. 检查修改状态
-git status
-git diff
-
-# 2. 暂存所有修改（包括新增、删除、修改的文件）
-git add -A
-
-# 3. 创建提交（使用清晰的中文描述）
-git commit -m "<type>: <description>
-
-<detailed description if needed>
-
-- 变更点1
-- 变更点2"
-
-# 4. 推送到远程仓库
-git push
-```
-
-### 提交信息格式
-
-使用中文描述，格式：
-
-```
-<type>: <简短描述>
-
-<可选的详细描述>
-
-<可选的变更点列表>
-```
-
-**Type 分类：**
-- `feat`: 新功能
-- `fix`: 修复 bug
-- `refactor`: 重构（不改变功能）
-- `docs`: 文档更新
-- `style`: 代码格式调整（不影响功能）
-- `test`: 测试相关
-- `chore`: 构建/工具相关
-
-**示例：**
-```
-feat: 添加宿舍电费查询模块
-
-- 新增 DormElectricityService 用于电费查询
-- 新增 DormElectricityPage 展示电费信息
-- 支持自动查询和阈值预警功能
-```
-
-## AGENTS.md 维护约束（强制）
+## AGENTS.md 维护约束
 
 **当发生以下重大变更时，必须更新本文件：**
 
@@ -379,10 +280,6 @@ feat: 添加宿舍电费查询模块
    - 引入新的状态管理方案
    - 引入新的路由方案
    - 引入新的网络请求方案
-
-5. **双仓库模型变更**
-   - public 仓库同步策略调整
-   - dev/public 仓库拆分边界变化
 
 **更新 AGENTS.md 后，应同步更新 `docs/design-guidelines.md`（如存在）。**
 
