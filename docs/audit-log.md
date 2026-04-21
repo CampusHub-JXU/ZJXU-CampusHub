@@ -2522,3 +2522,52 @@
 - `lib/features/changxing_jiada/changxing_jiada_service.dart`
 - `test/features/changxing_jiada/changxing_jiada_service_test.dart`
 - `test/helpers/test_setup.dart`
+
+## 2026-04-13 11:40:00
+
+**提交哈希**: `PENDING`
+**修改类型**: refactor
+**修改范围**: lib/app/routes.dart, lib/features/campus_card/, lib/features/library/, lib/features/notice/, lib/features/second_classroom/, lib/features/service_hall/, lib/features/sjjx_notice/, lib/features/schedule/schedule_service.dart, test/features/notice/, test/features/sjjx_notice/
+**修改摘要**: 调整多个校务功能入口的访问策略，弱化 WebVPN 路由依赖
+**详细说明**:
+- 校园卡、图书馆、服务大厅、第二课堂、校园公告与实践通知入口按新的统一认证/直连策略调整页面承载方式
+- routes 与相关功能页移除不再需要的 WebVPN 保护路由分支，保持功能入口语义更清晰
+- 实践通知服务改为更直接的访问链路，同时移除首页与列表页中过时的 WebVPN 路由保护判断
+- 同步更新 notice 与 sjjx_notice 的路由测试断言，确保新的入口访问策略可回归验证
+**关联文件**:
+- `lib/app/routes.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/library/library_page.dart`
+- `lib/features/notice/notice_list_page.dart`
+- `lib/features/second_classroom/second_classroom_page.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_list_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `lib/features/schedule/schedule_service.dart`
+- `test/features/notice/notice_webvpn_routing_test.dart`
+- `test/features/sjjx_notice/sjjx_notice_webvpn_routing_test.dart`
+
+## 2026-04-13 11:40:00
+
+**提交哈希**: `48bc4f0`
+**修改类型**: refactor
+**修改范围**: lib/app/routes.dart, lib/features/campus_card/, lib/features/library/, lib/features/notice/, lib/features/second_classroom/, lib/features/service_hall/, lib/features/sjjx_notice/, lib/features/schedule/schedule_service.dart, test/features/notice/, test/features/sjjx_notice/
+**修改摘要**: 调整多个校务功能入口的访问策略，弱化 WebVPN 路由依赖
+**详细说明**:
+- 校园卡、图书馆、服务大厅、第二课堂、校园公告与实践通知入口按新的统一认证/直连策略调整页面承载方式
+- routes 与相关功能页移除不再需要的 WebVPN 保护路由分支，保持功能入口语义更清晰
+- 实践通知服务改为更直接的访问链路，同时移除首页与列表页中过时的 WebVPN 路由保护判断
+- 同步更新 notice 与 sjjx_notice 的路由测试断言，确保新的入口访问策略可回归验证
+**关联文件**:
+- `lib/app/routes.dart`
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/library/library_page.dart`
+- `lib/features/notice/notice_list_page.dart`
+- `lib/features/second_classroom/second_classroom_page.dart`
+- `lib/features/service_hall/service_hall_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_list_page.dart`
+- `lib/features/sjjx_notice/sjjx_notice_service.dart`
+- `lib/features/schedule/schedule_service.dart`
+- `test/features/notice/notice_webvpn_routing_test.dart`
+- `test/features/sjjx_notice/sjjx_notice_webvpn_routing_test.dart`
+
