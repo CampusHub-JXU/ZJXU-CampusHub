@@ -2525,7 +2525,7 @@
 
 ## 2026-04-13 11:40:00
 
-**提交哈希**: `PENDING`
+**提交哈希**: `2fbd849`
 **修改类型**: refactor
 **修改范围**: lib/app/routes.dart, lib/features/campus_card/, lib/features/library/, lib/features/notice/, lib/features/second_classroom/, lib/features/service_hall/, lib/features/sjjx_notice/, lib/features/schedule/schedule_service.dart, test/features/notice/, test/features/sjjx_notice/
 **修改摘要**: 调整多个校务功能入口的访问策略，弱化 WebVPN 路由依赖
@@ -2571,3 +2571,16 @@
 - `test/features/notice/notice_webvpn_routing_test.dart`
 - `test/features/sjjx_notice/sjjx_notice_webvpn_routing_test.dart`
 
+
+## 2026-04-13 11:50:00
+
+**提交哈希**: `PENDING`
+**修改类型**: docs
+**修改范围**: AGENTS.md
+**修改摘要**: 更新仓库协作约束与当前目录结构说明
+**详细说明**:
+- 删除已不再适用的双仓库模型说明与强制 Git 提交流程段落
+- 同步当前项目结构、功能页元数据位置与 feature 目录清单，反映最新代码布局
+- 保留逆向工程工作流、代码风格与 AGENTS 维护约束，减少过时协作规则造成的误导
+**关联文件**:
+- `AGENTS.md`
