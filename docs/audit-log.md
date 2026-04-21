@@ -2574,7 +2574,7 @@
 
 ## 2026-04-13 11:50:00
 
-**提交哈希**: `PENDING`
+**提交哈希**: `d1bd14e`
 **修改类型**: docs
 **修改范围**: AGENTS.md
 **修改摘要**: 更新仓库协作约束与当前目录结构说明
@@ -2584,3 +2584,17 @@
 - 保留逆向工程工作流、代码风格与 AGENTS 维护约束，减少过时协作规则造成的误导
 **关联文件**:
 - `AGENTS.md`
+
+## 2026-04-13 12:00:00
+
+**提交哈希**: `PENDING`
+**修改类型**: chore
+**修改范围**: android/app/src/main/AndroidManifest.xml, android/app/src/main/kotlin/edu/zjxu/jxu_campus_hub/MainActivity.kt
+**修改摘要**: 调整 Android 应用名称并补齐当前包路径下的 FlutterActivity 入口
+**详细说明**:
+- AndroidManifest 中应用展示名从“智能中台”调整为“嘉兴大学”
+- 在当前 Android 包路径下补齐标准 FlutterActivity MainActivity，保持入口 Activity 与工程结构一致
+- 此批仅处理 Android 壳工程元数据，不涉及 Dart 业务逻辑变更
+**关联文件**:
+- `android/app/src/main/AndroidManifest.xml`
+- `android/app/src/main/kotlin/edu/zjxu/jxu_campus_hub/MainActivity.kt`
