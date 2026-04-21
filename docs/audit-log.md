@@ -2421,3 +2421,42 @@
 - docs/design-guidelines.md
 - 	est/helpers/test_setup.dart
 - 全部 55 个测试文件的 import 语句
+
+## 2026-04-13 10:30:00
+
+**提交哈希**: `36bb3bc`
+**修改类型**: refactor
+**修改范围**: lib/features/home/, lib/features/schedule/, .gitignore
+**修改摘要**: 拆分首页与课表页面组件并收敛课表配置常量
+**详细说明**:
+- 将首页头部、课程摘要、公告、成绩、校园卡、宿舍电费、寝室服务、更多服务等区块拆为独立 widgets
+- 新增 HomeCardContainer，统一首页卡片的圆角、边框、阴影与内边距样式基座
+- 将课表页拆分为 page/controller/widgets 结构，提取调课提醒、信息横幅、网格、课程卡片、节次列与周标题等组件
+- 新增 schedule_constants.dart 与 schedule_slot_times.dart，集中管理课表常量、节次时间与课程类型映射
+- 课程详情补充具体时间区间与课程类型展示，并将左侧节次列改为上下课时间换行显示
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `lib/features/home/widgets/home_card_container.dart`
+- `lib/features/home/widgets/home_header_card.dart`
+- `lib/features/home/widgets/home_next_course_content.dart`
+- `lib/features/schedule/controllers/schedule_page_controller.dart`
+- `lib/features/schedule/schedule_constants.dart`
+- `lib/features/schedule/schedule_slot_times.dart`
+- `lib/features/schedule/widgets/schedule_grid.dart`
+
+## 2026-04-13 10:45:00
+
+**提交哈希**: `467e634`
+**修改类型**: refactor
+**修改范围**: lib/features/home/home_page.dart, lib/features/service_hub/
+**修改摘要**: 首页更多服务改为切到功能页并按首页视觉重构功能页卡片
+**详细说明**:
+- 将首页“更多服务”入口从 `service-hall` 改为切换到 `service-hub` 功能页，信息架构更符合聚合入口语义
+- 为功能页新增顶部说明区与卡片组件，复用首页卡片视觉语言统一圆角、边框、留白与图标徽章风格
+- 保持功能页现有卡片布局逻辑与测试断言兼容，仅调整视觉承载与跳转入口
+**关联文件**:
+- `lib/features/home/home_page.dart`
+- `lib/features/service_hub/service_hub_page.dart`
+- `lib/features/service_hub/widgets/service_hub_header.dart`
+- `lib/features/service_hub/widgets/service_hub_card.dart`
+
