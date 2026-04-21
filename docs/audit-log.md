@@ -2460,3 +2460,48 @@
 - `lib/features/service_hub/widgets/service_hub_header.dart`
 - `lib/features/service_hub/widgets/service_hub_card.dart`
 
+
+## 2026-04-13 11:10:00
+
+**提交哈希**: `c6f99a2`
+**修改类型**: feat
+**修改范围**: lib/app/, lib/core/network/, lib/features/dorm_electricity/, test/app/, test/core/network/, integration_test/
+**修改摘要**: 增加系统代理与 VPN 环境探测，并在启动时给出一次性风险提示
+**详细说明**:
+- 新增 detectSystemProxy 与统一的系统代理重试原因判断，覆盖 TLS 握手失败、超时与连接异常场景
+- 应用启动后会检测系统代理和 VPN 网络环境，并通过 SnackBar 提示部分校务功能可能异常
+- 宿舍电费服务接入共享的代理重试判定逻辑，减少网络环境差异导致的误判
+- 补充 app 启动提示与 proxy_mode 的测试覆盖，保证代理提示只在单次启动中出现一次
+**关联文件**:
+- `lib/core/network/proxy_mode_io.dart`
+- `lib/core/network/proxy_mode_stub.dart`
+- `lib/app/app.dart`
+- `lib/main.dart`
+- `lib/features/dorm_electricity/dorm_electricity_service.dart`
+- `test/core/network/proxy_mode_test.dart`
+- `test/app/app_test.dart`
+- `integration_test/app_test.dart`
+
+## 2026-04-13 11:20:00
+
+**提交哈希**: `e1a6087`
+**修改类型**: refactor
+**修改范围**: lib/core/config/, lib/core/update/, lib/app/app_bootstrap_controller.dart, lib/features/settings/, test/core/update/, test/features/settings/
+**修改摘要**: 将在线更新机制切换为 manifest/source 模型并默认关闭内部构建的在线更新
+**详细说明**:
+- AppConfig 新增 updateMode、updateManifestUrl 与 updateChannel，允许内部构建按配置决定是否开启在线更新
+- UpdateChecker、UpdateModel、UpdateService 重构为基于 update source/manifest 的数据模型，统一 disabled 场景文案
+- 启动流程只在启用在线更新时执行静默检查，设置页同步显示“当前版本暂未开放在线更新”说明
+- 补充 update checker/model/service 与设置页测试，保证关闭更新和 manifest 解析行为稳定
+**关联文件**:
+- `lib/core/config/app_config.dart`
+- `lib/core/update/update_checker.dart`
+- `lib/core/update/update_model.dart`
+- `lib/core/update/update_service.dart`
+- `lib/core/update/update_source.dart`
+- `lib/app/app_bootstrap_controller.dart`
+- `lib/features/settings/settings_page.dart`
+- `test/core/update/update_checker_test.dart`
+- `test/core/update/update_model_test.dart`
+- `test/core/update/update_service_test.dart`
+- `test/features/settings/settings_page_test.dart`
