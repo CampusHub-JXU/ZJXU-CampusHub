@@ -2505,3 +2505,20 @@
 - `test/core/update/update_model_test.dart`
 - `test/core/update/update_service_test.dart`
 - `test/features/settings/settings_page_test.dart`
+
+## 2026-04-13 11:30:00
+
+**提交哈希**: `1c58856`
+**修改类型**: refactor
+**修改范围**: lib/features/changxing_jiada/, test/features/changxing_jiada/, test/helpers/
+**修改摘要**: 将畅行嘉大登录与 SSO 重定向处理收敛到统一认证直连链路
+**详细说明**:
+- 畅行嘉大页面文案改为统一认证直连语义，减少对 WebVPN 登录模式的误导
+- 服务层改为依赖 UnifiedAuthService.validateSession，并规范化 CAS 重定向与 tokenId 提取链路
+- 补充畅行嘉大 SSO redirect normalization 的测试覆盖，验证 raw callback 与代理地址转换行为
+- 同步更新测试初始化辅助，保证畅行嘉大服务测试在当前认证环境下稳定运行
+**关联文件**:
+- `lib/features/changxing_jiada/changxing_jiada_page.dart`
+- `lib/features/changxing_jiada/changxing_jiada_service.dart`
+- `test/features/changxing_jiada/changxing_jiada_service_test.dart`
+- `test/helpers/test_setup.dart`
