@@ -29,6 +29,12 @@ Guidance for agentic coding assistants working in this repository.
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理
+- `flutter_local_notifications ^18.0.1` — 本地通知
+- `workmanager ^0.9.0` — 后台任务调度
+- `image_picker ^1.1.2` — 图片选择
+- `palette_generator ^0.3.3+4` — 调色板提取
+- `url_launcher ^6.3.1` — 外部链接启动
+- `package_info_plus ^8.0.0` — 应用信息
 
 ## MCP Tools Priority (Reverse Engineering Focus)
 
@@ -97,26 +103,67 @@ lib/
       semester_calendar.dart
     shortcut/
       app_shortcut_service.dart
+    notification/
+      app_notification_service.dart
+      background_task_service.dart
     update/
       update_checker.dart
       update_model.dart
       update_service.dart
-    wechat/
-      wechat_launcher.dart
+      update_source.dart
   features/
     campus_card/
+      campus_card_page.dart
+      campus_card_payment_page.dart
+      campus_card_service.dart
+      ecard_service.dart
     changxing_jiada/
     dorm_electricity/
     grades/
     home/
+      home_controller.dart
+      home_page.dart
+      widgets/
+        home_campus_card_balance_card.dart
+        home_card_container.dart
+        home_dorm_electricity_card.dart
+        home_dorm_services_card.dart
+        home_grades_card.dart
+        home_header_card.dart
+        home_header_schedule_status.dart
+        home_more_services_card.dart
+        home_next_course_content.dart
+        home_notice_card.dart
     library/
     my/
     notice/
+    notification_center/
+      notification_center_page.dart
     schedule/
+      schedule_page.dart
+      schedule_service.dart
+      schedule_model.dart
+      schedule_cache_snapshot.dart
+      schedule_change_rule.dart
+      schedule_constants.dart
+      schedule_slot_times.dart
+      schedule_term_context.dart
+      schedule_week_view_model.dart
+      controllers/
+        schedule_page_controller.dart
+      widgets/
+        schedule_change_sheet.dart
+        schedule_course_cell.dart
+        schedule_day_headers.dart
+        schedule_grid.dart
+        schedule_info_banner.dart
+        schedule_slot_column.dart
     second_classroom/
     service_hall/
     service_hub/
     settings/
+      settings_page.dart
+      personalization_page.dart
     sjjx_notice/
   shared/
     widgets/
@@ -165,7 +212,7 @@ flutter test
 flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
-当前测试覆盖范围: `test/core/auth/`, `test/core/config/`, `test/core/network/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, home, my, schedule, service_hub, settings, sjjx_notice), `test/shared/widgets/`。
+当前测试覆盖范围: `test/app/`, `test/core/auth/`, `test/core/config/`, `test/core/logging/`, `test/core/network/`, `test/core/semester/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, grades, home, library, my, notice, schedule, service_hub, settings, sjjx_notice), `test/helpers/`, `test/shared/widgets/`。
 
 ### Build
 ```bash
@@ -188,6 +235,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Run `dart format .` after edits.
 - Use trailing commas to keep formatter output stable.
 - Keep files focused (one major widget/service/model per file).
+- **Single file must not exceed 1000 lines.** If a file grows past ~800 lines, proactively extract widgets, helpers, or sub-services into separate files.
 - Prefer `const` constructors/widgets where possible.
 - Prefer `final` for locals/fields unless mutation is needed.
 
@@ -337,4 +385,4 @@ emulator -avd <emulator_name> -timezone Asia/Shanghai
 | 2026-04-10 | `c2ed6d7` | fix | 修复 WebVPN 已认证状态下验证码加载 404 |
 | 2026-04-10 | `34bb8ce` | feat | WebVPN 一卡通入口统一，微信拉起通道 |
 
-(End of file - total 358 lines)
+
