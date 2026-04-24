@@ -236,6 +236,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Use trailing commas to keep formatter output stable.
 - Keep files focused (one major widget/service/model per file).
 - **Single file must not exceed 1000 lines.** If a file grows past ~800 lines, proactively extract widgets, helpers, or sub-services into separate files.
+- After splitting files, keep dependencies as a DAG: lower-level models/services/widgets may be imported upward, but avoid circular imports between pages, widgets, controllers, and services.
 - Prefer `const` constructors/widgets where possible.
 - Prefer `final` for locals/fields unless mutation is needed.
 
