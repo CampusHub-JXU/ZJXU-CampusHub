@@ -2598,3 +2598,25 @@
 **关联文件**:
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/kotlin/edu/zjxu/jxu_campus_hub/MainActivity.kt`
+
+## 2026-04-24 17:29:23
+
+**提交哈希**: `519076e`
+**修改类型**: feat
+**修改范围**: app/theme, features/home, features/settings, AGENTS.md, docs/design-guidelines.md, tests
+**修改摘要**: 优化主题个性化能力、首页布局与相关工程规范
+**详细说明**:
+- 新增应用主题控制器，支持主题种子色、首页背景、玻璃效果和文字/图标颜色偏好
+- 优化首页背景层、课表摘要、校园卡、宿舍电费、服务卡片等展示结构
+- 更新设置页个性化配置入口与相关测试预期
+- 在 AGENTS.md 与设计规范中补充单文件规模和拆分依赖 DAG 约束
+- 将本地 Gradle 缓存与 analyze.out 纳入忽略，避免误提交临时产物
+**关联文件**:
+- `lib/app/app_theme_controller.dart`
+- `lib/app/app.dart`
+- `lib/app/theme.dart`
+- `lib/features/home/home_page.dart`
+- `lib/features/home/widgets/home_background_layer.dart`
+- `lib/features/settings/personalization_page.dart`
+- `AGENTS.md`
+- `docs/design-guidelines.md`
