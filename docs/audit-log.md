@@ -2620,3 +2620,16 @@
 - `lib/features/settings/personalization_page.dart`
 - `AGENTS.md`
 - `docs/design-guidelines.md`
+
+## 2026-04-24 22:46:00
+
+**提交哈希**: `a3d7da6`
+**修改类型**: fix
+**修改范围**: lib/features/home/widgets/home_header_card.dart
+**修改摘要**: 调整首页课表卡片毛玻璃表现
+**详细说明**:
+- 无首页背景图时自动禁用课表卡片毛玻璃效果，避免默认背景下出现异常半透明浅底
+- 降低毛玻璃态课表卡片底色强度，修正前一版过深的问题
+- 保持默认红色主题，并在莫奈取色主题下跟随当前统一主题色生成卡片渐变
+**关联文件**:
+- `lib/features/home/widgets/home_header_card.dart`
