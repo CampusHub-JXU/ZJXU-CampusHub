@@ -1,3 +1,26 @@
+## 2026-04-25 17:19:47
+
+**提交哈希**: `8476985`
+**修改类型**: feat
+**修改范围**: lib/app, lib/features/home, lib/features/settings, shaders, pubspec.yaml
+**修改摘要**: 发布 0.3.0 个性化主题与首页 Shader 优化
+**详细说明**:
+- 新增预设主题色，允许未设置首页背景图时切换全局主题色
+- 提升浅色/深色 Shader 色彩表现，扩大莫奈取色对主题和背景的影响
+- 为动态 Shader 增加动画速度控制，并限制动画刷新与后台恢复时间推进
+- 修复流体 Shader 长时间运行后速度递增的问题
+- 将应用版本号提升至 0.3.0+1
+**关联文件**:
+- `lib/app/app_theme_controller.dart`
+- `lib/app/theme.dart`
+- `lib/features/home/home_controller.dart`
+- `lib/features/home/widgets/home_background_layer.dart`
+- `lib/features/home/widgets/home_glass_background_filter.dart`
+- `lib/features/settings/personalization_page.dart`
+- `shaders/home_collage_background.frag`
+- `shaders/home_glass_background.frag`
+- `pubspec.yaml`
+
 ## 2026-04-13 09:40:00
 
 **提交哈希**: `a78698a`
