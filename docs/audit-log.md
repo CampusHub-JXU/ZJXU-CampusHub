@@ -1,6 +1,6 @@
 ## 2026-04-25 17:19:47
 
-**提交哈希**: `8476985`
+**提交哈希**: `ee169ad`
 **修改类型**: feat
 **修改范围**: lib/app, lib/features/home, lib/features/settings, shaders, pubspec.yaml
 **修改摘要**: 发布 0.3.0 个性化主题与首页 Shader 优化
