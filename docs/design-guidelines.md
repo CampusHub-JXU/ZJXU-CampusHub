@@ -84,8 +84,8 @@
 ## 7. 发布协作约束 (Release Collaboration)
 
 *   **权威构建来源**：APK 仅由 dev 仓库 GitHub Actions 构建，避免 public 仓库独立构建导致运行时差异。
-*   **统一分发产物**：GitHub public Release 与 Gitee public Release 必须复用同一份由 dev 仓库产出的 APK。
-*   **镜像仓职责**：public 仓库承载公开源码镜像与 Release 页面，不应再引入与 dev 构建链路分叉的产物来源。
+*   **统一分发产物**：GitHub public Release 必须复用同一份由 dev 仓库产出的 APK。
+*   **镜像仓职责**：public 仓库承载公开源码镜像与 Release 页面，不应再引入与 dev 构建链路分叉的产物来源；应用内更新入口通过 EdgeOne GitHub Release 镜像访问 public Release。
 
 ---
 
@@ -96,5 +96,8 @@
 *   **日志必须分类**：新增日志需优先使用 `auth / network / webview / ui / storage / bootstrap / general` 分类，不再追加无分类字符串日志。
 *   **高噪音日志默认关闭**：WebView 生命周期、控制台日志与网络详细日志属于按需排障信号，应通过设置页或 `LogConfig` 显式开启。
 *   **故障优先而非流水账**：`info` 记录关键状态变化，`warn` 记录回退/可恢复异常，`error` 记录真实失败；避免保留“正在请求/正在刷新”类步骤日志。
+*   **本地运行优先过滤平台噪声**：Android 真机调试时优先使用 `tools/flutter_run_clean.ps1`，避免 MIUIInput、AccessibilityBridge 等系统日志淹没应用日志；需要只看应用日志时使用 `-OnlyAppLogs`。
+*   **排障系统纳入协作基线**：结构性问题统一通过 `tools/test_diagnostics.py` 暴露，报告输出到 `build/test_diagnostics/`；新增路由、功能入口、网络调用、日志或大文件拆分时，需运行诊断或本地 CI 快速路径。
+*   **CI 结果要可读**：GitHub Actions 应保留 `test-diagnostics` artifact，并把 Markdown 摘要写入 Step Summary，减少人工下载日志排查成本。
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。

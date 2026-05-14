@@ -4,7 +4,7 @@ Guidance for agentic coding assistants working in this repository.
 
 ## Project Snapshot
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.2.4+1`
+- Version: `0.3.2+3`
 - Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
@@ -119,6 +119,7 @@ lib/
       ecard_service.dart
     changxing_jiada/
     dorm_electricity/
+    exam/
     grades/
     home/
       home_controller.dart
@@ -131,6 +132,7 @@ lib/
         home_grades_card.dart
         home_header_card.dart
         home_header_schedule_status.dart
+        home_exam_countdown_card.dart
         home_more_services_card.dart
         home_next_course_content.dart
         home_notice_card.dart
@@ -199,6 +201,11 @@ flutter pub get
 ```bash
 flutter run
 ```
+For local Android debugging with less platform log noise:
+```powershell
+.\tools\flutter_run_clean.ps1
+.\tools\flutter_run_clean.ps1 -OnlyAppLogs
+```
 
 ### Lint / Analyze
 ```bash
@@ -212,7 +219,15 @@ flutter test
 flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
-当前测试覆盖范围: `test/app/`, `test/core/auth/`, `test/core/config/`, `test/core/logging/`, `test/core/network/`, `test/core/semester/`, `test/core/update/`, `test/features/` (campus_card, changxing_jiada, dorm_electricity, grades, home, library, my, notice, schedule, service_hub, settings, sjjx_notice), `test/helpers/`, `test/shared/widgets/`。
+
+### Local CI / Diagnostics
+```powershell
+.\tools\ci_test.ps1 -SkipFullTest       # 快速回归：workflow、排障、格式、analyze、重点测试
+.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含 flutter test --coverage
+python tools\test_diagnostics.py        # 结构性排障报告
+python tools\test_diagnostics.py --list-checks
+```
+`tools/test_diagnostics.py` 会输出 `build/test_diagnostics/test_diagnostics.md` 与 `.json`，并覆盖路由/功能入口一致性、命名、超大文件、feature 测试缺口、feature 层直接 `Dio()`、绕过 `AppLogger` 等结构性风险。CI 默认 `--fail-on error`，warning 用于集中暴露待治理风险，不应被忽略。
 
 ### Build
 ```bash
@@ -294,6 +309,9 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Prefer unit tests for model parsing and service mapping boundaries.
 - Use widget tests for state transitions (loading -> error -> content).
 - Name tests in `snake_case` and end files with `_test.dart`.
+- 新增 feature 时，应同步补充 `test/features/<module>/` 下的 parser/service/widget 覆盖；暂未覆盖会被 `feature_test_presence` 诊断为 warning。
+- 新增或修改路由、功能入口、日志、网络调用、文件拆分时，必须运行 `python tools/test_diagnostics.py` 或 `.\tools\ci_test.ps1 -SkipFullTest`，不要只依赖 `flutter analyze`。
+- 扩展排障规则时，按 `docs/test-diagnostics.md` 注册新的 `DiagnosticCheck`，先用低误报规则；历史问题先以 warning 暴露，确定会破坏构建、路由、登录、数据或安全时再升级为 error。
 - 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
@@ -301,10 +319,11 @@ Follow Dart/Flutter defaults first, then these project conventions.
 ## Agent Workflow Checklist
 1. Read related files first (`routes.dart`, feature page/service/model, core auth/network).
 2. Make minimal edits consistent with nearby code.
-3. Run `flutter analyze` after changes.
-4. Run relevant tests (`flutter test` or single-file command).
-5. Avoid new state-management frameworks unless requested.
-6. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
+3. Run `python tools/test_diagnostics.py` after structural changes, or `.\tools\ci_test.ps1 -SkipFullTest` when CI behavior may be affected.
+4. Run `flutter analyze` after Dart changes.
+5. Run relevant tests (`flutter test` or single-file command); use `.\tools\ci_test.ps1 -WithCoverage` before release/CI-sensitive changes.
+6. Avoid new state-management frameworks unless requested.
+7. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
 
 ## AGENTS.md 维护约束
 
@@ -329,6 +348,12 @@ Follow Dart/Flutter defaults first, then these project conventions.
    - 引入新的状态管理方案
    - 引入新的路由方案
    - 引入新的网络请求方案
+
+5. **CI / 测试排障体系变更**
+   - 新增/删除/重命名 `.github/workflows/` 下的 CI 或发布 workflow
+   - 新增/删除/重命名 `tools/ci_test.ps1`、`tools/test_diagnostics.py` 或相关排障脚本
+   - 调整 `tools/test_diagnostics.py` 的 error/warning 规则、CI 阻断条件或报告产物
+   - 新增会影响测试基线、排障报告或本地 CI 入口的仓库规范
 
 **更新 AGENTS.md 后，应同步更新 `docs/design-guidelines.md`（如存在）。**
 

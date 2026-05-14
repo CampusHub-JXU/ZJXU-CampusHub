@@ -1,4 +1,4 @@
-name: Release To Public GitHub And Gitee
+name: Release To Public GitHub
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: 仅构建并校验流程，不向 public/Gitee 发布
+        description: 仅构建并校验流程，不向 public GitHub 发布
         required: false
         default: true
         type: boolean
@@ -25,11 +25,9 @@ jobs:
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       PUBLIC_GH_OWNER: FHfanshu
-      PUBLIC_GH_REPO: JXU-CampusHub
-      GITEE_OWNER: fhfanshu
-      GITEE_REPO: JXU-CampusHub
+      PUBLIC_GH_REPO: ZJXU-CampusHub
+      PUBLIC_TARGET_BRANCH: main
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
-      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
       - name: Checkout private repository
         uses: actions/checkout@v5
@@ -43,10 +41,6 @@ jobs:
           set -euo pipefail
           if [ -z "${PUBLIC_REPO_TOKEN}" ]; then
             echo "Missing required secret: PUBLIC_REPO_TOKEN" >&2
-            exit 1
-          fi
-          if [ -z "${GITEE_TOKEN}" ]; then
-            echo "Missing required secret: GITEE_TOKEN" >&2
             exit 1
           fi
 
@@ -117,7 +111,7 @@ jobs:
             echo
             echo "### 安装说明"
             echo "- 下载下方 APK 后可直接安装"
-            echo "- GitHub 公开仓 Release 与 Gitee Release 使用同一份 dev 构建产物"
+            echo "- GitHub 公开仓 Release 使用 dev 私有仓构建产物"
             echo "- 如遇覆盖安装提示，请确认安装包来源与签名一致"
           } > RELEASE_BODY.md
 
@@ -137,10 +131,10 @@ jobs:
           set -euo pipefail
 
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
-          public_target_commitish="$(gh repo view "${public_repo}" --json defaultBranchRef -q '.defaultBranchRef.name')"
+          public_target_commitish="${PUBLIC_TARGET_BRANCH}"
 
-          if [ -z "${public_target_commitish}" ]; then
-            echo "Failed to resolve default branch for ${public_repo}" >&2
+          if ! gh api "repos/${public_repo}/git/ref/heads/${public_target_commitish}" >/dev/null; then
+            echo "Failed to resolve branch ${public_target_commitish} in ${public_repo}" >&2
             exit 1
           fi
 
@@ -203,81 +197,6 @@ jobs:
             echo "PUBLIC_APK_URL=https://github.com/${public_repo}/releases/download/${RELEASE_TAG}/${APK_NAME}"
           } >> "${GITHUB_ENV}"
 
-      - name: Upsert Gitee release with same APK
-        if: env.DRY_RUN != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          gitee_release_api="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases"
-          release_body="$(cat RELEASE_BODY.md)"
-          tag_query_url="${gitee_release_api}/tags/${RELEASE_TAG}?access_token=${GITEE_TOKEN}"
-
-          echo "Querying Gitee release for tag ${RELEASE_TAG}"
-          release_status="$(curl --silent --show-error -o gitee_release.json -w '%{http_code}' "${tag_query_url}")"
-          release_id=""
-          gitee_download_url=""
-          if [ "${release_status}" = "200" ]; then
-            release_id="$(jq -r 'if type == "object" then (.id // "") else "" end' gitee_release.json)"
-            gitee_download_url="$(jq -r --arg name "${APK_NAME}" 'if type == "object" then ([.assets[]? | select(.name == $name) | .browser_download_url] | first // "") else "" end' gitee_release.json)"
-          fi
-
-          if [ -n "${release_id}" ]; then
-            echo "Reusing existing Gitee release ${release_id}"
-          elif [ "${release_status}" = "200" ] || [ "${release_status}" = "404" ]; then
-            echo "Creating Gitee release for ${RELEASE_TAG}"
-            curl --silent --show-error --fail-with-body \
-              -X POST "${gitee_release_api}" \
-              -F "access_token=${GITEE_TOKEN}" \
-              -F "tag_name=${RELEASE_TAG}" \
-              -F "name=${RELEASE_NAME}" \
-              --form-string "body=${release_body}" \
-              -F "prerelease=false" \
-              -F "target_commitish=${PUBLIC_TARGET_COMMITISH}" \
-              -o gitee_release.json
-          else
-            cat gitee_release.json
-            echo "Failed to query Gitee release, status: ${release_status}" >&2
-            exit 1
-          fi
-
-          release_id="$(jq -r 'if type == "object" then (.id // "") else "" end' gitee_release.json)"
-          if [ -z "${release_id}" ]; then
-            cat gitee_release.json
-            echo "Failed to resolve Gitee release id" >&2
-            exit 1
-          fi
-
-          if [ -z "${gitee_download_url}" ]; then
-            gitee_download_url="$(jq -r --arg name "${APK_NAME}" 'if type == "object" then ([.assets[]? | select(.name == $name) | .browser_download_url] | first // "") else "" end' gitee_release.json)"
-          fi
-
-          if [ -n "${gitee_download_url}" ]; then
-            echo "Gitee release already has asset ${APK_NAME}, skip re-upload"
-          else
-            echo "Uploading ${APK_NAME} to Gitee release ${release_id}"
-            curl --progress-bar --show-error --fail-with-body \
-              -H "Expect:" \
-              --connect-timeout 30 \
-              --max-time 1800 \
-              --retry 2 \
-              --retry-all-errors \
-              -X POST "${gitee_release_api}/${release_id}/attach_files" \
-              -F "access_token=${GITEE_TOKEN}" \
-              -F "file=@${APK_PATH}" \
-              -o gitee_attach.json
-            echo "Upload request finished"
-
-            gitee_download_url="$(jq -r '.browser_download_url // empty' gitee_attach.json)"
-            if [ -z "${gitee_download_url}" ]; then
-              cat gitee_attach.json
-              echo "Failed to upload APK to Gitee release" >&2
-              exit 1
-            fi
-          fi
-
-          echo "GITEE_APK_URL=${gitee_download_url}" >> "${GITHUB_ENV}"
-
       - name: Summarize release distribution
         shell: bash
         run: |
@@ -289,10 +208,8 @@ jobs:
             if [ "${DRY_RUN}" = "true" ]; then
               echo "- Public GitHub release: skipped"
               echo "- Public GitHub APK: skipped"
-              echo "- Gitee APK: skipped"
             else
               echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
               echo "- Public GitHub APK: ${PUBLIC_APK_URL}"
-              echo "- Gitee APK: ${GITEE_APK_URL}"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
