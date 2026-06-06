@@ -1,4 +1,18 @@
 
+## 2026-06-06 19:30:00
+
+**提交哈希**: `6fee941`
+**修改类型**: docs
+**修改范围**: CLAUDE.md, agent.md, lib/, test/
+**修改摘要**: 更新项目规范文档，新增 Agent 工作指南
+**详细说明**:
+- CLAUDE.md 新增启动阶段表、数据缓存模式规范、通知架构说明、Testing 规范
+- 新增 agent.md：Service 模板、测试模板、通知修改规范、常见陷阱
+- dart format 格式化 6 个文件（background_task_service、exam_model、exam_page、exam_service、campus_card_page_test、exam_service_test）
+**关联文件**:
+- `CLAUDE.md`
+- `agent.md`
+
 ## 2026-06-06 19:00:00
 
 **提交哈希**: `be485c6`
