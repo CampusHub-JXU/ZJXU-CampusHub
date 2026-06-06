@@ -1,4 +1,23 @@
 
+## 2026-06-06 19:00:00
+
+**提交哈希**: `be485c6`
+**修改类型**: test
+**修改范围**: test/features/exam, test/features/campus_card, test/helpers
+**修改摘要**: 为三个修复添加测试覆盖，全量 228 测试通过
+**详细说明**:
+- 新增 exam_model_test.dart: fromJson 解析（含时间/日期/周次）、toJson 往返一致性、computed 属性（countdownLabel/timeRange/isPast）
+- 新增 exam_service_test.dart: restoreCache 从 SharedPreferences 恢复、isCacheFresh 时效判断、accessors 在有/无缓存下的行为
+- campus_card_page_test 新增 bootstrap-aware 三场景: warming 阶段不弹窗、localStateReady 无余额时弹窗、余额被 restore 后不弹窗
+- ExamService 新增 debugReset() 方法供测试隔离
+- test_setup.dart 追加 ExamService 重置
+- CI 无需修改，现有 flutter test --coverage 自动覆盖新文件
+**关联文件**:
+- `test/features/exam/exam_model_test.dart`
+- `test/features/exam/exam_service_test.dart`
+- `test/features/campus_card/campus_card_page_test.dart`
+- `test/helpers/test_setup.dart`
+
 ## 2026-06-06 18:30:00
 
 **提交哈希**: `7eade7a`
