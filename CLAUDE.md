@@ -72,6 +72,32 @@ flutter test test/widget_test.dart
 flutter pub get
 ```
 
+## Testing（强制）
+
+**每次修改必须跑 `flutter test`，全量 228+ 测试必须全部通过。**
+
+### 测试目录结构
+
+```
+test/
+├── helpers/
+│   ├── test_setup.dart            # resetTestEnvironment() — 统一重置所有 Singleton
+│   ├── pump_app.dart              # pumpApp() / pumpPage() widget 测试工具
+│   └── mock_http_client_adapter.dart  # Dio HTTP mock
+├── features/<module>/             # 按功能模块
+├── core/                          # 基础设施
+└── shared/widgets/                # 共享组件
+```
+
+### 测试约定
+
+1. **Service 测试**：用 `SharedPreferences.setMockInitialValues({})` + `debugReset()` 隔离，不依赖网络
+2. **缓存测试**：先写 SharedPreferences → `restoreCache()` → 验证 getter → 验证 `isCacheFresh`
+3. **Widget 测试**：用 `pumpApp()` 包裹，避免直接 `MaterialApp(home: ...)`（除非需要自定义 Theme）
+4. **HTTP mock**：用 `MockHttpClientAdapter.registerJson()` 注册假响应，注入 `DioClient.instance.dio.httpClientAdapter`
+5. **新增 Service 必须同步**：在 `test/helpers/test_setup.dart` 的 `resetTestEnvironment()` 中添加 `XxxService.instance.debugReset()`
+6. **禁止 `pumpAndSettle` 搭配无限动画**：有 `CircularProgressIndicator` 等用 `pump()` + `Duration`
+
 ## Architecture
 
 **无状态管理库**，当前仅使用 Flutter 内置 `StatelessWidget` / `StatefulWidget`，未引入 Riverpod / Bloc / Provider 等。
@@ -88,17 +114,68 @@ lib/
 ├── app/
 │   ├── app.dart            # MaterialApp.router 根组件
 │   ├── routes.dart         # GoRouter 路由表
-│   └── theme.dart          # AppTheme（light + dark）
+│   ├── theme.dart          # AppTheme（light + dark）
+│   └── app_bootstrap_controller.dart  # 启动阶段管理
 └── features/               # 按功能模块划分
     ├── home/               # 首页（2×2 功能卡片入口）
-    ├── schedule/           # 课表（开发中）
-    ├── grades/             # 成绩（开发中）
-    ├── campus_card/        # 校园卡（开发中）
-    ├── service_hall/       # 服务大厅（开发中）
-    └── settings/           # 设置（开发中）
+    ├── schedule/           # 课表
+    ├── grades/             # 成绩
+    ├── exam/               # 考试安排
+    ├── campus_card/        # 校园卡
+    ├── dorm_electricity/   # 宿舍电费
+    ├── service_hall/       # 服务大厅
+    └── settings/           # 设置
 ```
 
 新功能模块放在 `lib/features/<module_name>/` 下，页面文件命名为 `<module_name>_page.dart`，并在 `lib/app/routes.dart` 中注册路由。
+
+### 启动阶段（AppBootstrapController）
+
+App 启动分阶段，定义在 `lib/app/app_bootstrap_controller.dart`：
+
+| 阶段 | 含义 | 可用数据 |
+|------|------|----------|
+| `idle` | 初始状态 | 无 |
+| `warming` | 恢复会话和缓存中 | 无 |
+| `localStateReady` | 本地数据就绪 | 课表、考试、电费、余额缓存 |
+| `completed` | 全部完成 | 同上 |
+
+**规则**：依赖本地缓存的页面（如校园卡、考试）必须等 `localStateReady` 之后再做自动操作（自动弹窗、跳转）。用 `AppBootstrapController.instance.phase.addListener()` 监听阶段变化。
+
+### 数据缓存模式
+
+各 Service 统一采用「内存 + SharedPreferences」双层缓存：
+
+| Service | 缓存键前缀 | 刷新窗口 | 恢复方法 |
+|---------|-----------|---------|---------|
+| `ScheduleService` | `schedule_` | 30 min | `restoreCache()` |
+| `DormElectricityService` | `dorm_` | 30 min | `restoreCache()` |
+| `ExamService` | `exam_` | 6 h | `restoreCache()` |
+| `CampusCardService` | `zjxu_campus_card_` | 无（WebView 抓取） | `restoreBalance()` |
+
+所有 `restoreCache()` 在 `AppBootstrapController._runWarmUp()` 中并行调用。
+
+**新增 Service 缓存规范**：
+1. 实例字段 `_cachedXxx` + `_lastSavedAt`
+2. `restoreCache()` 从 SharedPreferences 读 JSON → 解析 → 写入 `_cachedXxx`，恢复 `_lastSavedAt`
+3. `isCacheFresh` getter：`DateTime.now().difference(_lastSavedAt) < refreshWindow`
+4. `fetchXxx()` 非强制刷新时优先返回 `isCacheFresh ? _cachedXxx : null`，网络成功后 `_persistCache()`
+5. `debugReset()` 方法（`@visibleForTesting`）：`_cachedXxx = null; _lastSavedAt = null`
+
+### 通知与后台任务
+
+电费后台检查采用双机制：
+
+1. **主机制 — `zonedSchedule` + `alarmClock`**（`flutter_local_notifications`）
+   - 底层用 Android `AlarmManager.setAlarmClock()`，Doze 模式不阻塞，App 被杀仍能触发
+   - 每天 08:00 触发，显示最近一次缓存电量值
+   - 需要 `SCHEDULE_EXACT_ALARM` 权限（已声明在 AndroidManifest.xml）
+
+2. **备用 — WorkManager**（`workmanager`，8 小时周期，`ExistingPeriodicWorkPolicy.keep`）
+
+3. **前台检查** — `AppLifecycleListener`（`main.dart`）
+   - App 恢复前台时调用 `BackgroundTaskService.instance.foregroundCheckAndNotify()`
+   - 低于阈值立即通知，同时更新次日 `zonedSchedule` 内容
 
 ## Claude + Codex 协作模式
 
