@@ -1,3 +1,27 @@
+
+## 2026-06-06 18:30:00
+
+**提交哈希**: `7eade7a`
+**修改类型**: fix
+**修改范围**: lib/features/campus_card, lib/features/exam, lib/core/notification, lib/main.dart
+**修改摘要**: 修复校园卡认证页误跳转、考试信息无缓存、电费后台通知不可靠三个问题
+**详细说明**:
+- 校园卡页面新增 Bootstrap 阶段监听，等待 restoreBalance 完成后再决定是否打开 WebView 认证页
+- 考试信息新增 SharedPreferences 磁盘缓存（JSON 序列化），6 小时刷新窗口，App 重启后直接读取本地缓存
+- 电费提醒从纯 WorkManager 改为 zonedSchedule + alarmClock 模式（主）+ WorkManager（备）双机制
+- 新增 AppLifecycleListener，在 App 恢复前台时自动检查电费并更新定时通知内容
+- ExamEntry 新增 toJson() 方法支持序列化，ExamService 新增 restoreCache/persistCache/isCacheFresh
+- AndroidManifest.xml 新增 SCHEDULE_EXACT_ALARM 权限
+**关联文件**:
+- `lib/features/campus_card/campus_card_page.dart`
+- `lib/features/exam/exam_model.dart`
+- `lib/features/exam/exam_service.dart`
+- `lib/features/exam/exam_page.dart`
+- `lib/core/notification/background_task_service.dart`
+- `lib/app/app_bootstrap_controller.dart`
+- `lib/main.dart`
+- `android/app/src/main/AndroidManifest.xml`
+- `pubspec.yaml`
 ## 2026-04-25 17:19:47
 
 **提交哈希**: `ee169ad`
