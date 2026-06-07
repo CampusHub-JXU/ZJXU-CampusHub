@@ -80,12 +80,6 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
 
-      - name: Build universal APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: flutter build apk --release
-
       - name: Prepare release metadata
         shell: bash
         run: |
@@ -114,11 +108,6 @@ jobs:
             cp "$apk" "${apk_dir}/${dest_name}"
             apk_assets="${apk_assets}${apk_dir}/${dest_name}#${dest_name} "
           done
-
-          # Universal APK
-          universal_name="JXU-CampusHub-${release_tag}-universal.apk"
-          cp "${apk_dir}/app-release.apk" "${apk_dir}/${universal_name}"
-          apk_assets="${apk_assets}${apk_dir}/${universal_name}#${universal_name} "
 
           previous_tag="$(git tag --sort=-creatordate | grep -Fxv "${release_tag}" | head -n 1 || true)"
           if [ -n "${previous_tag}" ]; then
@@ -246,6 +235,6 @@ jobs:
               echo "- Public GitHub APKs: skipped"
             else
               echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
-              echo "- APKs: arm64-v8a, armeabi-v7a, universal"
+              echo "- APKs: arm64-v8a, armeabi-v7a"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
