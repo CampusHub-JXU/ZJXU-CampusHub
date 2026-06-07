@@ -74,11 +74,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Build split APKs (arm64-v8a + armeabi-v7a)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: flutter build apk --release
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
 
       - name: Prepare release metadata
         shell: bash
@@ -95,9 +95,25 @@ jobs:
           fi
 
           release_name="嘉兴大学-智能中台 ${release_tag}"
-          apk_name="JXU-CampusHub-${release_tag}.apk"
-          apk_path="build/app/outputs/flutter-apk/${apk_name}"
-          cp build/app/outputs/flutter-apk/app-release.apk "${apk_path}"
+          apk_dir="build/app/outputs/flutter-apk"
+
+          # Rename split APKs with version tag
+          apk_assets=""
+          for apk in "${apk_dir}"/app-arm64-v8a-release.apk "${apk_dir}"/app-armeabi-v7a-release.apk; do
+            [ -f "$apk" ] || continue
+            base="$(basename "$apk")"
+            arch="${base#app-}"
+            arch="${arch%-release.apk}"
+            dest_name="JXU-CampusHub-${release_tag}-${arch}.apk"
+            cp "$apk" "${apk_dir}/${dest_name}"
+            apk_assets="${apk_assets}${apk_dir}/${dest_name}#${dest_name} "
+          done
+
+          # Also build a universal fat APK (both archs) for unknown devices
+          flutter build apk --release
+          universal_name="JXU-CampusHub-${release_tag}-universal.apk"
+          cp "${apk_dir}/app-release.apk" "${apk_dir}/${universal_name}"
+          apk_assets="${apk_assets}${apk_dir}/${universal_name}#${universal_name} "
 
           previous_tag="$(git tag --sort=-creatordate | grep -Fxv "${release_tag}" | head -n 1 || true)"
           if [ -n "${previous_tag}" ]; then
@@ -135,8 +151,7 @@ jobs:
           {
             echo "RELEASE_TAG=${release_tag}"
             echo "RELEASE_NAME=${release_name}"
-            echo "APK_NAME=${apk_name}"
-            echo "APK_PATH=${apk_path}"
+            echo "APK_ASSETS=${apk_assets}"
           } >> "${GITHUB_ENV}"
 
       - name: Resolve public release target branch
@@ -205,13 +220,12 @@ jobs:
           fi
 
           gh release upload "${RELEASE_TAG}" \
-            "${APK_PATH}#${APK_NAME}" \
+            ${APK_ASSETS} \
             --repo "${public_repo}" \
             --clobber
 
           {
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
-            echo "PUBLIC_APK_URL=https://github.com/${public_repo}/releases/download/${RELEASE_TAG}/${APK_NAME}"
           } >> "${GITHUB_ENV}"
 
       - name: Summarize release distribution
@@ -224,9 +238,9 @@ jobs:
             echo "- Dry run: ${DRY_RUN}"
             if [ "${DRY_RUN}" = "true" ]; then
               echo "- Public GitHub release: skipped"
-              echo "- Public GitHub APK: skipped"
+              echo "- Public GitHub APKs: skipped"
             else
               echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
-              echo "- Public GitHub APK: ${PUBLIC_APK_URL}"
+              echo "- APKs: arm64-v8a, armeabi-v7a, universal"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
