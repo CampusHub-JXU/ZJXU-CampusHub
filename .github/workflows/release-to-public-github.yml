@@ -131,28 +131,28 @@ jobs:
             compare_url=""
           fi
 
-          changelog="$(git log --no-merges --pretty='- %s (`%h`)' "${range}" -- . ':(exclude)docs/audit-log.md' ':(exclude)AGENTS.md' || true)"
+          changelog="$(git log --no-merges --pretty='- %s' "${range}" -- . ':(exclude)docs/audit-log.md' ':(exclude)AGENTS.md' || true)"
           if [ -z "${changelog}" ]; then
             changelog='- 本版本暂无可归档的提交记录'
           fi
 
+          # 过滤纯 chore/CI 提交，保留用户可见变更
+          filtered_changelog="$(echo "${changelog}" | grep -v '^- chore:' | grep -v '^- ci:' | grep -v '^- style:' || true)"
+          if [ -z "${filtered_changelog}" ]; then
+            filtered_changelog="${changelog}"
+          fi
+
           {
-            echo "## 中文更新日志"
+            echo "## 更新日志"
             echo
-            echo "- 版本：\`${release_tag}\`"
-            if [ -n "${previous_tag}" ]; then
-              echo "- 对比版本：\`${previous_tag} -> ${release_tag}\`"
-              echo "- 变更对比：${compare_url}"
-            fi
-            echo "- 发布时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S CST')"
+            echo "版本 \`${release_tag}\`，构建于 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST。"
             echo
-            echo "### 提交记录"
-            echo "${changelog}"
+            echo "### 变更内容"
+            echo "${filtered_changelog}"
             echo
             echo "### 安装说明"
-            echo "- 下载下方 APK 后可直接安装"
-            echo "- GitHub 公开仓 Release 使用 dev 私有仓构建产物"
-            echo "- 如遇覆盖安装提示，请确认安装包来源与签名一致"
+            echo "- 下载对应架构的 APK 直接安装即可"
+            echo "- 如遇覆盖安装提示，请先卸载旧版本"
           } > RELEASE_BODY.md
 
           {
