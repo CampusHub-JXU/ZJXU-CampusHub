@@ -80,6 +80,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
 
+      - name: Build universal APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: flutter build apk --release
+
       - name: Prepare release metadata
         shell: bash
         run: |
@@ -109,8 +115,7 @@ jobs:
             apk_assets="${apk_assets}${apk_dir}/${dest_name}#${dest_name} "
           done
 
-          # Also build a universal fat APK (both archs) for unknown devices
-          flutter build apk --release
+          # Universal APK
           universal_name="JXU-CampusHub-${release_tag}-universal.apk"
           cp "${apk_dir}/app-release.apk" "${apk_dir}/${universal_name}"
           apk_assets="${apk_assets}${apk_dir}/${universal_name}#${universal_name} "
