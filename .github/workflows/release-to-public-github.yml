@@ -15,6 +15,11 @@ on:
         required: false
         default: true
         type: boolean
+      shuati_pwa_ref:
+        description: 刷题 PWA 源码 ref（branch/tag/commit）
+        required: false
+        default: main
+        type: string
 
 jobs:
   release:
@@ -28,12 +33,31 @@ jobs:
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+      SHUATI_PWA_REF: ${{ github.event.inputs.shuati_pwa_ref || 'main' }}
+      SHUATI_PWA_REPO_TOKEN: ${{ secrets.SHUATI_PWA_REPO_TOKEN }}
     steps:
       - name: Checkout private repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
           ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Checkout Shuati PWA source
+        if: env.SHUATI_PWA_REPO_TOKEN == ''
+        uses: actions/checkout@v5
+        with:
+          repository: FHfanshu/shuatipwa
+          path: shuatipwa
+          ref: ${{ env.SHUATI_PWA_REF }}
+
+      - name: Checkout Shuati PWA source with token
+        if: env.SHUATI_PWA_REPO_TOKEN != ''
+        uses: actions/checkout@v5
+        with:
+          repository: FHfanshu/shuatipwa
+          path: shuatipwa
+          ref: ${{ env.SHUATI_PWA_REF }}
+          token: ${{ env.SHUATI_PWA_REPO_TOKEN }}
 
       - name: Validate secrets
         shell: bash
@@ -71,6 +95,13 @@ jobs:
           flutter-version: '3.41.6'
           cache: true
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: shuatipwa/package-lock.json
+
       - name: Decode google-services.json
         shell: bash
         env:
@@ -86,6 +117,10 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Build and sync Shuati PWA
+        shell: pwsh
+        run: ./tools/sync_shuati_pwa.ps1 -SourcePath ./shuatipwa -Install
 
       - name: Build split APKs (arm64-v8a + armeabi-v7a)
         env:
