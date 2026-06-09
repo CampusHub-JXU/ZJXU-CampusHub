@@ -72,6 +72,13 @@
     2.  **核心状态卡片组**（一卡通、教务系统），采用标准 MD3 卡片。明确展示：登录状态、上次缓存时间、主动作按钮（登录/进入服务）。
     3.  **设置与通用入口**，采用标准 MD3 列表。
 
+### 5.3 功能页 (Service Hub) - “工具目录”
+*   **定位**：高频校园工具目录，优先服务快速查找、扫描和重复进入。
+*   **布局**：不再以瀑布流或跨行大卡作为主要结构；移动端采用搜索框、常用区、分类紧凑列表，宽屏可增加分类索引。
+*   **入口行为**：功能入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart`；访问统计和置顶只记录入口 id、访问次数与最近访问时间，不记录业务内容。
+*   **刷题助手**：仅在功能页展示，通过 `lib/features/shuati/` 的专用 WebView 页面加载随 App 打包的 PWA。内置资源必须使用稳定虚拟 HTTPS origin，外部浏览器打开内置 URL 时给出不可打开提示。
+*   **PWA 更新**：刷题 PWA 的内置资源由 `tools/sync_shuati_pwa.ps1` 从源码构建同步；本地 release 联调用 `tools/flutter_with_shuati_pwa.ps1`，发布 workflow 在 APK 构建前从 `FHfanshu/shuatipwa` 源码构建同步。PWA 源码变更后需要重新通过 wrapper 构建/安装，运行中的 App 不直接读取本地 PWA 源码目录。
+
 ---
 
 ## 6. 动效与无障碍 (Motion & Accessibility)

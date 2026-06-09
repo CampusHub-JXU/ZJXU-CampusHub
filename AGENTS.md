@@ -163,6 +163,11 @@ lib/
     second_classroom/
     service_hall/
     service_hub/
+      service_hub_page.dart
+      service_hub_usage_store.dart
+    shuati/
+      shuati_asset_service.dart
+      shuati_webview_page.dart
     settings/
       settings_page.dart
       personalization_page.dart
@@ -206,6 +211,16 @@ For local Android debugging with less platform log noise:
 .\tools\flutter_run_clean.ps1
 .\tools\flutter_run_clean.ps1 -OnlyAppLogs
 ```
+
+### Sync Bundled Shuati PWA
+```powershell
+.\tools\sync_shuati_pwa.ps1              # builds ..\shuatipwa and syncs dist into assets/shuatipwa
+.\tools\sync_shuati_pwa.ps1 -SkipBuild   # syncs an already-built dist
+.\tools\sync_shuati_pwa.ps1 -Install     # runs npm install/ci before build
+.\tools\flutter_with_shuati_pwa.ps1 run --release
+```
+`assets/shuatipwa/` is the committed app-bundled copy. Do not manually copy `dist`; use the script so `embed_manifest.json` records the PWA package version, source commit, dirty flag, file count, and dist hash.
+When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa.ps1` instead of raw `flutter run --release`; it builds/syncs the sibling `..\shuatipwa` project before invoking Flutter. If the app is already installed/running, rebuild/reinstall through the wrapper after PWA source changes because the bundled WebView reads installed Flutter assets, not the live source tree. The release workflow and optional CI APK smoke test checkout `FHfanshu/shuatipwa`, build it, and sync it before `flutter build`; set `shuati_pwa_ref` for a branch/tag/commit, and add `SHUATI_PWA_REPO_TOKEN` if that repo is private.
 
 ### Lint / Analyze
 ```bash

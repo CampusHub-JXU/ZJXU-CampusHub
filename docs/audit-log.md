@@ -2713,3 +2713,17 @@
 - 保持默认红色主题，并在莫奈取色主题下跟随当前统一主题色生成卡片渐变
 **关联文件**:
 - `lib/features/home/widgets/home_header_card.dart`
+
+## 2026-06-08 21:30:22
+
+**提交哈希**: `d279bd0`
+**修改类型**: refactor
+**修改范围**: 更多服务页（service_hub）、功能目录配置
+**修改摘要**: 从更多服务页移除首页已有的四项功能入口
+**详细说明**:
+- 第二课堂、图书馆：从 placements 中移除 serviceHub，仅保留 homeLearning
+- 考试安排、宿舍电费：整条从 catalog 删除（首页为硬编码卡片不受影响）
+- 同步更新 feature_entry_catalog_test.dart 断言
+**关联文件**:
+- `lib/core/config/feature_entry_catalog.dart`
+- `test/core/config/feature_entry_catalog_test.dart`
