@@ -4,7 +4,7 @@
     "dart": {
       "type": "local",
       "command": ["dart", "mcp-server"],
-      "enabled": true
+      "enabled": false
     },
     "chrome-devtools": {
       "type": "local",

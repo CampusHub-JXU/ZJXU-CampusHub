@@ -295,7 +295,12 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Use shared `DioClient.instance.dio`; do not instantiate ad-hoc Dio clients.
 - Keep HTTP calls in `*_service.dart`, not in widget build methods.
 - Preserve cookie/session handling through existing cookie interceptor setup.
+- 教务业务接口必须使用 `ZhengfangAuth.instance.academicDio` 并通过 `buildPortalUrl(...)` 生成绝对地址，确保直连与 WebVPN 模式使用各自正确的 CookieJar；不要直接使用固定的 `DioClient.instance.dio` 请求教务接口。
 - Store credentials only via `CredentialStore` (`flutter_secure_storage`).
+- 校外教务登录是明确的两阶段流程：先用 `UnifiedAuthService` 为 `ZhengfangAuth.webVpnGatewayServiceUrl` 建立 CAS/WebVPN 网关会话，再由 `ZhengfangAuth` 获取正方教务验证码并提交教务账号；CAS 成功不得直接标记为教务登录成功。
+- 一卡通统一认证凭据与正方教务凭据必须分别使用 `saveUnifiedAuthCredentials` 和 `saveCredentials` 存储，不得复用同一输入或互相覆盖。
+- `jwzx.zjxu.edu.cn` 当前通过 WebVPN 的 HTTPS 代理路径访问；构造代理 URL 时必须保留源站协议，不要回退到旧 `/http/` 教务前缀。
+- 校园卡 FineReport 页面 `mobilehall.zjxu.edu.cn` 在校外必须先建立 WebVPN 网关会话，再完成目标服务 CAS，并使用对应 HTTPS WebVPN 代理地址；余额刷新请求需合并并发调用，避免重复签发 CAS ticket。
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
 
@@ -425,5 +430,3 @@ emulator -avd <emulator_name> -timezone Asia/Shanghai
 | 2026-04-10 | `daea2b1` | fix | WebVPN CAS SSO 自动重定向增加 5 秒超时 |
 | 2026-04-10 | `c2ed6d7` | fix | 修复 WebVPN 已认证状态下验证码加载 404 |
 | 2026-04-10 | `34bb8ce` | feat | WebVPN 一卡通入口统一，微信拉起通道 |
-
-
