@@ -4,7 +4,7 @@ Guidance for agentic coding assistants working in this repository.
 
 ## Project Snapshot
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.4.1+8`
+- Version: `0.5.2+11`
 - Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
@@ -79,6 +79,8 @@ lib/
     theme_mode_controller.dart
   core/
     auth/
+      academic_auth_guard.dart
+      connect_mode_resolver.dart
       credential_store.dart
       unified_auth.dart
       zhengfang_auth.dart
@@ -171,6 +173,11 @@ lib/
     settings/
       settings_page.dart
       personalization_page.dart
+      theme_settings_page.dart
+      widgets/
+        personalization_background_section.dart
+        personalization_glass_section.dart
+        personalization_shader_section.dart
     sjjx_notice/
   shared/
     widgets/
@@ -178,6 +185,7 @@ lib/
       balance_card.dart
       login_shell.dart
       login_widget.dart
+      network_error_toast.dart
       qr_scanner_page.dart
       scholar_button.dart
       ship_card.dart
