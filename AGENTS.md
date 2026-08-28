@@ -102,12 +102,19 @@ lib/
       proxy_mode_io.dart
       proxy_mode_stub.dart
     semester/
+      current_term_resolver.dart
+      schedule_term_context.dart
       semester_calendar.dart
     shortcut/
       app_shortcut_service.dart
     notification/
       app_notification_service.dart
       background_task_service.dart
+    theme/
+      app_design_tokens.dart
+      app_theme_builder.dart
+      app_theme_palette.dart
+      glass_style_controller.dart
     update/
       update_checker.dart
       update_model.dart
@@ -183,6 +190,8 @@ lib/
     widgets/
       auth_required_view.dart
       balance_card.dart
+      glass_container.dart
+      glass_nav_bar.dart
       login_shell.dart
       login_widget.dart
       network_error_toast.dart
