@@ -188,6 +188,7 @@ lib/
     sjjx_notice/
   shared/
     widgets/
+      app_app_bar.dart
       auth_required_view.dart
       balance_card.dart
       glass_container.dart
