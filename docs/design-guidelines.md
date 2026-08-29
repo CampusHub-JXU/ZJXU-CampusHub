@@ -4,7 +4,7 @@
 本应用定位于**“校园服务与个人效率型工具”**。在设计语言的选取上，我们采用 **Material Design 3 (MD3) 骨架 × Apple-flavored 视觉语言 × 真实高斯模糊毛玻璃材质** 的融合方案。
 
 *   **MD3 为骨架与逻辑**：所有的页面结构、导航逻辑、状态反馈、触达区域必须遵循 MD3 规范。
-*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），模糊强度由设置页「模糊强度」滑条全局生效；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法（轻量受光高光渐变与提饱和除外）。
+*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），模糊强度由设置页「模糊强度」滑条全局生效；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在纯色卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）——毛玻璃只出现在 dock/弹层等悬浮面，普通卡面走平色配方。
 *   **效率至上**：信息获取的效率和操作的确定性永远高于视觉装饰。
 
 ---
@@ -22,7 +22,7 @@
 ### 🔴 仍然禁止的场景 (Don't)
 *   **输入表单主区域**：登录、填写信息的输入框必须有明确的 MD3 轮廓与实色底。
 *   **设置列表主承载层**：长列表区域必须保证滚动的性能与文字的绝对清晰。
-*   **高频交互按钮**：主按钮必须具备明确的边界与对比度。
+*   **高频交互按钮**：主按钮必须具备明确的边界与对比度。`ScholarButton` 是酒红实色渐变品牌主操作，不参与玻璃化；毛玻璃只归 `GlassButton`（次操作）与 dock/弹层等悬浮面，品牌按钮不背模糊预算。
 *   **同屏模糊预算**：每屏 `BackdropFilter` 建议 ≤ 3（nav + appbar + 至多 1 个 overlay）；不要给成片内容卡叠模糊。
 *   **裁剪铁律**：`ClipRRect`/`ClipRect` 必须位于 `BackdropFilter` 的**祖先**位置——它作用于整个父层 backdrop，不裁剪会把整屏内容糊掉。
 
@@ -50,7 +50,9 @@
 
 ### 4.2 卡片与容器 (Cards)
 *   **形态**：保留 MD3 的标准圆角规则（通常为 12dp/16dp/24dp 的规则变体）与描边逻辑（Outline Card 或 Elevated Card）。
-*   **卡面质感配方**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart` 三件套，浅/深双模式独立调参——①定向受光描边：1px 渐变环（深色顶缘吃光 white 0.20→0.05，浅色底缘压线 outlineVariant 0.30→0.80），替代均匀 BorderSide 的「铁丝框」；②受光高光：左上→右下 white sheen（深色 0.09→0.015，浅色 0.32→0.06），玻璃关闭时退化为实色；③落底投影：浅色接触影+环境影双层、深色单环境影。深色填充在 tint 之前整体抬亮 +3.5% 白保证分离度。结构为 ring 层整幅渐变 + fill 层内缩 1px 盖上（fill 圆角 = 外层 - 1），零 BackdropFilter；全局玻璃开关关闭走实色降级、投影保留。`backgroundBuilder` 自定义背景（品牌渐变卡）不走配方，投影回退 elevation 令牌。
+*   **卡面质感配方（Apple 平色系）**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart`，深度感只来自「平色 + 细线 + 柔影」三要素，**不做任何方向性受光渐变（受光环/sheen 已移除）**——①平色填充：深色 `surfaceContainerLow`、浅色 `surfaceContainerLowest`，玻璃开启时替换为同色半透明 tint（card tier 深色 ×0.86）；②均匀 hairline 描边：1px 统一细线，参数与 GlassContainer 边框同源（深色 white 0.10/玻璃 0.14，浅色 outlineVariant 0.55/玻璃 0.70）；③落底投影：**仅深色模式保留单层环境影，浅色模式零投影**——白卡与中性灰 scaffold 的色调对比 + hairline 描边完成分层，弱投影在浅底上只会糊成脏灰雾（#E1E2E4 观感），禁止回加。装饰单层直接作用于卡面（描边走 shape 的 side，无 ring/fill 双层内缩），零 BackdropFilter；全局玻璃开关关闭走实色降级、投影保留。`backgroundBuilder` 自定义背景（品牌渐变卡）不走配方，投影回退 elevation 令牌。
+*   **排版基准（Apple 字阶）**：全局 `textTheme` 见 `AppThemeBuilder._appleTextTheme`——展示档（headline/titleLarge）重字重 + 收紧字距（w600/w700，letterSpacing -0.2~-0.5），正文/标签档保持舒适行高；功能瓦片标题 15/w600（Apple semibold），统计副文案 13 常规 `onSurfaceVariant`。
+*   **表面阶梯中性化**：中性种子（品牌红/石墨）下深浅两模式的 surface 阶梯均取中性色（`AppThemeBuilder` 内写死）——浅色卡面纯白 + 中性灰描边、scaffold 中性冷灰，禁止种子色粉调（#FEF8F7 底、#E2DDDC 粉灰线）渗入背景/卡面/描边；品牌色只出现在 primary/强调场景。
 *   **深色徽标**：`AppIconBadge` 在深色模式下把饱和 accent 图标色向白提亮 15%，避免暗底上沉成泥色。
 *   **内容**：卡片内部的排版需遵循网格对齐，留白充足。
 

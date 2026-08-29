@@ -28,6 +28,7 @@ Guidance for agentic coding assistants working in this repository.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
 - Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` for bottom tab navigation.
 - Feature Hub: service entry metadata is defined in `lib/core/config/feature_entry_catalog.dart`.
+- Shared actions: `ScholarButton` is the opaque brand primary action; `GlassButton` is the theme-aware frosted secondary action. Frosted glass belongs on floating surfaces (dock/nav bar, overlays), not on brand buttons.
 
 ## 关键依赖速记
 
