@@ -50,6 +50,8 @@
 
 ### 4.2 卡片与容器 (Cards)
 *   **形态**：保留 MD3 的标准圆角规则（通常为 12dp/16dp/24dp 的规则变体）与描边逻辑（Outline Card 或 Elevated Card）。
+*   **卡面质感配方**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart` 三件套，浅/深双模式独立调参——①定向受光描边：1px 渐变环（深色顶缘吃光 white 0.20→0.05，浅色底缘压线 outlineVariant 0.30→0.80），替代均匀 BorderSide 的「铁丝框」；②受光高光：左上→右下 white sheen（深色 0.09→0.015，浅色 0.32→0.06），玻璃关闭时退化为实色；③落底投影：浅色接触影+环境影双层、深色单环境影。深色填充在 tint 之前整体抬亮 +3.5% 白保证分离度。结构为 ring 层整幅渐变 + fill 层内缩 1px 盖上（fill 圆角 = 外层 - 1），零 BackdropFilter；全局玻璃开关关闭走实色降级、投影保留。`backgroundBuilder` 自定义背景（品牌渐变卡）不走配方，投影回退 elevation 令牌。
+*   **深色徽标**：`AppIconBadge` 在深色模式下把饱和 accent 图标色向白提亮 15%，避免暗底上沉成泥色。
 *   **内容**：卡片内部的排版需遵循网格对齐，留白充足。
 
 ### 4.3 图标与文案 (Iconography & Typography)
