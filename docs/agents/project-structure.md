@@ -95,19 +95,21 @@ lib/
       home_controller.dart
       home_page.dart
       home_presentation_resolver.dart
+      home_zone_controller.dart
+      function_zone/
+        function_zone_bento.dart
+        function_zone_section.dart
       models/
         home_snapshot.dart
         home_presentation.dart
       widgets/
+        home_ambient_background.dart
+        home_asset_strip.dart
         home_background_layer.dart
-        home_card_container.dart
         home_event_banner.dart
         home_glass_background_filter.dart
         home_primary_status_hero.dart
-        home_quick_actions.dart
-        home_status_strip.dart
         home_today_section.dart
-        home_week_section.dart
     library/
     my/
     notice/
@@ -135,7 +137,6 @@ lib/
     second_classroom/
     service_hall/
     service_hub/
-      service_hub_page.dart
       service_hub_usage_store.dart
     shuati/
       shuati_asset_service.dart

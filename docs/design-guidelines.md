@@ -67,15 +67,17 @@
 
 ## 5. 核心页面布局原则 (Page Layout)
 
-### 5.1 首页 (Home) - "校园状态页"
-*   **定位**：天气 App 式信息架构——"3 秒看懂今天，30 秒看完校园"。整页是**单一纵向连续滚动流**（`CustomScrollView`），不允许固定 Header + 内部滚动的双滚动结构。
-*   **信息顺序**：Primary Status Hero →（可选）事件横幅 → Status Strip（校园卡 + 电费一条）→ 今天 → 本周 → 常用入口 → 全部校园服务。展示层由 `resolveHomePresentation`（纯函数，`lib/features/home/home_presentation_resolver.dart`）从 `HomeSnapshot` 派生，hero/alert 状态可单元测试。
-*   **Hero 唯一焦点**：首屏只有一个最强视觉焦点，优先级为 正在上课 > 下一节课 > 24h 内考试 > 未开学倒计时 > 今天没课/近期无课 > 未登录；沿用品牌渐变与背景图玻璃开关路径。
-*   **动态优先级**：无内容的模块直接消失（无考试不出考试卡、无异常不出横幅），禁止"暂无信息"类常驻占位大卡；低电量（≤10 度）/低余额（≤¥20）/临近考试升级为事件横幅并在 Status Strip 用 error 色 + 图标表达。
-*   **内容层去玻璃**：首页内容卡统一 `blurred: false`（`HomeCardContainer` 已默认关闭模糊）；强玻璃保留给浮动底栏、顶栏与弹层。新增 Section（今天/本周/常用）以左对齐标题 + 留白组织，少嵌套容器，无固定高度（大字号下自然增高）。
-*   **外部服务入口**：图书馆、第二课堂等依赖外部 SSO 的入口应使用独立页面承接认证与跳转，不要把多套认证流程直接叠进同一个通用入口壳。
-*   **功能入口配置**：首页与功能页共用的入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart` 的 Dart 常量层，不再依赖外置 YAML；首页低频入口只保留 `homeLearning` placement 与"全部校园服务"轻量行。
-*   **无障碍基线**：顶层文字缩放为"系统 textScaler × 用户倍率"（`AppTextScaleScope`，默认 0.9 = 跟随系统），禁止整体覆盖系统缩放；点击目标 ≥ 44×44。
+### 5.1 首页 (Home) - "校园状态页 + 功能区" 单滚动页
+*   **定位**：天气 App 式信息架构——"3 秒看懂今天，继续下滑看完整校园"。首页与功能区合并在**单一 `SingleChildScrollView`**（内容有界，全量构建，便于锚点定位），底部浮动 dock 通过 `HomeZoneController` 做 ScrollSpy：功能区锚点顶部越过视口 45% 线且已发生滚动时高亮「功能」，否则高亮「首页」；「我的」仍是独立 branch。
+*   **第一屏只回答**：日期/学校状态、下一节课、校园卡余额、宿舍电费、重要异常。信息顺序：环境行 → 无框 Hero →（可选）事件横幅 → 资产行 → 紧凑「今天」列表。展示层由 `resolveHomePresentation`（纯函数，`lib/features/home/home_presentation_resolver.dart`）从 `HomeSnapshot` 派生。
+*   **无框 Hero**：课程名（30sp w700）是全屏唯一最强视觉；层级 kicker（13sp 主色）→ 课程名 → 时间（17sp）→ 地点/节次（14sp 次级）→「查看课表 ›」（唯一课表入口，仅课程类 kind 显示）。禁止给 Hero 套卡片容器或 BackdropFilter；顶部环境行「日期 · 嘉兴大学 · 周次」为 15sp 次级灰，通知铃/更新入口靠右。
+*   **资产行（校园卡+电费）**：无框两等分行 + 中间发丝线，label 13sp + 数值 18sp w600——刻意压低为「顺手扫一眼」的次级权重，禁止放大到与 Hero 争焦点；不放按钮、不放卡片底。正常状态不说话，异常（低电量/低余额）时数值转 error 色并加小圆点，严重异常升级为事件横幅。付款码/充值动作入口在功能区瓦片与对应页面，不在第一屏。
+*   **动态优先级**：无内容的模块直接消失（今天没课不出列表、无考试不出横幅），禁止"暂无信息"类常驻占位大卡；Hero 优先级 正在上课 > 下一节课 > 24h 内考试 > 未开学倒计时 > 学期已结束 > 今天没课/近期无课 > 未登录。
+*   **默认背景**：用户未设背景图时使用 `HomeAmbientBackground`（暖灰底 + 极淡酒红径向光晕，深色模式同构）；自定义背景图功能保留，状态栏 scrim 仅在背景图模式下叠加。
+*   **内容层去玻璃**：第一屏（横幅除外）与功能区瓦片全部纯 tint 表面，零 `BackdropFilter`；强玻璃仅保留给底部浮动 dock（GlassTier.nav）与弹层。含文本容器不写固定高度，大字号下自然增高。
+*   **功能区 Bento（`lib/features/home/function_zone/`）**：离散尺寸 large(2×2)/wide(2×1)/small(1×1)，rank 制分配（静态重要度 + 访问次数阈值阶梯 + 置顶加成，平分按 sortOrder）。**手机（2 units/行）不使用 large**：整行 wide 只给 rank0 一名（页面唯一带统计行的整行焦点），其余 small 两两成行；奇数 small 由打包层「末行孤 unit 升级 wide」补丁收尾，末行不留半行。宽屏（≥4 units/行）恢复三档：rank0 → large，wide 数量按奇偶档自适应（3/2/1 取使 small 成偶的最大档）。贪心打包纯函数 `packBentoTiles` 单测覆盖；布局惯性原则——"尺寸变化可以快（阈值量化），位置变化要慢（分数阶梯内不动）"。瓦片内容渐进披露：small 只放图标+标题，wide 加一行统计，large 加两行；统计只读缓存（绩点/学分、考试倒计时、余额/电费），绝不触网。unit 基准高 112（文字放大线性增长，clamp ≤156），small/wide 用 small 徽标保持紧凑。
+*   **入口配置与统计**：首页与功能区共用的入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart` 的 Dart 常量层；访问统计与置顶复用 `ServiceHubUsageStore`（只记录入口 id、次数、最近访问），点击瓦片必须 `recordVisit`。外部 SSO 入口（图书馆等）仍由独立页面承接认证。
+*   **无障碍基线**：顶层文字缩放为"系统 textScaler × 用户倍率"（`AppTextScaleScope`，默认 0.9 = 跟随系统），禁止整体覆盖系统缩放；点击目标 ≥ 44×44；资产行/瓦片提供 Semantics label。
 
 ### 5.2 我的 (My) - “账户与偏好中心”
 *   **定位**：管理身份、状态与应用设置。
@@ -84,11 +86,11 @@
     2.  **核心状态卡片组**（一卡通、教务系统），采用标准 MD3 卡片。明确展示：登录状态、上次缓存时间、主动作按钮（登录/进入服务）。
     3.  **设置与通用入口**，采用标准 MD3 列表。
 
-### 5.3 功能页 (Service Hub) - “工具目录”
-*   **定位**：高频校园工具目录，优先服务快速查找、扫描和重复进入。
-*   **布局**：不再以瀑布流或跨行大卡作为主要结构；移动端采用搜索框、常用区、分类紧凑列表，宽屏可增加分类索引。
-*   **入口行为**：功能入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart`；访问统计和置顶只记录入口 id、访问次数与最近访问时间，不记录业务内容。
-*   **刷题助手**：仅在功能页展示，通过 `lib/features/shuati/` 的专用 WebView 页面加载随 App 打包的 PWA。内置资源必须使用稳定虚拟 HTTPS origin，外部浏览器打开内置 URL 时给出不可打开提示。
+### 5.3 功能区 (Function Zone) - "服务空间地图"
+*   **定位**：原独立「功能」Tab 已并入首页单滚动页底部锚点段落；dock「功能」点击滚动到该锚点（`HomeZoneController.requestFunction`，`Scrollable.ensureVisible` 实现，禁止硬编码 offset）。
+*   **布局**：Bento 离散尺寸（large/wide/small），移动端 2 units/行、宽 ≥600 时 4 units/行；手机档不使用 large、整行 wide 仅 rank0（见 5.1 功能区 Bento 条）；禁止退化为等尺寸九宫格或按点击量连续缩放面积。
+*   **入口行为**：功能入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart`；访问统计和置顶复用 `ServiceHubUsageStore`（`lib/features/service_hub/service_hub_usage_store.dart`，键 `service_hub_usage_v1` / `service_hub_pinned_ids_v1`），只记录入口 id、访问次数与最近访问时间，不记录业务内容。长按瓦片置顶。
+*   **刷题助手**：仅以功能区瓦片为入口，通过 `lib/features/shuati/` 的专用 WebView 页面加载随 App 打包的 PWA。内置资源必须使用稳定虚拟 HTTPS origin，外部浏览器打开内置 URL 时给出不可打开提示。
 *   **PWA 更新**：刷题 PWA 的内置资源由 `tools/sync_shuati_pwa.ps1` 从源码构建同步；本地 release 联调用 `tools/flutter_with_shuati_pwa.ps1`，发布 workflow 在 APK 构建前从 `FHfanshu/shuatipwa` 源码构建同步。PWA 源码变更后需要重新通过 wrapper 构建/安装，运行中的 App 不直接读取本地 PWA 源码目录。
 
 ---
