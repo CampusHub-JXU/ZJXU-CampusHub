@@ -94,18 +94,20 @@ lib/
     home/
       home_controller.dart
       home_page.dart
+      home_presentation_resolver.dart
+      models/
+        home_snapshot.dart
+        home_presentation.dart
       widgets/
-        home_campus_card_balance_card.dart
+        home_background_layer.dart
         home_card_container.dart
-        home_dorm_electricity_card.dart
-        home_dorm_services_card.dart
-        home_grades_card.dart
-        home_header_card.dart
-        home_header_schedule_status.dart
-        home_exam_countdown_card.dart
-        home_more_services_card.dart
-        home_next_course_content.dart
-        home_notice_card.dart
+        home_event_banner.dart
+        home_glass_background_filter.dart
+        home_primary_status_hero.dart
+        home_quick_actions.dart
+        home_status_strip.dart
+        home_today_section.dart
+        home_week_section.dart
     library/
     my/
     notice/

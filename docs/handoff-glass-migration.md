@@ -1,7 +1,7 @@
 # 视觉改造（玻璃材质）交接文档
 
 > 写于 2026-08-29。供新会话接手「毛玻璃/液态玻璃 Apple 质感视觉改造 + bugfix」后续工作。
-> 分支 `master`。**2026-08-29 第二批工作（真实模糊 + 视觉统一 + 预览基建）已完成但未提交**，见文末「第二批工作日志」。
+> 分支 `master`。**2026-08-29 第三批工作（首页信息架构重构 + 文字缩放修复）已完成但未提交**，见「第三批工作日志」；第一/二批日志同样未提交，见文末。
 
 ## 已完成（按 commit）
 
@@ -49,6 +49,29 @@
 
 - 无未提交代码。`.mcp.json` 在工作区（已 gitignore，勿提交）。
 - `lib/shared/widgets/app_card.dart` 的 `glassEnabled=true` 目前**不产生模糊**（纯 tint），只有 my_page 在用且默认关闭；若要它参与模糊需复核每屏预算。
+
+---
+
+## 第三批工作日志（2026-08-29 傍晚，本会话，未提交）
+
+### 1. 首页信息架构重构（Apple-flavored，按 docs/JXU-CampusHub-home-redesign-apple-flavored.md 实施）
+- **单一滚动面**：`HomePage` 弃用固定 Header + `Expanded(SingleChildScrollView)` 双列卡片墙，改为 `CustomScrollView + SliverList.list`；信息顺序 Hero →（可选）事件横幅 → Status Strip → 今天 → 本周 → 常用 → 全部校园服务；底部预留 `_bottomNavClearance=110` 净空。
+- **展示与数据分离**：新增 `lib/features/home/models/home_snapshot.dart`、`models/home_presentation.dart`、`home_presentation_resolver.dart`（纯函数，Hero 7 态：正在上课 > 下一节课 > 24h 内考试 > 未开学倒计时 > 学期已结束 > 今天没课/近期无课 > 未登录；原 `_buildNextCourseState` 的 14 天扫描与未开学语义完整移植）。
+- **新 widgets**：home_primary_status_hero / home_event_banner / home_status_strip / home_today_section / home_week_section / home_quick_actions；`HomeCardContainer` 改 `blurred: false`（内容层去玻璃）。删除旧卡片组件 10 个（grep 确认零引用）。
+- **动态优先级**：无考试不出考试卡、无异常不出横幅；低电量(≤10 度)/低余额(≤¥20)/临近考试升级横幅，alert 单条按 考试>低电量>低余额 取舍。
+- 测试：resolver 21 用例 + home_page 11 用例（`test/features/home/`），`home_grade_chart_card_test.dart` 随组件删除。
+
+### 2. 顶层文字缩放无障碍修复
+- `app.dart` builder 弃用绝对 `TextScaler.linear` 覆盖，改挂 `AppTextScaleScope`（系统 textScaler × 用户倍率；默认 0.9 = 完全跟随系统）。设置页文案补充"在系统字体大小基础上叠加调整"。`test/app/text_scale_controller_test.dart` 增补 3 用例（透传/相乘/组合）。
+
+### 3. 预览场景扩展
+- `preview_render_test.dart` 新增 `page_home_rich_light/dark`（超高视口 412x1720 一次呈现全部分区；种子：今天跨下午/晚间课程、明天考试横幅、余额/电费新鲜缓存——缓存命中离线不弹错误 Toast）；`preview_support.dart` 的 `pumpPreviewScene` 增加 `logicalSize` 参数。
+- judge 视觉验收：首轮 5/5 pass；深色两处 nice-to-have（事件横幅 errorContainer 过饱和压过 Hero、「N 场考试」小字偏灰）已修——横幅深色改 `alphaBlend(errorContainer@0.70, surfaceContainerLow)`、考试强调色深色下 `Color.lerp(error, white, 0.28)`，复检通过无回归。
+
+### 4. 验收结果
+- `flutter analyze` 0 issue；全量 `flutter test` 通过（473+/16 skip）；`test_diagnostics` 0 error / 2 warning（历史大文件）；judge 复检 pass。
+- 文档同步：`docs/design-guidelines.md` §5.1 改写为"校园状态页"新 IA；`docs/agents/project-structure.md` home 文件树更新。
+- 改动未 commit。Flutter SDK 升级（3.44.4 → 3.47）属设计文档 PR1 项，本批未做（当前 3.44.4 可用，升级涉及 Gradle/依赖兼容，建议单独处理）。
 
 ---
 
