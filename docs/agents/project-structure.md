@@ -1,0 +1,184 @@
+# Repository Structure & Key Dependencies
+
+> 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-08-29）。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
+
+## Key Dependencies
+- `go_router ^14.0.0` — 路由
+- `dio ^5.7.0` + `cookie_jar` + `dio_cookie_manager` — 网络 & Cookie 持久化
+- `flutter_secure_storage ^9.2.2` — 凭证存储
+- `pointycastle ^3.9.1` — 加密（RSA/AES/MD5 等逆向工程算法）
+- `flutter_inappwebview ^6.1.5` — 内嵌 WebView
+- `html ^0.15.6` — HTML 解析
+- `shared_preferences ^2.3.0` — 轻量 KV 存储
+- `connectivity_plus ^6.0.0` + `internet_connection_checker_plus ^2.5.0` — 网络状态检测
+- `path_provider ^2.1.0` — 文件路径
+- `file_picker ^10.1.9` — 文件选择
+- `flutter_svg ^2.0.0` — SVG 渲染
+- `flutter_staggered_grid_view ^0.7.0` — 功能页交错网格卡片布局
+- `qr_flutter ^4.1.0` — QR 码生成
+- `mobile_scanner ^6.0.5` — 原生扫码
+- `charset ^2.0.1` — 编码处理
+- `flutter_local_notifications ^18.0.1` — 本地通知
+- `workmanager ^0.9.0` — 后台任务调度
+- `image_picker ^1.1.2` — 图片选择
+- `palette_generator ^0.3.3+4` — 调色板提取
+- `url_launcher ^6.3.1` — 外部链接启动
+- `package_info_plus ^8.0.0` — 应用信息
+
+## Repository Structure
+```text
+lib/
+  main.dart
+  app/
+    app.dart
+    app_bootstrap_controller.dart
+    app_route_observer.dart
+    app_shell_page.dart
+    routes.dart
+    text_scale_controller.dart
+    theme.dart
+    theme_mode_controller.dart
+  core/
+    auth/
+      academic_auth_guard.dart
+      connect_mode_resolver.dart
+      credential_store.dart
+      unified_auth.dart
+      zhengfang_auth.dart
+    config/
+      app_config.dart
+      feature_entry_catalog.dart
+    crypto/
+      auth_crypto.dart
+      auth_crypto_config.dart
+    logging/
+      app_logger.dart
+    network/
+      cookie_interceptor.dart
+      cookie_interceptor_io.dart
+      cookie_interceptor_stub.dart
+      dio_client.dart
+      network_settings.dart
+      proxy_mode.dart
+      proxy_mode_io.dart
+      proxy_mode_stub.dart
+    semester/
+      current_term_resolver.dart
+      schedule_term_context.dart
+      semester_calendar.dart
+    shortcut/
+      app_shortcut_service.dart
+    notification/
+      app_notification_service.dart
+      background_task_service.dart
+    theme/
+      app_design_tokens.dart
+      app_theme_builder.dart
+      app_theme_palette.dart
+      glass_style_controller.dart
+    update/
+      update_checker.dart
+      update_model.dart
+      update_service.dart
+      update_source.dart
+  features/
+    campus_card/
+      campus_card_page.dart
+      campus_card_payment_page.dart
+      campus_card_service.dart
+      ecard_service.dart
+    changxing_jiada/
+    dorm_electricity/
+    exam/
+    grades/
+    home/
+      home_controller.dart
+      home_page.dart
+      widgets/
+        home_campus_card_balance_card.dart
+        home_card_container.dart
+        home_dorm_electricity_card.dart
+        home_dorm_services_card.dart
+        home_grades_card.dart
+        home_header_card.dart
+        home_header_schedule_status.dart
+        home_exam_countdown_card.dart
+        home_more_services_card.dart
+        home_next_course_content.dart
+        home_notice_card.dart
+    library/
+    my/
+    notice/
+    notification_center/
+      notification_center_page.dart
+    schedule/
+      schedule_page.dart
+      schedule_service.dart
+      schedule_model.dart
+      schedule_cache_snapshot.dart
+      schedule_change_rule.dart
+      schedule_constants.dart
+      schedule_slot_times.dart
+      schedule_term_context.dart
+      schedule_week_view_model.dart
+      controllers/
+        schedule_page_controller.dart
+      widgets/
+        schedule_change_sheet.dart
+        schedule_course_cell.dart
+        schedule_day_headers.dart
+        schedule_grid.dart
+        schedule_info_banner.dart
+        schedule_slot_column.dart
+    second_classroom/
+    service_hall/
+    service_hub/
+      service_hub_page.dart
+      service_hub_usage_store.dart
+    shuati/
+      shuati_asset_service.dart
+      shuati_webview_page.dart
+    settings/
+      settings_page.dart
+      personalization_page.dart
+      theme_settings_page.dart
+      widgets/
+        personalization_background_section.dart
+        personalization_glass_section.dart
+        personalization_shader_section.dart
+    sjjx_notice/
+  shared/
+    widgets/
+      app_app_bar.dart
+      app_card.dart
+      app_dropdown.dart
+      app_empty_view.dart
+      app_error_view.dart
+      app_icon_badge.dart
+      app_search_field.dart
+      auth_required_view.dart
+      balance_card.dart
+      external_url_launcher.dart
+      glass_container.dart
+      glass_dialog_route.dart
+      glass_nav_bar.dart
+      login_shell.dart
+      login_widget.dart
+      network_error_toast.dart
+      qr_scanner_page.dart
+      scholar_button.dart
+      ship_card.dart
+      unified_auth_login_widget.dart
+      unified_auth_protected_webview_page.dart
+      update_dialog.dart
+      webview_page.dart
+      webview_page_build.dart
+      webview_page_helpers.dart
+      webvpn_protected_webview_page.dart
+      zhengfang_protected_webview_page.dart
+```
+
+## Feature 文件命名约定
+- Page: `<module_name>_page.dart`
+- Service: `<module_name>_service.dart`
+- Model: `<module_name>_model.dart`

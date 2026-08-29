@@ -1,31 +1,33 @@
 # 智能中台设计规范 (Design Guidelines)
 
 ## 1. 核心定位与设计原则
-本应用定位于**“校园服务与个人效率型工具”**。在设计语言的选取上，我们采用 **Material Design 3 (MD3) × 标准毛玻璃 (Standard Frosted Glass)** 的克制版融合方案。
+本应用定位于**“校园服务与个人效率型工具”**。在设计语言的选取上，我们采用 **Material Design 3 (MD3) 骨架 × Apple-flavored 视觉语言 × 真实高斯模糊毛玻璃材质** 的融合方案。
 
 *   **MD3 为骨架与逻辑**：所有的页面结构、导航逻辑、状态反馈、触达区域必须遵循 MD3 规范。
-*   **标准毛玻璃为局部材质**：仅使用 `BackdropFilter + ImageFilter.blur` 的标准高斯模糊叠加半透明 Surface，做氛围营造与少量状态强调，**绝不侵入高频操作骨架**，不引入折射/镜面高光/形变等“液态玻璃”式拟态，避免全页发虚的纯 iOS 拟态风。
+*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），模糊强度由设置页「模糊强度」滑条全局生效；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法（轻量受光高光渐变与提饱和除外）。
 *   **效率至上**：信息获取的效率和操作的确定性永远高于视觉装饰。
 
 ---
 
 ## 2. 材质与层级约束 (Material & Elevation)
 
-为了防止过度设计导致审美崩塌和性能浪费，特制定以下材质使用红线：
+为了防止过度设计导致审美崩塌和性能浪费，特制定以下材质使用约束：
 
-### 🟢 允许使用“标准毛玻璃”的场景 (Do)
-*   **首页头部氛围层 (Header)**：作为大面积背景的透气设计。
-*   **品牌背景区**：基于主色调的弥散渐变 (Mesh-gradient) 结合轻度毛玻璃。
-*   **少量状态卡表层**：如“我的”页顶部的身份概览区装饰层。
+### 玻璃材质三级体系 (GlassTier)
+*   **`GlassTier.card`（内容卡）**：默认开启真实模糊，模糊强度 = 全局 `blurSigma`；密集列表/纯内容卡可显式 `blurred: false` 回到纯 tint。`AppCard` 的玻璃路径保持无 `BackdropFilter`（内容面定位）。
+*   **`GlassTier.nav`（导航/悬浮条）**：`clamp(blurSigma+10, 16, 30)`，每屏至多一个（底部 `GlassNavBar`、顶栏 `GlassAppBarSpace` 即此档）。
+*   **`GlassTier.overlay`（弹层）**：`clamp(blurSigma+16, 22, 36)`，用于对话框/底部弹层，统一走 `showGlassDialog` / `showGlassModalBottomSheet`（`lib/shared/widgets/glass_dialog_route.dart`）。
+*   **参数单一来源**：所有玻璃组件的开关与强度统一读 `GlassStyleController`（`enabled` / `blurSigma` / `tintOpacity`），禁止自建开关或硬编码 sigma。模糊强度滑条拉到 0 或总开关关闭时，所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
 
-### 🔴 严禁使用“标准毛玻璃”的场景 (Don't)
-*   **底部导航栏 (Bottom Navigation)**：必须是实色表面，严禁做成悬浮的透明玻璃 Dock。
+### 🔴 仍然禁止的场景 (Don't)
 *   **输入表单主区域**：登录、填写信息的输入框必须有明确的 MD3 轮廓与实色底。
 *   **设置列表主承载层**：长列表区域必须保证滚动的性能与文字的绝对清晰。
 *   **高频交互按钮**：主按钮必须具备明确的边界与对比度。
+*   **同屏模糊预算**：每屏 `BackdropFilter` 建议 ≤ 3（nav + appbar + 至多 1 个 overlay）；不要给成片内容卡叠模糊。
+*   **裁剪铁律**：`ClipRRect`/`ClipRect` 必须位于 `BackdropFilter` 的**祖先**位置——它作用于整个父层 backdrop，不裁剪会把整屏内容糊掉。
 
 ### 层级策略
-继续以 MD3 的 Surface / Elevation 体系为绝对基准。标准毛玻璃效果仅视作 `Surface` 上的一层“涂装”，**不替代**阴影和结构层级。技术实现统一为 `BackdropFilter(filter: ImageFilter.blur(...))` 叠加半透明 `colorScheme.surface*` 底色与轻量描边，禁止使用折射、镜面高光、形变等“液态玻璃”拟态算法作为卡片材质。
+继续以 MD3 的 Surface / Elevation 体系为绝对基准。毛玻璃仅视作 `Surface` 上的一层“涂装”，**不替代**阴影和结构层级；玻璃面上方的文案必须满足 WCAG AA 对比度（tint alpha 与模糊强度共同保证）。
 
 ---
 
@@ -43,8 +45,8 @@
 ## 4. 核心组件约束 (Components)
 
 ### 4.1 底部导航 (NavigationBar)
-*   **结构**：采用标准 MD3 贴底布局，**不做悬浮、不做胶囊状、不加玻璃材质**。
-*   **交互**：选中态、标签文字、图标状态严格遵循 MD3 标准（如选中时的胶囊底色提示）。视觉上仅允许使用极轻的品牌化配色。
+*   **结构**：悬浮胶囊玻璃底栏（`GlassNavBar`），`extendBody: true` 让内容滚过底栏之下，借助磨砂材质保持层次；这是整屏最强的玻璃表达。
+*   **交互**：选中态为品牌色胶囊指示器，标签文字与图标状态遵循 MD3 语义；顶栏（`AppAppBar`）同步使用 nav 档磨砂，滚动内容在其下呈毛玻璃效果。
 
 ### 4.2 卡片与容器 (Cards)
 *   **形态**：保留 MD3 的标准圆角规则（通常为 12dp/16dp/24dp 的规则变体）与描边逻辑（Outline Card 或 Elevated Card）。
@@ -114,4 +116,5 @@
 *   **排障系统纳入协作基线**：结构性问题统一通过 `tools/test_diagnostics.py` 暴露，报告输出到 `build/test_diagnostics/`；新增路由、功能入口、网络调用、日志或大文件拆分时，需运行诊断或本地 CI 快速路径。
 *   **CI 结果要可读**：GitHub Actions 应保留 `test-diagnostics` artifact，并把 Markdown 摘要写入 Step Summary，减少人工下载日志排查成本。
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。
+*   **视觉改动要过预览渲染**：玻璃/视觉/页面样式改动后，运行 `tools/render_previews.ps1` 重渲染 `preview/render/` 并逐张检查（组件画廊 + 关键页面 + 玻璃诊断场景），作为跨页面视觉一致性的验收基准；场景集维护在 `test/preview/preview_render_test.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。

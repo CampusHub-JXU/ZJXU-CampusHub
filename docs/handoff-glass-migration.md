@@ -1,7 +1,7 @@
 # 视觉改造（玻璃材质）交接文档
 
 > 写于 2026-08-29。供新会话接手「毛玻璃/液态玻璃 Apple 质感视觉改造 + bugfix」后续工作。
-> 分支 `master`，版本 `0.5.4+13`，全部改动已推送 origin。
+> 分支 `master`。**2026-08-29 第二批工作（真实模糊 + 视觉统一 + 预览基建）已完成但未提交**，见文末「第二批工作日志」。
 
 ## 已完成（按 commit）
 
@@ -49,3 +49,32 @@
 
 - 无未提交代码。`.mcp.json` 在工作区（已 gitignore，勿提交）。
 - `lib/shared/widgets/app_card.dart` 的 `glassEnabled=true` 目前**不产生模糊**（纯 tint），只有 my_page 在用且默认关闭；若要它参与模糊需复核每屏预算。
+
+---
+
+## 第二批工作日志（2026-08-29 下午，本会话，未提交）
+
+### 1. 预览渲染基建（新）
+- `test/preview/preview_render_test.dart`：15 个视觉场景（组件画廊 light/dark、三级玻璃彩色背景对比、顶栏毛玻璃滚动诊断、悬浮底栏 shell、home 三态、service_hub/my/settings/personalization/theme_settings/campus_card）。普通 `flutter test` 全部 skip；`tools/render_previews.ps1` 设 `JXU_PREVIEW_RENDER=1` + `--update-goldens` 输出 PNG 到 `preview/render/`（已 gitignore）。
+- `test/helpers/preview_support.dart`：预览垫片——本机字体注册为 'Inter'/'Roboto'/'Ahem' 家族 + MaterialIcons、HttpOverrides 屏蔽外发网络（127.0.0.1:9 立即拒绝）、按钮主题 textStyle 补丁（无 fontFamily 的显式样式在测试环境是豆腐块）。**坑**：FontLoader 必须在 `setUpAll`（真实事件循环）调用，放 `testWidgets` 的 FakeAsync 区会永久挂起。
+- grades/schedule 没有页面级场景：离线时网络重试 Timer 触发 flutter_test 的 pending-timer 断言，故从场景集移除（未登录态由 campus_card 场景覆盖）。
+
+### 2. 玻璃真实高斯模糊（核心变更）
+- `GlassStyleController.sigmaFor(tier)` 成为三档模糊强度单一来源：card=blurSigma，nav=clamp(blurSigma+10,16,30)，overlay=clamp(blurSigma+16,22,36)；`shouldBlur()=enabled && blurSigma>0.5`（滑条 0 = 全档无 BackdropFilter）。**「模糊强度」滑条此前只影响默认不模糊的 card 层（形同虚设），现在对顶栏/底栏/弹层/卡片全部生效。**
+- `GlassTier.card` 默认真实模糊（`blurred:true` 可显式关）；密集列表用 `blurred:false`。
+- tint 减淡让磨砂可见（真机上原 0.72 alpha 顶栏近乎白板）：顶栏 light 0.72→0.50 / dark 0.58→0.44；nav light 0.62→0.52 / dark 0.52→0.42；overlay light 0.86→0.66 / dark 0.78→0.58。card 仍跟随用户 tintOpacity（0.2-1.0）。
+- 新增 `lib/shared/widgets/glass_dialog_route.dart`（showGlassDialog / showGlassModalBottomSheet / GlassOverlaySurface），update_dialog 已迁移为示范；schedule_change_sheet 等其余弹层待迁移。
+- 真机证据链：8/29 截图里顶栏模糊其实生效但 tint 过高看不见；金色渲染（flutter_tester）模糊正常。**改动后尚未真机复检**——建议真机 hot reload 看首页/功能页/设置页的新材质（Dart MCP 可用）。
+
+### 3. 页面视觉统一
+- 成绩页配色 token 化：`lib/features/grades/grades_score_palette.dart`（GradeBand 五档 + gradeBandColor），删除硬编码蓝/橙分数与 3px 彩色顶条；分布图柱色同源。及格档=primary HSL 梯度，不及格=error 亮度校准（酒红主题下 primary/error 色相接近，靠亮度错开）。
+- 新增 `AppErrorView`/`AppEmptyView`，迁移 9 个页面的裸错误/空态（dorm、campus_card_payment、exam、schedule、notice、sjjx、notification_center、second_classroom、grades、service_hub）。
+- 死代码删除：`service_hub_card.dart`、`grades_gpa_card.dart`（零引用）。
+- `ScholarButton` 文字样式改 DefaultTextStyle.merge（保留主题字体家族，修复测试环境豆腐块，真机观感不变）。
+- 遗留：second_classroom 搜索框是 onSubmitted 提交式，AppSearchField 需加 `onSubmitted` 才能迁移（涉及交互语义，待拍板）；webview 子体系错误分支未动。
+
+### 4. 验收结果
+- `flutter analyze` 0 issue；`flutter test` 446 过 / 16 跳过（15 个为预览场景正常 skip）；`test_diagnostics` 0 error / 2 warning（历史超大文件）。
+- judge 视觉验收（对 preview/render 15 张）：首轮 3 fail（均为按钮主题字体豆腐块），修复后复检 **15/15 pass、无 must-fix**。
+- AGENTS.md（共享组件清单、预览渲染命令）与 `docs/design-guidelines.md`（玻璃三级体系替换旧「底栏禁玻璃」红线）已同步更新。
+- 改动未 commit；`preview/`（真机截图）与 `preview/render/`（渲染产物）均不入库，前者当前仍 untracked。
