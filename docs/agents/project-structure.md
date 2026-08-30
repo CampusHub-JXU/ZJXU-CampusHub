@@ -10,11 +10,9 @@
 - `flutter_inappwebview ^6.1.5` — 内嵌 WebView
 - `html ^0.15.6` — HTML 解析
 - `shared_preferences ^2.3.0` — 轻量 KV 存储
-- `connectivity_plus ^6.0.0` + `internet_connection_checker_plus ^2.5.0` — 网络状态检测
+- `connectivity_plus ^6.0.0` — 网络状态检测
 - `path_provider ^2.1.0` — 文件路径
 - `file_picker ^10.1.9` — 文件选择
-- `flutter_svg ^2.0.0` — SVG 渲染
-- `flutter_staggered_grid_view ^0.7.0` — 功能页交错网格卡片布局
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理
@@ -37,7 +35,6 @@ lib/
     routes.dart
     text_scale_controller.dart
     theme.dart
-    theme_mode_controller.dart
   core/
     auth/
       academic_auth_guard.dart
@@ -160,17 +157,14 @@ lib/
       app_icon_badge.dart
       app_search_field.dart
       auth_required_view.dart
-      balance_card.dart
       external_url_launcher.dart
       glass_container.dart
-      glass_button.dart
       glass_dialog_route.dart
       glass_nav_bar.dart
       login_shell.dart
       login_widget.dart
       network_error_toast.dart
       qr_scanner_page.dart
-      scholar_button.dart
       ship_card.dart
       unified_auth_login_widget.dart
       unified_auth_protected_webview_page.dart
@@ -178,7 +172,6 @@ lib/
       webview_page.dart
       webview_page_build.dart
       webview_page_helpers.dart
-      webvpn_protected_webview_page.dart
       zhengfang_protected_webview_page.dart
 ```
 

@@ -97,7 +97,6 @@
 | 组件 | 用途 | 圆角 | 特点 |
 |------|------|------|------|
 | `ShipCard` | 通用卡片容器 | 非对称 16/8 | 签名组件，支持 gradient/elevation |
-| `BalanceCard` | 校园卡余额展示 | ShipCard | 余额隐藏/显示，action chips |
 | `AuthRequiredView` | 未登录占位 | Card 默认 16 | 图标+标题+说明+按钮 |
 | `LoginShell` | 登录模态壳 | — | — |
 | `LoginWidget` | 登录表单 | — | — |
@@ -308,18 +307,13 @@ Color resolveIconColor(BuildContext context, Color fallback) {
   ```
 - **验收**：token 文件存在；首页卡片 / 头部 / 个性化预览的圆角硬编码替换为 `AppRadius.*`；`flutter analyze` 通过。
 
-### P0-2 修正图标颜色解析
-- **改什么**：`AppThemeController.resolveIconColor` 当前恒返回 `colorScheme.primary`，导致 `feature_entry_catalog.dart` 的 `accentColor` 全部失效。
-- **怎么改**：
+### P0-2 修正图标颜色解析 ✅
+- **改什么**：`AppThemeController.resolveIconColor` 直接透传功能入口的 `accentColor`，避免统一主题色覆盖入口语义色。
+- **当前实现**：
   ```dart
-  Color resolveIconColor(BuildContext context, Color fallback) {
-    return switch (seedMode.value) {
-      AppThemeSeedMode.monet => Theme.of(context).colorScheme.primary,
-      _ => fallback,  // brandRed / preset / custom 透传入口 accent 色
-    };
-  }
+  Color resolveIconColor(BuildContext context, Color fallback) => fallback;
   ```
-- **验收**：非莫奈模式下功能页/首页图标呈现各自 accent 色；莫奈模式仍跟随取色主题；新增 `resolveIconColor` 单测覆盖 brandRed / monet 两分支。
+- **验收**：功能页/首页图标呈现各自 accent 色；单测覆盖强调色透传。
 
 ### P1-1 统一卡片体系 ✅
 - **改什么**：收敛三套并行卡片（`ShipCard` / `HomeCardContainer` / 内联 `Container`）为「主卡片 + 品牌卡」两类。

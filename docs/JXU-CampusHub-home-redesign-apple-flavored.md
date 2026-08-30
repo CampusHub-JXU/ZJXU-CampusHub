@@ -2,7 +2,7 @@
 
 > 文档日期：2026-08-29  
 > 仓库：`FHfanshu/JXU-CampusHub`，`master`  
-> 当前技术基线：Flutter 3.41.6 / Dart 3.11.4 / Material 3 / `go_router`  
+> 当前技术基线：Flutter 3.47.2 / Dart 3.13.2 / Material 3 / `go_router`  
 > 目标：保留 Material 3 作为工程与组件基础，逐步迁移到更强的 Apple HIG 信息层级、空间关系、交互和视觉语言。
 
 ## 1. 结论
@@ -33,7 +33,7 @@ Flutter 3.47 的重要变化之一，是 Material 和 Cupertino 设计库开始�
 
 对当前项目的影响：
 
-- 当前仓库仍是 Flutter 3.41.6。
+- 当前仓库已升级至 Flutter 3.47.2（2026-08-30；本文撰写时为 3.41.6）。
 - 当前代码大量使用 `package:flutter/material.dart`。
 - 3.47 可以作为下一次 SDK 基线。
 - 独立 `material_ui` / `cupertino_ui` 暂时建议放到后续实验分支，因为第三方依赖可能仍暴露旧 Material 类型，直接切换可能出现类型边界问题。
@@ -761,7 +761,7 @@ Flutter 自己会自动适配一部分 OS 行为，但设计结构类选择不�
 
 ### PR 1：基础升级与无障碍修复
 
-- Flutter 3.41.6 -> 3.47 stable
+- Flutter 3.41.6 -> 3.47 stable（已完成：2026-08-30 升级至 3.47.2）
 - 更新 Dart / Gradle / 依赖兼容
 - 暂时继续使用 `package:flutter/material.dart`
 - 修正顶层 `textScaler`

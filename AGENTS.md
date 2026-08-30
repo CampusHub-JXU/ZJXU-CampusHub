@@ -15,20 +15,21 @@ Guidance for agentic coding assistants working in this repository.
 | 逆向教务系统 / 抓包 / 新增教务接口 | `@docs/agents/reverse-engineering.md` |
 | 加日志 / 处理错误 / 回避常见坑 | `@docs/agents/logging-errors.md` |
 | 写测试 / 跑测试 / 改 CI / 排障规则 | `@docs/agents/testing.md` |
+| 升级 Flutter / Dart SDK、调整工具链版本基线、依赖大版本跟进 | `@docs/agents/sdk-upgrade.md` |
 | 历史提交审计摘要与完整日志 | `@docs/audit-log.md` |
 
 ## Project Snapshot
 
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.5.3+12`
-- Stack: Flutter + Dart 3 (SDK ^3.11.0) + Material 3 + `go_router` + `dio`.
+- Version: `0.5.4+13`
+- Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
 - Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` for bottom tab navigation.
 - Feature Hub: service entry metadata is defined in `lib/core/config/feature_entry_catalog.dart`.
-- Shared actions: `ScholarButton` is the opaque brand primary action; `GlassButton` is the theme-aware frosted secondary action. Frosted glass belongs on floating surfaces (dock/nav bar, overlays), not on brand buttons.
+- Shared surfaces: `AppCard` / `AppTileSurface` provide standard content surfaces; `GlassContainer` and glass routes are reserved for floating surfaces (dock/nav bar, overlays), not ordinary brand actions.
 
 ## 关键依赖速记
 

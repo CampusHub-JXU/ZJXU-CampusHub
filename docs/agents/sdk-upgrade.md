@@ -1,0 +1,73 @@
+# Flutter / Dart SDK 升级 Runbook
+
+> 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-08-30）。仅在「升级 Flutter/Dart SDK、调整工具链版本基线、依赖大版本跟进」场景加载，平时不要注入上下文。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
+
+## 0. 基线盘点（动手前先摸清现状）
+
+本仓库的「工程基准」是 CI pin，不是 `.metadata`（那只记录模板/迁移基线），也不一定等于本地 SDK（本地会漂移）：
+
+1. CI pin：`.github/workflows/ci.yml` 的 `FLUTTER_VERSION` 与 `.github/workflows/release-to-public-github.yml` 的 `flutter-version`，两处必须始终一致。
+2. Dart 约束：`pubspec.yaml` 的 `environment.sdk`。
+3. 本地 SDK：`flutter --version` + `where.exe flutter`（本机有 `F:\Coding\vibecoding\flutter` 与 `E:\Coding\vibecoding\flutter` 两份安装，PATH 实际解析到 F 盘那份，别升错对象）。
+4. 全仓库旧版本字符串扫描：`grep -rnI -E "<旧版本号>" --exclude-dir=build --exclude-dir=.dart_tool --exclude-dir=.gradle --exclude-dir=android/.gradle-user-home --exclude-dir=preview .`，重点覆盖 `.github/`、`README.md`、`AGENTS.md`、`docs/`、`pubspec.yaml`。注意区分「现时陈述」（必须更新）与「带日期的历史快照」（保留，别自相矛盾——2026-08-30 那次就漏了设计文档第 36 行，被 reviewer 抓出）。
+
+## 1. 确定目标版本
+
+- 唯一权威来源是官方 releases JSON：`https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json`（含每个 stable 的发布日期与 `dart_sdk_version` 映射，如 3.47.0 ↔ Dart 3.13.0、3.47.2 ↔ 3.13.2）。
+- 不要凭记忆、搜索结果或 `.metadata` 定版本号；顺带确认「当前最新 stable」有没有比计划目标更新 hotfix，保证本地 == CI。
+
+## 2. 兼容性审计（改文件之前做）
+
+1. 拉 `https://docs.flutter.dev/release/breaking-changes`，只看本次要跨越的 train（如 3.42→3.47 就是 3.44 与 3.47 两批）。
+2. 对每个 breaking change 在 `lib/` `test/` `integration_test/` grep 受影响符号（排除 `*.g.dart` 等），逐项记录 HIT（file:line）或 NO HIT 证据。这一步适合派一个只读子代理（Explore）做，主 agent 不要自己重复 grep。
+3. `pubspec.lock` 依赖风险清单：明显滞后于 Flutter stable 的插件（历史包袱见 `flutter_inappwebview`）、有 sdk 上限冲突的包、Firebase 系（通常每个 Flutter train 需要 minor 跟进）。
+4. 自定义 `shaders/*.frag` 项目要留意 Impeller 纹理方向类变更；本项目 shader 未做 Y-flip 补偿、也未绑定 `setImageSampler`，历史上不受影响，升级后重跑 `tools\render_previews.ps1` golden 作为视觉回归。
+
+## 3. 版本 pin 修改清单（一次改齐）
+
+| 文件 | 改什么 |
+|---|---|
+| `.github/workflows/ci.yml` | `FLUTTER_VERSION` |
+| `.github/workflows/release-to-public-github.yml` | `flutter-version` |
+| `pubspec.yaml` | `environment.sdk` 下限 = 目标 train `.0` 版自带的 Dart（如 `^3.13.0`），不要照抄 hotfix 的 Dart 补丁号 |
+| `README.md` | Quick Start 环境要求 |
+| `AGENTS.md` | Project Snapshot 的 Stack 行（维护约束 #2 依赖变更） |
+| 相关设计文档 | 「当前技术基线」行；实施清单里对应条目标注完成 |
+
+原则：**本地 == CI 一致**；**只升 Flutter，不顺手动 AGP/Gradle/Kotlin**（见 §7）。
+
+## 4. 升级本地 SDK
+
+- `flutter upgrade` 被拒（"local changes that would be erased"）：先 `git -C "$FLUTTER_ROOT" status --short` 看脏的是什么。常见是 SDK 自带 `pubspec.lock` 的 2 行工具副产物，确认后 `flutter upgrade --force` 安全。
+- 国内网络慢：用户变量已持久配置 `HTTP_PROXY` / `HTTPS_PROXY` = `http://127.0.0.1:7890`、`NO_PROXY` = `localhost,127.0.0.1`（2026-08-30 setx 写入 HKCU\Environment）。注意 **setx 不影响已运行进程**——正在跑的下载要么等，要么停掉带 inline 环境变量重跑：`HTTP_PROXY=... HTTPS_PROXY=... flutter upgrade --force`。已完成步骤走缓存，重跑幂等（"Flutter is already up to date"）。
+- 代理可用性快检：`curl -x http://127.0.0.1:7890 -s -o /dev/null -w "%{http_code} %{time_total}s" https://storage.googleapis.com/...`。
+
+## 5. 验证链（必须全跑，顺序执行）
+
+```bash
+pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
+```
+
+- **pwsh 坑**：PowerShell 7 装在 `C:\Program Files\PowerShell\7\` 但不在 Git Bash PATH，裸敲 `pwsh` 会 exit 127，用全路径 `"/c/Program Files/PowerShell/7/pwsh.exe"`。不要退回 Windows PowerShell 5.1（编码/语法不兼容，见 build-and-run.md 提醒）。
+- 该脚本镜像 CI 全部红线：YAML 校验 → 排障诊断 → **`dart format --set-exit-if-changed`**（新 Dart 格式器可能出新规则；3.12→3.13 本仓库零变化，但不能假设每次都这么幸运，挂了就 `dart format lib test integration_test` 重格式化并单独说明）→ analyze → 全量测试 → APK 冒烟。
+- APK 冒烟不能省：它验证 AGP/Gradle 与新 engine 的实际组合。期间会出现插件包的 Kotlin/Java warning（file_picker、mobile_scanner 等），是噪音不是失败；Kotlin `Daemon compilation failed: null` 会自动回退重试。
+- analyze 若出新增 lint：先 `dart fix --dry-run` 盘点，只机械应用风格类修复并展示 diff，不做语义改写。
+
+## 6. 依赖跟进（SDK 升级后做一轮）
+
+1. `flutter pub outdated` 盘点 → `flutter pub upgrade` 刷新约束内版本 → `flutter analyze` + `flutter test` 全量回归。
+2. 大版本（major）升级单独立项，不与 SDK 升级混在一个 changeset。
+3. 历史包袱快照（2026-08-30）：`flutter_inappwebview` 6.1.x 滞后（hybrid composition 在用，最高优先）；`go_router` 14.x 落后多个 major；Firebase 系按 train 跟 minor；`js` 0.6.7 已停维（传递依赖，留意来源）。
+4. `material_ui` / `cupertino_ui` 是 3.47 起的可选解耦包，迁移放实验分支（路线见 `docs/JXU-CampusHub-home-redesign-apple-flavored.md`），不要直接全量替换 `package:flutter/material.dart`。
+
+## 7. Android 工具链策略
+
+- 默认只升 Flutter。AGP 9 + built-in Kotlin 是独立迁移流程，等 Flutter 官方要求或单独立项。
+- `android/gradle.properties` 已有 Flutter 迁移器写入的 `android.builtInKotlin=false` / `android.newDsl=false` 逃生阀，AGP 8.x + KGP 路线保持即可。
+- 3.44 起 targetSdk Android 17+ 的大屏设备会忽略 orientation/aspect 锁——本仓库 Manifest 无锁、无 `setPreferredOrientations`，不受影响，但新增页面时别引入。
+
+## 8. 升级历史
+
+| 日期 | 变更 | 备注 |
+|---|---|---|
+| 2026-08-30 | Flutter 3.41.6 → 3.47.2，Dart ^3.11.0 → ^3.13.0（本地实际从 3.44.4 起） | breaking changes 零源码命中；`dart fix` 仅 1 处 `prefer_initializing_formals`；CI 十步全绿；AGP 8.11.1 / Gradle 8.14 / Kotlin 2.2.20 未动 |
