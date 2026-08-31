@@ -32,10 +32,14 @@ lib/
     app_bootstrap_controller.dart
     app_route_observer.dart
     app_shell_page.dart
+    background_task_dispatcher.dart
     routes.dart
-    text_scale_controller.dart
     theme.dart
   core/
+    cache/
+      cache_policy.dart
+      cached_resource.dart
+      json_cache_store.dart
     auth/
       academic_auth_guard.dart
       connect_mode_resolver.dart
@@ -69,10 +73,18 @@ lib/
       app_notification_service.dart
       background_task_service.dart
     theme/
+      app_colors.dart
       app_design_tokens.dart
+      app_preferences_controller.dart
       app_theme_builder.dart
+      app_theme_controller.dart
       app_theme_palette.dart
       glass_style_controller.dart
+      personalization_controller.dart
+      text_scale_controller.dart
+      widgets/
+        home_background_layer.dart
+        home_glass_background_filter.dart
     update/
       update_checker.dart
       update_model.dart
@@ -86,10 +98,10 @@ lib/
       ecard_service.dart
     changxing_jiada/
     dorm_electricity/
+      dorm_electricity_background.dart
     exam/
     grades/
     home/
-      home_controller.dart
       home_page.dart
       home_presentation_resolver.dart
       home_zone_controller.dart
@@ -102,9 +114,7 @@ lib/
       widgets/
         home_ambient_background.dart
         home_asset_strip.dart
-        home_background_layer.dart
         home_event_banner.dart
-        home_glass_background_filter.dart
         home_primary_status_hero.dart
         home_today_section.dart
     library/
@@ -132,6 +142,7 @@ lib/
         schedule_info_banner.dart
         schedule_slot_column.dart
     second_classroom/
+      second_classroom_background.dart
     service_hall/
     service_hub/
       service_hub_usage_store.dart

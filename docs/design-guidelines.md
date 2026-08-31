@@ -103,7 +103,7 @@
 ## 6. 动效与无障碍 (Motion & Accessibility)
 
 *   **动效边界**：核心交互（点击、页面切换）以 MD3 的标准缓动曲线和涟漪反馈（Ripple）为主。**禁止引入大幅度的粘滞（Gooey）形变或夸张的弹簧效果**。最多仅允许在头部装饰层的渐变背景上有极其缓慢的色彩流动。
-*   **页面转场统一走主题**：`AppThemeBuilder` 的 `pageTransitionsTheme` 定义了全局页面转场（Android：300ms easeOutCubic，新页从右滑入 8% 并淡入、旧页淡出至 0.55 并微缩到 0.98；iOS/macOS 保留 Cupertino 侧滑）。**禁止在单条 GoRoute 上加 `pageBuilder`/`transitionsBuilder` 自定义转场**，避免与全局节奏分裂。
+*   **页面转场统一走主题**：`AppThemeBuilder` 的 `pageTransitionsTheme` 定义了全局页面转场（Android：220ms，正向 `Curves.easeOutCubic`；新页从右滑入 12% 并淡入、旧页向左视差 -4% 退出并淡出至 0.55、微缩到 0.98；iOS/macOS 保留 Cupertino 侧滑）。**返回（pop）方向必须显式指定 `reverseCurve: Curves.easeInCubic`**：`CurvedAnimation` 默认反向沿用正向曲线，easeOutCubic 倒放即 easeInCubic，返回会变成「起步几乎不动、末尾突然冲刺」的先慢后快，与入场节奏割裂。转场进行中页面内容经 `SnapshotWidget` 栅格化快照后再变换，避免玻璃背景层逐帧重模糊导致掉帧（含平台视图的页面自动跳过快照）。位移量是"可感知的过渡"的底线：深色主题下交叉淡入本身不可读，不要再调小。**禁止在单条 GoRoute 上加 `pageBuilder`/`transitionsBuilder` 自定义转场**，避免与全局节奏分裂。**被 push 的顶层路由必须在 `lib/app/routes.dart` 用 `_appRoute`（显式 `MaterialPage`）声明**：go_router 18 在 `MaterialApp.router` 下会把普通 `builder:` 路由包成 `NoTransitionPage`（零时长硬切），主题转场根本不会被读取。
 *   **状态视图自带入场**：`AppEmptyView` / `AppErrorView` / `AuthRequiredView` 内部已通过 `AppStateViewTransition`（`lib/shared/widgets/app_state_view_transition.dart`，240ms 淡入 + 4% 上浮，尊重系统"减弱动效"）播放入场动画。业务页面直接裸用这三个组件即可，**不要再在调用点外面包 AnimatedSwitcher/FadeTransition**。
 *   **可读性优先**：任何时候，文字内容的色彩对比度必须满足 WCAG AA 标准。如果在毛玻璃或渐变材质上方放置文案，必须使用局部 Scrim（柔光/暗化遮罩）来保护文案的可读性。
 
@@ -128,6 +128,7 @@
 *   **排障系统纳入协作基线**：结构性问题统一通过 `tools/test_diagnostics.py` 暴露，报告输出到 `build/test_diagnostics/`；新增路由、功能入口、网络调用、日志或大文件拆分时，需运行诊断或本地 CI 快速路径。
 *   **CI 结果要可读**：GitHub Actions 应保留 `test-diagnostics` artifact，并把 Markdown 摘要写入 Step Summary，减少人工下载日志排查成本。
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。
+*   **缓存必须按资源分类**：通用读穿缓存统一走 `lib/core/cache/`，只接入明确幂等的读取资源；认证交换、写操作和实时余额不得套用目录型长 TTL。电费园区/楼幢/楼层/房间目录可长期缓存，余额继续使用短时缓存。
 *   **视觉改动要过预览渲染**：玻璃/视觉/页面样式改动后，运行 `tools/render_previews.ps1` 重渲染 `preview/render/` 并逐张检查（组件画廊 + 关键页面 + 玻璃诊断场景），作为跨页面视觉一致性的验收基准；场景集维护在 `test/preview/preview_render_test.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。
 

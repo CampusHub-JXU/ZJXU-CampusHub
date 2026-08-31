@@ -40,7 +40,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Do not introduce Provider/Bloc/Riverpod unless explicitly requested.
 - For async UI work, check `mounted` before `setState` after `await`.
 - Keep loading/error/content branch patterns used by existing pages.
-- Register new pages in `lib/app/routes.dart` and navigate by route name.
+- Register new pages in `lib/app/routes.dart` and navigate by route name. Pushed top-level routes must use the `_appRoute` helper (explicit `MaterialPage`); a plain `builder:` route gets `NoTransitionPage` from go_router 18 and loses the global page transition.
 
 ## 相关文档
 

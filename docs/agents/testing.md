@@ -10,8 +10,11 @@
 - 新增或修改路由、功能入口、日志、网络调用、文件拆分时，必须运行 `python tools/test_diagnostics.py` 或 `.\tools\ci_test.ps1 -SkipFullTest`，不要只依赖 `flutter analyze`。
 - 扩展排障规则时，按 `docs/test-diagnostics.md` 注册新的 `DiagnosticCheck`，先用低误报规则；历史问题先以 warning 暴露，确定会破坏构建、路由、登录、数据或安全时再升级为 error。
 - 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
+- 接入 `lib/core/cache/` 时至少覆盖冷启动并发、fresh 命中、stale-while-revalidate、过期回源、失败后重试与损坏文件恢复；业务测试还需证明相同查询不重复触网、不同参数不串缓存。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
+- 动效类断言必须同时覆盖 **push 与 pop 两个方向**：`CurvedAnimation` 的 `reverseCurve` 缺失（默认复用正向曲线）在 push 方向完全看不出来，只有返回时才会退化成「先慢后快」。`test/core/theme/app_page_transitions_test.dart` 是这类回归的模板。
+- `flutter test` 卡死或报 `Unable to connect to flutter_tester process: WebSocketException: Invalid WebSocket upgrade request` 时，**先排查代理环境变量**：本机 `HTTP_PROXY`/`HTTPS_PROXY` 指向 `127.0.0.1`，flutter_tester 与本机的 WebSocket 握手会被代理劫持。改用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test ...` 即可恢复；这与 Flutter 缓存 lockfile 无关，不要去删 `bin/cache/lockfile`。
 
 ## 相关文档
 
