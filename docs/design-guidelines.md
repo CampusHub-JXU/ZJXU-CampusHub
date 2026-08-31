@@ -49,9 +49,9 @@
 *   **交互**：选中态为品牌色胶囊指示器，标签文字与图标状态遵循 MD3 语义；顶栏（`AppAppBar`）同步使用 nav 档磨砂，滚动内容在其下呈毛玻璃效果。
 
 ### 4.2 卡片与容器 (Cards)
-*   **形态**：保留 MD3 的标准圆角规则（通常为 12dp/16dp/24dp 的规则变体）与描边逻辑（Outline Card 或 Elevated Card）。
+*   **形态**：内容面（AppCard、品牌卡 cardAlt、功能区/服务瓦片、输入框、事件横幅）统一使用**单一圆角 16**（连续曲率 squircle，`AppRadius.card`，见 `app_design_tokens.dart`）；历史上 card=22 / cardAlt=18 / tile=16 / input=14 多档并存已收敛。悬浮面保留独立档：dock=20、sheet/dialog=26、overlay=28，与内容面构成「内容一档 + 悬浮三档」的同心圆角体系。
 *   **卡面质感配方（Apple 平色系）**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart`，深度感只来自「平色 + 细线 + 柔影」三要素，**不做任何方向性受光渐变（受光环/sheen 已移除）**——①平色填充：深色 `surfaceContainerLow`、浅色 `surfaceContainerLowest`，玻璃开启时替换为同色半透明 tint（card tier 深色 ×0.86）；②均匀 hairline 描边：1px 统一细线，参数与 GlassContainer 边框同源（深色 white 0.10/玻璃 0.14，浅色 outlineVariant 0.55/玻璃 0.70）；③落底投影：**仅深色模式保留单层环境影，浅色模式零投影**——白卡与中性灰 scaffold 的色调对比 + hairline 描边完成分层，弱投影在浅底上只会糊成脏灰雾（#E1E2E4 观感），禁止回加。装饰单层直接作用于卡面（描边走 shape 的 side，无 ring/fill 双层内缩），零 BackdropFilter；全局玻璃开关关闭走实色降级、投影保留。`backgroundBuilder` 自定义背景（品牌渐变卡）不走配方，投影回退 elevation 令牌。
-*   **排版基准（Apple 字阶）**：全局 `textTheme` 见 `AppThemeBuilder._appleTextTheme`——展示档（headline/titleLarge）重字重 + 收紧字距（w600/w700，letterSpacing -0.2~-0.5），正文/标签档保持舒适行高；功能瓦片标题 15/w600（Apple semibold），统计副文案 13 常规 `onSurfaceVariant`。
+*   **排版基准（Apple 字阶）**：全局 `textTheme` 见 `AppThemeBuilder._appleTextTheme`——展示档（headline/titleLarge）重字重 + 收紧字距（w600/w700，letterSpacing -0.2~-0.5），正文/标签档保持舒适行高；功能瓦片标题 small 15 / wide·large 16 w600（Apple semibold），统计副文案 13：实时数据（绩点/倒计时/余额/电费）用 `onSurface` w600 强调，无数据回退的描述保持常规 `onSurfaceVariant` 灰。
 *   **表面阶梯中性化**：中性种子（品牌红/石墨）下深浅两模式的 surface 阶梯均取中性色（`AppThemeBuilder` 内写死）——浅色卡面纯白 + 中性灰描边、scaffold 中性冷灰，禁止种子色粉调（#FEF8F7 底、#E2DDDC 粉灰线）渗入背景/卡面/描边；品牌色只出现在 primary/强调场景。
 *   **深色徽标**：`AppIconBadge` 在深色模式下把饱和 accent 图标色向白提亮 15%，避免暗底上沉成泥色。
 *   **内容**：卡片内部的排版需遵循网格对齐，留白充足。
@@ -73,13 +73,14 @@
 
 ### 5.1 首页 (Home) - "校园状态页 + 功能区" 单滚动页
 *   **定位**：天气 App 式信息架构——"3 秒看懂今天，继续下滑看完整校园"。首页与功能区合并在**单一 `SingleChildScrollView`**（内容有界，全量构建，便于锚点定位），底部浮动 dock 通过 `HomeZoneController` 做 ScrollSpy：功能区锚点顶部越过视口 45% 线且已发生滚动时高亮「功能」，否则高亮「首页」；「我的」仍是独立 branch。
-*   **第一屏只回答**：日期/学校状态、下一节课、校园卡余额、宿舍电费、重要异常。信息顺序：环境行 → 无框 Hero →（可选）事件横幅 → 资产行 → 紧凑「今天」列表。展示层由 `resolveHomePresentation`（纯函数，`lib/features/home/home_presentation_resolver.dart`）从 `HomeSnapshot` 派生。
-*   **无框 Hero**：课程名（30sp w700）是全屏唯一最强视觉；层级 kicker（13sp 主色）→ 课程名 → 时间（17sp）→ 地点/节次（14sp 次级）→「查看课表 ›」（唯一课表入口，仅课程类 kind 显示）。禁止给 Hero 套卡片容器或 BackdropFilter；顶部环境行「日期 · 嘉兴大学 · 周次」为 15sp 次级灰，通知铃/更新入口靠右。
+*   **第一屏只回答**：日期/学校状态、下一节课、今日剩余安排、校园卡余额、宿舍电费、重要异常。信息顺序：环境行 → 无框 Hero →（可选）事件横幅 → 紧凑「今天」列表（含次日预览形态）→ 资产行。展示层由 `resolveHomePresentation`（纯函数，`lib/features/home/home_presentation_resolver.dart`）从 `HomeSnapshot` 派生。
+*   **无框 Hero**：课程名（30sp w700）是全屏唯一最强视觉；层级 kicker（13sp 主色）→ 课程名 → 时间（17sp）→ 地点/节次（14sp 次级）→「查看课表 ›」（唯一课表入口，仅课程类 kind 显示）。课程类 kind 含「今天没课但近期有课」态（`nextCourseUpcoming`）：下一节课仍以课程大字呈现，kicker「今天没课 · 下一节」、日期标签（如「明天 08:00」）并入时间行——「下一节课是什么」在任何状态下都是第一屏最强视觉。禁止给 Hero 套卡片容器或 BackdropFilter；顶部环境行「日期 · 嘉兴大学 · 周次」为 15sp 次级灰，通知铃/更新入口靠右。未开学态文案去重：环境行省略状态段、不出 kicker，Hero 只保留「距离开学还有 N 天」+ 开学日期（整块可点进课表），全屏「开学」字样不超过两处（倒计时 + 「开学首日」标题）。
 *   **资产行（校园卡+电费）**：无框两等分行 + 中间发丝线，label 13sp + 数值 18sp w600——刻意压低为「顺手扫一眼」的次级权重，禁止放大到与 Hero 争焦点；不放按钮、不放卡片底。正常状态不说话，异常（低电量/低余额）时数值转 error 色并加小圆点，严重异常升级为事件横幅。付款码/充值动作入口在功能区瓦片与对应页面，不在第一屏。
-*   **动态优先级**：无内容的模块直接消失（今天没课不出列表、无考试不出横幅），禁止"暂无信息"类常驻占位大卡；Hero 优先级 正在上课 > 下一节课 > 24h 内考试 > 未开学倒计时 > 学期已结束 > 今天没课/近期无课 > 未登录。
+*   **动态优先级**：无内容的模块直接消失（无考试不出横幅），禁止"暂无信息"类常驻占位大卡；Hero 优先级 正在上课 > 下一节课 > 24h 内考试 > 未开学倒计时 > 学期已结束 > 今天没课/近期无课 > 未登录。
+*   **「今天」列表与次日预览**：列表标题 + 单行条目（时间/课程名/地点），考试行在前；合计最多 3 条，超出截断为「查看全部 ›」尾行。今天没有剩余安排且课表缓存能扫到之后某天的课时，整段降级为**次日预览**：开学前标题「开学首日」列开学第一天前 3 节课，学期中标题「明天」/日期列下一个有课日——两者都不触网、只读本地缓存，专门解决假期/晚间上半屏空置导致功能区过早入镜的问题。预览与 Hero 的分工：Hero 已用课程大字承接命中日首课（今天没课态）时，预览**折叠**为单行摘要「之后还有 N 门课 · 下一门 … ›」（不渲染标题、剔除首课、总数不截断；命中日仅此一门时整段消失），次日列表不得与 Hero 抢视觉权重；开学前 Hero 是倒计时，预览保持完整前 3 条。预览是未来安排的轻量提示：整段可点进课表，字号比「今天」低一档（14/12、行距更紧）。
 *   **默认背景**：用户未设背景图时使用 `HomeAmbientBackground`（暖灰底 + 极淡酒红径向光晕，深色模式同构）；自定义背景图功能保留，状态栏 scrim 仅在背景图模式下叠加。
 *   **内容层去玻璃**：第一屏（横幅除外）与功能区瓦片全部纯 tint 表面，零 `BackdropFilter`；强玻璃仅保留给底部浮动 dock（GlassTier.nav）与弹层。含文本容器不写固定高度，大字号下自然增高。
-*   **功能区 Bento（`lib/features/home/function_zone/`）**：离散尺寸 large(2×2)/wide(2×1)/small(1×1)，rank 制分配（静态重要度 + 访问次数阈值阶梯 + 置顶加成，平分按 sortOrder）。**手机（2 units/行）不使用 large**：整行 wide 只给 rank0 一名（页面唯一带统计行的整行焦点），其余 small 两两成行；奇数 small 由打包层「末行孤 unit 升级 wide」补丁收尾，末行不留半行。宽屏（≥4 units/行）恢复三档：rank0 → large，wide 数量按奇偶档自适应（3/2/1 取使 small 成偶的最大档）。贪心打包纯函数 `packBentoTiles` 单测覆盖；布局惯性原则——"尺寸变化可以快（阈值量化），位置变化要慢（分数阶梯内不动）"。瓦片内容渐进披露：small 只放图标+标题，wide 加一行统计，large 加两行；统计只读缓存（绩点/学分、考试倒计时、余额/电费），绝不触网。unit 基准高 112（文字放大线性增长，clamp ≤156），small/wide 用 small 徽标保持紧凑。
+*   **功能区 Bento（`lib/features/home/function_zone/`）**：离散尺寸 large(2×2)/wide(2×1)/small(1×1)，rank 制分配（静态重要度 + 访问次数阈值阶梯 + 置顶加成，平分按 sortOrder）。**手机（2 units/行）不使用 large**：整行 wide 只给 rank0 一名（页面唯一带统计行的整行焦点），其余 small 两两成行；奇数 small 由打包层「末行孤 unit 升级 wide」补丁收尾，末行不留半行。宽屏（≥4 units/行）恢复三档：rank0 → large，wide 数量按奇偶档自适应（3/2/1 取使 small 成偶的最大档）。贪心打包纯函数 `packBentoTiles` 单测覆盖；布局惯性原则——"尺寸变化可以快（阈值量化），位置变化要慢（分数阶梯内不动）"。瓦片内容渐进披露：small 只放图标+标题（图标左缘与整行瓦片对齐的左对齐行，不做水平居中——半宽瓦片默认只露 rank0 与首行，其余靠下滑自然展开），wide 加一行统计，large 加两行；统计只读缓存（绩点/学分、考试倒计时、余额/电费），绝不触网。瓦片视觉统一为 AppTileSurface 平色卡面 + AppIconBadge 徽标行（禁止整行/半屏色块面板与方向性 sheen 渐变）：行高分档 small 60 / wide 76（大字号线性放大，clamp 92/104）；small 用 36px small 徽标，wide 为 hero 档——40px medium 徽标 + 16/w600 标题 + 尾部 45% 灰 chevron；large（平板）徽标置顶、文字块沉底。功能区锚点段落顶部留白 72（未开学等首屏稀疏时承担天气 App 式呼吸空间）。
 *   **入口配置与统计**：首页与功能区共用的入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart` 的 Dart 常量层；访问统计与置顶复用 `ServiceHubUsageStore`（只记录入口 id、次数、最近访问），点击瓦片必须 `recordVisit`。外部 SSO 入口（图书馆等）仍由独立页面承接认证。
 *   **无障碍基线**：顶层文字缩放为"系统 textScaler × 用户倍率"（`AppTextScaleScope`，默认 0.9 = 跟随系统），禁止整体覆盖系统缩放；点击目标 ≥ 44×44；资产行/瓦片提供 Semantics label。
 
@@ -102,6 +103,8 @@
 ## 6. 动效与无障碍 (Motion & Accessibility)
 
 *   **动效边界**：核心交互（点击、页面切换）以 MD3 的标准缓动曲线和涟漪反馈（Ripple）为主。**禁止引入大幅度的粘滞（Gooey）形变或夸张的弹簧效果**。最多仅允许在头部装饰层的渐变背景上有极其缓慢的色彩流动。
+*   **页面转场统一走主题**：`AppThemeBuilder` 的 `pageTransitionsTheme` 定义了全局页面转场（Android：300ms easeOutCubic，新页从右滑入 8% 并淡入、旧页淡出至 0.55 并微缩到 0.98；iOS/macOS 保留 Cupertino 侧滑）。**禁止在单条 GoRoute 上加 `pageBuilder`/`transitionsBuilder` 自定义转场**，避免与全局节奏分裂。
+*   **状态视图自带入场**：`AppEmptyView` / `AppErrorView` / `AuthRequiredView` 内部已通过 `AppStateViewTransition`（`lib/shared/widgets/app_state_view_transition.dart`，240ms 淡入 + 4% 上浮，尊重系统"减弱动效"）播放入场动画。业务页面直接裸用这三个组件即可，**不要再在调用点外面包 AnimatedSwitcher/FadeTransition**。
 *   **可读性优先**：任何时候，文字内容的色彩对比度必须满足 WCAG AA 标准。如果在毛玻璃或渐变材质上方放置文案，必须使用局部 Scrim（柔光/暗化遮罩）来保护文案的可读性。
 
 ---
