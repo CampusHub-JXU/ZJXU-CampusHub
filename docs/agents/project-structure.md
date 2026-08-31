@@ -3,7 +3,7 @@
 > 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-08-29）。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
 
 ## Key Dependencies
-- `go_router ^14.0.0` — 路由
+- `go_router ^18.0.0` — 路由
 - `dio ^5.7.0` + `cookie_jar` + `dio_cookie_manager` — 网络 & Cookie 持久化
 - `flutter_secure_storage ^9.2.2` — 凭证存储
 - `pointycastle ^3.9.1` — 加密（RSA/AES/MD5 等逆向工程算法）

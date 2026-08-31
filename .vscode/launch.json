@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flutter: Pixel 9 一键调试",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "preLaunchTask": "启动 Pixel 9 模拟器",
+      "flutterMode": "debug"
+    }
+  ]
+}

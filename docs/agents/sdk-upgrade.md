@@ -57,7 +57,7 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 
 1. `flutter pub outdated` 盘点 → `flutter pub upgrade` 刷新约束内版本 → `flutter analyze` + `flutter test` 全量回归。
 2. 大版本（major）升级单独立项，不与 SDK 升级混在一个 changeset。
-3. 历史包袱快照（2026-08-30）：`flutter_inappwebview` 6.1.x 滞后（hybrid composition 在用，最高优先）；`go_router` 14.x 落后多个 major；Firebase 系按 train 跟 minor；`js` 0.6.7 已停维（传递依赖，留意来源）。
+3. 历史包袱快照（2026-08-30，go_router 已升 18）：约束内依赖已全部刷新。大版本待单独立项：`flutter_local_notifications` 18→22、`flutter_secure_storage` 9→11（注意存量凭据数据迁移）、`firebase_core` 3→4 / `firebase_messaging` 15→16、`file_picker` 10→12、`mobile_scanner` 6→7、`connectivity_plus` 6→7、`package_info_plus` 8→10、`pointycastle` 3→4（教务加密在用，风险最高，动前必须验证登录加解密）。`flutter_inappwebview` 6.1.5 已是发布最新版（跟进 Flutter stable 慢，但无更新版本可升）。
 4. `material_ui` / `cupertino_ui` 是 3.47 起的可选解耦包，迁移放实验分支（路线见 `docs/JXU-CampusHub-home-redesign-apple-flavored.md`），不要直接全量替换 `package:flutter/material.dart`。
 
 ## 7. Android 工具链策略
@@ -71,3 +71,5 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 | 日期 | 变更 | 备注 |
 |---|---|---|
 | 2026-08-30 | Flutter 3.41.6 → 3.47.2，Dart ^3.11.0 → ^3.13.0（本地实际从 3.44.4 起） | breaking changes 零源码命中；`dart fix` 仅 1 处 `prefer_initializing_formals`；CI 十步全绿；AGP 8.11.1 / Gradle 8.14 / Kotlin 2.2.20 未动 |
+| 2026-08-30 | 约束内依赖刷新 47 项（dio 5.11.0 等） | dio 5.11 新增 `DioExceptionType.transformTimeout`，修复 `network_error_toast.dart` switch 穷尽性（归入 network 类）；analyze 零问题、463 测试全过 |
+| 2026-08-30 | go_router 14.8.1 → 18.0.0 | 零代码改动：用到的 API 全部存活；唯一行为变更 v17 Shell 内导航默认通知 observers，唯一消费方 CampusCardPaymentPage 在根导航且 RouteAware 按 Route 对象过滤，不受影响；v15 URL 大小写敏感化对本项目无影响（无外部深链） |
