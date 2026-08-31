@@ -10,6 +10,7 @@
 - 新增或修改路由、功能入口、日志、网络调用、文件拆分时，必须运行 `python tools/test_diagnostics.py` 或 `.\tools\ci_test.ps1 -SkipFullTest`，不要只依赖 `flutter analyze`。
 - 扩展排障规则时，按 `docs/test-diagnostics.md` 注册新的 `DiagnosticCheck`，先用低误报规则；历史问题先以 warning 暴露，确定会破坏构建、路由、登录、数据或安全时再升级为 error。
 - 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
+- 全量测试统一使用 `flutter test --concurrency=1`（覆盖率场景追加 `--coverage`）；认证、网络单例和文件型 CookieJar 会跨套件竞争外部状态，并行全量测试不能作为发布门禁。
 - 接入 `lib/core/cache/` 时至少覆盖冷启动并发、fresh 命中、stale-while-revalidate、过期回源、失败后重试与损坏文件恢复；业务测试还需证明相同查询不重复触网、不同参数不串缓存。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。

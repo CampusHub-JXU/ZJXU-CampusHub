@@ -66,7 +66,7 @@ flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ### Local CI / Diagnostics
 ```powershell
 .\tools\ci_test.ps1 -SkipFullTest       # 快速回归：workflow、排障、格式、analyze、重点测试
-.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含 flutter test --coverage
+.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含串行 flutter test --coverage
 python tools\test_diagnostics.py        # 结构性排障报告
 python tools\test_diagnostics.py --list-checks
 ```
