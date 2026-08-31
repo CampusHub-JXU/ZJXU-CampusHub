@@ -5,6 +5,7 @@
 - Use shared `DioClient.instance.dio`; do not instantiate ad-hoc Dio clients.
 - Keep HTTP calls in `*_service.dart`, not in widget build methods.
 - Preserve cookie/session handling through existing cookie interceptor setup.
+- 统一认证 CAS 业务接入统一走 `lib/core/auth/cas_auth_broker.dart`：serviceUrl 必须取自 `CasService` 注册表（禁止在业务层硬编码或另建常量），会话确保用 `CasSession.ensure`（返回 active/inactive/unknown 三态，unknown=网络异常由调用方决定降级），CAS 登录页/跳转判定用 `CasAuthBroker.isCasLoginExchange`；CAS 域过期异常统一为 `CasAuthExpiredException`，业务层不再自定义。教务域（正方）仍走 `ZhengfangAuth + AcademicAuthGuard`，不并入 CAS 中间层。
 - 教务业务接口必须使用 `ZhengfangAuth.instance.academicDio` 并通过 `buildPortalUrl(...)` 生成绝对地址，确保直连与 WebVPN 模式使用各自正确的 CookieJar；不要直接使用固定的 `DioClient.instance.dio` 请求教务接口。
 - Store credentials only via `CredentialStore` (`flutter_secure_storage`).
 - 校外教务登录是明确的两阶段流程：先用 `UnifiedAuthService` 为 `ZhengfangAuth.webVpnGatewayServiceUrl` 建立 CAS/WebVPN 网关会话，再由 `ZhengfangAuth` 获取正方教务验证码并提交教务账号；CAS 成功不得直接标记为教务登录成功。
