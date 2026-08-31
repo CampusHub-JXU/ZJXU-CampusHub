@@ -130,3 +130,10 @@
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。
 *   **视觉改动要过预览渲染**：玻璃/视觉/页面样式改动后，运行 `tools/render_previews.ps1` 重渲染 `preview/render/` 并逐张检查（组件画廊 + 关键页面 + 玻璃诊断场景），作为跨页面视觉一致性的验收基准；场景集维护在 `test/preview/preview_render_test.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。
+
+---
+
+## 9. Agent 编排成本约束 (Agent Orchestration Cost)
+
+*   **高成本主模型必须下放到轻量模型**：当当前 Codex / orchestrator 使用 GPT-5.6 Sol 等高成本前沿模型时，派发子 Agent 必须显式指定为 `gpt-5.6-luna` 这类小而强的模型，禁止默认继承主 Agent 的高成本模型，以免快速耗尽 5 小时用量额度。
+*   **用户显式指定优先**：只有用户明确要求某个子 Agent 使用特定模型时，才允许覆盖上述默认路由；模型名称必须按用户要求精确使用。

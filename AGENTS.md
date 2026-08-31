@@ -52,6 +52,7 @@ For non-trivial tasks, act primarily as an orchestrator.
 - For broad tasks, decompose the task first, then dispatch independent subtasks in parallel.
 - Prefer 3-6 focused subagents over one general-purpose subagent.
 - Subagents may spawn additional subagents when their task naturally decomposes further.
+- **Cost-aware model routing is mandatory**: when the current orchestrator runs on an expensive frontier model such as GPT-5.6 Sol, every delegated subagent must explicitly use a smaller capable model such as `gpt-5.6-luna`. Do not inherit the orchestrator's expensive model for subagent work unless the user explicitly requests that exact model.
 
 ### Task boundaries
 Each delegated task must contain:
