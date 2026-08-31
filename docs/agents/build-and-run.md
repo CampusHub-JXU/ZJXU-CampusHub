@@ -36,6 +36,13 @@ For local Android debugging with less platform log noise:
 `assets/shuatipwa/` is the committed app-bundled copy. Do not manually copy `dist`; use the script so `embed_manifest.json` records the PWA package version, source commit, dirty flag, file count, and dist hash.
 When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa.ps1` instead of raw `flutter run --release`; it builds/syncs the sibling `..\shuatipwa` project before invoking Flutter. If the app is already installed/running, rebuild/reinstall through the wrapper after PWA source changes because the bundled WebView reads installed Flutter assets, not the live source tree. The release workflow and optional CI APK smoke test checkout `FHfanshu/shuatipwa`, build it, and sync it before `flutter build`; set `shuati_pwa_ref` for a branch/tag/commit, and add `SHUATI_PWA_REPO_TOKEN` if that repo is private.
 
+### Android Release Safety
+
+- Release tags must use `vX.Y.Z` and exactly match the `versionName` portion of `pubspec.yaml` (`version: X.Y.Z+buildNumber`).
+- Android release builds require the production keystore and all signing inputs. Missing signing material is a hard failure; release builds never fall back to the debug key.
+- The release workflow verifies every split APK with `apksigner` against the established production certificate before upload. A signer mismatch must stop the release.
+- Existing users should install the matching official APK directly over the old version so application data is retained. Do not advise uninstalling first; an overwrite rejection indicates a package/signature/version problem that must be investigated.
+
 ### Lint / Analyze
 ```bash
 flutter analyze
@@ -77,9 +84,15 @@ When working with the Android emulator for this China-focused app:
 
 ### Recommended: Use the provided script
 ```powershell
-.\tools\emulator_zh.ps1          # PowerShell
-.\tools\emulator_zh.bat          # CMD
+# Requires PowerShell 7: C:\Program Files\PowerShell\7\pwsh.exe
+.\tools\emulator_zh.ps1
 ```
+
+Guard logic (non-interactive, also used by the `.vscode` F5 `preLaunchTask`):
+if a physical device is online the script exits without booting the emulator;
+if an emulator is already online it wakes the screen (avoids the black-screen
+off-state) and exits; otherwise it boots `Pixel_9` with host-GPU/quick-boot and
+sets the timezone to GMT+8.
 
 ### Manual timezone setup (if needed)
 ```bash

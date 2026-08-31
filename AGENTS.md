@@ -21,7 +21,7 @@ Guidance for agentic coding assistants working in this repository.
 ## Project Snapshot
 
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.5.4+13`
+- Version: `0.5.4+14`
 - Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
@@ -29,7 +29,9 @@ Guidance for agentic coding assistants working in this repository.
 - Theme: Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system.
 - Shell: `AppShellPage` uses `StatefulShellRoute.indexedStack` for bottom tab navigation.
 - Feature Hub: service entry metadata is defined in `lib/core/config/feature_entry_catalog.dart`.
+- Auth layering: CAS (unified auth) business access goes through `lib/core/auth/cas_auth_broker.dart` (`CasService` registry + `CasSession.ensure` + `CasAuthBroker.isCasLoginExchange`); academic (Zhengfang) stays on `ZhengfangAuth + AcademicAuthGuard`.
 - Shared surfaces: `AppCard` / `AppTileSurface` provide standard content surfaces; `GlassContainer` and glass routes are reserved for floating surfaces (dock/nav bar, overlays), not ordinary brand actions.
+- Motion: page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 300ms slide-in 8% + fade, easeOutCubic; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets.
 
 ## 关键依赖速记
 

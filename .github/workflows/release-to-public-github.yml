@@ -33,6 +33,7 @@ jobs:
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+      EXPECTED_RELEASE_CERT_SHA256: 751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980
       SHUATI_PWA_REF: ${{ github.event.inputs.shuati_pwa_ref || 'main' }}
       SHUATI_PWA_REPO_TOKEN: ${{ secrets.SHUATI_PWA_REPO_TOKEN }}
     steps:
@@ -61,12 +62,43 @@ jobs:
 
       - name: Validate secrets
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${PUBLIC_REPO_TOKEN}" ]; then
-            echo "Missing required secret: PUBLIC_REPO_TOKEN" >&2
+          missing=()
+          [ -n "${PUBLIC_REPO_TOKEN}" ] || missing+=(PUBLIC_REPO_TOKEN)
+          [ -n "${KEYSTORE_BASE64}" ] || missing+=(RELEASE_KEYSTORE_BASE64)
+          [ -n "${KEYSTORE_PASSWORD}" ] || missing+=(RELEASE_KEYSTORE_PASSWORD)
+          [ -n "${KEY_PASSWORD}" ] || missing+=(RELEASE_KEY_PASSWORD)
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "Missing required release secrets: ${missing[*]}" >&2
             exit 1
           fi
+
+      - name: Validate release tag and app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [[ ! "${release_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must match vX.Y.Z, got: ${release_tag}" >&2
+            exit 1
+          fi
+
+          app_version="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+[[:space:]]*$/\1/p' pubspec.yaml)"
+          if [ -z "${app_version}" ]; then
+            echo "Unable to parse versionName from pubspec.yaml" >&2
+            exit 1
+          fi
+          expected_tag="v${app_version}"
+          if [ "${release_tag}" != "${expected_tag}" ]; then
+            echo "Release tag ${release_tag} does not match pubspec version ${expected_tag}" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=${release_tag}" >> "${GITHUB_ENV}"
 
       - name: Decode release keystore
         shell: bash
@@ -74,13 +106,10 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64}" ]; then
-            echo "::warning::RELEASE_KEYSTORE_BASE64 not set, using debug signing"
-          else
-            echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
-            echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
-            echo "KEY_ALIAS=jxucampushub" >> "${GITHUB_ENV}"
-          fi
+          echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
+          test -s "${RUNNER_TEMP}/release.jks"
+          echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
+          echo "KEY_ALIAS=jxucampushub" >> "${GITHUB_ENV}"
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -128,19 +157,39 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
 
+      - name: Verify release APK signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_dir="build/app/outputs/flutter-apk"
+          apksigner="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [ -z "${apksigner}" ]; then
+            echo "Unable to locate apksigner" >&2
+            exit 1
+          fi
+
+          for apk in "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk"; do
+            if [ ! -f "${apk}" ]; then
+              echo "Missing expected release APK: ${apk}" >&2
+              exit 1
+            fi
+            signer_digest="$("${apksigner}" verify --print-certs "${apk}" \
+              | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*//p' \
+              | head -n 1 \
+              | tr '[:upper:]' '[:lower:]')"
+            if [ "${signer_digest}" != "${EXPECTED_RELEASE_CERT_SHA256}" ]; then
+              echo "Unexpected signer certificate for ${apk}" >&2
+              exit 1
+            fi
+            echo "Verified release signer for $(basename "${apk}")"
+          done
+
       - name: Prepare release metadata
         shell: bash
         run: |
           set -euo pipefail
 
-          release_tag="${INPUT_TAG}"
-          if [ -z "${release_tag}" ]; then
-            release_tag="${GITHUB_REF_NAME}"
-          fi
-          if [ -z "${release_tag}" ]; then
-            echo "Unable to resolve release tag" >&2
-            exit 1
-          fi
+          release_tag="${RELEASE_TAG}"
 
           release_name="嘉兴大学-智能中台 ${release_tag}"
           apk_dir="build/app/outputs/flutter-apk"
@@ -186,8 +235,8 @@ jobs:
             echo "${filtered_changelog}"
             echo
             echo "### 安装说明"
-            echo "- 下载对应架构的 APK 直接安装即可"
-            echo "- 如遇覆盖安装提示，请先卸载旧版本"
+            echo "- 下载对应架构的官方 APK，直接覆盖安装即可，应用数据会保留"
+            echo "- 请勿先卸载旧版；如系统拒绝覆盖安装，请停止安装并反馈版本与机型"
           } > RELEASE_BODY.md
 
           {
