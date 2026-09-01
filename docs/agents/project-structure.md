@@ -156,6 +156,7 @@ lib/
       widgets/
         personalization_background_section.dart
         personalization_glass_section.dart
+        personalization_home_section.dart
         personalization_shader_section.dart
     sjjx_notice/
   shared/
