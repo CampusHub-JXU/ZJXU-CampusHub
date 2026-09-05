@@ -63,6 +63,11 @@ lib/
       proxy_mode.dart
       proxy_mode_io.dart
       proxy_mode_stub.dart
+    notice/
+      notice_model.dart
+      notice_fetch_service.dart
+      notice_sync_service.dart
+      notice_sync_store.dart
     semester/
       current_term_resolver.dart
       schedule_term_context.dart
@@ -114,12 +119,15 @@ lib/
       widgets/
         home_ambient_background.dart
         home_asset_strip.dart
+        home_campus_notice_section.dart
         home_event_banner.dart
         home_primary_status_hero.dart
         home_today_section.dart
     library/
     my/
     notice/
+      notice_background.dart
+      notice_list_page.dart
     notification_center/
       notification_center_page.dart
     schedule/
