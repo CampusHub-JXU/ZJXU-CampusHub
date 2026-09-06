@@ -6,6 +6,7 @@
 - Keep HTTP calls in `*_service.dart`, not in widget build methods.
 - Preserve cookie/session handling through existing cookie interceptor setup.
 - 统一认证 CAS 业务接入统一走 `lib/core/auth/cas_auth_broker.dart`：serviceUrl 必须取自 `CasService` 注册表（禁止在业务层硬编码或另建常量），会话确保用 `CasSession.ensure`（返回 active/inactive/unknown 三态，unknown=网络异常由调用方决定降级），CAS 登录页/跳转判定用 `CasAuthBroker.isCasLoginExchange`；CAS 域过期异常统一为 `CasAuthExpiredException`，业务层不再自定义。教务域（正方）仍走 `ZhengfangAuth + AcademicAuthGuard`，不并入 CAS 中间层。
+- epay100（一卡通电费/付款码）必须经 `lib/core/epay100/epay100_gateway.dart` 共享网关在隐藏 WebView 页面上下文发 RPC，禁止原生 dio 直连（token + client_uuid + 注册环境绑成一组校验）。网关会话绑定统一认证账号 + auth-epoch：登出/切账号/同账号重登即销毁会话并定向清 epay token/client_uuid（不清全局 Cookie）；RPC 入队即固定身份与 epoch，启动与每个 await 边界（origin 等待/发送/响应/重试）复核，旧 epoch 迟到结果一律拒绝。付款码二维码与响应原文不写日志、不缓存、不持久化；`getSetting` 配置缺失或 `pay_select_enabled` 非显式 `false` 时安全失败并指向官方页，不得默选扣款渠道。`C900901` 是门户绑定缺失（`EpayBindingRequiredException`，不重建、不与登录过期混淆）；`C900903` 才清指纹重建。协议见 `docs/dorm-electricity-epay100-api.md`；`features/dorm_electricity/epay_electricity_gateway.dart` 仅薄兼容 export。
 - 教务业务接口必须使用 `ZhengfangAuth.instance.academicDio` 并通过 `buildPortalUrl(...)` 生成绝对地址，确保直连与 WebVPN 模式使用各自正确的 CookieJar；不要直接使用固定的 `DioClient.instance.dio` 请求教务接口。
 - Store credentials only via `CredentialStore` (`flutter_secure_storage`).
 - 校外教务登录是明确的两阶段流程：先用 `UnifiedAuthService` 为 `ZhengfangAuth.webVpnGatewayServiceUrl` 建立 CAS/WebVPN 网关会话，再由 `ZhengfangAuth` 获取正方教务验证码并提交教务账号；CAS 成功不得直接标记为教务登录成功。

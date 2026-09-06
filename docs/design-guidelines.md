@@ -131,6 +131,7 @@
 *   **CI 结果要可读**：GitHub Actions 应保留 `test-diagnostics` artifact，并把 Markdown 摘要写入 Step Summary，减少人工下载日志排查成本。
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。
 *   **缓存必须按资源分类**：通用读穿缓存统一走 `lib/core/cache/`，只接入明确幂等的读取资源；认证交换、写操作和实时余额不得套用目录型长 TTL。电费园区/楼幢/楼层/房间目录可长期缓存，余额继续使用短时缓存。
+*   **付款码敏感数据不落盘**：一卡通付款码经 `lib/core/epay100/` 共享网关原生取码（纯文本凭证 + qr_flutter 渲染，不做页面自动化）；二维码与响应原文不写日志、不缓存、不持久化；配置缺失或 `pay_select_enabled` 非显式 `false` 时安全失败并指向官方付款码页，绝不默选扣款渠道。
 *   **视觉改动要过预览渲染**：玻璃/视觉/页面样式改动后，运行 `tools/render_previews.ps1` 重渲染 `preview/render/` 并逐张检查（组件画廊 + 关键页面 + 玻璃诊断场景），作为跨页面视觉一致性的验收基准；场景集维护在 `test/preview/preview_render_test.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。
 

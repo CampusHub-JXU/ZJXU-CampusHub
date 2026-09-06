@@ -52,6 +52,9 @@ lib/
     crypto/
       auth_crypto.dart
       auth_crypto_config.dart
+    epay100/
+      epay100_gateway.dart
+      epay100_gateway_scripts.dart
     logging/
       app_logger.dart
     network/
@@ -99,8 +102,10 @@ lib/
     campus_card/
       campus_card_page.dart
       campus_card_payment_page.dart
+      campus_card_fallback_payment_page.dart
       campus_card_service.dart
       ecard_service.dart
+      epay_payment_code_service.dart
     changxing_jiada/
     dorm_electricity/
       dorm_electricity_background.dart
