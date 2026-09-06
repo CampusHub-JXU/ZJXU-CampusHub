@@ -116,7 +116,6 @@ lib/
       home_presentation_resolver.dart
       home_zone_controller.dart
       function_zone/
-        function_zone_bento.dart
         function_zone_section.dart
       models/
         home_snapshot.dart
