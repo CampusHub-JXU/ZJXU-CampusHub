@@ -20,9 +20,12 @@ Guidance for agentic coding assistants working in this repository.
 
 ## Project Snapshot
 
-- App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
+- App: **嘉兴大学 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
 - Version: `0.6.10+25`
 - Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
+- Current local toolchain baseline: Flutter `3.47.2`, Dart `3.13.2`, Java `17`; this development machine uses `D:\flutter` as the Flutter SDK and `D:\Android\Sdk` as the Android SDK. `android/local.properties` is machine-local and must point to the paths actually installed on the current machine.
+- Android emulator startup: from the repository root run `pwsh -File .\tools\emulator_zh.ps1`; it auto-detects the SDK and the first local AVD (`jxu_test` on the current machine), prefers an online physical device, wakes an online emulator, restores the native Windows `- □ X` caption buttons, and applies China Standard Time. Pass `-EmulatorName "<AVD name>"` to select an AVD explicitly, then run `flutter run`. If Quick Boot restores a visible but unresponsive emulator, use `-ColdBoot` once; it keeps app data.
+- Network limitation: this laptop is not suitable for testing campus-network-only CAS, academic, campus-card, and electricity flows. Use offline UI/unit tests and local emulator work here; verify protected network flows on a campus-network/VPN-connected machine.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
 - Routing: centralized in `lib/app/routes.dart`, navigation via `context.pushNamed(...)`. Pushed top-level routes MUST be declared through the `_appRoute` helper (explicit `MaterialPage`) — go_router 18 mis-detects the app type under `MaterialApp.router` and wraps plain `builder:` routes in `NoTransitionPage`, which bypasses the global page transition (instant cut). Shell branch roots keep plain `builder:`.
@@ -36,6 +39,7 @@ Guidance for agentic coding assistants working in this repository.
 - Shared surfaces: `AppCard` / `AppTileSurface` provide standard content surfaces; `GlassContainer` and glass routes are reserved for floating surfaces (dock/nav bar, overlays), not ordinary brand actions.
 - Layering: dependency direction is `app → features → core/shared` — `core/` and `shared/` must NOT import `app/` or `features/`, and sibling features must not import each other. `test/structure/import_layering_test.dart` enforces this; known P2 cross-feature debt (home aggregation hub etc.) is ratcheted in its `_allowedFeatureEdges` allowlist — remove entries as the edges disappear, never add new ones. Theme/preference/text-scale controllers and `PersonalizationController` live in `lib/core/theme/` (not `app/`); per-feature background-task logic lives in each feature's `<feature>_background.dart`, composed by `lib/app/background_task_dispatcher.dart`.
 - Motion: page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 220ms, forward `Curves.easeOutCubic` + explicit `reverseCurve: Curves.easeInCubic` — 不写 reverseCurve 时 pop 会把正向曲线倒放，观感退化成「先慢后快」；new page slides in 12% + fades, old page exits with -4% parallax / fade to 0.55 / scale 0.98, snapshotted via `SnapshotWidget` while animating; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets.
+- Flutter agent plugins: prefer `flutter-add-widget-test`, `flutter-add-widget-preview`, `flutter-fix-layout-issues`, and `flutter-build-responsive-layout` from `flutter/agent-plugins`. Use the Dart/Flutter MCP server (`dart mcp-server`) when available for live diagnostics. Do not apply the repository setup skills blindly: routing is already centralized with `go_router`, networking uses `dio`, and the feature-first architecture/state/auth rules above are authoritative. `flutter-use-http-package`, broad architecture rewrites, and localization setup require an explicit task.
 
 ## 关键依赖速记
 
