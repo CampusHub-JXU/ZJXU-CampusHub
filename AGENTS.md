@@ -21,7 +21,7 @@ Guidance for agentic coding assistants working in this repository.
 ## Project Snapshot
 
 - App: **嘉兴大学-智能中台 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.6.9+24`
+- Version: `0.6.10+25`
 - Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
 - Architecture: feature-first modules under `lib/features/`.
 - State: Flutter local state only (`StatefulWidget` + `setState`). No Provider/Bloc/Riverpod.
