@@ -16,6 +16,30 @@ Run commands at repo root: `<repository-root>`
 flutter pub get
 ```
 
+### Current Windows Development Machine
+
+- Flutter `3.47.2` at `D:\flutter`
+- Dart `3.13.2` (bundled with that Flutter SDK)
+- Android SDK at `D:\Android\Sdk`
+- Current AVD: `jxu_test`
+- Java `17`
+
+`android/local.properties` is machine-local. On a new computer, update its
+`flutter.sdk` and `sdk.dir` values instead of copying these paths blindly. If
+`flutter` is not found in a new PowerShell session, add the SDK for the current
+session before running the project:
+
+```powershell
+$env:Path = "D:\flutter\bin;$env:Path"
+flutter --version
+dart --version
+flutter doctor -v
+```
+
+This laptop is not connected to the campus network. CAS, academic, campus-card,
+and electricity flows need a campus-network/VPN-connected machine for real
+network verification; offline UI and unit tests can still run locally.
+
 ### Run
 ```bash
 flutter run
@@ -42,6 +66,19 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 - Android release builds require the production keystore and all signing inputs. Missing signing material is a hard failure; release builds never fall back to the debug key.
 - The release workflow verifies every split APK with `apksigner` against the established production certificate before upload. A signer mismatch must stop the release.
 - Existing users should install the matching official APK directly over the old version so application data is retained. Do not advise uninstalling first; an overwrite rejection indicates a package/signature/version problem that must be investigated.
+
+### Release Automation Workflow (agent-driven)
+
+完整发版闭环（代理可自动执行的顺序，2026-09-08 沉淀）：
+
+1. **提交前审查**：`git status` + `git diff`（按 `lib/`、`test/`、docs/workflows 分组读 diff，确认改动意图与本次发布相符）。
+2. **跑测试**：`flutter analyze`，然后 `.\tools\ci_test.ps1 -SkipFullTest`（结构性改动跑 `python tools\test_diagnostics.py`）；发布级回归用 `-WithCoverage`。
+3. **原子化 commit**：按改动主题拆分 commit（feat/fix/refactor/docs/chore 分开），一条主题一个 commit，不要把功能改动和版本 bump 混在一个 commit 里。
+4. **push**：先 push 功能 commit，确认远端与 CI（若触发）通过后再发版。
+5. **bump version**：改 `pubspec.yaml` 的 `version: X.Y.Z+<buildNumber+1>`，`chore(release): bump version to X.Y.Z+B` 单独 commit；同步更新 AGENTS.md 顶部 Version 快照。
+6. **打 tag**：`git tag vX.Y.Z`（tag 名必须与 `versionName` 一致，见上方 Release Safety），单独 push：`git push && git push origin vX.Y.Z`。
+7. **触发 release workflow**：push tag 即触发 `.github/workflows/release-to-public-github.yml`（构建 + apksigner 验签 + 上传 GitHub Release）。
+8. **监控直到 APK 产出**：用 `gh run list --workflow=release-to-public-github.yml` / `gh run watch <run-id>` 跟踪到 completion；失败时看 `gh run view <run-id> --log-failed`。成功后 `gh release view vX.Y.Z` 确认 APK 资产已挂上，用户手机端（应用内更新检查 / Release 页）可见新版本才算闭环。
 
 ### Lint / Analyze
 ```bash
@@ -88,11 +125,32 @@ When working with the Android emulator for this China-focused app:
 .\tools\emulator_zh.ps1
 ```
 
-Guard logic (non-interactive, also used by the `.vscode` F5 `preLaunchTask`):
+Guard logic (non-interactive):
 if a physical device is online the script exits without booting the emulator;
 if an emulator is already online it wakes the screen (avoids the black-screen
-off-state) and exits; otherwise it boots `Pixel_9` with host-GPU/quick-boot and
-sets the timezone to GMT+8.
+off-state) and exits; otherwise it boots the first local AVD, restores the
+native Windows `- □ X` caption buttons, and sets the timezone to GMT+8. Pass
+`-EmulatorName` when more than one AVD is installed.
+
+After the script reports that the emulator is ready:
+
+```powershell
+flutter devices
+flutter run
+```
+
+To select a specific AVD:
+
+```powershell
+pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "jxu_test"
+```
+
+If the emulator is visible but Android system commands stop responding after a
+Quick Boot restore, restart once with a full cold boot. This keeps app data:
+
+```powershell
+pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "jxu_test" -ColdBoot
+```
 
 ### Manual timezone setup (if needed)
 ```bash
