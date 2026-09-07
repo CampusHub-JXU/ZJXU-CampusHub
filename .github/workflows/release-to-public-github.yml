@@ -191,7 +191,7 @@ jobs:
 
           release_tag="${RELEASE_TAG}"
 
-          release_name="嘉兴大学-智能中台 ${release_tag}"
+          release_name="嘉兴大学 ${release_tag}"
           apk_dir="build/app/outputs/flutter-apk"
 
           # Rename split APKs with version tag
