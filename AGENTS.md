@@ -21,7 +21,7 @@ Guidance for agentic coding assistants working in this repository.
 ## Project Snapshot
 
 - App: **嘉兴大学 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学.
-- Version: `0.6.13+28`
+- Version: `0.6.14+29`
 - Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
 - Current local toolchain baseline: Flutter `3.47.2`, Dart `3.13.2`, Java `17`; this development machine uses `D:\flutter` as the Flutter SDK and `D:\Android\Sdk` as the Android SDK. `android/local.properties` is machine-local and must point to the paths actually installed on the current machine.
 - Android emulator startup: from the repository root run `pwsh -File .\tools\emulator_zh.ps1`; it auto-detects the SDK and the first local AVD (`jxu_test` on the current machine), prefers an online physical device, wakes an online emulator, restores the native Windows `- □ X` caption buttons, and applies China Standard Time. Pass `-EmulatorName "<AVD name>"` to select an AVD explicitly, then run `flutter run`. If Quick Boot restores a visible but unresponsive emulator, use `-ColdBoot` once; it keeps app data.
