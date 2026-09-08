@@ -15,5 +15,7 @@
 - 校园卡 FineReport 页面 `mobilehall.zjxu.edu.cn` 在校外必须先建立 WebVPN 网关会话，再完成目标服务 CAS，并使用对应 HTTPS WebVPN 代理地址；余额刷新请求需合并并发调用，避免重复签发 CAS ticket。
 - 余额与交互页面统一调用 `CampusCardService.prepareStatusPage`，受保护 WebView 通过 `prepareAuthenticatedUrl` 在进入、登录后及 CAS 回跳重试时重新准备，不能重试时退回原始直连地址。直连和 WebVPN 都不可达属于 unknown，不代表登录过期；网络失败保留旧余额但不能报告刷新成功，明确会话失效才清余额。
 - 统一认证验证码的登录上下文与图片获取共享 20 秒 UI 预算，关闭页面或超时取消 Dio 传输，加载时禁止重复刷新；不要恢复独立直连探测。单次 CAS 请求的 12 秒超时必须同时取消底层请求，再决定是否尝试系统代理。
+- 系统代理语义：`ignoreSystemProxy=true` 仅让 Dart `HttpClient` 强制 `DIRECT`，不绕过手机 VPN/TUN，也不作用于 WebView；`false` 才允许按请求 URI 匹配 `HTTP_PROXY`/`NO_PROXY`。CAS/教务的代理回退必须先确认真实请求 URI 命中代理规则（`resolveHttpProxyForUri`），无匹配就按原错误抛出，不得无条件重试；开关变化经 `DioClient.applyProxyMode()` 即时重建两个共享 Dio 的 adapter。
+- 直连/WebVPN 选路按目标 origin 判定：`ConnectModeResolver.resolve(targetUrl:)` 对目标独立探测（不持久化、可取消、origin 缓存 + inflight 去重 + generation 丢弃旧结果），校园卡 `prepareStatusPage` 使用本次 `selectedMode` 构造代理 URL，不读全局 `ZhengfangAuth.mode`。公告正文走 `warmUpAsResource`：`CasAuthBroker.getResource` 默认 20 秒总预算并在到期时取消 Dio，受保护 WebView 不得把资源 URL 当 CAS service 传给 `CasSession.ensure`。
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
