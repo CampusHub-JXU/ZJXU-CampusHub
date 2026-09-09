@@ -189,7 +189,6 @@ lib/
       login_widget.dart
       network_error_toast.dart
       qr_scanner_page.dart
-      ship_card.dart
       unified_auth_login_widget.dart
       unified_auth_protected_webview_page.dart
       update_dialog.dart

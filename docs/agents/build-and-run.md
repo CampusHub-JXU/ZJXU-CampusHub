@@ -41,6 +41,8 @@ and electricity flows need a campus-network/VPN-connected machine for real
 network verification; offline UI and unit tests can still run locally.
 
 ### Run
+Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH、本机 `D:\flutter` 顺序寻找 SDK；不要直接执行这个内部辅助脚本。
+
 ```bash
 flutter run
 ```
@@ -114,6 +116,19 @@ python tools\test_diagnostics.py --list-checks
 flutter build apk
 flutter build ios
 ```
+
+### Dev APK (真机联调，与正式版共存)
+
+```powershell
+# profile 构建（AOT，体积远小于 debug），arm64-v8a，包名 .dev，debug 签名可直接安装
+flutter build apk --profile --split-per-abi --target-platform android-arm64
+# 产物：build\app\outputs\flutter-apk\app-arm64-v8a-profile.apk
+```
+
+- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存；`android/app/google-services.json` 已含 `.dev` client。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
+- dev 图标覆盖（蓝色 `ic_launcher_background`）放在 `android/app/src/dev/res/`，由 `sourceSets` 同时挂给 `debug` 与 `profile`；不要再放到 `src/debug/res/`，否则 `--profile` 包会回落成正式版酒红图标。
+- 不要用 `--debug` 做真机包体积对比：debug 是 JIT，`kernel_blob.bin` 单文件约 116MB，整包 120MB+；profile/release 才是 AOT（profile 约 45MB）。
+- 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 AAR（MLKit barhopper）仍会带上 v7a/x86_64 的 `.so`。
 
 ## Android Emulator Setup
 

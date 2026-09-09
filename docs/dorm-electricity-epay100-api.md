@@ -70,14 +70,16 @@ data[L1_area_id]=3            # 按接口逐级追加
 
 ## App 侧承接方案
 
-1. **可见登录/充值入口**：内嵌 WebView 入口升级为
-   `UnifiedAuthProtectedWebViewPage`（`DormElectricityService.newRechargeUrl`）。
-   进入前校验/恢复 App 侧统一认证（一卡通 CAS）会话，`syncCookiesToWebView`
-   把 CAS cookie 同步进 WebView——epay100 首次访问经 `open.auth.checkCas`
-   （mh_tag `auth_cas_wisedu`）跳学校 CAS，同一套一卡通登录态下静默放行；
-   WebView 撞到 CAS 登录页时保护壳自动重同步并重试，会话失效拉起统一认证
-   登录弹窗。epay100 侧会话由 WebView cookie 持久保存。
-   入口位置：选择寝室页（错误态 + 底部）与电费主页（详情卡下方）。
+1. **充值入口（已实现，微信内支付）**：电费主页详情卡底部「去微信充值」→
+   `WechatLauncher.openUrl(DormElectricityService.rechargeUrl)`，即
+   `https://www.epay100.cn/901/6279/elecService/recharge`。epay100 充值页加载
+   `jweixin-1.6.0.js`，并按容器（localStorage `mh901_portal_client_app_inc`）
+   过滤支付方式：微信内保留 `pay_wechat`、隐藏 `pay_alipay`；页面含
+   `WeixinJSBridge` 处理。因此**必须在微信内打开才能走微信支付**；打开失败
+   时复制链接并提示用户到微信中打开。进入充值页仍需在微信里完成 epay100
+   一卡通认证/绑定，与 App 内 WebView 会话不共享。
+   （原「可见 WebView 充值入口」方案未实现——epay100 内嵌 WebView 无法完成
+   微信 JSAPI 支付。）
 2. **已实现（原生查询方案）**：隐藏 WebView 常驻会话，Dart 在页面上下文执行
    `fetch` 发 RPC（同源同指纹同 token）；原生选房器按园区、楼幢、楼层、
    房间四级配置，首页和电费详情页直接读取余额，无需复刻指纹。
