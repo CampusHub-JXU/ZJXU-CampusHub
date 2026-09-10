@@ -42,6 +42,7 @@ lib/
       json_cache_store.dart
     auth/
       academic_auth_guard.dart
+      cas_auth_broker.dart
       connect_mode_resolver.dart
       credential_store.dart
       unified_auth.dart
@@ -77,9 +78,15 @@ lib/
       semester_calendar.dart
     shortcut/
       app_shortcut_service.dart
+    storage/
+      app_preferences_store.dart
     notification/
       app_notification_service.dart
       background_task_service.dart
+    profile/
+      user_profile_controller.dart
+    push/
+      push_service.dart
     theme/
       app_colors.dart
       app_design_tokens.dart
@@ -98,6 +105,8 @@ lib/
       update_model.dart
       update_service.dart
       update_source.dart
+    wechat/
+      wechat_launcher.dart
   features/
     campus_card/
       campus_card_page.dart
@@ -180,7 +189,11 @@ lib/
       app_error_view.dart
       app_icon_badge.dart
       app_search_field.dart
+      app_state_view_transition.dart
+      app_surface_style.dart
+      app_tile_surface.dart
       auth_required_view.dart
+      copy_text_feedback.dart
       external_url_launcher.dart
       glass_container.dart
       glass_dialog_route.dart
@@ -189,6 +202,7 @@ lib/
       login_widget.dart
       network_error_toast.dart
       qr_scanner_page.dart
+      system_downloader.dart
       unified_auth_login_widget.dart
       unified_auth_protected_webview_page.dart
       update_dialog.dart
