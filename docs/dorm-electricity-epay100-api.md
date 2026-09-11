@@ -164,6 +164,21 @@ data[L1_area_id]=3            # 按接口逐级追加
    同账号重新登录都会销毁 WebView 会话并定向清除 epay token 与
    client_uuid（不动全局 Cookie），旧 epoch 的迟到 RPC 结果一律拒绝。
 
+## 一卡通余额（2026-09 实测，复用同一网关）
+
+入口页：`https://www.epay100.cn/901/6279/cardService/index`（`cardService_index`
+路由，chunk-7b4070aa）。页面 `getBalance()` 直接调用
+`mhApi.getBalance(inst, null, ...)`：
+
+- `app.yktservice.getBalance`：**无 data 参数**；响应
+  `data={balance:<卡内余额>, wallets:[...]}`（页面读取 `a.data.data.balance`，
+  另有 `wallets` 列表；`balance<=0` 时页面提示无补贴可取）。
+- App 实现：`CampusCardService.fetchBalance()` 经共享 `Epay100Gateway`
+  在同一隐藏会话上下文调用该 RPC，响应 `data.balance` 解析为余额；不再渲染
+  `mobilehall` FineReport 页面。会话失效抛 `EpaySessionUnavailableException`
+  （清缓存），门户未绑定抛 `EpayBindingRequiredException`（保留缓存），其它
+  网关/网络失败保留缓存。账单页仍走 `prepareStatusPage` 的移动大厅链路。
+
 ## 错误码（C900901 vs C900903，2026-09 实机）
 
 | code | 官网行为（PayCode JS） | App 处理 | 不是什么 |
