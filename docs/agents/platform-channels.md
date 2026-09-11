@@ -4,7 +4,12 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀，Kotlin 侧在
 `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
-`configureFlutterEngine` 中注册。Dart 侧必须把 `MissingPluginException`
+`configureFlutterEngine` 中注册。通道实现已从 `MainActivity` 拆分到
+`android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
+`MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
+具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/` 子包。
+新增通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
+Dart 侧必须把 `MissingPluginException`
 （非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。
 
 | Channel | Dart 入口 | Kotlin 方法 | 用途 |
