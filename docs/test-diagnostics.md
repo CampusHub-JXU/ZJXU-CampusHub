@@ -20,7 +20,7 @@ python tools/test_diagnostics.py --list-checks
 
 ## 当前检查项
 
-- `route_catalog_consistency`：功能入口 `routeName` 必须能在 `GoRouter` 中找到。
+- `route_catalog_consistency`：功能入口 `primaryActionId` 必须已在 `CampusActionRegistry` 注册，且注册表中 `RouteActionTarget` 的目标路由必须能在 `GoRouter` 中找到。
 - `navigation_named_routes`：字面量 `context.pushNamed/goNamed` 必须引用已注册路由。
 - `dart_file_naming`：`lib/`、`test/`、`integration_test/` 下 Dart 文件保持 snake_case。
 - `test_file_naming`：`test/` 下测试文件必须以 `_test.dart` 结尾。
