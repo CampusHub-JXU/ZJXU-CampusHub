@@ -14,6 +14,8 @@
 - 接入 `lib/core/cache/` 时至少覆盖冷启动并发、fresh 命中、stale-while-revalidate、过期回源、失败后重试与损坏文件恢复；业务测试还需证明相同查询不重复触网、不同参数不串缓存。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
+- 一卡通/受保护 WebView 认证测试必须断言真实行为而非布尔配置：`newca.zjxu.edu.cn/cas/login` 与 WebVPN 代理形态 `webvpn.zjxu.edu.cn/.../cas/login` 都不得被导航或展示（导航回调返回 CANCEL，页面落回原生 `AuthRequiredView`/登录弹窗），且全程不得出现统一认证识别、凭据注入或「一卡通快速填充」UI（快速填充仅保留教务/正方）；资源型页面连续两次 CAS bounce 必须有界终止，且不得因此清掉全局统一认证会话。
+- 体测成绩测试（`test/features/physical_test/`）覆盖 parser / model / service / page，HTML fixtures 为脱敏真实抓包（菜单身份、当前成绩、历年列表、历年明细）；必须断言身份只从菜单读取且空值/字面或 base64 `null` 拒绝、历年明细链接白名单（跨 host / 改 method / 身份不符一律拒绝）、CAS bounce 有界重试一次且不 `markLoggedOut`、同会话缓存与 `forceRefresh`、登出/换号后迟到结果被拒绝、WebVPN 按 `jkjy` host 映射重建 URL。验证范围为浏览器抓包 + 离线测试，不代表设备端到端验收已通过。
 - 动效类断言必须同时覆盖 **push 与 pop 两个方向**：`CurvedAnimation` 的 `reverseCurve` 缺失（默认复用正向曲线）在 push 方向完全看不出来，只有返回时才会退化成「先慢后快」。`test/core/theme/app_page_transitions_test.dart` 是这类回归的模板。
 - `flutter test` 卡死或报 `Unable to connect to flutter_tester process: WebSocketException: Invalid WebSocket upgrade request` 时，**先排查代理环境变量**：本机 `HTTP_PROXY`/`HTTPS_PROXY` 指向 `127.0.0.1`，flutter_tester 与本机的 WebSocket 握手会被代理劫持。改用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test ...` 即可恢复；这与 Flutter 缓存 lockfile 无关，不要去删 `bin/cache/lockfile`。
 

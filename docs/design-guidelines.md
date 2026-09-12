@@ -70,6 +70,8 @@
 *   **校园卡余额**：余额刷新经共享 `Epay100Gateway` 在 epay100 页面上下文发 `app.yktservice.getBalance` RPC（与电费、付款码同一会话）；账单 WebView 仅用于查看，不承担余额提取。
 *   **完成条件**：只有正方教务登录成功并建立教务 Session 后，登录弹窗才能关闭并进入课表、成绩或考试页面。
 *   **统一认证身份完整性**：一卡通登录成功必须以非空账号为准；仅有会话标记或残留 CAS Cookie、没有可信账号时不得关闭登录页，也不得把输入框里的学号无密码验证地绑到旧 session。
+*   **CAS 登录页不进入 WebView**：受保护业务 WebView 命中统一认证登录页（`newca.zjxu.edu.cn/cas/login` 及 WebVPN 代理形态）时必须取消导航并切原生 `AuthRequiredView`/登录弹窗，不得把学校 CAS H5 交给用户；资源型页面连续 bounce 停在原生引导，不得成环或清全局会话。
+*   **快速填充仅限教务**：WebView 快速填充只服务教务（正方）登录表单，禁止识别/加载/注入统一认证（一卡通）凭据，禁止出现「一卡通快速填充」UI。
 
 ---
 
@@ -139,6 +141,8 @@
 *   **付款码敏感数据不落盘**：一卡通付款码经 `lib/core/epay100/` 共享网关原生取码（纯文本凭证 + qr_flutter 渲染，不做页面自动化）；二维码与响应原文不写日志、不缓存、不持久化；配置缺失或 `pay_select_enabled` 非显式 `false` 时安全失败并指向官方付款码页，绝不默选扣款渠道。
 *   **视觉改动要过预览渲染**：玻璃/视觉/页面样式改动后，运行 `tools/render_previews.ps1` 重渲染 `preview/render/` 并逐张检查（组件画廊 + 关键页面 + 玻璃诊断场景），作为跨页面视觉一致性的验收基准；场景集维护在 `test/preview/preview_render_test.dart`。
 *   **UI 测试遵循真实入口**：菜单、弹窗、平台通道等懒加载 UI 必须先触发真实入口，再断言内容与回调，避免测试绕过实际交互路径。
+*   **认证测试断言真实行为**：一卡通/受保护 WebView 测试必须断言 CAS 登录 H5 不被导航或展示、且不出现统一认证一键填充，不能只检查布尔配置；详见 `docs/agents/testing.md`。
+*   **体测成绩已原生接入**：`/physical-test` 是原生页面（非 WebView），`PhysicalTestService` 解析当前（`healthscore`）与历年（`scoreTotal`/`scoreDetails`）成绩 HTML；身份只从菜单页 hidden 字段读取，历年明细链接过白名单后用可信参数重建；CAS bounce 有界重试一次且不清全局会话，登出/换号清缓存并丢弃迟到结果。验证范围仅浏览器抓包 + 脱敏 fixtures + 离线测试，不得声称设备端到端验收已通过。
 
 ---
 
