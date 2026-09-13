@@ -60,3 +60,17 @@ Provider，也不新增 Glance/状态管理/材质框架。
 - 任务 3（渲染集成）✅ 提交 68f984a：Provider 读取实例配置、`onDeleted` 清理、按方向取可用尺寸（竖屏 MIN_WIDTH+MAX_HEIGHT / 横屏 MAX_WIDTH+MIN_HEIGHT）、高度预算分档、纯数字补「元/度」、过期提示不受通知开关影响。
 - 任务 4（验收）部分完成：浅色/深色/紧凑 2×2 截图通过；配置页渲染 + 开关写入已真机验证（`widget_2_show_electricity=false` 与 `widget_99_*` 共存互不影响，随后恢复默认）。**未覆盖**：resize 后的中间尺寸、两个绑定实例的不同配置并排、取消保存、正常进程终止。
 - 已知遗留：滚动列表里固定写「下一节课」文案（缺结构化状态字段，见任务 3 边界）；主题（浅色/深色/跟随系统）选择未做，需要把配色从 `values-night` 限定符迁到 Provider 显式上色。
+
+## 实施状态（2026-09-13 追加）
+
+- resize 缺陷修复：用户报告「缩小截断、放大后资产行消失、须删除重建才能恢复」。
+  根因有二：`onAppWidgetOptionsChanged` 忽略回调携带的 `newOptions`、重读滞后的
+  manager options（部分 OEM 桌面按旧一档尺寸渲染）；以及 150–164dp 落入非紧凑
+  布局（可见栈至少 ≈162dp）放不下的死区。修复：尺寸解析优先级为回调
+  `newOptions`（API 31+ 先取 `OPTION_APPWIDGET_SIZES` 精确尺寸）→ 上次可信
+  尺寸持久化（`campus_widget` prefs `size_w_/size_h_<id>`，`onDeleted` 清理防
+  id 复用串尺寸）→ manager options（仅尚无持久化时首次播种，不覆盖已有可信
+  尺寸）→ 默认 180/220dp；紧凑高度阈值 150→165dp。Kotlin 编译通过；resize
+  手势的设备端复验待真机。
+- 新增已知遗留：紧凑（2 行 ≈110dp）尺寸下过期提示条（≈23dp）可能超出行预算
+  被裁切——既有行为，本次未处理。

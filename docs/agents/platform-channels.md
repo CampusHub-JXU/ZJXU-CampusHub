@@ -46,6 +46,7 @@ Dart 侧必须把 `MissingPluginException`
 - `CampusWidgetBridge.instance.pushSnapshot(projection)` 下发无凭据投影；`requestPin()` / `isSupported()` 处理固定与能力探测。
 - 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`）→ `CampusWidgetBridge` → 原生 `CampusWidgetProvider`/`CampusWidgetStore`（RemoteViews）。投影**不含任何凭据**（Cookie / Token / 密码）。
 - 刷新由 `CampusWidgetSync` 去抖统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）；快照写入 `generatedAt`，超过 6h 由原生显示「数据可能已过期，打开 App 更新」。
+- 尺寸适配（原生侧，Dart 不感知 resize）：渲染尺寸解析优先级为 `onAppWidgetOptionsChanged` 回调携带的 `newOptions`（API 31+ 先取 `OPTION_APPWIDGET_SIZES` 精确尺寸）→ 上次可信尺寸持久化（`campus_widget` prefs `size_w_/size_h_<id>`，`onDeleted` 清理）→ manager options（部分 OEM 桌面该值滞后于 resize 手势，仅在尚无持久化时首次播种，不覆盖已有可信尺寸）→ 默认 180/220dp。紧凑高度阈值 165dp（低于它的实例只渲染主课程区）。
 - 交互统一走 `jxucampushub://action/<action-id>` PendingIntent，不再新增独立入口。
 
 ## Download (`.../download`)
