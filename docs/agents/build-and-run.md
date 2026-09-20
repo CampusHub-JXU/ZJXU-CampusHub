@@ -143,9 +143,20 @@ When working with the Android emulator for this China-focused app:
 Guard logic (non-interactive):
 if a physical device is online the script exits without booting the emulator;
 if an emulator is already online it wakes the screen (avoids the black-screen
-off-state) and exits; otherwise it boots the first local AVD, restores the
-native Windows `- □ X` caption buttons, and sets the timezone to GMT+8. Pass
-`-EmulatorName` when more than one AVD is installed.
+off-state), re-calibrates the guest clock, and exits; otherwise it boots the
+first local AVD, restores the native Windows `- □ X` caption buttons, sets the
+timezone to GMT+8, and calibrates the guest clock. Pass `-EmulatorName` when
+more than one AVD is installed.
+
+> **Clock skew breaks every `*.zjxu.edu.cn` HTTPS request.** Quick Boot restores
+> the guest clock from the snapshot, and the script disables `auto_time`, so the
+> emulator clock can silently lag the host by days. When it lags past a newly
+> issued certificate's `notBefore`, every CAS / 教务 / campus-card request fails
+> with `CERTIFICATE_VERIFY_FAILED: certificate is not yet valid` (surfacing as
+> 「无法连接统一认证，请检查系统代理、VPN 或网络证书环境后重试」and an empty
+> captcha). The script now compares the guest epoch to the host and rewrites it
+> when the skew exceeds 120s. Manual recovery:
+> `adb root && adb shell date <MMddhhmmYYYY.ss>` (China Standard Time).
 
 After the script reports that the emulator is ready:
 
