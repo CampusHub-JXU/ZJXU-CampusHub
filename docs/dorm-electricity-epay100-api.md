@@ -70,7 +70,8 @@ data[L1_area_id]=3            # 按接口逐级追加
 
 ## App 侧承接方案
 
-1. **充值入口（已实现，微信内支付）**：电费主页详情卡底部「去微信充值」→
+1. **充值入口（已实现，微信内支付）**：电费主页详情卡底部主位为整宽
+   「刷新电量」，其下方为次级小号「去微信充值」→
    `WechatLauncher.openUrl(DormElectricityService.rechargeUrl)`，即
    `https://www.epay100.cn/901/6279/elecService/recharge`。epay100 充值页加载
    `jweixin-1.6.0.js`，并按容器（localStorage `mh901_portal_client_app_inc`）
