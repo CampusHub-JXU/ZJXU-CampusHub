@@ -11,6 +11,7 @@
 - 扩展排障规则时，按 `docs/test-diagnostics.md` 注册新的 `DiagnosticCheck`，先用低误报规则；历史问题先以 warning 暴露，确定会破坏构建、路由、登录、数据或安全时再升级为 error。
 - 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
 - 全量测试统一使用 `flutter test --concurrency=1`（覆盖率场景追加 `--coverage`）；认证、网络单例和文件型 CookieJar 会跨套件竞争外部状态，并行全量测试不能作为发布门禁。
+- widget 测试运行在 FakeAsync 区：`PersistCookieJar` 的 `FileStorage` 读盘 future **不会完成**，请求会卡在 `CookieManager` 拦截器里（adapter 收不到请求、`pumpAndSettle` 超时，且只在部分平台/CI 复现）。`test/helpers/test_setup.dart` 已统一置 `DioClient.debugUseMemoryCookieStorage = true` 改用内存存储；widget 测试不要绕过 `resetTestEnvironment()` 自行初始化 `DioClient`，文件型 Cookie 落盘断言放 `test/core/network/dio_client_test.dart`（`test()` 而非 `testWidgets()`）。
 - 接入 `lib/core/cache/` 时至少覆盖冷启动并发、fresh 命中、stale-while-revalidate、过期回源、失败后重试与损坏文件恢复；业务测试还需证明相同查询不重复触网、不同参数不串缓存。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
