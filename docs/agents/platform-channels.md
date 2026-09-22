@@ -2,13 +2,20 @@
 
 > 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-09-09）。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
 
-所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀，Kotlin 侧在
-`android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
-`configureFlutterEngine` 中注册。通道实现已从 `MainActivity` 拆分到
-`android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
-`MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
-具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/` 子包。
-新增通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
+所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
+
+- **App 内建通道（5 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download`，Kotlin 侧在
+  `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
+  `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
+  `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
+  `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
+  具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/` 子包。
+  新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
+- **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
+  只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
+  主引擎和 WorkManager 创建的后台引擎。它**不**在 `MainActivity` 注册；因此「所有通道都在
+  `MainActivity` 注册」的说法不再成立。
+
 Dart 侧必须把 `MissingPluginException`
 （非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。
 
@@ -19,6 +26,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
 | `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin` / `isSupported` | 桌面组件投影下发与固定 |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
+| `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
 
@@ -57,6 +65,14 @@ Dart 侧必须把 `MissingPluginException`
 - 目标目录：API ≥ 29 用公共 `Downloads/`；API 24–28 退回应用外部私有目录，避免申请 `WRITE_EXTERNAL_STORAGE`。
 - 仅支持 GET 类附件下载；POST / blob 生成的下载无法复现，明确不支持。
 - 日志只记录脱敏 URL，不记录 Cookie。
+
+## CAPTCHA OCR (`.../captcha_ocr`)
+
+- 实现：本地 Flutter 插件 `packages/campus_captcha_ocr`（`pubspec.yaml` 里为 path 依赖），原生类 `CampusCaptchaOcrPlugin` 只实现 `FlutterPlugin`，不依赖 Activity；`GeneratedPluginRegistrant` 会在主引擎与 WorkManager 后台引擎都自动注册，因此**后台 isolate 也能识别验证码**，不需要在 `MainActivity` 自建通道。识别引擎为 bundled（离线）ddddocr `common_old.onnx`（13,606,051 B，MIT）+ ONNX Runtime Android `1.30.0`（CPU）；模型与字符集（8209 + blank）随 `android/src/main/assets/captcha_ocr/` 分发，不触网、不下载。许可与来源见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep（当前 AGP `8.11.1` / Kotlin `2.2.20`），minSdk `24`。
+- 通道契约：方法 `recognize`，参数 `bytes`(PNG/JPEG 图片字节) + `expectedLength`(仅 4 或 6)，原生返回候选列表（每项 `text` / `confidence`）；其中 `confidence` 是 ddddocr 全帧 mean-max-softmax 的序列统计量，**不是**逐字符置信度，也不代表识别准确率；无可信值时返回 `null` 而非伪造数值。
+- 识别全程内存：`BitmapFactory` 解码，输入体积/像素上限有界，**不落任何临时文件**，也不记录图片或识别答案（答案不得写日志、不缓存、不持久化）。
+- Dart 门面 `lib/core/captcha/captcha_recognizer.dart` 只接受去空白后长度与字符集（`[A-Za-z0-9]`）合法的候选；多候选歧义（大小写不敏感比较后文本不同）、超时、`MissingPluginException`（非 Android / 测试环境）、`PlatformException` 一律返回 `null`，调用方按「需重试 / 人工兜底」处理，**不得猜测**。
+- 该通道是「新增通道」重大变更，已同步 AGENTS.md；插件有独立 `dart analyze` 与 Gradle 检查，Dart 侧测试见 `test/core/captcha/captcha_recognizer_test.dart`。
 
 ## 共享约定
 

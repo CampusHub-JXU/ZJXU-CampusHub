@@ -22,6 +22,7 @@
 - `palette_generator ^0.3.3+4` — 调色板提取
 - `url_launcher ^6.3.1` — 外部链接启动
 - `package_info_plus ^8.0.0` — 应用信息
+- `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
 
 ## Repository Structure
 ```text
@@ -40,13 +41,24 @@ lib/
       cache_policy.dart
       cached_resource.dart
       json_cache_store.dart
+    captcha/
+      captcha_recognizer.dart
     auth/
       academic_auth_guard.dart
+      auth_failure.dart
+      auth_file_lock.dart
+      auth_operation_coordinator.dart
+      auth_recovery_state_store.dart
+      captcha_challenge.dart
       cas_auth_broker.dart
       connect_mode_resolver.dart
       credential_store.dart
+      protected_web_entry_preparer.dart
       unified_auth.dart
+      unified_auth_challenge.dart
       zhengfang_auth.dart
+      zhengfang_auth_direct.dart
+      zhengfang_auth_webvpn.dart
     config/
       app_config.dart
       feature_entry_catalog.dart
@@ -211,6 +223,20 @@ lib/
       webview_page_helpers.dart
       zhengfang_protected_webview_page.dart
 ```
+
+本地 Flutter 插件（`pubspec.yaml` path 依赖，仅 Android）：
+
+```text
+packages/
+  campus_captcha_ocr/
+    lib/campus_captcha_ocr.dart
+    THIRD_PARTY_NOTICES.md
+    android/build.gradle
+    android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/CampusCaptchaOcrPlugin.kt
+    android/src/main/assets/captcha_ocr/          # common_old.onnx + charset_old.txt + 许可文本
+```
+
+插件属独立 package：单独跑 `dart analyze`（在 `packages/campus_captcha_ocr` 内）与 Gradle 检查；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep，minSdk 与 App 同为 `24`。
 
 ## Feature 文件命名约定
 - Page: `<module_name>_page.dart`

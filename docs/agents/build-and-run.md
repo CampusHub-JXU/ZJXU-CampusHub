@@ -36,9 +36,16 @@ dart --version
 flutter doctor -v
 ```
 
-This laptop is not connected to the campus network. CAS, academic, campus-card,
-and electricity flows need a campus-network/VPN-connected machine for real
-network verification; offline UI and unit tests can still run locally.
+校园网连通性（2026-09 更新）：此前「本机不连校园网、完全不能做校园验证」的绝对说法已过期。
+用户本次已在本机模拟器实测可连校园网，并能取得 CAS 与正方（教务）验证码。
+但「验证码可获取」不代表全部校园服务可用：CAS/教务业务、校园卡、电费与后台同步等受保护流程
+仍须**逐目标确认连通性**，不要据此推断整体校园网可用。设备/后台端到端验收仍建议在校园网或
+VPN 机器复核；离线 UI 与单测始终可在本机运行。
+
+> **模拟器时钟必须先校准**：Quick Boot 会从快照恢复陈旧 guest 时钟，而脚本已关闭 `auto_time`，
+> 时钟落后会使 `*.zjxu.edu.cn` 证书读作「尚未生效」，令 CAS/教务 TLS 全部失败。启动统一走
+> `pwsh -File .\tools\emulator_zh.ps1`，由脚本对比 host 并重写 guest epoch（阈值 120s）；
+> 手动恢复见下方「Android Emulator Setup」。
 
 ### Run
 Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH、本机 `D:\flutter` 顺序寻找 SDK；不要直接执行这个内部辅助脚本。
@@ -88,6 +95,24 @@ flutter analyze
 ```
 Lint config is inherited from `package:flutter_lints/flutter.yaml` via `analysis_options.yaml`.
 
+### Local CAPTCHA OCR Plugin (`packages/campus_captcha_ocr`)
+
+独立 Flutter 插件（仅 Android，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，`pubspec.yaml` path 依赖）。
+改动插件后分别验证：
+
+```powershell
+# Dart 侧静态检查（在插件目录内运行，根工程 analyze 不覆盖它）
+Push-Location packages\campus_captcha_ocr; dart analyze; Pop-Location
+# Gradle / 原生编译检查
+Push-Location packages\campus_captcha_ocr\android; .\gradlew assembleDebug; Pop-Location
+```
+
+`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 `android/settings.gradle.kts`
+保持 **lockstep**（当前 AGP `8.11.1` / Kotlin `2.2.20`），升级需同步。minSdk 基线为 `24`：
+Flutter 3.47.2 的 `FlutterExtension.minSdkVersion = 24`，App 用 `flutter.minSdkVersion`，插件显式
+`minSdk = 24`。不要假定 manifest 合并会静默抬高 minSdk——依赖要求高于 `24` 时通常在构建期
+直接失败，需显式升级基线（升级流程见 `@docs/agents/sdk-upgrade.md`）。
+
 ### Tests
 ```bash
 flutter test
@@ -128,7 +153,7 @@ flutter build apk --profile --split-per-abi --target-platform android-arm64
 - `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存；`android/app/google-services.json` 已含 `.dev` client。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
 - dev 图标覆盖（蓝色 `ic_launcher_background`）放在 `android/app/src/dev/res/`，由 `sourceSets` 同时挂给 `debug` 与 `profile`；不要再放到 `src/debug/res/`，否则 `--profile` 包会回落成正式版酒红图标。
 - 不要用 `--debug` 做真机包体积对比：debug 是 JIT，`kernel_blob.bin` 单文件约 116MB，整包 120MB+；profile/release 才是 AOT（profile 约 45MB）。
-- 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 AAR（MLKit barhopper）仍会带上 v7a/x86_64 的 `.so`。
+- 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 AAR（如 ONNX Runtime `onnxruntime-android`）仍会带上 v7a/x86_64 的 `.so`。
 
 ## Android Emulator Setup
 
