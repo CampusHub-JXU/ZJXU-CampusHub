@@ -4,12 +4,13 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建通道（5 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download`，Kotlin 侧在
+- **App 内建通道（6 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings`，Kotlin 侧在
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
   `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
   `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
-  具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/` 子包。
+  具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/`、
+  `system_settings/` 子包。
   新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
 - **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
@@ -26,6 +27,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
 | `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin` / `isSupported` | 桌面组件投影下发与固定 |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
+| `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
@@ -66,6 +68,15 @@ Dart 侧必须把 `MissingPluginException`
 - 仅支持 GET 类附件下载；POST / blob 生成的下载无法复现，明确不支持。
 - 日志只记录脱敏 URL，不记录 Cookie。
 
+## System Settings (`.../system_settings`)
+
+- Dart 契约固定为 `SystemSettingsLauncher.instance.open(SystemSettingsTarget)`，目标枚举 `notifications` / `appDetails` / `exactAlarms` / `batteryOptimization` / `autostart`；方法 `open`，参数 `{'target': target.name}`，原生返回小写字符串 `target` / `appDetails` / `settings` / `unavailable`，映射为 `SystemSettingsOpenResult`（未知 / `null` 值降级 `unavailable`）。
+- **开始跳转不代表权限已授予**：本通道只打开设置页，不修改权限、不申请危险权限、不发起电池优化直接授权弹窗（`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 只打开列表页）。
+- 原生 API 守卫：`notifications` 需 API 26+，用 `ACTION_APP_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE`；`appDetails` 用 `ACTION_APPLICATION_DETAILS_SETTINGS`（`package:<pkg>`）；`exactAlarms` 需 API 31+，用 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（`package:<pkg>`），API < 31 无独立页面，降级到应用详情页；`batteryOptimization` 用 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`。
+- `autostart` 仅对小米 / Redmi / POCO ROM 尽力尝试私有组件 `com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity`（无官方保证），其他设备 / 组件不存在 / 被拒时降级到应用详情页。
+- 逐级降级：目标页失败 → 应用详情页 → `ACTION_SETTINGS`；`SecurityException` / `ActivityNotFoundException` 及其他运行时异常一律按该级失败处理，全部失败返回 `unavailable`。Dart 侧 `MissingPluginException` / `PlatformException` 同样降级 `unavailable`，不向 UI 抛平台异常。
+- 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径）。
+
 ## CAPTCHA OCR (`.../captcha_ocr`)
 
 - 实现：本地 Flutter 插件 `packages/campus_captcha_ocr`（`pubspec.yaml` 里为 path 依赖），原生类 `CampusCaptchaOcrPlugin` 只实现 `FlutterPlugin`，不依赖 Activity；`GeneratedPluginRegistrant` 会在主引擎与 WorkManager 后台引擎都自动注册，因此**后台 isolate 也能识别验证码**，不需要在 `MainActivity` 自建通道。识别引擎为 bundled（离线）ddddocr `common_old.onnx`（13,606,051 B，MIT）+ ONNX Runtime Android `1.30.0`（CPU）；模型与字符集（8209 + blank）随 `android/src/main/assets/captcha_ocr/` 分发，不触网、不下载。许可与来源见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep（当前 AGP `8.11.1` / Kotlin `2.2.20`），minSdk `24`。
@@ -78,7 +89,7 @@ Dart 侧必须把 `MissingPluginException`
 
 - 新增/删除通道属于 AGENTS.md「重大变更」，必须同步 AGENTS.md 与本文档。
 - 所有失败路径用 `AppLogger` 记录后降级返回。
-- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/features/home/campus_widget_projection_test.dart`；下载通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
+- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/core/system_surface/system_settings_launcher_test.dart`、`test/features/home/campus_widget_projection_test.dart`；下载通道、系统设置通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
 
 ## 相关文档
 
