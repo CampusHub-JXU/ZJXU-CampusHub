@@ -120,6 +120,28 @@ flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
 ```
 
+### Device Integration Tests (destructive: dedicated disposable AVD only)
+
+`flutter test integration_test/<file>_test.dart -d <device>` uninstalls the tested app when the run
+finishes: the integration-test finalizer defaults to `--uninstall` (Flutter 3.47.2 source:
+`flutter_tools` `lib/src/commands/test.dart` + `lib/src/test/integration_test_device.dart`), which
+clears that package's private data. `--no-uninstall` only disables that finalizer and does **not**
+cover the install-failure fallback, where `lib/src/android/android_device.dart` `installApp()`
+uninstalls an existing package before reinstalling it (e.g. signature mismatch). `flutter drive`
+also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart` `stop()`;
+`--keep-app-running` avoids that cleanup path, but verify the tool source before relying on it).
+
+- Run device integration tests only on a dedicated, disposable AVD; never on a device whose app data
+  must be preserved (including a local dev AVD such as `jxu_test` if it carries debug data).
+- Do not assume `.dev` vs release separation protects `.dev` data: debug/profile share the same
+  `.dev` package, and its private data was already cleared once by a default integration-test run.
+  Reinstalling the same-signature build yields a fresh install and cannot restore the old private
+  state.
+- `integration_test/calendar_sync_provider_test.dart` is a synthetic provider contract self-check
+  (`.dev` only, synthetic course title/location + random opaqueId, cleanup by
+  `(calendarId, opaqueId, eventId)`), not a real-account/real-schedule E2E; see
+  `docs/agents/testing.md` for the full discipline.
+
 ### Visual Preview Rendering
 ```powershell
 .\tools\render_previews.ps1                     # 渲染全部视觉预览场景到 preview/render/
