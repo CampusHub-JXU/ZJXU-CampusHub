@@ -34,6 +34,7 @@ lib/
     app_route_observer.dart
     app_shell_page.dart
     background_task_dispatcher.dart
+    calendar_event_projector.dart
     routes.dart
     theme.dart
   core/
@@ -44,6 +45,7 @@ lib/
     calendar/
       calendar_event_ledger_store.dart
       calendar_sync_channel.dart
+      calendar_sync_control.dart
       calendar_sync_models.dart
     captcha/
       captcha_recognizer.dart

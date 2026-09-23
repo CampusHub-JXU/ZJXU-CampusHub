@@ -80,7 +80,7 @@ Dart 侧必须把 `MissingPluginException`
 
 ## Calendar Sync (`.../calendar_sync`)
 
-- 定位：由**系统日历负责课程提醒**，仅在 App 前台、已有已验证课表刷新/进入时同步；不在后台 WorkManager 引擎注册。Dart facade / DTO / 多账号预持久化 ledger 在 `lib/core/calendar/`；原生实现 `platform/calendar/`（`CalendarSyncChannelHandler` + `CalendarProviderStore` + `CalendarSyncContract`）。
+- 定位：由**系统日历负责课程提醒**，设计上仅在 App 前台、已有已验证课表刷新/进入时同步；不在后台 WorkManager 引擎注册。Dart facade / DTO / 多账号预持久化 ledger 在 `lib/core/calendar/`，控制层 `CalendarSyncControl` / `CalendarSyncControlStore`（`calendar_sync_control.dart`：默认 `off` 零写入、仅显式开启才绑定已验证 owner + 目标日历、`pauseIfOwnerMismatch` 暂停/恢复、`reconcilePending` 只补记回原批次、`disableAndCleanup` 对残留如实报告）同样在 core；`lib/app/calendar_event_projector.dart` 是 fail-closed 纯投影。**课表刷新自动触发协调器与设置开关尚未接线**，当前没有自动写入路径。原生实现 `platform/calendar/`（`CalendarSyncChannelHandler` + `CalendarProviderStore` + `CalendarSyncContract`）。
 - 权限：Manifest 新增 `READ_CALENDAR` + `WRITE_CALENDAR`（运行时申请）。`checkPermissions` / `requestPermissions` 只有 READ+WRITE **都满足**才返回 `true`；拒绝 / 平台缺失返回 `false`。`requestPermissions` 依赖 `MainActivity.onRequestPermissionsResult` 转发（**先**让通道回填挂起结果，**再** `super` 保留其他插件回调），同一时刻只允许一个进行中的请求。所有写操作在 native 再查一次许可，无授权抛安全失败。
 - `createOrGetLocalCalendar` → `{id:int, displayName:String}`：只按 `ACCOUNT_TYPE=LOCAL` + 由 `packageName` 派生的 accountName/NAME 三元组严格匹配，重复 / 不可写安全失败，不存在才新建，**绝不**误认或写入其他 App/其他账号的日历（debug 的 `.dev` 包名自成一套）。
 - `listWritableCalendars` → `[{id:int, displayName:String, accountName:String?}]`：只列出 `CALENDAR_ACCESS_LEVEL >= CONTRIBUTOR` 的日历供用户**选择**；选其他可写日历只 query/list，不自动写入。
@@ -89,8 +89,8 @@ Dart 侧必须把 `MissingPluginException`
 - `deleteOwnedEventsByIds({calendarId:int, events:List<{opaqueId,eventId}>})` → `{deletedIds:List<int>, notDeletedIds:List<int>}`：每条 DELETE 的**执行 selection** 同时限定 `_id + calendar_id + CUSTOM_APP_PACKAGE + CUSTOM_APP_URI`（不做先查后裸 id 操作）；0 行按 notDeleted 返回，不谎称成功；不支持删除日历行或无条件删除。事件被用户移到别的日历时按 0 行返回，留待下一次复核。
 - 隐私与归属：`CUSTOM_APP_PACKAGE = activity.packageName`；`CUSTOM_APP_URI` 仅 `jxucampushub://calendar-event/<随机 opaqueId>`，native 只接受严检 opaqueId（规范 UUID，或纯 hex 16–64 位），**不允许**任意 URI / 学号 / 业务键进入 provider；Dart 不向 native 发送 studentId / businessKey。日志只记录异常类型，不打印账号 / 课名 / 事件 URI。
 - 失败语义：业务方法返回 `PlatformException`，错误类别 `permission_denied` / `invalid_args` / `provider_unavailable` / `calendar_unavailable` / `ownership_conflict` / `batch_failed` / `requests_in_flight`，均不含 PII；Dart 侧 `MissingPluginException` / `PlatformException` 统一按可降级失败处理。
-- 验证现状：仅 native 协议边界与源码自查；**未做设备端到端验收**。本地日历在部分 OEM 日历 App 中可能不可见、`ACCOUNT_TYPE_LOCAL` 直插在个别 ROM 上行为差异，均未在设备上确认。
-- 相关测试：Dart 侧 `test/core/calendar/`（facade / DTO / ledger 单测）；原生侧无独立单测，改动后需在真机 / 模拟器验证权限、日历可见性与删除路径。
+- 验证现状：Dart 侧已有 facade / DTO / ledger / 控制状态机 / 纯投影的离线单测，native 侧仅协议边界与源码自查；**未做设备端到端验收**，自动触发协调器与设置开关尚未接线，不得声称已上线。本地日历在部分 OEM 日历 App 中可能不可见、`ACCOUNT_TYPE_LOCAL` 直插在个别 ROM 上行为差异，均未在设备上确认。
+- 相关测试：Dart 侧 `test/core/calendar/`（facade / DTO / ledger 与 `calendar_sync_control_test.dart` 控制状态机）与 `test/app/calendar_event_projector_test.dart`（纯投影 fail-closed）；原生侧无独立单测，改动后需在真机 / 模拟器验证权限、日历可见性与删除路径。
 
 ## CAPTCHA OCR (`.../captcha_ocr`)
 
