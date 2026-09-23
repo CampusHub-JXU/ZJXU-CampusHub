@@ -137,6 +137,18 @@ also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart`
   `.dev` package, and its private data was already cleared once by a default integration-test run.
   Reinstalling the same-signature build yields a fresh install and cannot restore the old private
   state.
+- `--no-uninstall` can also leave the **test-entrypoint APK installed** over the `.dev` package, which
+  then launches to a persistent black/loading screen: a direct Dart VM `getIsolate` read showed
+  `rootLib = flutter_test_listener/listener.dart` with no `lib/main.dart`, so the installed package can
+  only run the test listener and cannot render normal UI. An integration-test run also overwrites
+  `build/app/outputs/flutter-apk/app-debug.apk`, so that artifact may be the test entrypoint rather than
+  the app. Before manual app testing, rebuild the normal entrypoint explicitly
+  (`flutter build apk --debug --target lib/main.dart`), smoke-test it on a dedicated disposable AVD,
+  and only then install it on a data-preserving device with `adb -s <device> install -r -t`
+  (matching signer; on failure it stops without the uninstall fallback; `-t` grants the test-package
+  install permission).
+  Do not use `flutter run` to repair such a device — its install path can fall back to
+  uninstall/reinstall and clear private data.
 - `integration_test/calendar_sync_provider_test.dart` is a synthetic provider contract self-check
   (`.dev` only, synthetic course title/location + random opaqueId, cleanup by
   `(calendarId, opaqueId, eventId)`), not a real-account/real-schedule E2E; see
