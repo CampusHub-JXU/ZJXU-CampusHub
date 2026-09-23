@@ -35,6 +35,7 @@ lib/
     app_shell_page.dart
     background_task_dispatcher.dart
     calendar_event_projector.dart
+    calendar_sync_coordinator.dart
     routes.dart
     theme.dart
   core/
