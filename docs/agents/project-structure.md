@@ -41,6 +41,10 @@ lib/
       cache_policy.dart
       cached_resource.dart
       json_cache_store.dart
+    calendar/
+      calendar_event_ledger_store.dart
+      calendar_sync_channel.dart
+      calendar_sync_models.dart
     captcha/
       captcha_recognizer.dart
     auth/

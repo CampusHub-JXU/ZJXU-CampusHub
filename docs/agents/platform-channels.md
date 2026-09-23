@@ -4,18 +4,18 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建通道（6 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings`，Kotlin 侧在
+- **App 内建通道（7 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync`，Kotlin 侧在
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
   `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
   `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
   具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/`、
-  `system_settings/` 子包。
+  `system_settings/`、`calendar/` 子包。
   新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
 - **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
   主引擎和 WorkManager 创建的后台引擎。它**不**在 `MainActivity` 注册；因此「所有通道都在
-  `MainActivity` 注册」的说法不再成立。
+  `MainActivity` 注册」的说法不再成立。`calendar_sync` 也**不**在后台引擎注册（仅前台）。
 
 Dart 侧必须把 `MissingPluginException`
 （非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。
@@ -28,6 +28,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin` / `isSupported` | 桌面组件投影下发与固定 |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
+| `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
@@ -76,6 +77,20 @@ Dart 侧必须把 `MissingPluginException`
 - `autostart` 仅对小米 / Redmi / POCO ROM 尽力尝试私有组件 `com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity`（无官方保证），其他设备 / 组件不存在 / 被拒时降级到应用详情页。
 - 逐级降级：目标页失败 → 应用详情页 → `ACTION_SETTINGS`；`SecurityException` / `ActivityNotFoundException` 及其他运行时异常一律按该级失败处理，全部失败返回 `unavailable`。Dart 侧 `MissingPluginException` / `PlatformException` 同样降级 `unavailable`，不向 UI 抛平台异常。
 - 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径）。
+
+## Calendar Sync (`.../calendar_sync`)
+
+- 定位：由**系统日历负责课程提醒**，仅在 App 前台、已有已验证课表刷新/进入时同步；不在后台 WorkManager 引擎注册。Dart facade / DTO / 多账号预持久化 ledger 在 `lib/core/calendar/`；原生实现 `platform/calendar/`（`CalendarSyncChannelHandler` + `CalendarProviderStore` + `CalendarSyncContract`）。
+- 权限：Manifest 新增 `READ_CALENDAR` + `WRITE_CALENDAR`（运行时申请）。`checkPermissions` / `requestPermissions` 只有 READ+WRITE **都满足**才返回 `true`；拒绝 / 平台缺失返回 `false`。`requestPermissions` 依赖 `MainActivity.onRequestPermissionsResult` 转发（**先**让通道回填挂起结果，**再** `super` 保留其他插件回调），同一时刻只允许一个进行中的请求。所有写操作在 native 再查一次许可，无授权抛安全失败。
+- `createOrGetLocalCalendar` → `{id:int, displayName:String}`：只按 `ACCOUNT_TYPE=LOCAL` + 由 `packageName` 派生的 accountName/NAME 三元组严格匹配，重复 / 不可写安全失败，不存在才新建，**绝不**误认或写入其他 App/其他账号的日历（debug 的 `.dev` 包名自成一套）。
+- `listWritableCalendars` → `[{id:int, displayName:String, accountName:String?}]`：只列出 `CALENDAR_ACCESS_LEVEL >= CONTRIBUTOR` 的日历供用户**选择**；选其他可写日历只 query/list，不自动写入。
+- `queryOwnedEvents({calendarId:int, opaqueIds:List<String>?})` → `[{opaqueId:String, eventId:int}]`：selection 固定 `calendar_id = 目标 + CUSTOM_APP_PACKAGE = 当前真实 packageName + CUSTOM_APP_URI LIKE 'jxucampushub://calendar-event/%'`；`opaqueIds=null` 查该日历全部自有事件，显式列表按其过滤（空列表返回空）。无授权抛安全失败。
+- `upsertEventBatch({calendarId:int, events:List<Map>})`：事件 DTO 固定 `{opaqueId, title, location, startMillis, endMillis, reminderMinutes, timeZone}`，仅绝对非重复事件。native 对每个 opaqueId 先跨全部日历按 `CUSTOM_APP_PACKAGE + CUSTOM_APP_URI` 查重：命中其他 calendar → `ownership_conflict` 拒绝插入；命中目标 calendar → UPDATE（selection 带 owner/calendar/URI）；不存在 → INSERT。事件写入 + 10 分钟提醒放在**同一个不 yield 的 `applyBatch`**，用 back-reference 关联 event id；任一步失败整体抛 `batch_failed`，不伪造成功。单批 native 硬限 `MAX_BATCH_EVENTS = 100`（调用方约定约 40）。
+- `deleteOwnedEventsByIds({calendarId:int, events:List<{opaqueId,eventId}>})` → `{deletedIds:List<int>, notDeletedIds:List<int>}`：每条 DELETE 的**执行 selection** 同时限定 `_id + calendar_id + CUSTOM_APP_PACKAGE + CUSTOM_APP_URI`（不做先查后裸 id 操作）；0 行按 notDeleted 返回，不谎称成功；不支持删除日历行或无条件删除。事件被用户移到别的日历时按 0 行返回，留待下一次复核。
+- 隐私与归属：`CUSTOM_APP_PACKAGE = activity.packageName`；`CUSTOM_APP_URI` 仅 `jxucampushub://calendar-event/<随机 opaqueId>`，native 只接受严检 opaqueId（规范 UUID，或纯 hex 16–64 位），**不允许**任意 URI / 学号 / 业务键进入 provider；Dart 不向 native 发送 studentId / businessKey。日志只记录异常类型，不打印账号 / 课名 / 事件 URI。
+- 失败语义：业务方法返回 `PlatformException`，错误类别 `permission_denied` / `invalid_args` / `provider_unavailable` / `calendar_unavailable` / `ownership_conflict` / `batch_failed` / `requests_in_flight`，均不含 PII；Dart 侧 `MissingPluginException` / `PlatformException` 统一按可降级失败处理。
+- 验证现状：仅 native 协议边界与源码自查；**未做设备端到端验收**。本地日历在部分 OEM 日历 App 中可能不可见、`ACCOUNT_TYPE_LOCAL` 直插在个别 ROM 上行为差异，均未在设备上确认。
+- 相关测试：Dart 侧 `test/core/calendar/`（facade / DTO / ledger 单测）；原生侧无独立单测，改动后需在真机 / 模拟器验证权限、日历可见性与删除路径。
 
 ## CAPTCHA OCR (`.../captcha_ocr`)
 
