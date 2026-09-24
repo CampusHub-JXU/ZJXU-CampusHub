@@ -184,6 +184,34 @@ jobs:
             echo "Verified release signer for $(basename "${apk}")"
           done
 
+      - name: Verify ONNX Runtime JNI classes survive R8
+        shell: bash
+        run: |
+          set -euo pipefail
+          # v0.8.0 regression: the Flutter Gradle plugin enables R8 for release
+          # builds, and R8 removed `ai.onnxruntime.TensorInfo`. ONNX Runtime's
+          # JNI layer resolves that class by literal name, so FindClass returned
+          # null and GetMethodID(null, ...) aborted the process (SIGABRT) on
+          # every captcha OCR call. The keep rules live in
+          # packages/campus_captcha_ocr/android/consumer-rules.pro; this gate
+          # fails the release if they are dropped or stop being applied.
+          apk_dir="build/app/outputs/flutter-apk"
+          for apk in "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk"; do
+            if [ ! -f "${apk}" ]; then
+              echo "Missing expected release APK: ${apk}" >&2
+              exit 1
+            fi
+            dex_dir="$(mktemp -d)"
+            unzip -o -q "${apk}" 'classes*.dex' -d "${dex_dir}"
+            if ! grep -a -q 'Lai/onnxruntime/TensorInfo;' "${dex_dir}"/classes*.dex; then
+              echo "R8 removed ai.onnxruntime.TensorInfo from $(basename "${apk}"); captcha OCR would SIGABRT at runtime." >&2
+              rm -rf "${dex_dir}"
+              exit 1
+            fi
+            rm -rf "${dex_dir}"
+            echo "ONNX Runtime JNI classes present in $(basename "${apk}")"
+          done
+
       - name: Prepare release metadata
         shell: bash
         run: |
