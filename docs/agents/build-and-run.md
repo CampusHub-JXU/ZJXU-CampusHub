@@ -75,6 +75,7 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 - Android release builds require the production keystore and all signing inputs. Missing signing material is a hard failure; release builds never fall back to the debug key.
 - The release workflow verifies every split APK with `apksigner` against the established production certificate before upload. A signer mismatch must stop the release.
 - Existing users should install the matching official APK directly over the old version so application data is retained. Do not advise uninstalling first; an overwrite rejection indicates a package/signature/version problem that must be investigated.
+- Release builds run R8 (the Flutter Gradle plugin sets `isMinifyEnabled = true` for the release build type; this project has no `android/app/proguard-rules.pro`). Any dependency whose classes are looked up by literal name from JNI/native code must ship its own consumer keep rules. The bundled ONNX Runtime captcha OCR is the known case: `v0.8.0` shipped a release dex with `ai.onnxruntime.TensorInfo` (and `MapInfo`/`SequenceInfo`/`OnnxJavaType`/`OrtException`) stripped, so `GetMethodID(null, …)` made ART `abort()` (SIGABRT) on every OCR call. The release workflow now fails the build when that class is missing from the release dex — do not remove that gate or `packages/campus_captcha_ocr/android/consumer-rules.pro`.
 
 ### Release Automation Workflow (agent-driven)
 
@@ -112,6 +113,14 @@ Push-Location packages\campus_captcha_ocr\android; .\gradlew assembleDebug; Pop-
 Flutter 3.47.2 的 `FlutterExtension.minSdkVersion = 24`，App 用 `flutter.minSdkVersion`，插件显式
 `minSdk = 24`。不要假定 manifest 合并会静默抬高 minSdk——依赖要求高于 `24` 时通常在构建期
 直接失败，需显式升级基线（升级流程见 `@docs/agents/sdk-upgrade.md`）。
+
+**R8 / release 构建（v0.8.0 事故后新增约束）**：插件必须通过 `android/consumer-rules.pro` +
+`consumerProguardFiles` 分发 `-keep class ai.onnxruntime.** { *; }`。release 走 R8，而 ONNX Runtime
+的 JNI 是按字面类名 `FindClass("ai/onnxruntime/TensorInfo")` 查找类的，规则缺失时 `TensorInfo`
+会被裁掉、`GetMethodID(null, …)` 触发 ART `abort()`（`SIGABRT`）；ORT 的 AAR 自带 `proguard.txt`
+只保留 telemetry 类，不能替代。改动插件后除上面的 `dart analyze` / `gradlew assembleDebug` 外，
+release 侧由 `test/structure/ocr_r8_keep_rules_test.dart` 与 release workflow 的 dex 门禁双重把关，
+事故记录见 `docs/releases/v0.8.1.md`。
 
 ### Tests
 ```bash
