@@ -36,3 +36,13 @@
 - **兜底触发矩阵**（`AcademicWebEntryPage`，一次性）：仅当同时满足「`isForMainFrame == true` + `method` 非空且大写为 `GET` + 失败 URL 精确等于本次入口 URL + 当前 generation + 未被本页取消（`_entryCancelled`）+ 未观察到交互式导航（`_entryNavigationObserved`）+ 非证书 / TLS / bad-url 错误类型」才自动执行一次直连 → `forceWebVpn: true` 的 WebVPN 兜底（`fallbackBudget` 20 秒）。每页生命周期最多自动兜底一次，仅由用户显式重试（`_onManualRetry`）重新武装。绝不重放 POST 或任意失败 URL，不修改全局 mode、不登出 / `markLoggedOut`、不清统一认证 CookieJar、不绕过 TLS。
 - **`WebViewPage.onMainFrameLoadFailure` 契约**：可选回调，只在连接层 `onReceivedError` 且 `isForMainFrame == true` 时触发，**不**由 `onReceivedHttpError` 触发；返回 `true` 抑制默认错误页，省略回调行为不变；回调异常视为未接管（保留默认错误页，脱敏日志）。暴露的 `WebViewMainFrameLoadFailure{url, method, isForMainFrame, type}` 只含判定所需事实，原始 `description` 不进对象。Android 把 `net::ERR_CONNECTION_CLOSED` 与连接中断同归 `CANNOT_CONNECT_TO_HOST(-6)`，错误类型无法单独区分真实失败与应用取消——判定必须依赖入口 URL / generation / 取消状态。
 - **OPEN / NOT VERIFIED（不得声称已验收）**：以上均无设备或真实校园网端到端验收。「已认证教务页面」正向标记沿用既有 `isLoginSuccess` 启发式（`/xtgl/index_initMenu.html` / `/xtgl/index_cxYhxxIndex.html` 或受信 origin 上已知已认证跳转），仍需设备 / 浏览器验证；不匹配时探测返回 unknown，入口 fail closed 为 `Unavailable`。严格 Cookie 校验用 WebView CookieManager 值相等，真机可能假阴性（失败即关闭，绝不谎报 Ready）。WebVPN 网关会话经 `CasAuthBroker.getResource(gateway serviceUrl)` 功能上合理但未对真实网关验证。
+
+## 前台认证恢复与定时刷新（0.8.2）
+
+- `AcademicAuthGuard.guardWithSession` 将响应与 account/revision/durable epoch 一起返回。恢复单飞键为发起时 owner + revision + epoch；仅本次 typed receipt 的身份可接替旧版本。成绩/考试按返回版本条件落盘；课表使用同一返回版本，不增加第三次 POST。旁路同账号重登仍丢弃旧结果，下一调用方再查。
+- 901/401、明确跳向登录入口的 302/303 或严格登录 HTML 才触发恢复。权限 403、未知跳转、5xx/结构异常不得触发撤销，也不得解析为“成功的空数据”覆盖缓存。正方会话探测要求既有已认证 HTML/受信跳转正向标记；WebVPN 网关就绪后仍须验证正方业务会话。
+- `AutomaticLoginService` 按域、账号与身份版本共享在途交换；每个调用方独立取消等待，只有最后一个等待者退出或离开前台才取消共享交换。教务自动登录先按教务 origin 选路，必要时等待 CAS 自动恢复和 WebVPN 网关，之后才准备独立正方 challenge；显式登出与未 opt-in 仍拒绝自动登录。
+- 自动交换直接保留可靠的 `LoginFailure.kind`。`runAutomatic` 在本 ticket 的条件完成中记录失败一次：密码/账号明确错误计身份失败；OCR/网络/未知只按 1/2/5 分钟退避。调用方或生命周期主动取消只条件清本 ticket，不记冷却；硬 deadline 超时仍按瞬时失败退避。取消/超时不能用无条件状态写清掉新 ticket。
+- 人工登录组件持有协调器的前台引用计数租约；打开即阻止新自动交换/提交，持久人工窗口异步续租，不阻塞验证码页面；最后一个组件关闭才释放。存储失败保留本 isolate 互斥，持久窗口靠 TTL 失效。跨 isolate CookieJar 竞争仍未消除。
+- CAS `validateSession` 只探测和跟随真实回调，不提交新身份 epoch；HTTP 500 与未知状态返回 null、保留身份。正方冷恢复也复核读存储前的 revision，避免晚到恢复复活已登出身份。
+- `CampusRefreshCoordinator` 仅在主引擎前台启动：每分钟检查业务 TTL，登录完成/网络恢复/resumed 立即补查，暖启动缓存恢复完成前不拉取。成绩/考试/课表 15 分钟，校园卡 5 分钟，电费沿用 30 分钟；每项失败隔离、成功才由服务持久化与通知 UI。后台停 timer 并取消自动登录，WorkManager 不发起自动登录。本次离线回归不代表真实校园协议或设备端到端验收完成。
