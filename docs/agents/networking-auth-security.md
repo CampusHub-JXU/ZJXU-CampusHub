@@ -24,6 +24,7 @@
 - 体测成绩是原生数据链路（`lib/features/physical_test/`，不挂 WebView）：CAS service 用注册的 `CasService.physicalTest`（`http://jkjy.zjxu.edu.cn/weixin/login.jsp`）；菜单页 `/weixin/main.jsp` 与历年明细 GET 按资源经 `CasAuthBroker.getResource` 访问（资源 URL 不得传给 `CasSession.ensure`），`/spQuery` POST（`healthscore` / `scoreTotal`）用统一认证 Dio 直接发送到同一资源 URL，WebVPN 模式经 `jkjy.zjxu.edu.cn` host 映射重建代理地址；两路都以 `CasAuthBroker.isCasLoginExchange` 判定登录 bounce。身份（hidden `stuNo` / `schoolid`）只从菜单页读取，校验后才用于查询 body；历年明细只接受同 origin、`/spQuery`、`scoreDetails` 且身份一致的链接，并用可信 year/term 重建 URL。bounce 仅恢复会话后重试一次，再次命中判 `CasAuthExpiredException` 且不得 `markLoggedOut`；会话绑定账号 + auth-epoch，登出/换号清缓存并拒绝迟到结果。
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
+- release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），设置页「复制登录诊断日志」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
 
 ## 教务 H5 入口（`AcademicWebEntryPreparer` / `AcademicWebEntryPage`）
 
@@ -41,6 +42,7 @@
 
 - `AcademicAuthGuard.guardWithSession` 将响应与 account/revision/durable epoch 一起返回。恢复单飞键为发起时 owner + revision + epoch；仅本次 typed receipt 的身份可接替旧版本。成绩/考试按返回版本条件落盘；课表使用同一返回版本，不增加第三次 POST。旁路同账号重登仍丢弃旧结果，下一调用方再查。
 - 901/401、明确跳向登录入口的 302/303 或严格登录 HTML 才触发恢复。权限 403、未知跳转、5xx/结构异常不得触发撤销，也不得解析为“成功的空数据”覆盖缓存。正方会话探测要求既有已认证 HTML/受信跳转正向标记；WebVPN 网关就绪后仍须验证正方业务会话。
+- 教务验证码事务分**人工 / 自动两条通道**（`ZhengfangAuth` 两个 `CaptchaChallengeStore`，提交按 challenge id 定位通道），互不顶替；身份变化/登出同时失效两条。每个事务在 prepare 时**显式绑定连接模式**（独立会话 + 目标 jar），`setMode` 不再失效 challenge，全局模式变化也不算过期；提交成功后全局模式收敛到该事务模式。自动恢复不得为 prepare 修改全局模式。`AuthOperationCoordinator.acquireManualAttempt` 会**立即取消**同域在途自动交换，无 receipt 时按 `aborted` 只清 ticket，不计失败、不冷却。曾经的症状：验证码正常显示、提交却失败，过一阵又好（后台恢复在人工登录期间 arm/切模式顶掉了人工 challenge）。
 - `AutomaticLoginService` 按域、账号与身份版本共享在途交换；每个调用方独立取消等待，只有最后一个等待者退出或离开前台才取消共享交换。教务自动登录先按教务 origin 选路，必要时等待 CAS 自动恢复和 WebVPN 网关，之后才准备独立正方 challenge；显式登出与未 opt-in 仍拒绝自动登录。
 - 自动交换直接保留可靠的 `LoginFailure.kind`。`runAutomatic` 在本 ticket 的条件完成中记录失败一次：密码/账号明确错误计身份失败；OCR/网络/未知只按 1/2/5 分钟退避。调用方或生命周期主动取消只条件清本 ticket，不记冷却；硬 deadline 超时仍按瞬时失败退避。取消/超时不能用无条件状态写清掉新 ticket。
 - 人工登录组件持有协调器的前台引用计数租约；打开即阻止新自动交换/提交，持久人工窗口异步续租，不阻塞验证码页面；最后一个组件关闭才释放。存储失败保留本 isolate 互斥，持久窗口靠 TTL 失效。跨 isolate CookieJar 竞争仍未消除。
