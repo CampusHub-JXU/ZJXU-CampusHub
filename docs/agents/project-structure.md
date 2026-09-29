@@ -83,6 +83,7 @@ lib/
       cookie_interceptor_stub.dart
       dio_client.dart
       network_settings.dart
+      proxy_fallback.dart
       proxy_mode.dart
       proxy_mode_io.dart
       proxy_mode_stub.dart
@@ -117,6 +118,8 @@ lib/
       personalization_controller.dart
       text_scale_controller.dart
       widgets/
+        app_wallpaper_backdrop.dart
+        home_ambient_background.dart
         home_background_layer.dart
         home_glass_background_filter.dart
     update/
@@ -149,7 +152,6 @@ lib/
         home_snapshot.dart
         home_presentation.dart
       widgets/
-        home_ambient_background.dart
         home_asset_strip.dart
         home_campus_notice_section.dart
         home_event_banner.dart
@@ -220,6 +222,7 @@ lib/
       login_shell.dart
       login_widget.dart
       network_error_toast.dart
+      plain_list.dart
       qr_scanner_page.dart
       system_downloader.dart
       unified_auth_login_widget.dart
