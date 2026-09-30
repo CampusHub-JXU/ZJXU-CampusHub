@@ -41,6 +41,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - For async UI work, check `mounted` before `setState` after `await`.
 - Keep loading/error/content branch patterns used by existing pages.
 - Register new pages in `lib/app/routes.dart` and navigate by route name. Pushed top-level routes must use the `_appRoute` helper (explicit `MaterialPage`); a plain `builder:` route gets `NoTransitionPage` from go_router 18 and loses the global page transition.
+- Dropdown selectors: use only `AppDropdown` (`lib/shared/widgets/app_dropdown.dart`; pass `label` for form fields). Never `DropdownButton` / `DropdownButtonFormField` / `DropdownMenu` / `CupertinoPicker` sheets — `test/structure/dropdown_unification_test.dart` fails on them.
 
 ## 相关文档
 
