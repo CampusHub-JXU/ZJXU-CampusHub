@@ -109,7 +109,8 @@ Push-Location packages\campus_captcha_ocr\android; .\gradlew assembleDebug; Pop-
 ```
 
 `android/build.gradle` 的 AGP/Kotlin classpath 与根工程 `android/settings.gradle.kts`
-保持 **lockstep**（当前 AGP `8.11.1` / Kotlin `2.2.20`），升级需同步。minSdk 基线为 `24`：
+保持 **lockstep**（当前 AGP `9.1.0` / Kotlin `2.4.0`，Gradle wrapper `9.3.1`），升级需同步。插件不再显式
+apply `kotlin-android`：AGP 9 下由宿主 App 的 Flutter Gradle 插件代为 apply（`android.builtInKotlin=false`）。minSdk 基线为 `24`：
 Flutter 3.47.2 的 `FlutterExtension.minSdkVersion = 24`，App 用 `flutter.minSdkVersion`，插件显式
 `minSdk = 24`。不要假定 manifest 合并会静默抬高 minSdk——依赖要求高于 `24` 时通常在构建期
 直接失败，需显式升级基线（升级流程见 `@docs/agents/sdk-upgrade.md`）。

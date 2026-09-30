@@ -62,8 +62,14 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 
 ## 7. Android 工具链策略
 
-- 默认只升 Flutter。AGP 9 + built-in Kotlin 是独立迁移流程，等 Flutter 官方要求或单独立项。
-- `android/gradle.properties` 已有 Flutter 迁移器写入的 `android.builtInKotlin=false` / `android.newDsl=false` 逃生阀，AGP 8.x + KGP 路线保持即可。
+- 默认只升 Flutter；Android 工具链（Gradle / AGP / Kotlin）单独立项，三者必须一起动，目标取当前 Flutter 模板组合（`packages/flutter_tools/lib/src/android/gradle_utils.dart` 的 `templateDefaultGradleVersion` / `templateAndroidGradlePluginVersion` / `templateKotlinGradlePluginVersion`），告警/报错阈值在 `gradle/src/main/kotlin/DependencyVersionChecker.kt`。
+- 当前基线：Gradle `9.3.1` / AGP `9.1.0` / Kotlin `2.4.0`（2026-09-30 迁移）。改动点：`android/gradle/wrapper/gradle-wrapper.properties`、`android/settings.gradle.kts`、`packages/campus_captcha_ocr/android/build.gradle`（lockstep）。
+- 仍是 **AGP 9 + KGP 兼容路线**，不是 built-in Kotlin：`android/gradle.properties` 保留 `android.builtInKotlin=false` / `android.newDsl=false`（与 Flutter 3.47.2 模板一致）。App 与本地 OCR 插件已去掉显式 `kotlin-android`（由 Flutter Gradle 插件代为 apply），`kotlinOptions` 改为 `kotlin { compilerOptions { jvmTarget } }`。
+- 为未迁移的第三方插件保留的**临时兼容**（对应插件升级后移除）：
+  1. `android.r8.proguardAndroidTxt.disallowed=false`：`flutter_inappwebview_android` 1.1.3（最新稳定版）仍用 `getDefaultProguardFile('proguard-android.txt')`，AGP 9 默认直接报错。
+  2. `kotlin.incremental=false`：pub cache（C:）与构建目录（D:）跨 Windows 盘符时 Kotlin 增量缓存报 `this and base files have different roots`，KGP 2.4 下从「自动回退」变成构建失败。
+  3. `android/build.gradle.kts` 对 `:workmanager_android` 手动 apply KGP 并把 Kotlin `jvmTarget` 设为 1.8：`workmanager_android` 0.9.3 在 AGP 9 下假定 built-in Kotlin 而跳过 `kotlin-android`，在 `builtInKotlin=false` 时其 Kotlin 源码不会被编译（`GeneratedPluginRegistrant` 找不到 `WorkmanagerPlugin`）。
+- 构建时 Flutter 仍会提示 `file_picker` / `mobile_scanner` / `package_info_plus` / `workmanager_android` 自行 apply KGP、未来版本会失败：真正切到 built-in Kotlin 之前需先完成这些插件的大版本升级（见 §6.3 的待办清单）。
 - 3.44 起 targetSdk Android 17+ 的大屏设备会忽略 orientation/aspect 锁——本仓库 Manifest 无锁、无 `setPreferredOrientations`，不受影响，但新增页面时别引入。
 
 ## 8. 升级历史
@@ -72,4 +78,5 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 |---|---|---|
 | 2026-08-30 | Flutter 3.41.6 → 3.47.2，Dart ^3.11.0 → ^3.13.0（本地实际从 3.44.4 起） | breaking changes 零源码命中；`dart fix` 仅 1 处 `prefer_initializing_formals`；CI 十步全绿；AGP 8.11.1 / Gradle 8.14 / Kotlin 2.2.20 未动 |
 | 2026-08-30 | 约束内依赖刷新 47 项（dio 5.11.0 等） | dio 5.11 新增 `DioExceptionType.transformTimeout`，修复 `network_error_toast.dart` switch 穷尽性（归入 network 类）；analyze 零问题、463 测试全过 |
+| 2026-09-30 | Gradle 8.14 → 9.3.1，AGP 8.11.1 → 9.1.0，Kotlin 2.2.20 → 2.4.0 | 消除 Flutter 3.47.2 的三条「support will soon be dropped」告警；保留 KGP 兼容路线与三处第三方插件临时兼容（§7）；验证见当次提交说明 |
 | 2026-08-30 | go_router 14.8.1 → 18.0.0 | 零代码改动：用到的 API 全部存活；唯一行为变更 v17 Shell 内导航默认通知 observers，唯一消费方 CampusCardPaymentPage 在根导航且 RouteAware 按 Route 对象过滤，不受影响；v15 URL 大小写敏感化对本项目无影响（无外部深链） |
