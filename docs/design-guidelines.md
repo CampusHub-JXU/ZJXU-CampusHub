@@ -4,10 +4,10 @@
 本应用定位于**“校园服务与个人效率型工具”**。在设计语言的选取上，我们采用 **Material Design 3 (MD3) 骨架 × Apple-flavored 视觉语言 × 真实高斯模糊毛玻璃材质** 的融合方案。
 
 *   **MD3 为骨架与逻辑**：所有的页面结构、导航逻辑、状态反馈、触达区域必须遵循 MD3 规范。
-*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），模糊强度由设置页「模糊强度」滑条全局生效；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在纯色卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）——毛玻璃只出现在 dock/弹层等悬浮面，普通卡面走平色配方。
+*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），用户侧只保留设置页「亚克力材质」单一开关（默认开启，关闭为实色），材质风格固定为亚克力（真实背景模糊 + 提饱和 + 颗粒 + hairline 描边）、模糊/透明度基准固定为默认值（不再提供风格切换与滑条）；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）。`AppTileSurface` 在亚克力下为真实 `BackdropFilter`（功能页瓦片、我的页、分组列表均用它；首页今日/资产/公告区保持无框、不套卡），`AppCard` 仍为无模糊的半透明 tint。
 *   **效率至上**：信息获取的效率和操作的确定性永远高于视觉装饰。
 *   **微信链接兜底**：微信跳转提示始终提供「复制链接」；充值跳转失败自动复制，剪贴板失败明确反馈。仅启动微信首页不算网页打开成功，URL Intent 启动也不代表页面加载完成。
-*   **弱网反馈**：统一认证验证码准备最多等待 20 秒，超时提供点击重试，加载期间禁止重复刷新，关闭页面取消在途请求。校园卡刷新失败保留上次余额并提示失败，不以缓存值冒充本次刷新成功；网络未知显示可重试错误态，只有明确认证失效才引导登录。
+*   **弱网反馈**：统一认证验证码准备最多等待 20 秒，超时提供点击重试，加载期间禁止重复刷新，关闭页面取消在途请求。校园卡、电费等数据页刷新失败保留上次数据并提示失败，不以缓存值冒充本次刷新成功；网络未知显示可重试错误态，只有明确认证失效才引导登录（统一加载契约见 4.5）。
 *   **校园卡访问一致性**：账单等交互页面走 `CampusCardService.prepareStatusPage`（先建立网关再校验目标 CAS，统一选择直连或 HTTPS WebVPN；受保护 WebView 在登录后和 CAS 回跳重试时也复用该准备流程）；余额改为经共享 `Epay100Gateway` 的 `app.yktservice.getBalance` RPC 获取，与交互页面不再共用同一准备流程。
 
 ---
@@ -20,7 +20,7 @@
 *   **`GlassTier.card`（内容卡）**：默认开启真实模糊，模糊强度 = 全局 `blurSigma`；密集列表/纯内容卡可显式 `blurred: false` 回到纯 tint。`AppCard` 的玻璃路径保持无 `BackdropFilter`（内容面定位）。
 *   **`GlassTier.nav`（导航/悬浮条）**：`clamp(blurSigma+10, 16, 30)`，每屏至多一个（底部 `GlassNavBar`、顶栏 `GlassAppBarSpace` 即此档）。
 *   **`GlassTier.overlay`（弹层）**：`clamp(blurSigma+16, 22, 36)`，用于对话框/底部弹层，统一走 `showGlassDialog` / `showGlassModalBottomSheet`（`lib/shared/widgets/glass_dialog_route.dart`）。
-*   **参数单一来源**：所有玻璃组件的开关与强度统一读 `GlassStyleController`（`enabled` / `blurSigma` / `tintOpacity`），禁止自建开关或硬编码 sigma。模糊强度滑条拉到 0 或总开关关闭时，所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
+*   **参数单一来源**：所有玻璃组件的开关与强度统一读 `GlassStyleController`（`enabled` / `blurSigma` / `tintOpacity`），禁止自建开关或硬编码 sigma。「亚克力材质」开关关闭（或测试中把 `blurSigma` 置 0）时，所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
 
 ### 🔴 仍然禁止的场景 (Don't)
 *   **输入表单主区域**：登录、填写信息的输入框必须有明确的 MD3 轮廓与实色底。
@@ -39,6 +39,7 @@
 *   **品牌基调**：以现有的**酒红主色**为品牌锚点。
 *   **MD3 动态色 (Dynamic Color)**：以主色为种子，生成 Primary / Secondary / Tertiary 色阶。
 *   **渐变约束**：允许在首页品牌背景中使用基于品牌色阶的弥散渐变，但前景可交互组件必须使用高可读性的纯色（Surface/Primary/Secondary 等）。
+*   **语义色不另起色板**：成功/警示/待确认等状态一律映射到 ColorScheme 角色（secondary / tertiary / error 及其 container），不引入绿/橙等独立色值；详见 4.6。
 *   **浅深色适配 (Dark Mode)**：
     *   浅色模式：以纯净、高亮为主，毛玻璃材质使用白色半透明遮罩。
     *   深色模式：必须收敛亮度，依靠 MD3 的偏色 Surface 区分层级，毛玻璃材质需转为暗色调透明，并严格控制发光边缘（Border highlight），防止刺眼。
@@ -75,6 +76,33 @@
 *   **教务处公告原生阅读**：jwc 站点无移动版，详情页一律原生重排（标题 titleLarge → 发表时间次级灰 → 分隔线 → 正文 bodyLarge 行高 1.75、首行缩进、加粗/红字强调保留、可选中复制 → 附件列表），不在 WebView 里缩放桌面页；解析不了的页面与合并单元格表格诚实地给「查看原网页」，不硬画错位内容。
 *   **快速填充仅限教务**：WebView 快速填充只服务教务（正方）登录表单，禁止识别/加载/注入统一认证（一卡通）凭据，禁止出现「一卡通快速填充」UI。
 
+### 4.5 加载与状态反馈 (Loading & Refresh)
+全部数据页（校园卡、电费、成绩、考试、课表等）统一遵循「缓存优先、后台补齐」，逐页落地见 `docs/page-redesign-async-plan.md`。
+*   **首帧出内容**：进页同步读 service 已恢复的缓存（bootstrap 负责 `restoreCache` / `restoreBalance`），有缓存直接渲染真实值；**有缓存时禁止整页 spinner**，网络请求一律非阻塞在后台跑。阻塞式加载只允许用于「切换了数据主体」（如刚换寝室）且旧数据不应再显示的场景。
+*   **无缓存首次加载**：主数值位显示 `--`（`outlineVariant` 色）+ 骨架条（`SkeletonBox`，`surfaceContainerHighest` 脉冲，减弱动效时静止）；与数据无关的区块（设置行、充值/主动作、导航）立即可用，不被加载挡住。
+*   **刷新状态行**：刷新中与上次更新时间统一用主数值卡底部一行 12sp `onSurfaceVariant` 小字表达——12px 小 spinner +「HH:mm 更新 · 正在刷新」（非当天带日期）；失败改「· 刷新失败」。共享组件 `RefreshStatusLine`，不要每页自写。
+*   **刷新入口**：AppBar 图标（带 tooltip）、`RefreshIndicator` 下拉、或状态行尾部 44×44 小图标三选一/组合；**禁止通栏 `FilledButton`「刷新xx / 正在刷新」**——页面底部的主按钮位留给真正的业务主动作（付款码、去充值）。
+*   **失败不清数据**：网络/服务失败保留缓存值，用状态行 + SnackBar（或卡内细横幅带重试）提示；只有明确认证失效才清缓存并给登录引导。不以缓存值冒充本次刷新成功（状态行时间即上次成功时间）。
+*   **迟到结果守卫不可省**：UI 改为非阻塞后，各页既有的 ticket / generation / owner / epoch 守卫必须原样保留，换号、登出、重复刷新的迟到结果一律丢弃。
+
+### 4.6 页面内控件选型 (In-page Controls)
+*   **次要动作收进 ⋮**：AppBar 右侧至多一个直达图标 + 一个 `PopupMenuButton`（tooltip「更多操作」）；低频动作（添加到桌面、导出、手动刷新的备份入口）进 ⋮，不在页面主体放按钮。
+*   **短选项集用分段 / chip，不用下拉**：2–3 个互斥选项用 `SegmentedButton`（填充方式、已显示/待确认）；数量不定的可横滑选项（学期）用 `ChoiceChip` 横向行（选中 `secondaryContainer`，末项「全部」）；`AppDropdown` 只留给长列表或表单。
+*   **列表用单列行**：成绩、提醒等条目用单列行（左标题+元信息、右关键值右对齐 tabular），不用 2 列小卡网格——窄屏与大字号下网格最先溢出。
+*   **数字即主角，卡片少套**：概览类统计（GPA、余额、电量）用大号 tabular 数字 + 次级标签直接放在页面上，不再为每组统计单独套卡（单值详情页的完整骨架见 4.7）；分布用一条堆叠条 + 图例，不用可折叠统计卡。
+*   **原文/细节默认折叠**：通知原文、解析明细等长文本默认「查看原文」折叠，列表层只放结构化结论（原 → 改 两行对照、删除线表示作废值）。
+*   **状态色只取主题**：已完成/正常用 `secondaryContainer`，待确认/提醒用 `tertiaryContainer`，异常用 `error` / `errorContainer`；**禁止 `Color(0x…)` 硬编码绿/橙等语义色**（深色模式与动态色下会失配）。
+
+### 4.7 单值详情页 (Single-value Detail Pages)
+校园卡、寝室电费这类「一个主数值 + 少量动作」的详情页共用同一骨架，由 `lib/shared/widgets/detail_readout.dart` 提供（`DetailReadout` + `DetailLevelBar` + `DetailActionGrid`），不要每页自写一套卡片。逐页落地见 `docs/page-redesign-async-plan.md` §9。
+*   **无框读数**：主数值直接落在页面底色上，不套 `AppCard`、不铺 `primaryContainer` 底。顶行 13sp w600 `onSurfaceVariant` 标签（「剩余电量」「校园卡余额」）+ 行尾一个元素（状态文字或 44×44 图标按钮）；下方大号数字（76sp w700、tabular、收紧字距，超宽时整体等比缩小）+ 22sp w600 单位。
+*   **单位写在数字后**：金额写「128.50 元」、电量写「46.8 度」，不用前置「¥」；无数据写 `--`（`outlineVariant`），隐藏写 `****`。
+*   **电平条只给有上限的量**：有明确满值的量（电量）才配一条 6dp 细实心条（圆角 3，轨道 `surfaceContainerHighest`，填充 `primary`，异常 `error`）；余额这类无上限的量不配条。**不使用点阵 / 矩阵 / 流光动效**表达电平——条只做一次 600ms ease-out 入场，减弱动效时直接到位。
+*   **状态行**：读数下方一行 `RefreshStatusLine`，可带前缀（「47% · 满电 100 度」）；刷新入口为行尾 44×44 小图标 + 下拉刷新。
+*   **三格动作**：读数下方三等分瓦片（最小高 104，间距 10，圆角 `AppRadius.tile`）。第一格为页面主动作（`primary` 底 / `onPrimary` 字），其余两格 `AppTileSurface` + 主色图标；每格「图标在上、15sp w600 标题、12sp 副标题」左对齐。副标题写当前状态或去向（「微信」「低于 20 度」「消费明细」），不写空话。页面不再另放通栏 `FilledButton` 或单行设置列表。
+*   **AppBar 只留 ⋮**：设置类入口进三格瓦片，AppBar 右侧只保留 `PopupMenuButton`（tooltip「更多操作」），放刷新的备份入口与低频动作。
+*   **页脚说明**：三格下方一行 12sp 说明缓存有效期（「下拉可立即刷新；电量 30 分钟内有效…」）。
+
 ---
 
 ## 5. 核心页面布局原则 (Page Layout)
@@ -95,10 +123,10 @@
 *   **无障碍基线**：顶层文字缩放为"系统 textScaler × 用户倍率"（`AppTextScaleScope`，默认 0.9 = 跟随系统），禁止整体覆盖系统缩放；点击目标 ≥ 44×44；资产行/瓦片提供 Semantics label。
 
 ### 5.2 我的 / 设置 / 关于 - 分组卡片列表页
-*   **定位**：首页保持无框；列表类页面统一用分组卡片（`lib/shared/widgets/plain_list.dart`：`PlainSectionHeader` 13 号灰字标题 + `PlainListGroup` 卡片 + `PlainListRow` 行（左右内边距 16，标题 16 / 值 14 灰色靠右，可选 `leading` 图标）），页面左右留白 `kPlainListGutter`=24（与首页功能区一致），分组间距 `kPlainListGroupGap`=20。
+*   **定位**：首页保持无框；列表类页面统一用分组卡片（`lib/shared/widgets/plain_list.dart`：`PlainSectionHeader` 13 号灰字标题 + `PlainListGroup` 卡片 + `PlainListRow` 行（左右内边距 16，标题 16 / 值 14 灰色靠右，可选 `leading` 图标、`titleBadge` 小标签），开关行 `PlainSwitchRow`，滑条行 `PlainSliderRow`（标题左、数值右、滑条下挂，不画刻度点）），页面左右留白 `kPlainListGutter`=24（与首页功能区一致），分组间距 `kPlainListGroupGap`=20。
 *   **与功能页同材质**：`PlainListGroup` 不另立面色，直接复用 `AppTileSurface` 的卡面配方（`appSurfaceColor`，跟随玻璃开关与 tint 档位，squircle 圆角 `AppRadius.tile`），列表看起来就是几块磁贴拼在一起。
-*   **按层级区分**：tab 页「我的」与功能区同语言——同一层 `AppWallpaperBackdrop`（壁纸 + Shader 渐隐遮罩，无壁纸时为环境光晕）+ 20 号粗体标题 + 每行小号 `AppIconBadge` 图标块（组内不画分隔线，图标与文字靠固定左边距竖直对齐）；点进去的二级页（设置 / 关于 / 通知）保持纯文字分组，不加图标。
-*   **我的**：顶部「我的」标题（与「功能」段落头同款） + 「嘉兴大学 · 学号」灰色小字（长学号不做主标题）→「账号」组（统一认证 / 教务系统，右侧只显示「已登录 / 去登录」，不暴露「未知」，校验结果不明时静默重试）→「应用」组（设置 / 关于）→ 已登录时单独一组「退出登录」。
+*   **按层级区分**：tab 页「我的」与功能区同语言——同一层 `AppWallpaperBackdrop`（壁纸 + Shader 渐隐遮罩，无壁纸时为环境光晕）+ 大标题（headlineMedium，0.8.2 行式）+ 与功能页同排版的「账号 · 点按进入对应服务」分组标题 + 功能页同配方磁贴（`AppTileSurface`、中号 `AppIconBadge`，磁贴间距 10）；点进去的二级页（设置 / 关于 / 通知）保持纯文字分组，不加图标。
+*   **我的**：顶部大标题「我的」+「嘉兴大学 · 学号」灰色小字（长学号不做主标题），有登录时标题行尾放低调的登出图标（确认框）→「账号」分组标题 → 两块并排等高方磁贴（统一认证 / 教务系统：上徽标、下标题 + 状态；已登录带主色圆点，未登录「去登录」染主色；只显示「已登录 / 去登录」，不暴露「未知」，校验结果不明时静默重试）→ 宽设置磁贴（徽标 + 标题/副标题 + 淡色箭头） → 底部锚定「嘉兴大学 v版本」签名（贴近悬浮导航条上缘，点按进关于）。只有「账号」一个分组标题，不放缓存时间等细节。
 *   **行文案**：标题 + 右侧灰色值（「开学日  9月1日」），不写成句子；副标题只留给确实需要解释的例外态（如「按日期推算」「已暂停」），常态不加说明文字。强调值（新版本）用主题色，不用红绿。
 
 ### 5.3 功能区 (Function Zone) - "服务空间地图"
