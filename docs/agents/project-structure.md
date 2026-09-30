@@ -19,7 +19,7 @@
 - `flutter_local_notifications ^18.0.1` — 本地通知
 - `workmanager ^0.9.0` — 后台任务调度
 - `image_picker ^1.1.2` — 图片选择
-- `palette_generator ^0.3.3+4` — 调色板提取
+- `material_color_utilities ^0.13.0` — 背景图 Celebi 量化取色（替代已停更的 palette_generator）
 - `url_launcher ^6.3.1` — 外部链接启动
 - `package_info_plus ^8.0.0` — 应用信息
 - `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
