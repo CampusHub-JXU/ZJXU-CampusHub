@@ -123,7 +123,7 @@ f1dcce2 已经把电费、校园卡、成绩、调课提醒、个性化五个页
 | settings | B | PlainList，但仍有本地别名 `_GroupCard/_SettingsRow/_SwitchRow`，5 处 SnackBar，4 个裸 `showDialog` | ◐ 别名改用 `PlainSwitchRow` 等共享件 |
 | about、personalization（含 background / effects / home 三个 section） | B | PlainList | ✅ |
 | **desktop_background** | B | `AppCard` + 私有 `_SectionHeader/_GroupCard/_Hairline`，7 处 SnackBar | ✗ 个性化子页中唯一没迁的 |
-| **appearance**（`/appearance` 仍可路由）/ `theme_settings_sections` | B | `SwitchListTile` ×3 + `_PaletteCard` | ✗ 或确认已废弃后删除（待决策 #5） |
+| **appearance** / `theme_settings_sections` | B | 设置 → 外观，仍在使用（主题模式、主题色、纯黑模式、文字缩放）；`SwitchListTile` ×3 + `_PaletteCard` + 私有 `_SectionTitle` | ✗ 迁移到 PlainList（不删除） |
 | **dorm_electricity_settings** | B | 自建，3 个裸 `showModalBottomSheet`，7 处字号，裸转圈 | ✗ |
 | dorm_electricity | C1 单值 | `DetailReadout` + `DetailLevelBar` + `DetailActionGrid` + `RefreshStatusLine` + `SkeletonBox` | ✅ **单值详情页样板** |
 | campus_card | C1 单值 | `DetailReadout` + `DetailActionGrid` + `RefreshStatusLine` | ✅ **单值详情页样板** |
@@ -193,8 +193,8 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 
 | 角色 | 规格 | 来源 / 取代 |
 |---|---|---|
-| `label` | 13 w600 `onSurfaceVariant` | `DetailReadout` 标签行、`PlainSectionHeader`（现为 w500，统一为 w600，待决策 #3） |
-| `rowTitle` | 15 w600（成绩行现为 w500，待统一） | `DetailActionGrid` 标题、成绩行、各页行标题 |
+| `label` | 13 w600 `onSurfaceVariant` | `DetailReadout` 标签行、`PlainSectionHeader`（现为 w500，已定统一为 w600） |
+| `rowTitle` | 15 w600（成绩行现为 w500，已定统一为 w600） | `DetailActionGrid` 标题、成绩行、各页行标题 |
 | `secondary` | 13 w400 `onSurfaceVariant`，行高 1.3 | 次要文字、横幅文字 |
 | `meta` | 12 `onSurfaceVariant` | 成绩行元信息、`DetailActionGrid` 副标题、`RefreshStatusLine`（= 主题 `bodySmall`） |
 | `tag` | 11 w600 | 状态标签；9–10.5 号一并收到这一档 |
@@ -233,7 +233,30 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 
 成绩行作为第一个迁移对象。
 
-### 4.5 反馈与弹层
+### 4.5 筛选区：一行 chip + 一个「筛选」面板
+
+规则（补充设计规范 §4.6「短选项集用分段 / chip，不用下拉」）：
+
+- **最常用的那一个维度**用一行横向 `ChoiceChip` 平铺，做法与成绩页学期 chip 相同：选中用 `secondaryContainer`，不显示对勾，stadium 形状。
+- **排序**不算筛选，放在列表上方那一行的右侧，用一个轻量的「文字 + ▾」按钮，点开是菜单。
+- **其余维度**收进一个「筛选」按钮，点开用 `AppFeedback.sheet`（亚克力底部弹层）。弹层里每个维度一个 `PlainSectionHeader`，下面是可换行的 chip（`Wrap`）。选项多（例如学院）时也用换行 chip，不用下拉。弹层底部放「重置」和「完成」。
+- 有生效中的筛选时，按钮文字写成「筛选 · 2」并改用主色，让用户知道列表被过滤了。
+- **不要**把多个 `AppDropdown` 横向排成一行、靠横向滚动才能看全：后面几个会被挡在屏幕外，用户根本不知道它们存在。
+
+第二课堂按这个规则重排后：
+
+```
+[ 搜索活动名称、地点或组织            ]   ← AppSearchField
+( 全部 )( 正在招募 )( 活动预热 )( 正在进行 )( 已结束 )   ← 状态 chip，横滑
+共 36 个活动          即将开始 ▾    筛选 · 2   ← 计数 / 排序 / 筛选
+─ 活动卡片列表 ─
+```
+
+「筛选」弹层内容：组织类型（全部 / 学生部门 / 学生社团）、活动分类、所属学院，以及原状态里的「全部活动（含未开放）」，放在最下方作为一个开关。
+
+其他页面照同样的规则处理：sjjx 通知的分类 `FilterChip` 条已经是「一行 chip」的形态，只需统一样式；通知中心的自建 pill 标签改用同一种 chip。
+
+### 4.6 反馈与弹层
 
 - 页面里不再直接调 `showSnackBar` / `showDialog` / `showModalBottomSheet`，统一走 `AppFeedback`（§5）。
 - 确认框、选择框、底部弹层底层都走 `showGlassDialog` / `showGlassModalBottomSheet`，使外壳层统一为亚克力材质。
@@ -295,10 +318,10 @@ const _exempt = { ... };
 | 批次 | 内容 | 样板 |
 |---|---|---|
 | **0 基建** | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它；`AppSpacing.listGutter`；`AppFeedback`；棘轮测试。（Inter 字体已打包） | — |
-| **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（迁移或删除）；settings 删除本地别名、SnackBar 和对话框改用 `AppFeedback` | personalization |
+| **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（`SwitchListTile` 改为 `PlainSwitchRow`，主题色卡片与主题模式按钮放进 `PlainListGroup`）；settings 删除本地别名，SnackBar 和对话框改用 `AppFeedback` | personalization |
 | **2 C2 列表页（一）** | 抽 `AppListTile`，先迁成绩行；exam 按成绩页重做（`ChoiceChip` 按状态分组、单列行、骨架、状态行、下拉刷新）；physical_test | grades |
 | **3 C2 列表页（二）** | notification_center（页边距 16，横幅改用 `AppBanner`）、sjjx_notice（`_NoticeCard` 改用 `AppListTile`，实底标签改用 `AppStatusTag`）、library 两页（补刷新，登录提示改用 `AuthRequiredView`） | grades |
-| **4 第二课堂** | 去掉 4 处写死颜色值（招募中 → `secondaryContainer`，已招满 → `tertiaryContainer`）；搜索改用 `AppSearchField`；5 个筛选下拉评估改为 chip；加载改用骨架屏 | grades |
+| **4 第二课堂** | 去掉 4 处写死颜色值（招募中 → `secondaryContainer`，已招满 → `tertiaryContainer`）；搜索改用 `AppSearchField`；筛选区按 §4.5 重排（1 行状态 chip + 排序 + 「筛选」面板）；加载改用骨架屏 | grades |
 | **5 畅行嘉大** | 主页（横幅、状态标签、指标数字按 §0.2 分档）；三个表单页转 D 型；41 处 SnackBar 改用 `AppFeedback.toast` | — |
 | **6 定制页** | home（38 处字号，31 处 `copyWith` 改为正确档位）、schedule（22 处字号）、兜底付款页（裸 `Card(elevation 4)` 改为 `AppCard`，页边距 16） | — |
 
@@ -326,8 +349,8 @@ const _exempt = { ... };
 |---|---|---|
 | 1 | 字体：打包 Inter（拉丁和数字子集），还是删掉未生效的 `fontFamily` 声明？ | **已定：打包 Inter**（§0.3） |
 | 2 | `design-guidelines.md` §1 是否改写为「Apple 外壳 + 瑞士式内容」三层表述？ | **已定：已改写**，并新增 §1.1 |
-| 3 | `PlainSectionHeader` 的字重是 w500，`DetailReadout` 的标签是 w600，要不要统一？ | 统一为 w600，作为 `label` 角色 |
-| 4 | 行标题：成绩行 w500、`DetailActionGrid` w600，统一成哪一种？ | 统一为 15 w600；B 型的 16 w400 设置风格保留 |
-| 5 | `/appearance` 页面（`theme_settings_sections` 里的 `SwitchListTile`）还需要吗？ | 功能已并入个性化的话就删除，否则迁移到 PlainList |
-| 6 | 是否做 `AppPageBody`？ | 不做，改为复制样板页 |
-| 7 | 第二课堂的 5 个筛选下拉是否改为 chip？ | 状态和排序改为 chip，分类、组织、学院三项保留下拉（选项多，属于设计规范 §4.6 的「长列表」） |
+| 3 | `PlainSectionHeader` 的字重是 w500，`DetailReadout` 的标签是 w600，要不要统一？ | **已定：统一为 w600**，作为 `label` 角色 |
+| 4 | 行标题：成绩行 w500、`DetailActionGrid` w600，统一成哪一种？ | **已定：统一为 15 w600**；B 型的 16 w400 设置风格保留 |
+| 5 | `/appearance` 外观页还需要吗？ | **已查清，不需决策**：设置页有入口，功能仍在用，批次 1 迁移到 PlainList |
+| 6 | 是否做 `AppPageBody`（按状态自动切换「骨架 / 错误 / 空 / 需登录 / 内容」的包装组件）？ | 建议不做：新页面照成绩页的写法复制，每页只多十几行分支代码，换来的是每页能按需微调 |
+| 7 | 第二课堂的 5 个横排下拉怎么改？ | **已定：按 §4.5 方案重排** |
