@@ -92,6 +92,9 @@ lib/
       notice_fetch_service.dart
       notice_sync_service.dart
       notice_sync_store.dart
+      notice_detail.dart           # 教务处公告详情纯解析（博达 VSB 模板）
+      notice_detail_service.dart   # 详情抓取（getResource，不落盘）
+      notice_search_service.dart   # 教务处站内全文检索（sousuo.jsp，不缓存）
     semester/
       current_term_resolver.dart
       schedule_term_context.dart
@@ -161,9 +164,10 @@ lib/
     my/
     notice/
       notice_background.dart
-      notice_list_page.dart
+      notice_detail_page.dart      # 教务处公告原生阅读页（/notice-detail）
     notification_center/
       notification_center_page.dart
+      campus_notice_site_search.dart  # 搜索态「教务处全站」分区（防抖 + 翻页）
     schedule/
       schedule_page.dart
       schedule_service.dart
@@ -196,10 +200,11 @@ lib/
       personalization_page.dart
       theme_settings_page.dart
       widgets/
-        personalization_background_section.dart
-        personalization_glass_section.dart
-        personalization_home_section.dart
-        personalization_shader_section.dart
+        appearance_preview.dart            # 预览（scene: 主页 / 功能 / 我的）
+        personalization_background_section.dart  # 壁纸
+        personalization_effects_section.dart     # 效果（亚克力 / 流体 Shader / 课表卡片毛玻璃）
+        personalization_home_section.dart        # 首页内容
+        shader_tuning_controls.dart
     sjjx_notice/
   shared/
     widgets/
@@ -215,6 +220,7 @@ lib/
       app_tile_surface.dart
       auth_required_view.dart
       copy_text_feedback.dart
+      detail_readout.dart        # 单值详情页骨架：DetailReadout / DetailLevelBar / DetailActionGrid
       external_url_launcher.dart
       glass_container.dart
       glass_dialog_route.dart
@@ -224,6 +230,8 @@ lib/
       network_error_toast.dart
       plain_list.dart
       qr_scanner_page.dart
+      refresh_status_line.dart   # 「HH:mm 更新 · 正在刷新」状态行（可带 prefix）
+      skeleton_box.dart          # 静态骨架占位
       system_downloader.dart
       unified_auth_login_widget.dart
       unified_auth_protected_webview_page.dart
