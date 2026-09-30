@@ -94,6 +94,7 @@ lib/
       notice_sync_store.dart
       notice_detail.dart           # 教务处公告详情纯解析（博达 VSB 模板）
       notice_detail_service.dart   # 详情抓取（getResource，不落盘）
+      notice_search_service.dart   # 教务处站内全文检索（sousuo.jsp，不缓存）
     semester/
       current_term_resolver.dart
       schedule_term_context.dart
@@ -167,6 +168,7 @@ lib/
       notice_detail_page.dart      # 教务处公告原生阅读页（/notice-detail）
     notification_center/
       notification_center_page.dart
+      campus_notice_site_search.dart  # 搜索态「教务处全站」分区（防抖 + 翻页）
     schedule/
       schedule_page.dart
       schedule_service.dart
