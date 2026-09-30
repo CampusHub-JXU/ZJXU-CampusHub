@@ -1,345 +1,333 @@
 # 全页面视觉统一化方案（UI Unification Plan）
 
-- 状态：方案 v2，待评审
-- 基线：`master` @ `3fb92b9`，包含 `5ee9f8e feat(ui): simplify list pages and share tab wallpaper backdrop`
-- 前序文档：`docs/design.md`（Design System Audit，P0–P2 已完成）
-- 落地方式：规则确定后回写 `docs/design-guidelines.md` 与 `AGENTS.md`
+- 状态：方案 v3，待评审
+- 基线：`master` @ `562112b`，包含 `f1dcce2 refactor(ui): unify data pages and personalization on shared readout widgets`
+- 相关文档：
+  - `docs/design-guidelines.md` §4.5–4.7：已定的加载、控件、单值详情页规则。本文**引用而不复述**。
+  - `docs/page-redesign-async-plan.md`：电费 / 校园卡 / 成绩 / 调课 / 个性化的逐页落地记录。
+  - `docs/design.md`：Design System Audit，P0–P2 已完成。
+- 本文负责三件事：
+  1. 定下全 App 的**风格定位**；
+  2. 把 f1dcce2 在五个页面上验证过的做法**推广到其余页面**；
+  3. 加**防回退机制**。
+
+## 0. 风格定位：往哪收敛
+
+### 0.1 现在是什么风格
+
+三层各自接近不同的风格：
+
+| 层 | 现在的样子 | 接近的风格 | 代码证据 |
+|---|---|---|---|
+| **外壳层**（导航、列表骨架、弹层） | 亚克力悬浮 dock 和顶栏、squircle 圆角、无分隔线的分组卡片、浅色模式零投影 | **Apple HIG / iOS** | `GlassNavBar`、`AppShape`、`plain_list.dart`、`app_surface_style.dart` |
+| **内容层**（数据怎么排） | 无框大数字直接落在页面底色上、单位写在数字后且缩小变灰、等宽数字、左对齐、少套卡、单列行、状态色只取主题、文案是客观短句 | **瑞士国际主义排版（Swiss / International Typographic Style）** | `detail_readout.dart`（76 号 w700 数字 + 22 号单位，基线对齐，左对齐，不套卡）、`grades_page.dart` 概览（48 号 GPA 直接放在页面上）、`grades_course_row.dart`（左标题 + 元信息，右边 24 号成绩） |
+| **氛围层** | 壁纸 + shader 渐隐遮罩，只出现在首页和我的 | 个性化装饰 | `AppWallpaperBackdrop` |
+
+**是的，内容层已经是瑞士式排版，而且 f1dcce2 让它更彻底了。**这一轮删掉了电费的点阵矩阵条、DIN 字体、校园卡的余额卡框和「¥」前缀，换成：
+- 无框读数；
+- 一条 6dp 实心电平条；
+- 只取主题的状态色。
+
+这些都是瑞士风格的核心主张：
+- 靠字号和字重的对比建立层级，不靠框、色块、装饰；
+- 数字就是主角；
+- 网格和左对齐；
+- 颜色只作功能性强调。
+
+但整个 App 不是纯瑞士风格：外壳是 iOS 的亚克力材质，Tab 页有壁纸氛围。这是有意为之，而且三层互不冲突，**关键是把各层的边界写下来**。
+
+### 0.2 收敛目标
+
+> **Apple 的外壳 + 瑞士式的内容。装饰只留在外壳和 Tab 页，不进入内容。**
+> 一句话：外壳像 iOS，内容像一张排好版的数据海报。
+
+建议评审后把 `docs/design-guidelines.md` §1 的「MD3 骨架 × Apple-flavored × 毛玻璃」改写为下面的三层表述，并明确 **MD3 是工程底座（控件、语义色角色），不是视觉语言**。
+
+**① 外壳层：Apple HIG（维持现状）**
+
+- 亚克力材质只用于 dock、顶栏、弹层；squircle 圆角；分组卡片列表；浅色模式零投影。
+
+**② 内容层：瑞士式排版（全 App 推行）**
+
+1. **左对齐。**例外只有空状态、错误视图和付款码。
+2. **层级靠字号和字重。**不靠边框、色块、竖条、图标。卡片不嵌套卡片；能不套卡就不套（设计规范 §4.6「数字即主角，卡片少套」）。
+3. **数字三档。**同一页最多出现一个最大档：
+
+   | 档 | 字号 | 用于 | 现有实现 |
+   |---|---|---|---|
+   | 读数 | 76 w700，字距 -2.5 | 单值详情页的主数值 | `DetailReadout` |
+   | 概览 | 48 w600，字距 -1 | 多指标页的主指标 | 成绩 GPA |
+   | 行值 | 24 w700 | 列表行右侧的关键值 | 成绩行 |
+
+   三档都用等宽数字；单位写在数字后，缩小变灰，基线对齐；无数据写 `--`（`outlineVariant`）。
+4. **标签在数字上方。**13 w600 `onSurfaceVariant`（`DetailReadout` 的标签行）。说明「这是什么数」，不另加图标。
+5. **网格。**4pt 基准；页边距只有两档（§4.2）；并列的动作或信息用等宽列（`DetailActionGrid` 三等分）。
+6. **颜色克制。**中性灰阶加主题 `primary`。状态只用 ColorScheme 角色：正常 `secondaryContainer`，提醒 `tertiaryContainer`，异常 `error` / `errorContainer`。**不写死颜色值**（设计规范 §4.6）。
+7. **文案客观。**值不写成句子；副标题写状态或去向，不写空话。
+
+**③ 氛围与动效：只在外壳和 Tab 页**
+
+- 壁纸和 shader 属于 A 型 Tab 页（首页、我的），不进入 B / C 型页面。
+- 内容层的动效只有两种：一次性的入场或过渡（电平条 600ms，状态视图 240ms），和刷新中的小转圈。**不使用循环装饰动效**，这一条 f1dcce2 已在电费页落实。
+- 所有动效都必须尊重 `MediaQuery.disableAnimationsOf`。`DetailLevelBar` 和 `AppStateViewTransition` 已经做到；新组件照此执行。
+
+### 0.3 字体：瑞士风格靠字体，但声明的字体并没有生效
+
+- `AppThemeBuilder` 设置了 `fontFamily: 'Inter'`，但 **`pubspec.yaml` 没有声明任何字体，仓库里也没有字体文件**。在 Android 上实际显示的是系统字体：拉丁字母和数字用 Roboto，中文用各厂商字体（MiSans、HarmonyOS Sans、Noto Sans CJK 等）。所以 76 号读数的观感会随手机品牌变化，而这恰恰是新设计里最重的元素。
+- 建议：**只打包一款拉丁字母 + 数字字体，中文继续跟随系统**（打包中文字体要 8–16MB，不划算）。
+  - 首选 **Inter**（SIL OFL）：它已经是主题里声明的字体，打包后按设计意图生效。它的 `tnum` 等宽数字表现很好。只保留拉丁和数字子集，约 100–300KB。
+  - 如果不打包，就删掉 `fontFamily: 'Inter'`，避免「代码写的」和「实际显示的」不一致。
+- 这是 §10 的待决策 #1。
 
 ## 1. 结论
 
-Token 层已经收敛：圆角、间距、阴影、Badge、`AppCard` / `AppTileSurface` 卡面、空/错/未登录状态视图、页面转场都已统一。5ee9f8e 又把「我的 / 设置 / 关于」统一到了 `PlainList` 分组卡片。
+f1dcce2 已经把电费、校园卡、成绩、调课提醒、个性化五个页面收敛到了新语言，并沉淀出三组共享件：
+- `DetailReadout` / `DetailLevelBar` / `DetailActionGrid`
+- `RefreshStatusLine` / `SkeletonBox`
+- `PlainSwitchRow` / `PlainSliderRow` / `PlainTag`
 
-剩下的不一致集中在**页面组装层**：
+设计规范 §4.5–4.7 也已写明加载、控件选型、单值详情页的规则。
 
-1. **页面没有分型。** 同类页面各自决定页边距（16 / 20 / 24 混用）、刷新方式（下拉 / 顶栏 / 页内按钮随意组合）和加载态（3 种自建写法）。
-2. **重复模式没有共享件。** 键值行有 9 种写法，状态标签 9 种（圆角 4 / 6 / 8 / 10 / 999 都有），横幅 4 种，分组标题 3 种，筛选控件 4 种，大数字 5 种。
-3. **字号和反馈绕开了主题。** 共 198 处 `fontSize:`；最常用的 13 号和 15 号（合计 77 处）在主题里没有档位。SnackBar 调用有 86 处，另有 5 份私有 `_showSnackBar` 包装。毛玻璃弹层路由在页面里几乎没人用。
-4. **没有防回退机制。** 重构完的页面会被后续提交重新打散。
+**剩下的工作是推广和守住：**
 
-因此下一步不换视觉语言，按以下顺序推进：
-
-> **定分型 → 补字体档位和共享件 → 加棘轮测试 → 按分型分批迁移**
+1. 其余约 15 个页面仍是旧写法，逐页清单见 §2.2。
+2. 字号仍有 173 处写死，其中首页 38 处、课表 22 处、设置 13 处。13 号和 15 号仍没有主题档位。
+3. SnackBar 仍有 87 处直接调用，还有 5 份私有包装。毛玻璃弹层路由在页面里只有 2 处调用。
+4. 没有防回退机制。设计规范 §4.6 禁止写死颜色值，但第二课堂仍有 4 处 `Color(0xFF168A52/E08A00)`，也没有任何测试能拦住新增。
 
 ## 2. 现状盘点
 
-统计口径：`lib/features/**` + `lib/shared/**` 的 grep 结果，用途分类依据上下文人工判断。数字用来判断量级和优先级，不作为精确验收值。
+统计口径：`lib/features/**` + `lib/shared/**` 的 grep，基线 `562112b`。数字只用来判断量级。
 
-### 2.1 已收敛、不要再动
+### 2.1 已收敛（不要再动）
 
 | 项 | 现状 |
 |---|---|
-| 圆角 | `AppRadius` 单档内容面 16，另有 badge / chip / sheet / dock / floating 档 |
-| 卡面 | `AppCard`（默认 padding h20 v16）/ `AppTileSurface` / `appSurfaceColor` |
+| Token | `AppRadius`（内容面 16 单档）、`AppSpacing`、`AppElevation`、`AppBadgeSize` |
+| 卡面 | `AppCard` / `AppTileSurface` / `appSurfaceColor` |
+| 分组列表 | `PlainSectionHeader` / `PlainListGroup` / `PlainListRow`（+ `titleBadge`）/ `PlainSwitchRow` / `PlainSliderRow` / `PlainTag` |
+| 单值详情 | `DetailReadout` / `DetailLevelBar` / `DetailActionGrid`（设计规范 §4.7） |
+| 加载与刷新 | `RefreshStatusLine`、`SkeletonBox`（设计规范 §4.5） |
 | 状态视图 | `AppEmptyView` / `AppErrorView` / `AuthRequiredView` / `AcademicLoginRequiredView` + `AppStateViewTransition` |
-| SnackBar 外观 | 全局 `snackBarTheme`（`app_theme_builder.dart:247/471`）：floating + inverseSurface + squircle。逐调用写 `behavior` 属于冗余 |
-| 分组列表 | `plain_list.dart`：`PlainSectionHeader` / `PlainListGroup` / `PlainListRow`，已用于我的、设置、关于 |
-| Tab 背景 | `AppWallpaperBackdrop`，首页与我的共用 |
-| 页面转场 | `AppThemeBuilder.pageTransitionsTheme` |
+| 材质 | 单一「亚克力材质」开关，`GlassStyleController` 作为唯一参数来源 |
+| SnackBar 外观 | 全局 `snackBarTheme` |
+| 转场 | 全局 `pageTransitionsTheme`；Shell 分支切换由 `AppShellBranchContainer` 负责 |
 
 ### 2.2 逐页对齐矩阵
 
-「分型」见第 3 节。✅ 已是目标形态；◐ 部分对齐；✗ 旧写法。
+✅ 已是目标形态 / ◐ 部分对齐 / ✗ 旧写法。「分型」见 §3。
 
-| 页面 | 分型 | 容器 | 页边距 | 加载 | 刷新 | 结论 |
-|---|---|---|---|---|---|---|
-| home | A | 壁纸 + 无框 | 24 | — | — | ✅ |
-| my | A | 壁纸 + PlainList + 图标 | 24 | — | — | ✅ |
-| settings | B | PlainList（经本地别名 `_GroupCard/_SettingsRow/_SwitchRow`） | 24 | — | — | ◐ 别名应上移到 shared |
-| about | B | PlainList | 24 | — | — | ✅ |
-| personalization 四个 section | B | `AppCard` + 私有 `_SectionHeader`（13 w600）+ `_SwitchRow` + `_Hairline` | — | — | — | ✗ |
-| appearance / theme_settings_sections | B | `SwitchListTile` + `_PaletteCard` | — | — | — | ✗ |
-| desktop_background | B | `AppCard` + 私有 `_SectionHeader` | — | — | — | ✗ |
-| dorm_electricity_settings | B | 自建，3 个裸 `showModalBottomSheet` 选择器 | — | 裸转圈 | — | ✗ |
-| grades | C | `AppCard` 统计行 + 两列网格 | 16（字面量） | 自建 36px 转圈 + 文案 | 仅顶栏，按钮换转圈 | ◐ |
-| exam | C | **裸 `Card`，圆角改成 12 + 描边** | 16 | 裸转圈（有数据也整页遮挡） | 仅顶栏 | ✗ |
-| schedule | C 特例 | 自绘网格 | — | 裸转圈 + 顶部细条 | 仅顶栏 | ◐ 只收字体和反馈 |
-| campus_card | C | `AppCard` 余额 + `AppTileSurface` 动作 | 16（token） | — | 下拉 + 顶栏 + 页内按钮 | ◐ 三种刷新并存 |
-| campus_card_payment | C 特例 | `AppCard` 二维码 | 20 | 裸转圈 | 按钮 | ◐ |
-| campus_card_fallback_payment | C 特例 | **裸 `Card(elevation 4)`** | 24 | 裸转圈 | 按钮 | ✗ |
-| dorm_electricity | C | **裸 `Card`** + 电池头 | 16 | 自建 36px 转圈（与成绩页一样） | 下拉 + 页内按钮 | ◐ |
-| physical_test | C | `AppCard` | 16（token） | 裸转圈 | 下拉 + 顶栏 | ✅ 可作 C 型样板 |
-| library_borrows | C | `AppCard` + `SegmentedButton` | 16（token） | FutureBuilder 转圈 | **无** | ✗ 登录提示是手搭的，未用 `AuthRequiredView` |
-| library_book | C | `AppCard` | 16（token） | 裸转圈 | **无** | ◐ |
-| second_classroom | C | `AppCard` + 裸 `TextField` 搜索 | 16 | 自建 34px 转圈 | 仅下拉 | ◐ 搜索框未用 `AppSearchField` |
-| changxing_jiada | C | `AppCard` | 16 | 行内转圈 | 下拉 + 顶栏 | ◐ |
-| changxing 三个表单页 | D | 裸 `Card` + `ListTile` | — | 裸转圈 | — | ✗ SnackBar 41 处 |
-| notice_list | C | **自建 `Material`（r12, elev 0.5）** | 16 | 裸转圈 | 下拉 + 顶栏 | ✗ |
-| sjjx_notice_list | C | 复制了 notice 的 `_NoticeCard` + `FilterChip` 条 | 16 | 裸转圈 | 下拉 + 顶栏 | ✗ |
-| notification_center | C | 无框列表行 + 自建 pill 标签 | **20** | 裸转圈 | 仅下拉 | ◐ 标题写死 18 号 |
-| shuati / 受保护 WebView | E | `WebViewPage` | — | 细进度条 | — | ✅ |
+| 页面 | 分型 | 现状 | 结论 |
+|---|---|---|---|
+| home、my | A | 壁纸 + 无框 / 磁贴 | ✅（首页 38 处字号待收，见批次 6） |
+| settings | B | PlainList，但仍有本地别名 `_GroupCard/_SettingsRow/_SwitchRow`，5 处 SnackBar，4 个裸 `showDialog` | ◐ 别名改用 `PlainSwitchRow` 等共享件 |
+| about、personalization（含 background / effects / home 三个 section） | B | PlainList | ✅ |
+| **desktop_background** | B | `AppCard` + 私有 `_SectionHeader/_GroupCard/_Hairline`，7 处 SnackBar | ✗ 个性化子页中唯一没迁的 |
+| **appearance**（`/appearance` 仍可路由）/ `theme_settings_sections` | B | `SwitchListTile` ×3 + `_PaletteCard` | ✗ 或确认已废弃后删除（待决策 #5） |
+| **dorm_electricity_settings** | B | 自建，3 个裸 `showModalBottomSheet`，7 处字号，裸转圈 | ✗ |
+| dorm_electricity | C1 单值 | `DetailReadout` + `DetailLevelBar` + `DetailActionGrid` + `RefreshStatusLine` + `SkeletonBox` | ✅ **单值详情页样板** |
+| campus_card | C1 单值 | `DetailReadout` + `DetailActionGrid` + `RefreshStatusLine` | ✅ **单值详情页样板** |
+| grades | C2 列表 | 48 号概览 + `ChoiceChip` 学期 + 分布条 + 单列行 + `RefreshStatusLine` + `SkeletonBox` | ✅ **列表数据页样板**（行容器是自写 `Container`，见 §4.4） |
+| **exam** | C2 列表 | 裸 `Card`（圆角 12 + 描边）、竖条标题、有数据也整页转圈、无下拉刷新 | ✗ 最该按成绩页重做 |
+| **physical_test** | C2 列表 | `AppCard` + 年份标题 + 行，裸转圈 | ◐ |
+| **library_borrows / library_book** | C2 列表 | `AppCard`、`SegmentedButton`（符合设计规范 §4.6）、自建登录提示、无刷新 | ◐ |
+| **second_classroom** | C2 列表 | `AppCard` 活动卡、裸 `TextField` 搜索、5 个 `AppDropdown` 筛选、**4 处写死颜色值**、6 处 SnackBar | ✗ |
+| **changxing_jiada** 主页 | C2 列表 | `AppCard` 个人卡 + 指标 + 申请卡，自建横幅和状态标签 | ◐ |
+| **changxing 三个表单页** | D | 裸 `Card` + `ListTile`，SnackBar 41 处 | ✗ |
+| notification_center | C2 列表 | 无框列表行 + 自建 pill 标签 + `_AuthStaleBanner`，页边距 20 | ◐ |
+| **sjjx_notice_list** | C2 列表 | 自建 `_NoticeCard`（r12 实底标签）+ `FilterChip` 条 | ✗ |
+| notice_detail（新） | 阅读页 | 原生重排（设计规范「教务处公告原生阅读」） | ✅ |
+| schedule | 定制 | 自绘网格；调课 sheet 已在 f1dcce2 重做 | ◐ 只收字号（22 处） |
+| campus_card_payment / fallback_payment | 定制 | 付款码。兜底页是裸 `Card(elevation 4)`、页边距 24 | ◐ |
+| shuati、受保护 WebView | E | `WebViewPage` | ✅ |
 
-### 2.3 重复模式（≥3 页出现）
+### 2.3 仍然散落的写法
 
-| 模式 | 变体数 | 现有写法（尺寸为 padding / 圆角 / 字号） |
-|---|---|---|
-| 大数字 + 标签 | 5 | 成绩统计 20 w800 + 10.5 标签；校园卡余额 40 w600 + 13；电费 60 w700 DIN；畅行 `titleLarge` w700 + `labelSmall`；体测 13 w600 |
-| 键值行 | 9 | exam `_InfoRow`（图标 14 + 13）；borrows `_BorrowLine`（56 宽标签 12 + 值 12.5）；book `_DetailLine`（84 宽标签 13）；dorm `_InfoRow`（上 11 下 14 w700）；changxing `_InfoCell` 两列网格；体测行（14 / 13）；二课 `_MetaLine`（图标 15）…… |
-| 状态标签 | 9 | 成绩 `_InfoChip`（h7 v3 r6 10）；考试补考（h8 v2 r8 11）、倒计时（h10 v4 r8 13）；借阅到期（h8 v3 r999 11）；二课 `_TinyBadge`（h8 v4 r999）；畅行 `StatusChip`（h9 v4 r10）；通知分类（h8 v4 **r4 实底** 12）；通知中心（h6 v2 r4 11）；电费状态（h10 v5 r999） |
-| 横幅 | 4 | `_AuthStaleBanner` ×2（notice / notification_center，h14 v10 r12 errorContainer@0.45）；电费（h16 v12 r12 描边）；畅行（h12 v11 r16 errorContainer）；校园卡（h10 v8 r10） |
-| 分组标题 | 3 | 考试（4×18 竖条 + 16 bold + 计数胶囊）；畅行（`titleSmall` w700 + 右侧计数）；`PlainSectionHeader`（13 w500 灰）；settings 私有 `_SectionHeader`（13 w600 +0.2 字距） |
-| 筛选控件 | 4 | `AppDropdown`（成绩、二课）；`SegmentedButton`（借阅）；`FilterChip` 条（sjjx）；自建 pill（通知中心） |
-| 更新时间行 | 4 | 校园卡（图标 13 + 12）；电费（信息格 14 w700）；二课（概览条 `bodySmall`）；畅行（信息格） |
-| 加载视图 | 3 | 36px 转圈 + 文案（成绩、电费，代码一致）；34px（二课）；裸 `Center(CircularProgressIndicator())`（约 22 处） |
+| feature | `fontSize:` | `showSnackBar` | 裸 `showDialog` / `showModalBottomSheet` | 页面级裸转圈 | 写死颜色值 |
+|---|---:|---:|---:|---:|---:|
+| home | 38 | 3 | 0 / 0 | 0 | 0 |
+| schedule | 22 | 0 | 0 / 1 | 1 | 0 |
+| settings | 13 | 22 | 4 / 1 | 2 | 0 |
+| library | 11 | 3 | 0 / 0 | 3 | 0 |
+| dorm_electricity（主要在设置页） | 10 | 4 | 0 / 3 | 3 | 0 |
+| grades | 9 | 0 | 0 / 0 | 0 | 0 |
+| my | 8 | 3 | 1 / 0 | 0 | 0 |
+| campus_card（主要在兜底付款页） | 7 | 9 | 0 / 0 | 4 | 0 |
+| exam | 7 | 0 | 0 / 0 | 1 | 0 |
+| notification_center / sjjx_notice | 6 / 5 | 0 / 0 | 0 / 0 | 5 / 2 | 0 |
+| second_classroom | 1 | 7 | 0 / 2 | 5 | **4** |
+| changxing_jiada | 2 | **41** | 1 / 0 | 8 | 0 |
+| shared/widgets | 30 | 7 | 3 / 3 | 9 | 1 |
 
-### 2.4 字号实际用途
+f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 22，`DetailActionGrid` 15 / 12，成绩页 48 / 24），这是 §4.1 要解决的「字号没有主题档位」问题的直接体现。
 
-共 198 处 `fontSize:`：189 处字面量、6 处 `compact ? a : b` 三元、3 处变量。其中 167 处是裸 `TextStyle(fontSize:)`；31 处是 `textTheme.X.copyWith(fontSize:)`，而且基础档位和最终字号对不上，例如 `headlineSmall→25`、`labelSmall→13`、`bodyMedium→15`，集中在首页。
+### 2.4 反馈与弹层
 
-| 字号 | 次数 | 主要用途 |
-|---|---:|---|
-| 9–10.5 | 6 | 课表格子、成绩卡的极小标签 |
-| 11 | 17 | 标签 / 徽标（约 11），说明（约 6） |
-| 12 | 40 (+2×12.5) | 次要 / 说明文字（约 28） |
-| **13** | 49 (+3×13.5) | **次要文字 / 设置行副标题（约 24）、分组标题 13 w600（约 10）**、横幅文字（约 7）、链接 / 按钮（约 7） |
-| 14 | 23 | 行值、正文 |
-| **15** | 28 | **行 / 卡片标题 w600–700（约 20）**、首页 hero 状态文字（约 7） |
-| 16–18 | 11 | 页 / 区块标题 |
-| 20 | 5 | 区块标题、单位符号、成绩统计值 |
-| 24–60 | 6 | 大数字（每个值各用一次） |
+- **SnackBar**：87 处调用，另有 5 份私有包装：changxing 表单 ×3 的 `_showSnackBar`、settings 的 `_showSnack`、desktop_background 的 `_showSnackBar`，以及 second_classroom 带 action 的 `_showSnackBar`。已有的共享 helper 是 `copyTextWithFeedback` 和 `NetworkErrorToast.show`（按类型 5 秒去重）。
+- **弹层**：`showGlassDialog` / `showGlassModalBottomSheet` 在页面里只有 2 处调用（`update_dialog` 和 schedule 一处）。其余确认框、选择框、底部弹层都是 Material 原生路由。`login_shell` 的登录弹窗是有意定制的，不纳入。
 
-字重：w600 65、w700 58、w500 27，另有 w800 / w900 / bold 共 9 处。`FontFeature.tabularFigures` 11 处。
+## 3. 页面分型
 
-### 2.5 反馈与弹层
+| 分型 | 适用 | 页头 | 页边距 | 骨架 | 样板 |
+|---|---|---|---|---|---|
+| **A Tab 页** | 首页、我的 | 页内大标题 | 24 | 壁纸 + 无框 / 磁贴 | home、my |
+| **B 分组列表页** | 设置及全部子页、关于、寝室设置 | `AppAppBar` | 24 | `PlainSectionHeader` + `PlainListGroup` + `Plain*Row`，**不加图标，组内不画分隔线** | settings、personalization |
+| **C1 单值详情页** | 校园卡、寝室电费（以后：网费、图书馆欠款等） | `AppAppBar`，右侧只留 ⋮ | 16 | `DetailReadout` → `DetailLevelBar`（有上限才加）→ `RefreshStatusLine` → `DetailActionGrid` → 页脚说明（设计规范 §4.7） | dorm_electricity、campus_card |
+| **C2 列表数据页** | 成绩、考试、体测、图书馆、第二课堂、畅行嘉大、通知中心、sjjx 通知 | `AppAppBar`，最多一个直达图标 + ⋮ | 16 | 可选概览（48 号数字，不套卡）→ 筛选（`ChoiceChip` / `SegmentedButton`）→ `RefreshStatusLine` → 单列行列表；首次加载用 `SkeletonBox`；支持下拉刷新 | grades |
+| **D 表单页** | 请假 / 返校 / 加班申请 | `AppAppBar` | 16 | 实色 MD3 输入框，分组用 `PlainSectionHeader` | — |
+| **E WebView / 阅读页** | 刷题、受保护 H5、公告详情 | 自带 | — | — | notice_detail |
 
-- **SnackBar**：86 处调用，分布在 24 个文件；畅行嘉大 41 处（三个表单页），设置 19 处，二课 6 处。
-  - 私有包装 5 份：changxing 三份 `_showSnackBar`、settings `_showSnack`、desktop_background `_showSnackBar`、second_classroom `_showSnackBar({action})`。
-  - 已有共享 helper：`copyTextWithFeedback`、`NetworkErrorToast.show`（按类型 5 秒去重）。
-  - 写法混用：有的先 `hideCurrentSnackBar` 再弹，有的直接弹；有的在 await 前先拿到 messenger；无 context 时走 `rootScaffoldMessengerKey`。
-- **弹窗 / 弹层**：确认框 3 个（退出登录、清缓存、关日历同步），选择框 3 个，信息框 1 个，底部弹层 8 个以上。**只有 `update_dialog` 用了 `showGlassDialog`，`showGlassModalBottomSheet` 零调用。**登录弹窗（`login_shell` 的 `showGeneralDialog`）是有意定制的，不纳入。
-- **转圈**：约 56 处 Circular + 4 处 Linear。整页首次加载约 22 处，按钮内约 20 处，顶栏换转圈 4 处，粗细有 2 / 2.5 / 3 三种。
+**保留定制布局的页面**（只要求字号、颜色、反馈、状态视图走统一规则）：课表网格、首页 hero、两个付款码页、第二课堂活动卡（封面图 + 报名进度）、畅行个人卡。
 
-## 3. 页面分型（Page Archetypes）
-
-每个页面必须归入一种分型，按分型套骨架，不再逐页决定参数。
-
-| 分型 | 适用 | 背景 | 页头 | 页边距 | 内容容器 | 刷新 |
-|---|---|---|---|---|---|---|
-| **A Tab 页** | 首页、我的 | `AppWallpaperBackdrop` | 页内 20 号粗体标题，无 AppBar | 24 | 无框 / `PlainListGroup` + 小号 `AppIconBadge` | 各 tab 自定 |
-| **B 分组列表页** | 设置及全部子页、关于、寝室设置、通知设置 | `surface` | `AppAppBar` | 24 | `PlainSectionHeader` + `PlainListGroup` + `PlainListRow`。**不加图标，组内不画分隔线** | 无 |
-| **C 数据页** | 成绩、考试、课表、校园卡、电费、体测、图书馆、第二课堂、畅行嘉大、通知类列表 | `surface` | `AppAppBar` | 16 | 可选摘要区（`AppCard` + `AppMetric`）→ 可选筛选条 → 列表（`AppCard` 或 `PlainListGroup`） | **必须支持下拉刷新**；顶栏刷新 ≤ 1 个，用 `AppRefreshAction` |
-| **D 表单页** | 请假 / 返校 / 加班申请 | `surface` | `AppAppBar` | 16 | 实色 MD3 输入框（禁止玻璃），分组用 `PlainSectionHeader` | 无 |
-| **E WebView 页** | 刷题、受保护 H5 | — | `WebViewPage` 自带 | — | — | — |
-
-**定制可视化**只要求字体、反馈、状态视图、页边距走统一规则，内部布局保留：课表网格、首页 hero、电费电池头（DIN 60 号）、两个付款码页、成绩两列网格卡、二课活动卡（封面 + 报名进度）、畅行个人卡。
-
-**通知中心**的无框列表行是有意为之（高密度未读列表），保留行样式，页边距从 20 改为 16。
-
-## 4. 统一规则
+## 4. 统一规则（设计规范 §4.5–4.7 之外还需要补的）
 
 ### 4.1 字体：新增 `AppTypography` 扩展
 
-项目里还没有 `ThemeExtension`。文字缩放由 `AppTextScaleScope` 在 `MediaQuery.textScaler` 层全局生效，因此扩展里只要给普通 `fontSize`，就会自动跟随缩放。
+项目里还没有 `ThemeExtension`。文字缩放由 `AppTextScaleScope` 在 `MediaQuery.textScaler` 层全局生效（0.7–1.2），扩展只需给出普通 `fontSize` 就会自动跟随缩放。
 
-13 号和 15 号合计 77 处，而且用途稳定（次要文字 / 行标题），**应作为独立档位，而不是并进 12 / 14 / 16**。建议的角色表：
+13 号和 15 号是稳定的两类用途：
+- 13 号：`DetailReadout` 标签、`PlainSectionHeader`、次要文字；
+- 15 号：`DetailActionGrid` 标题、成绩行标题、各类行标题。
 
-| 角色 | 规格 | 取代 | 访问 |
-|---|---|---|---|
-| `sectionHeader` | 13 w600 onSurfaceVariant，字距 0.2 | settings 私有 `_SectionHeader`、`PlainSectionHeader`（统一为 w600） | `context.appText.sectionHeader` |
-| `rowTitle` | 15 w600，行高 1.25 | 约 20 处 15 号标题 | 同上 |
-| `rowTitleDense` | 15 w400（未读 w500） | 通知类高密度列表 | 同上 |
-| `secondary` | 13 w400 onSurfaceVariant，行高 1.3 | 约 24 处 13 号次要文字、横幅文字 | 同上 |
-| `rowValue` | 14 w400（强调 w600 + primary） | `PlainListRow` 值、键值行的值 | 主题 `bodyMedium` |
-| `caption` | 12 onSurfaceVariant | 12 号说明文字 | 主题 `bodySmall` |
-| `tag` | 11 w600 | 所有状态标签；9–10.5 的极小字一并收到 11 或 10 | 主题 `labelSmall` + w600 |
-| `pageTitle` | 20 w700 | A 型页内标题；通知中心写死的 18 号去掉，改回 AppBar 默认 | 主题 `titleLarge` |
-| `metricSmall` / `metric` / `metricLarge` | 20 / 28 / 40，w700，等宽数字 | 成绩统计、畅行指标 / 24–26 散值 / 校园卡余额 | `context.appText.metric*` |
+所以应作为独立档位，而不是并进 12 / 14 / 16。
+
+| 角色 | 规格 | 来源 / 取代 |
+|---|---|---|
+| `label` | 13 w600 `onSurfaceVariant` | `DetailReadout` 标签行、`PlainSectionHeader`（现为 w500，统一为 w600，待决策 #3） |
+| `rowTitle` | 15 w600（成绩行现为 w500，待统一） | `DetailActionGrid` 标题、成绩行、各页行标题 |
+| `secondary` | 13 w400 `onSurfaceVariant`，行高 1.3 | 次要文字、横幅文字 |
+| `meta` | 12 `onSurfaceVariant` | 成绩行元信息、`DetailActionGrid` 副标题、`RefreshStatusLine`（= 主题 `bodySmall`） |
+| `tag` | 11 w600 | 状态标签；9–10.5 号一并收到这一档 |
+| `readout` / `overview` / `rowValue` | 76 w700 -2.5 / 48 w600 -1 / 24 w700，均为等宽数字 | §0.2 数字三档 |
+| `unit` | 22 w600 `onSurfaceVariant` | `DetailReadout` 单位 |
 
 补充规则：
 
-- `PlainListRow` 的标题当前是 16 w400，与数据页的 15 w600 并存。**待决策**：列表行统一用 `rowTitle`（15 w600），还是保留 B 型 16 w400 的“设置风格”？建议保留 B 型 16 w400（接近 iOS 设置页观感），数据页用 15 w600，两者都写进规范。
-- 离群值收敛：12.5→12，13.5→13 或 14，17→16，24/25/26→28，bold / w800 / w900→w700。电费 60 号 DIN 作为唯一的特例保留。
-- 用 `copyWith(fontSize:)` 覆盖主题档位的写法一律改为直接选对档位。
+- `PlainListRow` 标题是 16 w400，这是 B 型的「设置风格」，保留，与 C 型的 15 w600 并存，写进规范。
+- 离群值收敛：12.5→12，13.5→13，17→16，bold / w800 / w900→w700。
+- 首页有 31 处 `textTheme.X.copyWith(fontSize:)` 覆盖了主题字号，基础档位和最终字号对不上，应改为直接选对档位。
 
 ### 4.2 页边距：只保留两档
 
-| 常量 | 值 | 用于 |
-|---|---:|---|
-| `AppSpacing.listGutter`（由 `kPlainListGutter` 改名，旧名保留为别名） | 24 | A / B 型 |
-| `AppSpacing.pageMargin` | 16 | C / D 型 |
+- A / B 型：`kPlainListGutter`（24），建议并入 `AppSpacing.listGutter`，旧名保留为别名。
+- C / D 型：`AppSpacing.pageMargin`（16）。
+- 待修正：通知中心的 20、兜底付款页的 24 改为 16。
 
-- 通知中心和付款页的 20、兜底付款页的 24 都改为 16。
-- C 型列表统一用 `EdgeInsets.fromLTRB(pageMargin, sm, pageMargin, xl)`，列表项间距统一为 `md`（12）。
+### 4.3 刷新入口（在设计规范 §4.5 基础上补一条）
 
-### 4.3 加载与刷新
+- C2 列表页必须支持下拉刷新。现在考试、图书馆两页不支持。
+- 如果 AppBar 放了刷新图标，就不要在 `RefreshStatusLine` 行尾再放一个。二选一，避免同屏出现两个刷新图标。
 
-- **首次加载**用 `AppLoadingView`，替换约 22 处整页转圈，以及成绩、电费、二课那三份自建版本。
-- **已有数据时刷新**不整页遮挡：用顶部细条 `AppLoadingView.linear`（课表已经这样做），或者只让下拉刷新的指示器转。考试页“有数据也整页转圈”要修掉。
-- **C 型必须支持下拉刷新**。目前借阅、图书详情、成绩、考试不支持，需要补上。
-- **顶栏刷新按钮最多 1 个**，统一用 `AppRefreshAction(loading:, onPressed:)`：加载中就地换成 20px 转圈并禁用，这是成绩页现在的写法。校园卡去掉页内的「刷新余额」按钮或顶栏按钮中的一个；电费页只保留页内按钮，这样合规。
-- **有缓存时刷新失败**：保留旧数据，用 `AppBanner` 提示，不整页切到错误态。这与现有的校园卡规则一致。
+### 4.4 行容器：收敛为一个共享件
 
-### 4.4 反馈与弹层
+目前「列表里一行一张圆角底」有 4 种写法：
+- 成绩行：自写 `Container(surfaceContainerLow, r16)`；
+- 考试：裸 `Card(r12 + 描边)`；
+- 体测、借阅：`AppCard`；
+- 通知：自建 `Material`。
 
-- 页面里不再直接调 `showSnackBar`、`showDialog`、`showModalBottomSheet`，统一走 `AppFeedback`（见 §5）。
-- 确认框、选择框、底部弹层底层都走 `showGlassDialog` / `showGlassModalBottomSheet`。现有 glass API 已经支持 `isScrollControlled`、`showDragHandle`、`constraints` 等参数，能覆盖现有 8 个底部弹层。
-- 保持现状、不纳入：`login_shell` 的登录弹窗；`WebViewPage` 的顶部进度条。
+建议抽一个 `AppListTile`，取代以上四种写法：
+- **容器**：沿用 `AppTileSurface` 配方，和分组卡片、磁贴同材质；
+- **左侧**：标题（`rowTitle`）+ 元信息（`meta`，用「 · 」连接）；
+- **右侧**：`rowValue` 或 `PlainTag`，可点时显示 chevron。
 
-### 4.5 行文案
+成绩行作为第一个迁移对象。
 
-沿用 5ee9f8e 定下的规则，推广到全部 B 型页面：左边标题、右边灰色值，不写成句子；副标题只用于例外状态；强调值用 `cs.primary`，不用红绿色。
+### 4.5 反馈与弹层
 
-## 5. 共享件清单与 API
+- 页面里不再直接调 `showSnackBar` / `showDialog` / `showModalBottomSheet`，统一走 `AppFeedback`（§5）。
+- 确认框、选择框、底部弹层底层都走 `showGlassDialog` / `showGlassModalBottomSheet`，使外壳层统一为亚克力材质。
+- 保持现状、不纳入：`login_shell` 的登录弹窗，以及 WebView 的顶部进度条。
 
-新增文件放在 `lib/shared/widgets/`，`AppTypography` 放在 `lib/core/theme/`。每个组件都配 widget test，并在亮 / 暗主题 × 1.0 / 1.2 文字缩放下各做一张 golden（缩放上限 1.2，见 `text_scale_controller.dart`）。
+## 5. 共享件：已有与待补
 
-### 5.1 基础件（批次 0）
-
-```dart
-// lib/core/theme/app_typography.dart
-class AppTypography extends ThemeExtension<AppTypography> {
-  final TextStyle sectionHeader, rowTitle, rowTitleDense, secondary,
-      metricSmall, metric, metricLarge;
-  // copyWith / lerp；颜色在 AppThemeBuilder 里按 colorScheme 注入
-}
-extension AppTypographyX on BuildContext {
-  AppTypography get appText => Theme.of(this).extension<AppTypography>()!;
-}
-
-// lib/shared/widgets/app_feedback.dart
-enum AppToastTone { info, success, error }
-abstract final class AppFeedback {
-  /// context 为 null 时走 rootScaffoldMessengerKey；默认先清掉当前这条；
-  /// 未挂载时静默；dedupeKey 用于合并短时间内的同类提示。
-  static void toast(BuildContext? context, String message, {
-    AppToastTone tone = AppToastTone.info,
-    String? actionLabel, VoidCallback? onAction,
-    Duration? duration, String? dedupeKey,
-  });
-  static void dismiss(BuildContext? context);
-  static void networkError(BuildContext context, Object? error); // 包装 NetworkErrorToast
-  static Future<bool> confirm(BuildContext context, {
-    required String title, String? message,
-    String confirmLabel = '确定', String cancelLabel = '取消',
-    bool destructive = false,
-  }); // showGlassDialog
-  static Future<T?> pick<T>(BuildContext context, {
-    required String title, required List<AppPickOption<T>> options, T? selected,
-  }); // showGlassDialog 或 sheet
-  static Future<T?> sheet<T>(BuildContext context, {
-    required WidgetBuilder builder, bool scrollControlled = false,
-    bool dragHandle = true, BoxConstraints? constraints,
-  }); // showGlassModalBottomSheet；返回未 await 的 route future，
-      // 以兼容寝室设置页依赖 dismissed future 的写法
-}
-
-// lib/shared/widgets/app_loading_view.dart
-class AppLoadingView extends StatelessWidget {
-  const AppLoadingView({String? message});      // 整页居中，32px，stroke 3，带入场动画
-  const AppLoadingView.inline({double size = 20}); // 按钮 / 顶栏，stroke 2
-  const AppLoadingView.linear({double? value});  // 顶部 2px 细条
-}
-class AppRefreshAction extends StatelessWidget {
-  const AppRefreshAction({required bool loading, required VoidCallback? onPressed, String tooltip = '刷新'});
-}
-
-// lib/shared/widgets/plain_list.dart（扩充）
-class PlainSwitchRow extends StatelessWidget {  // 取代 4 份 _SwitchRow 和 SwitchListTile
-  const PlainSwitchRow({required String title, String? subtitle,
-      required bool value, required ValueChanged<bool>? onChanged});
-}
-```
-
-### 5.2 数据页件（批次 2 引入，随试点页定稿）
-
-| 组件 | 取代 | API 草案 |
+| 组件 | 状态 | 说明 |
 |---|---|---|
-| `AppBanner` | `_AuthStaleBanner` ×2、电费 / 畅行 / 校园卡横幅 | `AppBanner({required message, tone: error/warning/neutral, icon?, actionLabel?, onAction?})`，h14 v10，圆角 `AppRadius.chip`，文字 `secondary` |
-| `AppStatusChip` | 9 种状态标签 | `AppStatusChip({label, color?, filled = false, shape: pill/rounded})`，h8 v3，`tag` 字体，底色为该色 12% 透明度；固定两种形状 |
-| `AppKeyValueRow` | 9 种键值行 | `AppKeyValueRow({label, value, icon?, labelWidth?, emphasized = false})`，标签用 `secondary`，值用 `rowValue`，行距 4 |
-| `AppMetric` / `AppMetricRow` | 成绩统计、畅行指标、校园卡余额 | `AppMetric({value, label, unit?, size: small/medium/large, color?})`；`AppMetricRow(children)` 负责 hairline 分隔 |
-| `AppSectionHeader` | 考试竖条标题、畅行标题 | `AppSectionHeader({title, count?, trailing?})`，16 w700 + 计数胶囊。**不带竖条**，与 `PlainSectionHeader` 区分：前者用于 C 型内容分区，后者用于 B 型设置分组 |
-| `AppUpdatedAt` | 4 种更新时间行 | `AppUpdatedAt({DateTime? at, bool cached = false, bool syncing = false})` |
-| `AppFilterBar` | sjjx `FilterChip` 条、通知中心 pill | `AppFilterBar<T>({items, selected, onSelected})`，横向滚动 pill，选中色为 primary 14% 透明度；`AppDropdown` 和 `SegmentedButton` 保留给「多维筛选」与「二选一」 |
-| `AppPageBody`（可选） | C 型手写的 loading / error / empty / auth 分支 | `AppPageBody({required AppPageState state, Future<void> Function()? onRefresh, required WidgetBuilder builder, ...})`。只做「状态 → 视图」和下拉刷新，**不接管 AppBar，不引入状态管理**。先在考试、成绩试点，API 稳定后再推广 |
+| `PlainSwitchRow` / `PlainSliderRow` / `PlainTag` | ✅ 已有 | settings 本地的 `_SwitchRow` 改用 `PlainSwitchRow` |
+| `DetailReadout` / `DetailLevelBar` / `DetailActionGrid` | ✅ 已有 | C1 页面专用 |
+| `RefreshStatusLine` / `SkeletonBox` | ✅ 已有 | 替代上一版方案里的 `AppLoadingView` / `AppRefreshAction` |
+| **`AppTypography`**（ThemeExtension） | 待补 | §4.1；先迁移上面这些共享件自己写死的字号 |
+| **`AppFeedback`** | 待补 | `toast(context?, msg, {tone, action, dedupeKey})`、`dismiss`、`networkError`、`confirm({destructive})`、`pick<T>`、`sheet<T>`。`sheet` 返回未 await 的路由 future，以兼容寝室设置页依赖关闭回调的写法 |
+| **`AppListTile`** | 待补 | §4.4 |
+| **`AppBanner`** | 待补 | 统一 `_AuthStaleBanner`、畅行横幅、兜底页暂停提示；`tone` 只映射 ColorScheme 角色 |
+| **`AppStatusTag`** | 待补，或扩展 `PlainTag` | 统一 9 种状态标签：固定 pill 形状、`tag` 字体、底色用设计规范 §4.6 的三个 container 角色 |
+| `AppPageBody`（可选） | 待定 | 成绩页已经证明手写「骨架 / 状态行 / 列表」分支并不复杂，建议**不做**，改为在样板页基础上复制（待决策 #6） |
 
 ## 6. 防回退：设计棘轮测试
 
-新增 `test/structure/design_ratchet_test.dart`，沿用 `import_layering_test.dart` 的“精确清单 + 过期条目也报错”机制，只是把白名单从“边”换成“每个文件的计数”：
+新增 `test/structure/design_ratchet_test.dart`，沿用 `import_layering_test.dart` 的「精确清单 + 过期条目也报错」机制，只是清单记录的是每个文件的计数：
 
 ```dart
 /// 模式 → 正则。只扫 lib/features/** 与 lib/shared/widgets/**。
 const _patterns = {
   'fontSize': r'fontSize:\s*[\d.]',
+  'hexColor': r'Color\(0x',          // 设计规范 §4.6：状态色只取主题
   'showSnackBar': r'\.showSnackBar\(',
   'showDialog': r'\bshowDialog\s*[<(]',
   'showModalBottomSheet': r'\bshowModalBottomSheet\s*[<(]',
   'rawCard': r'(?<![A-Za-z_])Card\(',
-  'circularRadius': r'BorderRadius\.circular\(\s*\d',
-  'rawSpinner': r'\bCircularProgressIndicator\(',
+  'fullWidthRefresh': r"FilledButton[^;]{0,200}刷新",  // 设计规范 §4.5：禁止通栏刷新按钮
 };
 
 /// 每个文件每个模式的上限（首次由脚本生成，之后只许调低）。
-const _baseline = <String, Map<String, int>>{
-  'features/settings/settings_page.dart': {'fontSize': 3, 'showSnackBar': 5, ...},
-  ...
-};
+const _baseline = <String, Map<String, int>>{ ... };
 
-/// 合法实现处永久豁免。
-const _exempt = {
-  'shared/widgets/app_feedback.dart',
-  'shared/widgets/glass_dialog_route.dart',
-  'shared/widgets/app_loading_view.dart',
-  'shared/widgets/login_shell.dart',
-  ...
-};
+/// 合法实现处永久豁免：app_feedback.dart、glass_dialog_route.dart、
+/// login_shell.dart、以及 AppTypography 落地前的 detail_readout.dart 等。
+const _exempt = { ... };
 ```
 
 判定规则：
 
-- 实际计数 > 基线 → 失败，提示改用对应共享件。
-- 实际计数 < 基线 → **同样失败**，提示把基线调低。这与 `_allowedLegacyEdges` 的 stale 检查同理，防止基线虚高后被悄悄用回去。
-- 不在基线里的新文件 → 上限为 0。
-- 附带一个 `tools/` 下的小脚本（或测试里的 `--update` 模式）用来重新生成基线，迁移 PR 里跑一次，diff 只会出现数字变小。
+- 计数大于基线：失败，提示改用对应的共享件。
+- 计数小于基线：**同样失败**，提示把基线调低。这与 `_allowedLegacyEdges` 的 stale 检查同理，防止基线虚高。
+- 不在基线里的新文件：上限为 0。
 
-这个测试**只拦新增**，所以可以从第一天起就作为普通 `flutter test` 阻断 CI，不需要先挂成 warning。新增测试文件会影响测试基线，按 AGENTS.md 维护约束 §5 同步更新 `AGENTS.md` 和 `docs/agents/testing.md`。
+这个测试只拦新增，所以可以从第一天起就作为普通测试阻断 CI。新增测试会影响测试基线，需按 `AGENTS.md` 维护约束 §5 同步更新 `AGENTS.md` 和 `docs/agents/testing.md`。
 
 ## 7. 迁移批次
 
 原则：
+- 共享件和棘轮测试先合入；
+- 一个 PR 只迁一个 feature；
+- 只改表现层，service / auth / cache 以及 ticket / generation / owner / epoch 守卫一律不动（与 `page-redesign-async-plan.md` §6 相同）。
 
-- 共享件和棘轮测试先合入。
-- 一个 PR 只迁一个 feature。
-- 迁移只改表现层，service / auth / cache 代码不动（如确需改动，拆成单独 PR）。
-
-| 批次 | 内容 | 验收重点 |
+| 批次 | 内容 | 样板 |
 |---|---|---|
-| **0 基建** | `AppTypography`、`AppSpacing.listGutter`、`AppFeedback`、`AppLoadingView`、`AppRefreshAction`、`PlainSwitchRow`、棘轮测试；`PlainList` 自身改用 `AppTypography` | 纯新增和替换，页面零视觉变化（`PlainSectionHeader` w500→w600 除外） |
-| **1 B 型收尾** | personalization 四个 section、appearance、desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）；删除 settings 内的 `_GroupCard / _SettingsRow / _SwitchRow / _SectionHeader / _Hairline`；settings 的 19 处 SnackBar 和 5 个对话框改用 `AppFeedback` | 设置入口进去的每一级页面，观感与设置首页一致 |
-| **2 C 型试点** | exam（裸 `Card` 改为 `AppCard`；有数据时不再整页遮挡；补下拉刷新）、grades（补下拉刷新；统计行改用 `AppMetricRow`）；引入 `AppStatusChip`、`AppKeyValueRow`、`AppSectionHeader`，试点 `AppPageBody` | 两页结构一致；§5.2 组件 API 定稿 |
-| **3 列表类** | notice + sjjx_notice（合并 `_NoticeCard` 为一个；统一用 `AppBanner` 和 `AppFilterBar`）、notification_center（页边距改 16，标题改回 AppBar 默认，横幅改用 `AppBanner`）、library 两页（补下拉刷新，登录提示改用 `AuthRequiredView`） | 三份横幅和两份通知卡片合并为一 |
-| **4 C 型重页** | campus_card（精简刷新入口，余额改用 `AppMetric(size: large)`）、两个付款页（页边距 16；裸 `Card(elevation 4)` 改为 `AppCard`）、dorm_electricity（裸 `Card` 改为 `AppCard`，横幅改用 `AppBanner`，电池头保留）、second_classroom（搜索改用 `AppSearchField`，加载改用 `AppLoadingView`） | |
-| **5 畅行嘉大** | 主页（横幅、状态标签、指标）；三个表单页转为 D 型；41 处 SnackBar 改用 `AppFeedback.toast` | 表单逻辑不动 |
-| **6 定制可视化** | home（31 处 `copyWith(fontSize:)` 改为正确档位）、schedule（弹层改用 `AppFeedback.sheet`，字号收敛） | 不重排布局 |
-
-**与进行中重构的协作**：你本地正在改的页面由你收口。批次 0 只新增文件，外加 `plain_list.dart` 的内部实现改动，不碰其他页面文件，可以先行合入。批次 1–6 等你的分支推送后，再按上表认领，避免同一文件同时被两边改。
+| **0 基建** | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它；`AppSpacing.listGutter`；`AppFeedback`；棘轮测试；字体打包的决定（待决策 #1） | — |
+| **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（迁移或删除）；settings 删除本地别名、SnackBar 和对话框改用 `AppFeedback` | personalization |
+| **2 C2 列表页（一）** | 抽 `AppListTile`，先迁成绩行；exam 按成绩页重做（`ChoiceChip` 按状态分组、单列行、骨架、状态行、下拉刷新）；physical_test | grades |
+| **3 C2 列表页（二）** | notification_center（页边距 16，横幅改用 `AppBanner`）、sjjx_notice（`_NoticeCard` 改用 `AppListTile`，实底标签改用 `AppStatusTag`）、library 两页（补刷新，登录提示改用 `AuthRequiredView`） | grades |
+| **4 第二课堂** | 去掉 4 处写死颜色值（招募中 → `secondaryContainer`，已招满 → `tertiaryContainer`）；搜索改用 `AppSearchField`；5 个筛选下拉评估改为 chip；加载改用骨架屏 | grades |
+| **5 畅行嘉大** | 主页（横幅、状态标签、指标数字按 §0.2 分档）；三个表单页转 D 型；41 处 SnackBar 改用 `AppFeedback.toast` | — |
+| **6 定制页** | home（38 处字号，31 处 `copyWith` 改为正确档位）、schedule（22 处字号）、兜底付款页（裸 `Card(elevation 4)` 改为 `AppCard`，页边距 16） | — |
 
 ## 8. 单页验收清单
 
-每个迁移 PR 在描述中逐条勾选：
-
-- [ ] 已标明页面分型，并套用该分型的背景、页头、页边距、容器
-- [ ] 棘轮基线只减不增，本页 `fontSize` 字面量已清零，或只剩登记过的定制可视化
+- [ ] 已标明分型，并套用该分型的页头、页边距、骨架
+- [ ] 内容层符合 §0.2 第 ② 条的 7 条规则：左对齐、少套卡、数字分档、主题色
+- [ ] 棘轮基线只减不增；无新增写死字号或颜色值
 - [ ] 页面中没有直接调用 `showSnackBar` / `showDialog` / `showModalBottomSheet`
-- [ ] 首次加载用 `AppLoadingView`；空 / 错 / 未登录用共享状态视图；已有数据时刷新不整页遮挡
-- [ ] C 型：支持下拉刷新，顶栏刷新入口 ≤ 1 个，并使用 `AppRefreshAction`
-- [ ] 亮 / 暗主题、玻璃开 / 关、文字缩放 1.2 下无溢出（有 golden 就跑 golden，没有就在 PR 附截图）
+- [ ] 加载：有缓存时首帧就出内容；无缓存时用 `SkeletonBox`；刷新状态用 `RefreshStatusLine`；C2 页面支持下拉刷新
+- [ ] 亮 / 暗主题、亚克力开 / 关、文字缩放 1.2、减少动画开启时都无溢出（有 golden 就跑 golden，没有就在 PR 附截图，或用 `tools/render_previews.ps1`）
 - [ ] `flutter analyze`、相关 widget test、`test/structure/` 全部通过
-- [ ] service / auth / cache 代码零改动
+- [ ] service / auth / cache 以及各类守卫零改动
 
 ## 9. 不做的事
 
-- 不更换视觉语言，不扩大毛玻璃的使用范围（仍只用于 dock、弹层、顶栏）。
-- 不引入 Provider / Bloc / Riverpod；`AppPageBody` 只接收状态值。
-- 不做全仓一次性 codemod：字号替换跟随各页的迁移 PR 进行，避免产生无法评审的大 diff。
-- 不迁移 `push_debug_page` 等调试页，也不迁移 `login_shell` 的登录弹窗。
+- 不更换视觉语言；不把亚克力材质、壁纸、循环动效带进内容层。
+- 不引入 Provider / Bloc / Riverpod。
+- 不做全仓一次性 codemod：字号替换跟随各页的迁移 PR。
+- 不迁移 `push_debug_page` 这类调试页，也不迁移 `login_shell` 的登录弹窗。
 
 ## 10. 待决策
 
 | # | 问题 | 建议 |
 |---|---|---|
-| 1 | 13 号和 15 号：新增 `AppTypography` 角色，还是并入 12 / 14 / 16？ | 新增角色（合计 77 处，用途稳定） |
-| 2 | 列表行标题：B 型 16 w400 与 C 型 15 w600 并存，还是统一为一种？ | 并存，并写进规范 |
-| 3 | C 型页边距：16，还是和 A / B 型一样改为 24？ | 16（数据页信息密度更高） |
-| 4 | `PlainSectionHeader` 字重：w500 还是 w600？ | w600，与 settings 现有的 10 处一致 |
-| 5 | 是否做 `AppPageBody`？ | 批次 2 试点后再定 |
-| 6 | 校园卡的刷新入口保留哪一个：顶栏还是页内按钮？ | 保留顶栏（`AppRefreshAction`），页内按钮只在余额为空时作为重试出现 |
+| 1 | 字体：打包 Inter（拉丁和数字子集），还是删掉未生效的 `fontFamily` 声明？ | 打包 Inter。76 号读数是新设计最重的元素，不应随手机品牌变样 |
+| 2 | `design-guidelines.md` §1 是否改写为「Apple 外壳 + 瑞士式内容」三层表述？ | 改写。风格定位写进规范，后续新页面才有依据 |
+| 3 | `PlainSectionHeader` 的字重是 w500，`DetailReadout` 的标签是 w600，要不要统一？ | 统一为 w600，作为 `label` 角色 |
+| 4 | 行标题：成绩行 w500、`DetailActionGrid` w600，统一成哪一种？ | 统一为 15 w600；B 型的 16 w400 设置风格保留 |
+| 5 | `/appearance` 页面（`theme_settings_sections` 里的 `SwitchListTile`）还需要吗？ | 功能已并入个性化的话就删除，否则迁移到 PlainList |
+| 6 | 是否做 `AppPageBody`？ | 不做，改为复制样板页 |
+| 7 | 第二课堂的 5 个筛选下拉是否改为 chip？ | 状态和排序改为 chip，分类、组织、学院三项保留下拉（选项多，属于设计规范 §4.6 的「长列表」） |
