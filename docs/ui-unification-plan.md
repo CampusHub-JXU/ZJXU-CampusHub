@@ -1,6 +1,6 @@
 # 全页面视觉统一化方案（UI Unification Plan）
 
-- 状态：方案 v3，待评审
+- 状态：方案 v3，7 项决策已全部确定；批次 0（基建）已落地，批次 1–6 待开工
 - 基线：`master` @ `562112b`，包含 `f1dcce2 refactor(ui): unify data pages and personalization on shared readout widgets`
 - 相关文档：
   - `docs/design-guidelines.md` §4.5–4.7：已定的加载、控件、单值详情页规则。本文**引用而不复述**。
@@ -269,36 +269,22 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | `PlainSwitchRow` / `PlainSliderRow` / `PlainTag` | ✅ 已有 | settings 本地的 `_SwitchRow` 改用 `PlainSwitchRow` |
 | `DetailReadout` / `DetailLevelBar` / `DetailActionGrid` | ✅ 已有 | C1 页面专用 |
 | `RefreshStatusLine` / `SkeletonBox` | ✅ 已有 | 替代上一版方案里的 `AppLoadingView` / `AppRefreshAction` |
-| **`AppTypography`**（ThemeExtension） | 待补 | §4.1；先迁移上面这些共享件自己写死的字号 |
-| **`AppFeedback`** | 待补 | `toast(context?, msg, {tone, action, dedupeKey})`、`dismiss`、`networkError`、`confirm({destructive})`、`pick<T>`、`sheet<T>`。`sheet` 返回未 await 的路由 future，以兼容寝室设置页依赖关闭回调的写法 |
+| `AppTypography`（ThemeExtension） | ✅ 批次 0 | `lib/core/theme/app_typography.dart`，亮 / 暗主题都已注册，`context.appText.label` 访问；未注册时按当前 ColorScheme 现算。`plain_list.dart` / `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` 已改用它，写死字号清零 |
+| `AppFeedback` | ✅ 批次 0 | `lib/shared/widgets/app_feedback.dart`：`toast(context, msg, {actionLabel, onAction, duration, dedupeKey})`（默认先收起上一条）、`toastOn(messenger, …)`（await 前捕获 messenger 的写法）、`dismiss`、`confirm({destructive})` → `Future<bool>`、`sheet<T>`（直接返回路由 future，兼容寝室设置页依赖关闭时机的写法）。`shared/` 不能引用 `app/`，所以不接 `rootScaffoldMessengerKey`。网络异常继续用 `NetworkErrorToast`，复制继续用 `copyTextWithFeedback`；`pick<T>` 等批次 1 迁移选择框时再按需加 |
 | **`AppListTile`** | 待补 | §4.4 |
 | **`AppBanner`** | 待补 | 统一 `_AuthStaleBanner`、畅行横幅、兜底页暂停提示；`tone` 只映射 ColorScheme 角色 |
 | **`AppStatusTag`** | 待补，或扩展 `PlainTag` | 统一 9 种状态标签：固定 pill 形状、`tag` 字体、底色用设计规范 §4.6 的三个 container 角色 |
-| `AppPageBody`（可选） | 待定 | 成绩页已经证明手写「骨架 / 状态行 / 列表」分支并不复杂，建议**不做**，改为在样板页基础上复制（待决策 #6） |
+| `AppPageBody` | ✗ 不做（决策 #6） | 新页面照成绩页的写法复制。**骨架屏照常使用**：无缓存、数据还没回来时显示 `SkeletonBox`（设计规范 §4.5） |
 
 ## 6. 防回退：设计棘轮测试
 
-新增 `test/structure/design_ratchet_test.dart`，沿用 `import_layering_test.dart` 的「精确清单 + 过期条目也报错」机制，只是清单记录的是每个文件的计数：
+**已落地（批次 0）**，沿用 `import_layering_test.dart` 的「精确清单 + 过期条目也报错」机制，清单记录的是每个文件的计数：
 
-```dart
-/// 模式 → 正则。只扫 lib/features/** 与 lib/shared/widgets/**。
-const _patterns = {
-  'fontSize': r'fontSize:\s*[\d.]',
-  'hexColor': r'Color\(0x',          // 设计规范 §4.6：状态色只取主题
-  'showSnackBar': r'\.showSnackBar\(',
-  'showDialog': r'\bshowDialog\s*[<(]',
-  'showModalBottomSheet': r'\bshowModalBottomSheet\s*[<(]',
-  'rawCard': r'(?<![A-Za-z_])Card\(',
-  'fullWidthRefresh': r"FilledButton[^;]{0,200}刷新",  // 设计规范 §4.5：禁止通栏刷新按钮
-};
-
-/// 每个文件每个模式的上限（首次由脚本生成，之后只许调低）。
-const _baseline = <String, Map<String, int>>{ ... };
-
-/// 合法实现处永久豁免：app_feedback.dart、glass_dialog_route.dart、
-/// login_shell.dart、以及 AppTypography 落地前的 detail_readout.dart 等。
-const _exempt = { ... };
-```
+- 扫描逻辑：`tools/architecture/check_design_ratchet.dart`（与 `check_import_boundaries.dart` 同目录同写法），只扫 `lib/features/**` 与 `lib/shared/widgets/**`，先去掉行注释再计数。
+- 统计的 6 类写法：`fontSize`（写死字号）、`hexColor`（`Color(0x…)`）、`showSnackBar`、`showDialog`、`showModalBottomSheet`、`rawCard`（裸 `Card(`）。原计划里的「通栏刷新按钮」跨行匹配不可靠，没有纳入，改靠设计规范 §4.5 与评审把关。
+- 基线：`test/helpers/design_ratchet_baseline.dart`，由 `dart run tools/architecture/check_design_ratchet.dart --write` 生成，不要手改。批次 0 落地时共 57 个文件：写死字号 151、写死颜色 5、直接 `showSnackBar` 36、`showDialog` 6、`showModalBottomSheet` 7、裸 `Card` 11。（直接 `showSnackBar` 是 36 而不是之前说的 87：87 把 `_showSnackBar(...)` 这类私有包装的调用也算进去了。）
+- 豁免：`app_feedback.dart`、`glass_dialog_route.dart`（统一入口本身必然包含底层调用）。
+- 测试：`test/structure/design_ratchet_test.dart`，外加一条自检用例证明能识别新写法、忽略注释和豁免文件。
 
 判定规则：
 
@@ -317,7 +303,7 @@ const _exempt = { ... };
 
 | 批次 | 内容 | 样板 |
 |---|---|---|
-| **0 基建** | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它；`AppSpacing.listGutter`；`AppFeedback`；棘轮测试。（Inter 字体已打包） | — |
+| **0 基建** ✅ | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它（`PlainSectionHeader` 按决策 #3 改为 w600，`PlainTag` 按 `tag` 角色改为 w600）；`AppSpacing.listGutter` / `listGroupGap`（`kPlainListGutter` 保留为别名）；`AppFeedback`；棘轮测试；Inter 字体打包 | — |
 | **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（`SwitchListTile` 改为 `PlainSwitchRow`，主题色卡片与主题模式按钮放进 `PlainListGroup`）；settings 删除本地别名，SnackBar 和对话框改用 `AppFeedback` | personalization |
 | **2 C2 列表页（一）** | 抽 `AppListTile`，先迁成绩行；exam 按成绩页重做（`ChoiceChip` 按状态分组、单列行、骨架、状态行、下拉刷新）；physical_test | grades |
 | **3 C2 列表页（二）** | notification_center（页边距 16，横幅改用 `AppBanner`）、sjjx_notice（`_NoticeCard` 改用 `AppListTile`，实底标签改用 `AppStatusTag`）、library 两页（补刷新，登录提示改用 `AuthRequiredView`） | grades |
@@ -343,7 +329,7 @@ const _exempt = { ... };
 - 不做全仓一次性 codemod：字号替换跟随各页的迁移 PR。
 - 不迁移 `push_debug_page` 这类调试页，也不迁移 `login_shell` 的登录弹窗。
 
-## 10. 待决策
+## 10. 决策记录
 
 | # | 问题 | 建议 |
 |---|---|---|
@@ -352,5 +338,5 @@ const _exempt = { ... };
 | 3 | `PlainSectionHeader` 的字重是 w500，`DetailReadout` 的标签是 w600，要不要统一？ | **已定：统一为 w600**，作为 `label` 角色 |
 | 4 | 行标题：成绩行 w500、`DetailActionGrid` w600，统一成哪一种？ | **已定：统一为 15 w600**；B 型的 16 w400 设置风格保留 |
 | 5 | `/appearance` 外观页还需要吗？ | **已查清，不需决策**：设置页有入口，功能仍在用，批次 1 迁移到 PlainList |
-| 6 | 是否做 `AppPageBody`（按状态自动切换「骨架 / 错误 / 空 / 需登录 / 内容」的包装组件）？ | 建议不做：新页面照成绩页的写法复制，每页只多十几行分支代码，换来的是每页能按需微调 |
+| 6 | 是否做 `AppPageBody`（按状态自动切换「骨架 / 错误 / 空 / 需登录 / 内容」的包装组件）？ | **已定：不做**，新页面照成绩页的写法复制；**骨架屏保留**，作为无缓存时「数据还在加载」的提示 |
 | 7 | 第二课堂的 5 个横排下拉怎么改？ | **已定：按 §4.5 方案重排** |

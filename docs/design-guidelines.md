@@ -34,6 +34,8 @@
 
 **字体**：全局 `fontFamily: 'Inter'`，以拉丁 + 数字子集随包分发（`assets/fonts/inter/`，Inter 4.1，SIL OFL 1.1，400 / 500 / 600 / 700 四档，约 336KB）；中文不在子集内，由系统字体回退。这样大号读数在不同品牌手机上观感一致。不要引入需要授权的系统字体（如 `DIN Alternate`），也不要打包中文字体。
 
+**写法**：字号不要写 `TextStyle(fontSize: …)`，用 `context.appText` 的角色（`label` / `listTitle` / `rowTitle` / `secondary` / `meta` / `tag` / `readout` / `overview` / `rowValue` / `unit`，定义在 `lib/core/theme/app_typography.dart`）或主题 `textTheme`；轻提示、确认框、底部弹层走 `AppFeedback`（`lib/shared/widgets/app_feedback.dart`，底层是亚克力弹层）。`test/structure/design_ratchet_test.dart` 按文件锁住写死字号 / 颜色值、直接 `showSnackBar` / `showDialog` / `showModalBottomSheet` 与裸 `Card` 的数量，只许减少。
+
 ---
 
 ## 2. 材质与层级约束 (Material & Elevation)

@@ -117,6 +117,7 @@ lib/
       app_theme_builder.dart
       app_theme_controller.dart
       app_theme_palette.dart
+      app_typography.dart        # 内容层字号角色 ThemeExtension（context.appText：label / rowTitle / readout 76 …）
       glass_style_controller.dart
       personalization_controller.dart
       text_scale_controller.dart
@@ -213,6 +214,7 @@ lib/
       app_dropdown.dart
       app_empty_view.dart
       app_error_view.dart
+      app_feedback.dart          # 统一轻提示 / 确认框 / 底部弹层入口（AppFeedback.toast / confirm / sheet，走亚克力弹层）
       app_icon_badge.dart
       app_search_field.dart
       app_state_view_transition.dart
