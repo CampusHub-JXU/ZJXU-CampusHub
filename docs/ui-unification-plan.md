@@ -41,7 +41,7 @@
 > **Apple 的外壳 + 瑞士式的内容。装饰只留在外壳和 Tab 页，不进入内容。**
 > 一句话：外壳像 iOS，内容像一张排好版的数据海报。
 
-建议评审后把 `docs/design-guidelines.md` §1 的「MD3 骨架 × Apple-flavored × 毛玻璃」改写为下面的三层表述，并明确 **MD3 是工程底座（控件、语义色角色），不是视觉语言**。
+**已定（2026-09-30）**：`docs/design-guidelines.md` §1 已改写为下面的三层表述，并新增 §1.1「内容层排版规则（瑞士式）」，明确 **MD3 是工程底座（控件、语义色角色），不是视觉语言**。
 
 **① 外壳层：Apple HIG（维持现状）**
 
@@ -73,11 +73,11 @@
 
 ### 0.3 字体：瑞士风格靠字体，但声明的字体并没有生效
 
-- `AppThemeBuilder` 设置了 `fontFamily: 'Inter'`，但 **`pubspec.yaml` 没有声明任何字体，仓库里也没有字体文件**。在 Android 上实际显示的是系统字体：拉丁字母和数字用 Roboto，中文用各厂商字体（MiSans、HarmonyOS Sans、Noto Sans CJK 等）。所以 76 号读数的观感会随手机品牌变化，而这恰恰是新设计里最重的元素。
+- （打包前的状态）`AppThemeBuilder` 设置了 `fontFamily: 'Inter'`，但 **`pubspec.yaml` 没有声明任何字体，仓库里也没有字体文件**。在 Android 上实际显示的是系统字体：拉丁字母和数字用 Roboto，中文用各厂商字体（MiSans、HarmonyOS Sans、Noto Sans CJK 等）。所以 76 号读数的观感会随手机品牌变化，而这恰恰是新设计里最重的元素。
 - 建议：**只打包一款拉丁字母 + 数字字体，中文继续跟随系统**（打包中文字体要 8–16MB，不划算）。
   - 首选 **Inter**（SIL OFL）：它已经是主题里声明的字体，打包后按设计意图生效。它的 `tnum` 等宽数字表现很好。只保留拉丁和数字子集，约 100–300KB。
   - 如果不打包，就删掉 `fontFamily: 'Inter'`，避免「代码写的」和「实际显示的」不一致。
-- 这是 §10 的待决策 #1。
+- **已定（2026-09-30）**：打包 Inter 4.1 拉丁 + 数字子集，400 / 500 / 600 / 700 四个字重，合计约 336KB（`assets/fonts/inter/`，附 OFL 许可和重新生成说明）。中文继续跟随系统字体。
 
 ## 1. 结论
 
@@ -294,7 +294,7 @@ const _exempt = { ... };
 
 | 批次 | 内容 | 样板 |
 |---|---|---|
-| **0 基建** | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它；`AppSpacing.listGutter`；`AppFeedback`；棘轮测试；字体打包的决定（待决策 #1） | — |
+| **0 基建** | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它；`AppSpacing.listGutter`；`AppFeedback`；棘轮测试。（Inter 字体已打包） | — |
 | **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（迁移或删除）；settings 删除本地别名、SnackBar 和对话框改用 `AppFeedback` | personalization |
 | **2 C2 列表页（一）** | 抽 `AppListTile`，先迁成绩行；exam 按成绩页重做（`ChoiceChip` 按状态分组、单列行、骨架、状态行、下拉刷新）；physical_test | grades |
 | **3 C2 列表页（二）** | notification_center（页边距 16，横幅改用 `AppBanner`）、sjjx_notice（`_NoticeCard` 改用 `AppListTile`，实底标签改用 `AppStatusTag`）、library 两页（补刷新，登录提示改用 `AuthRequiredView`） | grades |
@@ -324,8 +324,8 @@ const _exempt = { ... };
 
 | # | 问题 | 建议 |
 |---|---|---|
-| 1 | 字体：打包 Inter（拉丁和数字子集），还是删掉未生效的 `fontFamily` 声明？ | 打包 Inter。76 号读数是新设计最重的元素，不应随手机品牌变样 |
-| 2 | `design-guidelines.md` §1 是否改写为「Apple 外壳 + 瑞士式内容」三层表述？ | 改写。风格定位写进规范，后续新页面才有依据 |
+| 1 | 字体：打包 Inter（拉丁和数字子集），还是删掉未生效的 `fontFamily` 声明？ | **已定：打包 Inter**（§0.3） |
+| 2 | `design-guidelines.md` §1 是否改写为「Apple 外壳 + 瑞士式内容」三层表述？ | **已定：已改写**，并新增 §1.1 |
 | 3 | `PlainSectionHeader` 的字重是 w500，`DetailReadout` 的标签是 w600，要不要统一？ | 统一为 w600，作为 `label` 角色 |
 | 4 | 行标题：成绩行 w500、`DetailActionGrid` w600，统一成哪一种？ | 统一为 15 w600；B 型的 16 w400 设置风格保留 |
 | 5 | `/appearance` 页面（`theme_settings_sections` 里的 `SwitchListTile`）还需要吗？ | 功能已并入个性化的话就删除，否则迁移到 PlainList |

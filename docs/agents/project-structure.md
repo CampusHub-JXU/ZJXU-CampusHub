@@ -242,6 +242,15 @@ lib/
       zhengfang_protected_webview_page.dart
 ```
 
+打包字体（`pubspec.yaml` 的 `fonts:`）：
+
+```text
+assets/fonts/inter/
+  Inter-{Regular,Medium,SemiBold,Bold}.ttf   # Inter 4.1 拉丁 + 数字子集，400–700，中文回退系统字体
+  LICENSE.txt                                # SIL OFL 1.1，作为 asset 随包分发
+  README.md                                  # 来源、子集范围与重新生成命令
+```
+
 本地 Flutter 插件（`pubspec.yaml` path 依赖，仅 Android）：
 
 ```text
