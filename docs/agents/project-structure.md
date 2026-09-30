@@ -92,6 +92,8 @@ lib/
       notice_fetch_service.dart
       notice_sync_service.dart
       notice_sync_store.dart
+      notice_detail.dart           # 教务处公告详情纯解析（博达 VSB 模板）
+      notice_detail_service.dart   # 详情抓取（getResource，不落盘）
     semester/
       current_term_resolver.dart
       schedule_term_context.dart
@@ -162,6 +164,7 @@ lib/
     notice/
       notice_background.dart
       notice_list_page.dart
+      notice_detail_page.dart      # 教务处公告原生阅读页（/notice-detail）
     notification_center/
       notification_center_page.dart
     schedule/
