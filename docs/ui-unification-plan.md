@@ -304,7 +304,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | 批次 | 内容 | 样板 |
 |---|---|---|
 | **0 基建** ✅ | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它（`PlainSectionHeader` 按决策 #3 改为 w600，`PlainTag` 按 `tag` 角色改为 w600）；`AppSpacing.listGutter` / `listGroupGap`（`kPlainListGutter` 保留为别名）；`AppFeedback`；棘轮测试；Inter 字体打包 | — |
-| **1 B 型收尾** | desktop_background、dorm_electricity_settings（三个选择器改用 `AppFeedback.sheet`）、appearance（`SwitchListTile` 改为 `PlainSwitchRow`，主题色卡片与主题模式按钮放进 `PlainListGroup`）；settings 删除本地别名，SnackBar 和对话框改用 `AppFeedback` | personalization |
+| **1 B 型收尾** ✅ | desktop_background、dorm_electricity_settings（三个滚轮选择器改用 `AppFeedback.sheet`，寝室 / 提醒两组 PlainList）、appearance（主题模式改为 `SegmentedButton`，开关与缩放改用 `PlainSwitchRow` / `PlainSliderRow`）；settings 删除本地别名 `_GroupCard/_SettingsRow/_SwitchRow`，确认框改用 `AppFeedback.confirm`，选日历对话框改用 `showGlassDialog`，提示改用 `AppFeedback.toast`；关于页、个性化背景分区、取色弹层同步迁移。`PlainSwitchRow` 新增 `enabled` | personalization |
 | **2 C2 列表页（一）** | 抽 `AppListTile`，先迁成绩行；exam 按成绩页重做（`ChoiceChip` 按状态分组、单列行、骨架、状态行、下拉刷新）；physical_test | grades |
 | **3 C2 列表页（二）** | notification_center（页边距 16，横幅改用 `AppBanner`）、sjjx_notice（`_NoticeCard` 改用 `AppListTile`，实底标签改用 `AppStatusTag`）、library 两页（补刷新，登录提示改用 `AuthRequiredView`） | grades |
 | **4 第二课堂** | 去掉 4 处写死颜色值（招募中 → `secondaryContainer`，已招满 → `tertiaryContainer`）；搜索改用 `AppSearchField`；筛选区按 §4.5 重排（1 行状态 chip + 排序 + 「筛选」面板）；加载改用骨架屏 | grades |
