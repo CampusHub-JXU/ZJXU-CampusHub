@@ -109,7 +109,7 @@ f1dcce2 已经把电费、校园卡、成绩、调课提醒、个性化五个页
 | 单值详情 | `DetailReadout` / `DetailLevelBar` / `DetailActionGrid`（设计规范 §4.7） |
 | 加载与刷新 | `RefreshStatusLine`、`SkeletonBox`（设计规范 §4.5） |
 | 状态视图 | `AppEmptyView` / `AppErrorView` / `AuthRequiredView` / `AcademicLoginRequiredView` + `AppStateViewTransition` |
-| 材质 | 单一「亚克力材质」开关，`GlassStyleController` 作为唯一参数来源 |
+| 材质 | 亚克力始终开启（无用户开关），`GlassStyleController` 作为唯一参数来源 |
 | SnackBar 外观 | 全局 `snackBarTheme` |
 | 转场 | 全局 `pageTransitionsTheme`；Shell 分支切换由 `AppShellBranchContainer` 负责 |
 

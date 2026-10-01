@@ -7,7 +7,7 @@
 *   **内容层（数据怎么排）= 瑞士国际主义排版（Swiss / International Typographic Style）**：靠字号与字重建立层级，数字是主角，左对齐，少套卡，颜色只作功能性强调。具体规则见 1.1，所有数据页、列表页、详情页都按它排。
 *   **氛围层（壁纸、shader、环境光晕）= 只在 A 型 Tab 页（首页、我的）**：不进入二级页与数据页的内容区；内容层**不使用循环装饰动效**（点阵、矩阵、流光、呼吸），只允许一次性入场 / 过渡与刷新中的小转圈，且全部尊重 `MediaQuery.disableAnimationsOf`。
 *   **MD3 是工程底座，不是视觉语言**：页面结构、导航逻辑、状态反馈、触达区域、控件与 ColorScheme 语义色角色沿用 MD3；观感按上面三层取舍，不追 MD3 默认样式（如彩色容器底、大面积 tonal 卡）。
-*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），用户侧只保留设置页「亚克力材质」单一开关（默认开启，关闭为实色），材质风格固定为亚克力（真实背景模糊 + 提饱和 + 颗粒 + hairline 描边）、模糊/透明度基准固定为默认值（不再提供风格切换与滑条）；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）。`AppTileSurface` 在亚克力下为真实 `BackdropFilter`（功能页瓦片、我的页、分组列表均用它；首页今日/资产/公告区保持无框、不套卡），`AppCard` 为不模糊的平色实底（不随开关变化）。
+*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），亚克力始终开启（用户侧无开关），材质风格固定为亚克力（真实背景模糊 + 提饱和 + 颗粒 + hairline 描边）、模糊/透明度基准固定为默认值（不再提供风格切换与滑条）；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）。`AppTileSurface` 在亚克力下为真实 `BackdropFilter`（功能页瓦片、我的页、分组列表均用它；首页今日/资产/公告区保持无框、不套卡），`AppCard` 为不模糊的平色实底。磁贴模糊用 `BackdropFilter.grouped`，宿主页（首页、我的）用一个 `BackdropGroup` 包住，所有磁贴共用一次背景读取——不这样做时首页功能区十几块磁贴各自重采样壁纸，滚动掉到约 30fps。
 *   **效率至上**：信息获取的效率和操作的确定性永远高于视觉装饰。
 *   **微信链接兜底**：微信跳转提示始终提供「复制链接」；充值跳转失败自动复制，剪贴板失败明确反馈。仅启动微信首页不算网页打开成功，URL Intent 启动也不代表页面加载完成。
 *   **弱网反馈**：统一认证验证码准备最多等待 20 秒，超时提供点击重试，加载期间禁止重复刷新，关闭页面取消在途请求。校园卡、电费等数据页刷新失败保留上次数据并提示失败，不以缓存值冒充本次刷新成功；网络未知显示可重试错误态，只有明确认证失效才引导登录（统一加载契约见 4.5）。
@@ -46,7 +46,7 @@
 *   **`GlassTier.card`（内容卡）**：默认开启真实模糊，模糊强度 = 亚克力配方 `blurSigma`（×1.0）；密集列表/纯内容卡可显式 `blurred: false` 回到纯 tint。`AppCard` 不模糊（平色实底，内容面定位）。
 *   **`GlassTier.nav`（导航/悬浮条）**：配方 `blurSigma` ×1.2、填充 +0.15，每屏至多一个（底部 `GlassNavBar`、顶栏 `GlassAppBarSpace` 即此档）。
 *   **`GlassTier.overlay`（弹层）**：配方 `blurSigma` ×1.4、填充 +0.15，用于对话框/底部弹层，统一走 `showGlassDialog` / `showGlassModalBottomSheet`（`lib/shared/widgets/glass_dialog_route.dart`）。
-*   **参数单一来源**：材质只有亚克力 / 实色两种（`SurfaceMaterialStyle`），模糊与 tint 强度是 `lib/core/theme/surface_material.dart` 里的常量（`kSurfaceBlurBase` / `kSurfaceTintOpacity`），用户唯一可调的是 `GlassStyleController.enabled`（「亚克力材质」开关），禁止自建开关或硬编码 sigma。开关关闭时所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
+*   **参数单一来源**：材质只有亚克力 / 实色两种（`SurfaceMaterialStyle`），模糊与 tint 强度是 `lib/core/theme/surface_material.dart` 里的常量（`kSurfaceBlurBase` / `kSurfaceTintOpacity`），亚克力始终开启，用户不可调；`GlassStyleController.enabled` 只留给测试切实色路径（实色时所有档位**完全不创建** `BackdropFilter`）。禁止自建开关或硬编码 sigma。
 
 ### 🔴 仍然禁止的场景 (Don't)
 *   **输入表单主区域**：登录、填写信息的输入框必须有明确的 MD3 轮廓与实色底。

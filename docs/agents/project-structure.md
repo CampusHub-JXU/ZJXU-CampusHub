@@ -222,7 +222,7 @@ lib/
       widgets/
         appearance_preview.dart            # 预览（scene: 主页 / 功能 / 我的）
         personalization_background_section.dart  # 壁纸
-        personalization_effects_section.dart     # 效果（亚克力 / 流体 Shader / 课表卡片毛玻璃）
+        personalization_effects_section.dart     # 效果（流体 Shader）
         personalization_home_section.dart        # 首页内容
         shader_tuning_controls.dart
     sjjx_notice/
