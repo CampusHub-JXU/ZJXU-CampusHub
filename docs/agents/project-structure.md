@@ -162,6 +162,12 @@ lib/
       ecard_service.dart
       epay_payment_code_service.dart
     changxing_jiada/
+      changxing_jiada_service.dart        # ChangxingJiadaService 门面（公开 API 不变）+ 业务接口（申请/地区/附件上传/各表单提交）
+      changxing_api_client.dart           # API 请求管线：选路缓存、token 头重定向白名单、响应分类、身份/绑定复核
+      changxing_cas_login.dart            # CAS SSO 登录：选路、取 tokenId、换 JWT、登录总预算/取消
+      changxing_sso_urls.dart             # SSO 重定向 URL 规范化与统一认证登录页判定
+      changxing_submit_requests.dart      # 请假/离校/返校/超时提交体构造与时间格式化
+      changxing_jiada_exceptions.dart     # 异常类型与 ChangxingSubmitRequest
     dorm_electricity/
       dorm_electricity_background.dart
     exam/
