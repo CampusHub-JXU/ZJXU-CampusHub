@@ -159,7 +159,7 @@
 ### 5.3 功能区 (Function Zone) - "服务空间地图"
 *   **定位**：原独立「功能」Tab 已并入首页单滚动页底部锚点段落；dock「功能」点击滚动到该锚点（`HomeZoneController.requestFunction`，`Scrollable.ensureVisible` 实现，禁止硬编码 offset）。
 *   **布局**：Bento 离散尺寸（large/wide/small），移动端 2 units/行、宽 ≥600 时 4 units/行；手机档不使用 large、整行 wide 仅 rank0（见 5.1 功能区 Bento 条）；禁止退化为等尺寸九宫格或按点击量连续缩放面积。
-*   **入口行为**：功能入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart`；访问统计和置顶复用 `ServiceHubUsageStore`（`lib/features/service_hub/service_hub_usage_store.dart`，键 `service_hub_usage_v1` / `service_hub_pinned_ids_v1`），只记录入口 id、访问次数与最近访问时间，不记录业务内容。长按瓦片置顶。
+*   **入口行为**：功能入口元数据统一维护在 `lib/core/config/feature_entry_catalog.dart`；访问统计和置顶复用 `ServiceHubUsageStore`（`lib/core/config/service_hub_usage_store.dart`，键 `service_hub_usage_v1` / `service_hub_pinned_ids_v1`），只记录入口 id、访问次数与最近访问时间，不记录业务内容。长按瓦片置顶。
 *   **刷题助手**：仅以功能区瓦片为入口，通过 `lib/features/shuati/` 的专用 WebView 页面加载随 App 打包的 PWA。内置资源必须使用稳定虚拟 HTTPS origin，外部浏览器打开内置 URL 时给出不可打开提示。
 *   **PWA 更新**：刷题 PWA 的内置资源由 `tools/sync_shuati_pwa.ps1` 从源码构建同步；本地 release 联调用 `tools/flutter_with_shuati_pwa.ps1`，发布 workflow 在 APK 构建前从 `FHfanshu/shuatipwa` 源码构建同步。PWA 源码变更后需要重新通过 wrapper 构建/安装，运行中的 App 不直接读取本地 PWA 源码目录。
 
