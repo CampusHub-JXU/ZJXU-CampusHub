@@ -273,7 +273,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | `AppFeedback` | ✅ 批次 0 | `lib/shared/widgets/app_feedback.dart`：`toast(context, msg, {actionLabel, onAction, duration, dedupeKey})`（默认先收起上一条）、`toastOn(messenger, …)`（await 前捕获 messenger 的写法）、`dismiss`、`confirm({destructive})` → `Future<bool>`、`sheet<T>`（直接返回路由 future，兼容寝室设置页依赖关闭时机的写法）。`shared/` 不能引用 `app/`，所以不接 `rootScaffoldMessengerKey`。网络异常继续用 `NetworkErrorToast`，复制继续用 `copyTextWithFeedback`；`pick<T>` 等批次 1 迁移选择框时再按需加 |
 | `AppListTile` | ✅ 批次 2 | §4.4；成绩行、考试已迁移 |
 | `AppBanner` | ✅ 批次 3 | `AppBanner(message, icon, tone: neutral / error, actionLabel, onAction)`，chip 圆角 squircle + `secondary` 字体，色调只映射 ColorScheme container；通知中心 `_AuthStaleBanner` 已迁移，畅行横幅、兜底页暂停提示随批次 5–6 迁移 |
-| `AppFilterChips<T>` | ✅ 批次 3 | 一行横向单选 `ChoiceChip`（选中 `secondaryContainer`、无勾号、pill 形状），`AppFilterOption(value, label)`；成绩学期、通知中心分栏、实践教学通知分类已迁移，第二课堂状态行随批次 4 迁移 |
+| `AppFilterChips<T>` | ✅ 批次 3 | 一行横向单选 `ChoiceChip`（选中 `secondaryContainer`、无勾号、pill 形状），`AppFilterOption(value, label)`；成绩学期、通知中心分栏、实践教学通知分类已迁移；批次 4 加 `wrap: true`（「筛选」弹层里换行排列），第二课堂状态行与筛选弹层已迁移 |
 | `AppStatusTag` | ✅ 批次 2 | `AppStatusTag(label, tone: neutral / positive / attention / danger)`，pill 形状 + `tag` 字体，色调只映射 ColorScheme container；考试倒计时与「重修」已迁移，其余页面随批次 3–5 迁移 |
 | `AppPageBody` | ✗ 不做（决策 #6） | 新页面照成绩页的写法复制。**骨架屏照常使用**：无缓存、数据还没回来时显示 `SkeletonBox`（设计规范 §4.5） |
 
@@ -308,7 +308,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | **1 B 型收尾** ✅ | desktop_background、dorm_electricity_settings（三个滚轮选择器改用 `AppFeedback.sheet`，寝室 / 提醒两组 PlainList）、appearance（主题模式改为 `SegmentedButton`，开关与缩放改用 `PlainSwitchRow` / `PlainSliderRow`）；settings 删除本地别名 `_GroupCard/_SettingsRow/_SwitchRow`，确认框改用 `AppFeedback.confirm`，选日历对话框改用 `showGlassDialog`，提示改用 `AppFeedback.toast`；关于页、个性化背景分区、取色弹层同步迁移。`PlainSwitchRow` 新增 `enabled` | personalization |
 | **2 C2 列表页（一）** ✅ | 新增 `AppListTile` / `AppStatusTag`；成绩行改用 `AppListTile`（行标题按决策 #4 改为 w600），概览与分布条改用 `AppTypography`；考试按成绩页重做（无缓存骨架、`RefreshStatusLine`、下拉刷新、`PlainSectionHeader`「标题 · 数量」、裸 `Card` 改为 `AppListTile`、倒计时与重修改为 `AppStatusTag`）；体测改为每学年一组 `PlainListGroup` 键值行 + 骨架加载。未做 `AppPageBody`（决策 #6） | grades |
 | **3 C2 列表页（二）** ✅ | 新增 `AppBanner` / `AppFilterChips`；notification_center（页边距 16，分栏改用 `AppFilterChips`，行文字改用 `AppTypography`，分类标签改用 `AppStatusTag`，认证失效横幅改用 `AppBanner`）、sjjx_notice（分类改用 `AppFilterChips`，行改用 `AppListTile`，骨架加载）、成绩学期 chip 改用 `AppFilterChips`、library 两页（借阅页补下拉刷新与骨架，未登录改用 `AuthRequiredView`，到期提示改用 `AppStatusTag`；图书详情骨架加载） | grades |
-| **4 第二课堂** | 去掉 4 处写死颜色值（招募中 → `secondaryContainer`，已招满 → `tertiaryContainer`）；搜索改用 `AppSearchField`；筛选区按 §4.5 重排（1 行状态 chip + 排序 + 「筛选」面板）；加载改用骨架屏 | grades |
+| **4 第二课堂** ✅ | 去掉 4 处写死颜色值（招募中 → `AppStatusTag` positive / `secondaryContainer`，已招满 → attention / `tertiaryContainer`，满员进度条 → `tertiary`）；搜索改用 `AppSearchField`（新增可选 `onSubmitted`，仍是提交时才查询）；筛选区按 §4.5 重排（1 行状态 chip + 「共 n 个活动 / 排序 ▾ / 筛选 · n」+ `AppFeedback.sheet` 筛选面板，组织类型 / 分类 / 学院用换行 chip，「全部活动（含未开放）」为开关，底部「重置 / 完成」）；原订阅概览条改为 `RefreshStatusLine`（订阅入口保留在顶栏铃铛角标）；加载改用骨架屏；两个底部弹层改用 `AppFeedback.sheet`，订阅列表行改用 `AppListTile`，小标签改用 `AppStatusTag` | grades |
 | **5 畅行嘉大** | 主页（横幅、状态标签、指标数字按 §0.2 分档）；三个表单页转 D 型；41 处 SnackBar 改用 `AppFeedback.toast` | — |
 | **6 定制页** | home（38 处字号，31 处 `copyWith` 改为正确档位）、schedule（22 处字号）、兜底付款页（裸 `Card(elevation 4)` 改为 `AppCard`，页边距 16） | — |
 
