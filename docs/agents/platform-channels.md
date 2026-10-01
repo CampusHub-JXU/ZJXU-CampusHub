@@ -25,7 +25,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../wechat` | `lib/core/wechat/wechat_launcher.dart` | `openUrlInWeChat` | 拉起微信打开 URL |
 | `.../shortcut` | `lib/core/shortcut/app_shortcut_service.dart` | `consumeInitialShortcutAction` / `requestPinnedShortcut` / `syncDynamicShortcuts` / `openShortcutPermissionSettings` | 桌面快捷方式（固定 + 动态） |
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
-| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin` / `isSupported` | 桌面组件投影下发与固定 |
+| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸） |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
@@ -44,7 +44,7 @@ Dart 侧必须把 `MissingPluginException`
 - `requestPinnedShortcut(actionId, title:)` 固定单个快捷方式；`syncDynamicShortcuts(List<(String,String)>)` 同步动态快捷方式，默认四项 `schedule.today` / `campus-card.payment` / `electricity.open` / `notice.inbox`（见 `AppShortcutService.defaultDynamicShortcuts`）。
 - 创建结果三态 `requested` / `unsupported` / `rejected`，Dart 映射为 `AppShortcutRequestResult`；`unsupported` / `rejected` / `failed` 允许引导 `openShortcutPermissionSettings`。
 - Deep Link：`jxucampushub://action/<action-id>`（主格式）；旧 `jxucampushub://shortcut/<action>` 至少兼容一个大版本，两者都带 `shortcut_action` extra。
-- MIUI/HyperOS：创建前读 app-op `10017`，被拒时返回 `rejected` 并指向权限设置，不静默失败。
+- MIUI/HyperOS：读 app-op `10017`（桌面快捷方式权限）仅作**预检 / 诊断**：快捷方式被拒时返回 `rejected` 并指向权限设置；组件固定路径不再据此提前拦截（见下）。
 
 ## Deep Link (`.../deeplink`)
 
@@ -54,11 +54,22 @@ Dart 侧必须把 `MissingPluginException`
 
 ## Widget (`.../widget`)
 
-- `CampusWidgetBridge.instance.pushSnapshot(projection)` 下发无凭据投影；`requestPin()` / `isSupported()` 处理固定与能力探测。
-- 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`）→ `CampusWidgetBridge` → 原生 `CampusWidgetProvider`/`CampusWidgetStore`（RemoteViews）。投影**不含任何凭据**（Cookie / Token / 密码）。
-- 刷新由 `CampusWidgetSync`（800ms debounce）统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）：课表 / 成绩 / 考试 / 校园卡 / 电费写入点经 `CampusDataChangeBus` ping，另监听通知未读 / 学期 / 个性化；快照写入 `generatedAt`，超过 6h 由原生显示「数据可能已过期，打开 App 更新」。
-- 尺寸适配（原生侧，Dart 不感知 resize）：渲染尺寸解析优先级为 `onAppWidgetOptionsChanged` 回调携带的 `newOptions`（API 31+ 先取 `OPTION_APPWIDGET_SIZES` 精确尺寸）→ 上次可信尺寸持久化（`campus_widget` prefs `size_w_/size_h_<id>`，`onDeleted` 清理）→ manager options（部分 OEM 桌面该值滞后于 resize 手势，仅在尚无持久化时首次播种，不覆盖已有可信尺寸）→ 默认 180/220dp。紧凑高度阈值 165dp（低于它的实例只渲染主课程区）。
-- 交互统一走 `jxucampushub://action/<action-id>` PendingIntent，不再新增独立入口。
+- 三种**固定尺寸**组件（均 `resizeMode="none"`、`updatePeriodMillis=0`），各有独立 provider / `appwidget-provider` XML / 布局，共用一份渲染 `CampusWidgetRenderer`：
+
+  | 尺寸 | Provider（`widget/`） | XML | 布局 | 内容 |
+  |---|---|---|---|---|
+  | 小 2×2 | `CampusWidgetSmallProvider` | `campus_widget_small_info` | `campus_widget_small` | 下一节课：课程名、时间、地点 |
+  | 中 4×2 | `CampusWidgetProvider`（**沿用旧类名 / receiver**，已放置的旧实例继续存活） | `campus_widget_info` | `campus_widget_medium` | 今日课表：标题 + 周次 + 最多 3 行（进行中行带「●」与强调色；Hero 课程不在今日行时补在最前） |
+  | 大 4×4 | `CampusWidgetLargeProvider` | `campus_widget_large_info` | `campus_widget_large` | 校园总览：Hero + 最多 4 行今日课程 + 一卡通 / 电费 + 下一场考试 + 未读通知 + 周次 |
+
+  每个 XML 带 `targetCellWidth/Height`（2×2 / 4×2 / 4×4，API 31+）、`previewLayout`（`*_preview.xml` 示例文案，API 31+，旧系统忽略）与 `minWidth/minHeight`（110/250dp，对应 `70n-30`）。**不再有 dp 阈值 / 尺寸持久化 / `onAppWidgetOptionsChanged` 适配**；旧版遗留的 `campus_widget` prefs `size_w_/size_h_<id>` 键在 `refreshAll` / `onUpdate` / `onDeleted` 时清除。大组件 4 行今日课程是按 250dp 最小高度做的纵向预算（根内边距 12dp + 标题 + Hero + 4 行 + 资产 + 考试 + 通知 ≈ 237dp），加行前先重算，否则底部会被裁。
+- 配置页 `CampusWidgetConfigActivity`（一卡通 / 电费 / 通知开关，按 appWidgetId 存 `campus_widget_config`）**只挂在大组件**，`widgetFeatures="reconfigurable|configuration_optional"`：一键添加不强制弹配置页，事后可在桌面重新配置（`reconfigurable` 为 API 28+，`configuration_optional` 为 API 31+；API 31 以下每次添加大组件都会先弹配置页）。小 / 中 XML 不再带 `android:configure`；旧中组件实例的已存开关键无副作用，随 `onDeleted` 清理。
+- 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`，含 `todayTitle`）→ `CampusWidgetBridge.pushSnapshot` → 原生 `CampusWidgetStore`（`campus_widget` prefs）→ `CampusWidgetRenderer`（RemoteViews）。`refreshAll` 逐个刷新三个 provider 的全部实例。投影**不含任何凭据**（Cookie / Token / 密码）。组件**只靠 App 前台推送**更新（无 WorkManager / 定时刷新），超过 6h 由原生显示「数据可能已过期」（小组件标签变「下一节课 · 过期」，中 / 大组件右上角替换周次）；Hero 的相对状态大字（「42 分钟后上课」）不上组件，因为推送间会变旧。
+- 刷新由 `CampusWidgetSync`（800ms debounce）统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）：课表 / 成绩 / 考试 / 校园卡 / 电费写入点经 `CampusDataChangeBus` ping，另监听通知未读 / 学期 / 个性化。
+- 固定：`CampusWidgetBridge.instance.requestPin(CampusWidgetSize)`，通道参数 `{'size': 'small'|'medium'|'large'}`（未知值回 `invalid_args`），原生返回 `requested` / `unsupported` / `rejected` / `error`，Dart 映射为 `CampusWidgetPinResult`（通道缺失 → `unsupported`；`PlatformException` / 未知异常 / 未知返回值（含旧版 bool）→ `error`）。`unsupported` = API < 26 或 launcher 不支持 `requestPinAppWidget`；`rejected` = launcher 拒绝请求（`requestPinAppWidget` 返回 false；若同时 app-op `10017` 被拒仅多记一条诊断日志），设置页提示通用文案并可跳 `shortcut.openShortcutPermissionSettings`；`error` = 原生异常。**组件固定的 app-op `10017` 预检是 advisory：不再在调用 `requestPinAppWidget` 前拦截；HyperOS 是否以该权限限制组件固定未经验证**。MIUI 探测与权限设置页跳转与快捷方式共用 `platform/PinRequestSupport.kt`（`MiuiShortcutPermission` / `PinRequestResult`）。`requestPinAppWidget` 带成功回调 PendingIntent（不可变广播 → `CampusWidgetPinReceiver`，仅记日志并 `refreshAll`）。
+- **旧实例兼容**：此前可缩放的 `CampusWidgetProvider` 已放置实例升级后一律渲染固定 4×2 布局，会按其当前占用的格子原样显示，格子更小时可能被裁切；用户可移除后重新添加。
+- **落点不可控**：`requested` 只表示请求已交给 launcher，**不代表用户已确认，也不保证放在当前桌面页的空位**。落在哪一页 / 哪个格子完全由 launcher 决定；固定的目标格数（2×2 / 4×2 / 4×4）只是让多数 launcher（含 MIUI/HyperOS）有机会直接放进当前页的空闲位置，页面已满时通常会新开一页——这一行为**未在小米 HyperOS 真机验证**。手动路径始终可用：长按桌面 → 小组件 → 嘉兴大学。
+- 交互统一走 `jxucampushub://action/<action-id>` PendingIntent（`schedule.today` / `campus-card.open` / `electricity.open` / `exam.open` / `notice.inbox`），不再新增独立入口。
 
 ## Download (`.../download`)
 
@@ -104,7 +115,7 @@ Dart 侧必须把 `MissingPluginException`
 
 - 新增/删除通道属于 AGENTS.md「重大变更」，必须同步 AGENTS.md 与本文档。
 - 所有失败路径用 `AppLogger` 记录后降级返回。
-- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/core/system_surface/system_settings_launcher_test.dart`、`test/features/home/campus_widget_projection_test.dart`；下载通道、系统设置通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
+- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/core/system_surface/system_settings_launcher_test.dart`、`test/features/home/campus_widget_projection_test.dart`、`test/core/system_surface/campus_widget_bridge_test.dart`、`test/features/settings/desktop_background_page_test.dart`（三行固定入口 / 结果码提示）；下载通道、系统设置通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
 
 ## 相关文档
 

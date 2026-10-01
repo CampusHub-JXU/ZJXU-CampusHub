@@ -46,7 +46,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 ### Layering（分层）
 - 依赖方向 `app → features → core/shared`：`core/` 与 `shared/` **不得** import `app/` 或 `features/`；同级 feature 之间不得互相 import。`test/structure/import_layering_test.dart` 强制执行；已知 P2 跨 feature 债务（home 聚合枢纽等）棘轮在其 `_allowedFeatureEdges` 白名单里——边消失就删条目，**绝不新增**。
 - 主题 / 偏好 / 字号控制器与 `PersonalizationController` 放在 `lib/core/theme/`（不在 `app/`）；每个 feature 的后台任务逻辑放在各自的 `<feature>_background.dart`，由 `lib/app/background_task_dispatcher.dart` 组合。
-- 共享 helper 先复用（`lib/core/academic/`、`lib/core/async/`、`lib/core/platform/safe_invoke.dart`、`lib/core/storage/atomic_json_file.dart`、`lib/core/network/cancel_token_x.dart` 等），清单见 `@docs/agents/features.md` §10。
+- 共享 helper 先复用（`lib/core/academic/`、`lib/core/async/`、`lib/core/platform/safe_invoke.dart`、`lib/core/storage/atomic_json_file.dart`、`lib/core/network/cancel_token_x.dart`、`lib/core/network/webview_direct_route.dart`、`lib/shared/widgets/identity_watermark.dart` 等），清单见 `@docs/agents/features.md` §10。
 
 ### Flutter agent plugins
 - Prefer `flutter-add-widget-test`, `flutter-add-widget-preview`, `flutter-fix-layout-issues`, and `flutter-build-responsive-layout` from `flutter/agent-plugins`. Use the Dart/Flutter MCP server (`dart mcp-server`) when available for live diagnostics. Do not apply the repository setup skills blindly: routing is already centralized with `go_router`, networking uses `dio`, and the feature-first architecture/state/auth rules in AGENTS.md are authoritative. `flutter-use-http-package`, broad architecture rewrites, and localization setup require an explicit task.

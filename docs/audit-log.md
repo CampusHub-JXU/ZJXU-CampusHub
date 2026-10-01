@@ -27,6 +27,31 @@
 
 ---
 
+## 2026-10-01
+
+**提交哈希**: `v0.9.2 分支（待合并）`（分支 `fix/v0.9.2-login-calendar-watermark-widgets`，未提交）
+**修改类型**: fix / feat / refactor / docs
+**修改范围**: lib/core/auth, lib/core/calendar, lib/app/calendar_sync_coordinator.dart, lib/core/network, lib/core/system_surface, lib/features/{home/widget,my,settings}, lib/shared/widgets, android 桌面组件, docs/
+**修改摘要**: 教务登录提交前校验会话保留、日历同步仅真换号暂停、我的页身份水印、桌面组件三固定尺寸、教务 H5 入口 WebView 直连覆盖
+**详细说明**:
+- 教务登录：`_performLogin` 在登录 POST 判成功后、提交前用隔离会话再 GET 一次受信菜单入口（复用 `classifyAcademicEntryResponse`）；新增 `AuthFailureKind.sessionNotRetained`（「登录未生效：教务系统没有保持会话…」），网络 / 5xx 无法确认归为「登录结果无法确认」；POST / 校验日志脱敏、取消记 info、错误横幅自动滚入可见。成因取自用户高速列车上的真实日志（蜂窝 IP 变化后正方在登录后立即丢弃会话）；仅做日志分析，未做设备复测。
+- 课表日历同步：仅当前已验证学号非空且不同于绑定学号才暂停；登出 / 过期 / 冷启动进入不落盘的派生「等待登录教务系统」态（保持开启）；旧版因登出落盘的 `paused` 在同学号登录后恢复；无已验证 owner 时协调器 `noWork`、不写日历。仍默认关闭、仅前台、绝不 `clearAll`。
+- 我的页：副标题仅「嘉兴大学」；新增 `lib/shared/widgets/identity_watermark.dart`（静态全屏斜向水印，一卡通号上行 / 学号下行，不拦截触摸）。
+- Android 桌面组件重写：小 2×2（下一节课）/ 中 4×2（今日课表，沿用 `CampusWidgetProvider`）/ 大 4×4（校园总览），共用 `CampusWidgetRenderer`，`resizeMode="none"`，移除 dp 阈值与尺寸持久化；`requestPin(size)` 返回 `requested` / `unsupported` / `rejected` / `error`；设置页三行入口；配置页仅挂在大组件。旧实例一律渲染 4×2，可能被裁切，需移除重加；落点由 launcher 决定。
+- 教务 H5 入口：新增 `lib/core/network/webview_direct_route.dart`，`main.dart` 启动 `startGlobal()`，`ignoreSystemProxy=true`（默认）期间经 `ProxyController` 让本 App 全部 WebView 强制直连；教务入口页另持页面租约（引用计数，在 preparer 之前 await），避免系统代理用户因出口 IP 不一致被要求重新登录。
+- 文档：同步 AGENTS.md、`docs/agents/{features,networking-auth-security,platform-channels,testing,project-structure,code-style}.md`、`docs/design-guidelines.md`，新增 `docs/releases/v0.9.2.md`。
+- 验证：离线单测 / CI 为准；以上改动均**未做设备验证**（含小米 HyperOS 固定落点、ProxyController 覆盖、登录校验的真实网络复测）。
+**关联文件**:
+- `lib/core/auth/zhengfang_auth_challenge.dart`
+- `lib/core/auth/auth_failure.dart`
+- `lib/app/calendar_sync_coordinator.dart`
+- `lib/core/calendar/calendar_sync_control.dart`
+- `lib/shared/widgets/identity_watermark.dart`
+- `lib/core/network/webview_direct_route.dart`
+- `lib/core/system_surface/campus_widget_bridge.dart`
+- `android/app/src/main/kotlin/edu/zjxu/jxucampushub/widget/CampusWidgetRenderer.kt`
+- `docs/releases/v0.9.2.md`
+
 ## 2026-06-06 19:30:00
 
 **提交哈希**: `6fee941`
