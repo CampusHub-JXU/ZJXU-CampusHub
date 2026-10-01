@@ -61,6 +61,7 @@ lib/
       cache_policy.dart
       cached_resource.dart
       json_cache_store.dart
+      private_owner_cache.dart     # 成绩/考试共用私有缓存核心（owner + epoch + TTL）
     calendar/
       calendar_event_ledger_store.dart
       calendar_sync_channel.dart
@@ -244,6 +245,7 @@ lib/
       glass_dialog_route.dart
       glass_nav_bar.dart
       login_shell.dart
+      login_parts.dart           # 登录组件共用：RememberAccountTile / CaptchaRow
       login_widget.dart
       network_error_toast.dart
       plain_list.dart
