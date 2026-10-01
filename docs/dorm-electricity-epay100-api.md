@@ -18,9 +18,8 @@
 
 > 实现位置（2026-09 下沉）：共享网关在 `lib/core/epay100/epay100_gateway.dart`
 > （`Epay100Gateway` / `HeadlessEpay100Gateway`），电费查询与一卡通付款码共用；
-> 旧 `lib/features/dorm_electricity/epay_electricity_gateway.dart` 仅保留薄兼容
-> export 与 `EpayElectricityGateway` / `HeadlessEpayElectricityGateway` typedef 别名，
-> 新调用方请直接 import `core/epay100`。
+> 旧兼容 shim `features/dorm_electricity/epay_electricity_gateway.dart` 已删除，
+> 调用方直接 import `core/epay100`。
 
 ```
 POST https://www.epay100.cn/901/6279/server/index.php

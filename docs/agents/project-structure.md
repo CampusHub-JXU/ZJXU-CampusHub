@@ -71,7 +71,6 @@ lib/
       feature_entry_catalog.dart
     crypto/
       auth_crypto.dart
-      auth_crypto_config.dart
     epay100/
       epay100_gateway.dart
       epay100_gateway_scripts.dart
@@ -79,14 +78,10 @@ lib/
       app_logger.dart
     network/
       cookie_interceptor.dart
-      cookie_interceptor_io.dart
-      cookie_interceptor_stub.dart
       dio_client.dart
       network_settings.dart
       proxy_fallback.dart
       proxy_mode.dart
-      proxy_mode_io.dart
-      proxy_mode_stub.dart
     notice/
       notice_model.dart
       notice_fetch_service.dart
@@ -108,8 +103,6 @@ lib/
       background_task_service.dart
     profile/
       user_profile_controller.dart
-    push/
-      push_service.dart
     theme/
       app_colors.dart
       app_design_tokens.dart
@@ -177,7 +170,6 @@ lib/
       schedule_change_rule.dart
       schedule_constants.dart
       schedule_slot_times.dart
-      schedule_term_context.dart
       schedule_week_view_model.dart
       controllers/
         schedule_page_controller.dart
@@ -245,7 +237,7 @@ lib/
       webview_page.dart
       webview_page_build.dart
       webview_page_helpers.dart
-      zhengfang_protected_webview_page.dart
+      academic_web_entry_page.dart
 ```
 
 打包字体（`pubspec.yaml` 的 `fonts:`）：

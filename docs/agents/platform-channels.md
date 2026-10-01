@@ -50,7 +50,7 @@ Dart 侧必须把 `MissingPluginException`
 
 - `CampusDeepLinkService.instance.initialize(navigationReady:, dispatch:)`；`consumeInitialDeepLink` 处理冷启动，`onDeepLinkAction` 处理 `onNewIntent`。
 - 外部 Deep Link 只允许已注册 Action 及其明确允许的参数：先经 `CampusDeepLink.parse` 白名单校验，未注册一律丢弃并记日志；禁止直接携带任意 URL / Route / Intent / Android Component。
-- 分发经 `AppActionDispatcher.dispatch(actionId)` → `CampusActionRegistry`：`RouteActionTarget` 用 `appRouter.pushNamed`，其余交 `CampusActionExecutor`。
+- 分发经 `AppActionDispatcher.dispatch(actionId)` → `CampusActionRegistry`：`RouteActionTarget` 用 `appRouter.pushNamed(routeName, extra: target.extra)`（快捷方式冷启动挂起分支同样透传 extra），其余交 `CampusActionExecutor`。
 
 ## Widget (`.../widget`)
 
