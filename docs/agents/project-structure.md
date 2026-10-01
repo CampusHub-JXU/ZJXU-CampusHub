@@ -210,10 +210,12 @@ lib/
   shared/
     widgets/
       app_app_bar.dart
+      app_banner.dart            # 页内细横幅（neutral / error，可带动作按钮）
       app_card.dart
       app_dropdown.dart
       app_empty_view.dart
       app_error_view.dart
+      app_filter_chips.dart      # 一行横向单选 chip 筛选条（AppFilterChips<T>）
       app_feedback.dart          # 统一轻提示 / 确认框 / 底部弹层入口（AppFeedback.toast / confirm / sheet，走亚克力弹层）
       app_icon_badge.dart
       app_list_tile.dart         # C2 列表页单列行（标题 / 元信息 / 明细 / 右侧值，平色底不模糊）
