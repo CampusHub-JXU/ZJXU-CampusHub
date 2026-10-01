@@ -103,6 +103,7 @@ lib/
       network_settings.dart
       proxy_fallback.dart
       proxy_mode.dart
+      webview_direct_route.dart    # WebView 直连覆盖（ProxyController，引用计数租约；startGlobal 随 ignoreSystemProxy 全局常驻，教务 H5 页另持租约）
     notice/
       jwc_html_fetch.dart          # 三个教务处服务共用的 getResource 抓取（三态结果）
       notice_model.dart
@@ -260,6 +261,7 @@ lib/
       skeleton_box.dart          # 静态骨架占位
       system_downloader.dart
       unified_auth_login_widget.dart
+      identity_watermark.dart    # 我的页全屏极淡斜向身份水印（静态、不拦截触摸）
       unified_auth_protected_webview_page.dart
       update_dialog.dart
       webview_page.dart
