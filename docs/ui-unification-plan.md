@@ -5,7 +5,7 @@
 - 相关文档：
   - `docs/design-guidelines.md` §4.5–4.7：已定的加载、控件、单值详情页规则。本文**引用而不复述**。
   - `docs/page-redesign-async-plan.md`：电费 / 校园卡 / 成绩 / 调课 / 个性化的逐页落地记录。
-  - `docs/design.md`：Design System Audit，P0–P2 已完成。
+  - `docs/archive/design.md`：Design System Audit，P0–P2 已完成。
 - 本文负责三件事：
   1. 定下全 App 的**风格定位**；
   2. 把 f1dcce2 在五个页面上验证过的做法**推广到其余页面**；

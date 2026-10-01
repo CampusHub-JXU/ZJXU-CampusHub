@@ -24,6 +24,8 @@
 - `package_info_plus ^8.0.0` — 应用信息
 - `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
 
+> 依赖说明：Firebase 推送已退役，`pubspec.yaml` 无任何 firebase 依赖、仓库无 `PushService`，不要重新引入。功能侧叙述见 `@docs/agents/features.md`。
+
 ## Repository Structure
 ```text
 lib/

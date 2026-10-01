@@ -1,0 +1,163 @@
+# Feature Narratives & Shared UI / Cache Contracts
+
+> 本文自仓库根目录 AGENTS.md「Project Snapshot」拆分（渐进式加载，2026-10-01）。AGENTS.md 只留一行不变量 + 指针，**完整叙述与「未验证」边界以本文为准**。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
+>
+> 与其它拆分文档的分工：认证 / 会话 / Cookie / 选路 / 教务 H5 入口协议在 `@docs/agents/networking-auth-security.md`；原生通道契约在 `@docs/agents/platform-channels.md`；构建 / 设备 / R8 在 `@docs/agents/build-and-run.md`；测试与设备集成纪律在 `@docs/agents/testing.md`。本文放「功能侧叙述」：UI 设计系统、缓存、课表、课表日历同步、校园卡 / 电费、教务处通知、体测。
+
+## 目录
+
+1. UI 设计系统与共享组件（Theme / Shell / Shared surfaces / Motion）
+2. 缓存与前台刷新（Cache / 私有缓存 / Foreground refresh）
+3. 课表隐私与恢复（Schedule privacy/recovery）
+4. 课表日历同步（Course calendar sync）
+5. 校园卡 / 电费 / epay100
+6. 教务处通知同步 / 详情 / 搜索
+7. 受保护 WebView 与 WebView 下载
+8. 体测成绩（Physical test）
+9. 教务 H5 入口（指针）
+10. 本分支新增的共享 helper（先复用，不要重复实现）
+11. 已退役 / 已删除项
+
+---
+
+## 1. UI 设计系统与共享组件
+
+### 1.1 Theme / 视觉语言 / 字号角色
+
+Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system. Visual language (design-guidelines §1): Apple shell + Swiss-style content — no decoration or looping motion in the content layer, three number tiers (readout 76 / overview 48 / row value 24, tabular figures). Global `fontFamily: 'Inter'` is bundled as a Latin + digits subset (`assets/fonts/inter/`, Inter 4.1, SIL OFL 1.1, weights 400–700, ~336KB); CJK falls back to the system font — never bundle a CJK font or license-restricted system fonts such as `DIN Alternate`. Content-layer text roles live in `lib/core/theme/app_typography.dart` (`AppTypography` ThemeExtension registered in both themes, read via `context.appText`: `label` 13 w600 / `listTitle` 16 / `rowTitle` 15 w600 / `secondary` 13 / `meta` 12 / `tag` 11 w600 / `readout` 76 / `overview` 48 / `rowValue` 24 / `unit` 22; falls back to the current ColorScheme when the extension is absent) — use it instead of `TextStyle(fontSize: …)`.
+
+### 1.2 反馈 / 列表 / 状态组件
+
+- Toasts, confirm dialogs and bottom sheets go through `lib/shared/widgets/app_feedback.dart` (`AppFeedback.toast` / `toastOn` / `confirm` / `sheet`, acrylic routes underneath) instead of raw `showSnackBar` / `showDialog` / `showModalBottomSheet`.
+- List data pages (成绩 / 考试 …) build rows with `lib/shared/widgets/app_list_tile.dart` (`AppListTile`: rowTitle + meta + detail lines + trailing value/tag on a flat `surfaceContainerLow` squircle — deliberately NOT `AppTileSurface`, whose real backdrop blur must not repeat per row) and status pills with `app_status_tag.dart` (`AppStatusTag`, tones neutral / positive / attention / danger mapped to ColorScheme containers only).
+- Inline banners (keep stale data, say what is wrong) use `app_banner.dart` (`AppBanner`, neutral / error tones); a single horizontal chip filter row uses `app_filter_chips.dart` (`AppFilterChips<T>`, the grades-term chip style; `wrap: true` for the wrapping chips inside a 「筛选」 sheet, as on 第二课堂) — never several dropdowns side by side in a scrolling row (docs/ui-unification-plan.md §4.5).
+- 下拉选择只用 `AppDropdown`（见 `@docs/agents/code-style.md`）。
+- `test/structure/design_ratchet_test.dart` (baseline regenerated with `dart run tools/architecture/check_design_ratchet.dart --write`) ratchets hard-coded font sizes / hex colors / raw feedback calls / raw `Card(` per file — counts may only go down（详见 `@docs/agents/testing.md`「设计棘轮」）。
+
+### 1.3 Shell
+
+`AppShellPage` uses a `StatefulShellRoute` whose `navigatorContainerBuilder` is `AppShellBranchContainer` (IndexedStack-equivalent keep-alive; on branch switch the new branch fades/slides in **over** the still-visible old one — never fade the whole shell, it flashes the scaffold colour).
+
+### 1.4 Shared surfaces
+
+`AppCard` / `AppTileSurface` provide standard content surfaces; list pages (我的 / 设置 / 关于) use grouped cards from `lib/shared/widgets/plain_list.dart` (`PlainSectionHeader` + `PlainListGroup` + `PlainListRow` (optional `titleBadge`), plus `PlainSwitchRow` / `PlainSliderRow` used by 个性化, gutter `kPlainListGutter`=24; `PlainListGroup` reuses the `AppTileSurface` recipe (`appSurfaceColor` + glass tint + squircle `AppRadius.tile`) so lists and Feature Hub tiles share one material; no in-group dividers; tab page 我的 uses the 0.8.2-style simplified layout (headlineMedium title + identity line, a 「账号 · 点按进入对应服务」 header in the 功能 section-header style, 统一认证 / 教务系统 as two equal-height square `AppTileSurface` tiles side by side (medium `AppIconBadge` on top, title + status; logged-in shows a primary dot, logged-out tints 「去登录」 primary), then one wide 设置 tile (badge + title/subtitle + faint chevron), and a version footer just above the dock linking to 关于) and sits on the same `AppWallpaperBackdrop` as 主页 (`lib/core/theme/widgets/app_wallpaper_backdrop.dart`: wallpaper + shader fade scrim, falling back to `HomeAmbientBackground`), pushed pages (设置 / 关于) stay text-only; value on the right, subtitle only for exceptions); the home page stays frameless; `ShipCard` has been removed.
+
+Data pages follow the cache-first async contract (`docs/page-redesign-async-plan.md`, design-guidelines §4.5): first frame renders the service cache, network refresh is non-blocking, refresh state lives in the shared `RefreshStatusLine` (`lib/shared/widgets/refresh_status_line.dart`, 「HH:mm 更新 · 正在刷新」) with `SkeletonBox` (`skeleton_box.dart`, static on purpose so `pumpAndSettle` terminates) for no-cache first loads; no full-width refresh buttons.
+
+Single-value detail pages (校园卡余额 / 寝室电费) share the frameless skeleton in `lib/shared/widgets/detail_readout.dart` (design-guidelines §4.7): `DetailReadout` (44-high label row + 76sp tabular number with the unit AFTER it — 「128.50 元」, never 「¥」 in front — directly on the page background, no card), `RefreshStatusLine` below it (optional `prefix`, e.g. 「67% · 满电 100 度」), then `DetailActionGrid` (three equal tiles; the page's main action is `primary` solid, the rest are `AppTileSurface`), AppBar keeps only a ⋮ menu. `DetailLevelBar` (6dp solid bar, one 600ms ease-out transition, no looping animation) is only for bounded values — 电费 uses it, 校园卡 does not. The old dot-matrix battery header (`dorm_electricity/widgets/electricity_battery_header.dart`) is removed; do not reintroduce 点阵 / 矩阵 / 流光 level animations.
+
+`GlassContainer` and glass routes are reserved for floating surfaces (dock/nav bar, overlays), not ordinary brand actions.
+
+Surface material is acrylic-only: `GlassStyleController` exposes a single user toggle 「亚克力材质」 (`enabled`, default on → `SurfaceMaterialStyle.acrylic`, off → solid); `AppTileSurface` renders real acrylic (ClipRSuperellipse > BackdropFilter blur (NOT `bounded` — bounded blur + saturation draws a violet/cyan band near the tile bottom on Impeller OpenGLES) + saturation > translucent fill + hairline + grain) so Feature Hub tiles and 我的 tiles blur the wallpaper (the home today/asset/notice sections stay frameless), while `AppCard` stays blur-free tint; the glass/acrylic selector and blur/opacity sliders were removed and their retired prefs keys are purged on `restore()` (setters for style/blur/tint remain `@visibleForTesting` only).
+
+> **以代码为准**：`PlainListGroup` 是 `Material(color: appSurfaceColor(... glass tint ...), RoundedSuperellipseBorder(AppRadius.tileBorder), clipBehavior: antiAlias)`，与磁贴共用「填充色 + squircle」配方，但**不模糊壁纸**；只有 `AppTileSurface`（Feature Hub 磁贴、我的页磁贴）走 BackdropFilter 真实模糊。旧文档「`PlainListGroup` all blur the wallpaper」的说法已作废。
+
+### 1.5 Motion
+
+Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 220ms, forward `Curves.easeOutCubic` + explicit `reverseCurve: Curves.easeInCubic` — 不写 reverseCurve 时 pop 会把正向曲线倒放，观感退化成「先慢后快」；new page slides in 12% + fades, old page exits with -4% parallax / fade to 0.55 / scale 0.98, snapshotted via `SnapshotWidget` while animating; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets. 动效测试须覆盖 push 与 pop 两个方向（模板 `test/core/theme/app_page_transitions_test.dart`，见 testing.md）。
+
+---
+
+## 2. 缓存与前台刷新
+
+### 2.1 Cache
+
+Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `CachedResource` + `JsonCacheStore`). Cache only explicitly classified idempotent resources; auth exchanges and mutations must never be cached. Dorm-electricity catalog RPCs use the catalog policy, while balance remains on its existing short-lived cache. 测试要求见 testing.md（冷启动并发 / fresh / SWR / 过期回源 / 失败重试 / 损坏恢复）。
+
+### 2.2 Private-cache identity & TTL
+
+成绩/考试 TTL 15 分钟、校园卡余额 TTL 5 分钟。私有缓存落盘用**固定 storage key + owner 元数据**（另有 `updatedAt` 时间戳），读取与展示时按当前账号归属校验；内存 inflight 由 `sessionRevision` 守卫，登出/换号后旧 revision 的迟到结果丢弃。暖启动（`AppBootstrapController`）先恢复正方/统一认证身份，再恢复按账号隔离的私有缓存；`background_task_dispatcher` 逐项隔离注册/前台检查失败，通知磁盘 `reload` 先于网络检查。
+
+### 2.3 Foreground refresh
+
+`lib/app/campus_refresh_coordinator.dart` 在主引擎暖启动就绪、登录提交、恢复前台、网络恢复与每分钟检查时刷新到期资源；成绩/考试与课表 15 分钟、校园卡 5 分钟、电费沿用 30 分钟缓存策略。各资源失败隔离，成功由 service 条件落盘；后台暂停轮询并取消自动登录，不注册后台登录。教务恢复按 owner+revision+epoch 单飞，`guardWithSession` 返回原会话或真实 receipt 证明的身份版本，成绩/考试落盘与课表重试不得重读“同 owner 最新版本”推断归属。busy/cooldown/瞬时失败不撤销身份，未知响应不覆盖最后成功数据；CAS 探测不推进 epoch，教务探测只认正向成功标记。（认证侧细节：`@docs/agents/networking-auth-security.md`「前台认证恢复与定时刷新」。）
+
+---
+
+## 3. 课表隐私与恢复
+
+`ScheduleService` 只对主课表 POST 使用 `AcademicAuthGuard`，学期 GET 与调课 POST 不追加 OCR；自动回退上学期不会取得第二轮 guard/OCR。课表缓存（含首页投影）必须有当前已验证的正方 owner 才可展示，不从 `_lastStudentId` 或旧 prefs 复活；同账号重登、登出和换号的迟到结果不得覆盖新会话。单 storage key 整 map 的写入仅保证同 isolate 串行，不宣称跨 isolate 原子性；只读课表 POST 的有界再查询尚未做服务端幂等性设备验证。
+
+共享纯函数（自 `features/schedule`、`features/exam` 下沉到 `lib/core/academic/`）：课表 / 考试模型、`AcademicRequestException`、`postZhengfangQuery`（成绩 / 考试共用的正方 query POST）、`buildEffectiveWeekCourses`（周课程展开纯函数，课表页与日历投影共用）。新代码从 `core/academic/` import，不要在 feature 内重建这些模型或重复实现正方 POST。
+
+---
+
+## 4. 课表日历同步（Course calendar sync）
+
+`lib/core/calendar/` 持有 MethodChannel facade（`MethodChannel('edu.zjxu.jxucampushub/calendar_sync')`）、纯 DTO 与按账号/授权批次预持久化的私有 ledger（单 JSON storage key、同 isolate 串行）；原生实现 `android/.../platform/calendar/`。默认关闭、**仅前台**（不在 WorkManager 后台引擎注册、不后台自动登录），只投影当前已确认学期且开学日与 `snapshot.termContext` 同属该学期的事件；事件按每次课独立（非 RRULE）以便调课重算，默认课前 10 分钟提醒。provider 只见 `CUSTOM_APP_PACKAGE=packageName` 与 `CUSTOM_APP_URI=jxucampushub://calendar-event/<随机 opaqueId>`，**不写**学号/课名/业务键；事务顺序为 `persist pending(random opaqueId+businessKey+generation+calendarId) → native batch → persist committed eventIds`，重启按 `CUSTOM_APP_URI` 查询恢复未完成批次，pending 在失败/拒绝时保留。登出或换账号**暂停同步并保留原账号已写入事件**，旧账本保留至用户明确关闭同步时才遍历清理并报告删不掉的项目；同账号重登不暂停但旧批次结果不得写新批次账本。
+
+控制层 `CalendarSyncControl` / `CalendarSyncControlStore`（`lib/core/calendar/calendar_sync_control.dart`）默认 `off` 零写入，仅用户显式 `enable` 后绑定已验证正方 owner + 目标日历（单 JSON key；读盘损坏失败关闭为 off）；`pauseIfOwnerMismatch` 只暂停并保留全部旧账本（同账号重登恢复；任何身份/操作代际变化都推进 generation，跨 await 旧结果不落账本）；`reconcilePending` 用 `queryOwnedEvents` 把核验到的 eventId 只补记回**原批次**（不晋升 active）；`disableAndCleanup` 先阻断新写入再遍历全部 owner/批次，只对确认删除项 `removeEntries`，残留按 notDeleted / 权限拒绝 / 日历不可用 / pending 未复核如实报告，绝不 `clearAll` 假装清干净。
+
+`lib/app/calendar_event_projector.dart` 是纯投影 `projectCurrentTermCalendarEvents`：只读已验证当前学期课表快照 + 已确认学期/开学日/now，经 `buildEffectiveWeekCourses` 展开 20 周为每次课事件（Asia/Shanghai 固定墙钟，businessKey 只留私有账本，不触 provider/网络/凭据，不生成 opaqueId），任何不可证明情况抛 `CalendarProjectionException` fail closed、调用方据此不做差量删除。清理只删 `calendar_id + owner + URI` 三元组命中的自有事件，返回 `deleted/notDeleted`，用户把事件移到别的日历时按未删返回、不谎称清干净，绝不删除日历行或其他事件。
+
+`lib/app/calendar_sync_coordinator.dart` 已由 `lib/main.dart` 在**主引擎前台**启动（`runApp` 后 `start()`；监听正方身份 / `CampusDataChangeBus.revision` / 学期开学日 / 控制态 / 生命周期，不注册 WorkManager、不后台自动登录），只读 `CurrentTermResolver.knownCurrentTerm`（无网络解析、不日期 fallback）与当前已验证 owner 的 `ScheduleService.preferredSnapshot`；每个 await 后复核 token+前台+身份+`canWriteFor`，先 `reconcilePending`（仍有 pending 不差量），新增走 `beginPendingBatch → upsertEventBatch → commitBatch`；**只差量删除当前学期**本 App 陈旧事件，换学期/历史学期课程保留至用户明确关闭时由 `disableAndCleanup` 全 owner 清理。`features/settings/` 的「课表日历」开关仅在 Android 展示（开关 / 目标日历选择 / 残留展示与重试，只调 core 控制门面）。
+
+**OPEN / NOT VERIFIED**：设备 provider 端到端安全 gate 仍未完成，不得宣称已上线；设备 fixture `integration_test/calendar_sync_provider_test.dart` 只是合成 provider 契约自检（仅 `.dev`、合成课程 + 随机 opaqueId），不是真实账号/真实课表端到端验收。平台通道契约见 `docs/agents/platform-channels.md`；阶段进度见 `.slim/deepwork/calendar-course-sync-2026-09-23.md`。
+
+---
+
+## 5. 校园卡 / 电费 / epay100
+
+- epay100 共享网关 `lib/core/epay100/epay100_gateway.dart`（`Epay100Gateway`，隐藏 WebView 页面上下文发 RPC；电费查询与一卡通付款码共用）。会话绑定统一认证账号 + auth-epoch：登出/切账号/同账号重登即销毁会话并定向清 epay token/client_uuid（不清全局 Cookie），旧 epoch 迟到结果一律拒绝；禁止原生 dio 直连。调用方直接 import core（旧兼容 shim `features/dorm_electricity/epay_electricity_gateway.dart` 已删除）。协议见 `docs/dorm-electricity-epay100-api.md`；完整约束见 `@docs/agents/networking-auth-security.md`。
+- CAS captcha loading has a 20-second preparation budget, transport cancellation, and no redundant direct-only probe. Campus-card balance is fetched through the shared `Epay100Gateway` RPC `app.yktservice.getBalance` (same hidden epay100 session as dorm electricity / payment code); the interactive statement page still uses `CampusCardService.prepareStatusPage` through protected WebView's `prepareAuthenticatedUrl`: gateway first, target CAS second, then direct/WebVPN URL selection. Network-unknown failures and an unbound portal (C900901) preserve cached balance and offer retry; only explicit auth expiry (`EpaySessionUnavailableException`) clears it.
+- 校园卡用本次 `selectedMode` 构造 URL，不读全局 `ZhengfangAuth.mode`（选路见 networking 文档）。
+- 身份读取统一用 `UnifiedAuthService.instance.verifiedAccount`（校园卡 / 畅行嘉大 / 电费后台已采用），不要再各自从保存的凭据或 CAS Cookie 猜账号。
+
+---
+
+## 6. 教务处通知同步 / 详情 / 搜索
+
+**同步闭环**：教务处通知同步在 `lib/core/notice/`（三态抓取协议，抓取经 `CasAuthBroker.getResource` 逐跳建立 CMS Cookie + 独立锁文件的状态存储 `NoticeSyncStore` + 待播报队列状态机 `NoticeSyncService`，唯一入口 `sync(trigger)`）；`features/notice/` 只剩 UI 与 `notice_background.dart`。通知中心与首页经 `NoticeSyncStore.instance.unreadSummary`（ValueListenable）消费未读，跨 isolate 一致性靠 store 的 `reload()`（冷启动 / resumed / 进入通知中心）。设计文档 `docs/notice-sync-prd.md`。公告正文必须经 `warmUpAsResource` 走 `getResource`（20 秒总预算 + 到期取消 Dio），资源 URL 不是 CAS service。三个教务处服务（同步 / 详情 / 搜索）共用 `lib/core/notice/jwc_html_fetch.dart` 的 `getResource` 抓取与三态结果（`JwcHtmlOk` / `JwcHtmlAuthRequired` / `JwcHtmlUnavailable`），新增教务处抓取先复用它。后台 CAS 恢复的有限例外见 `@docs/agents/networking-auth-security.md`「后台 CAS 恢复」。
+
+**公告详情原生阅读页**：jwc.zjxu.edu.cn 无移动版（`/m/`、`/wap/` 404，页面无 viewport），`isJwcNoticeDetailUrl` 命中的详情默认进原生阅读页 `/notice-detail`（`features/notice/notice_detail_page.dart`）：`core/notice/notice_detail_service.dart` 经 `getResource` 抓取（20 秒预算，不落盘缓存），`notice_detail.dart` 纯解析标题/发表时间/段落（缩进、加粗、红字强调、链接）/图片/表格/附件；结构不认识 fail closed 为「查看原网页」（旧受保护 WebView extras），含合并单元格的表格不硬画、给原网页入口；附件 `DownloadAttachUrl` 需 jwc JSESSIONID，经 `SystemDownloader.enqueue(cookieHeader:)` 注入统一认证 CookieJar 的 Cookie。**NOT VERIFIED**：仅离线 fixture 与 12 篇真实页面本地解析验证，未做设备端到端验收。
+
+**通知中心搜索**：本地收件箱匹配（「最近通知」）之外，`core/notice/notice_search_service.dart` 调教务处站内全文检索 `sousuo.jsp`（GET，`newskeycode2`=Base64(UTF-8 关键词)、`range=0` 精确、`order=1` 时间倒序、`currentnum` 翻页，每页 10 条，覆盖标题+正文全部年份；同样经 `getResource`，20 秒预算，不缓存、不记录关键词），`features/notification_center/campus_notice_site_search.dart` 500ms 防抖 + generation/CancelToken 丢弃旧结果，未登录给统一认证登录入口；模板标识 `table.listFrame`+`#orderSelect` 缺失 fail closed。**NOT VERIFIED**：仅离线 fixture + 模拟器校园网实测。
+
+---
+
+## 7. 受保护 WebView 与 WebView 下载
+
+- Protected WebView never hands the CAS H5 login page to users: prepare/warm-up results and navigations hitting `/cas/login` (including WebVPN-proxied `webvpn.zjxu.edu.cn/.../cas/login`) are cancelled into the native `AuthRequiredView`/login modal; resource pages stop after one automatic bounce retry (no auto-prompt loop while a local session exists) and must not clear the global CAS session on bounce. WebView quick fill is Zhengfang-only — unified-auth/一卡通 recognition, credential loading and the「一卡通快速填充」UI are removed.（详见 networking 文档。）
+- WebView downloads: `WebViewPage`'s `onDownloadStartRequest` routes attachments through `SystemDownloader` (`lib/shared/widgets/system_downloader.dart`) to Android `DownloadManager` via MethodChannel `edu.zjxu.jxucampushub/download`. The system download process does not share the WebView cookie jar, so the target URL's cookies + current page as `Referer` are injected as request headers; on API < 29 the destination falls back to the app-external dir to avoid `WRITE_EXTERNAL_STORAGE`. POST/blob-based downloads cannot be reproduced and are not supported.（通道契约见 platform-channels.md。）
+- WeChat links: `WechatLauncher.openUrl` reports URL-intent launch, not page load completion; never treat opening the WeChat home screen as success. All callers offer link copying; recharge launch failures auto-copy with clipboard failure feedback.
+- 微生活（`micro-life.open`）/ 校务服务（`one-stop-service.open`）已不再有独立页面，统一由 `CampusActionRegistry` 的 `RouteActionTarget('external-webview', extra: {...})` 承接（微生活为应用内普通 WebView；校务服务为 `requireUnifiedAuthProtection` + `warmUpAsResource` 的受保护 WebView）。`RouteActionTarget` 带 `extra`，`AppActionDispatcher` 与快捷方式冷启动挂起分支均用 `pushNamed(routeName, extra: target.extra)` 透传。
+
+---
+
+## 8. 体测成绩（Physical test）
+
+`/physical-test`，`lib/features/physical_test/` 是原生，不是 WebView：`PhysicalTestService` parses the current (`healthscore`) and historical (`scoreTotal` / `scoreDetails`) score HTML; `CasService.physicalTest` registers `http://jkjy.zjxu.edu.cn/weixin/login.jsp` and WebVPN routes via the `jkjy.zjxu.edu.cn` host mapping. The menu page and historical detail GETs go through `CasAuthBroker.getResource` (resource URLs, never `CasSession.ensure`); the `/spQuery` POSTs use the unified-auth Dio against the same resource URLs rebuilt per selected mode, both detecting bounces with `CasAuthBroker.isCasLoginExchange`. Identity (hidden `stuNo` / `schoolid`) comes only from the menu page; historical detail links must pass the same-origin/identity whitelist and are rebuilt from trusted params. Auth bounce gets exactly one recover-and-retry (second bounce → `CasAuthExpiredException`, no global-session clearing；一次恢复重试由 `CasRoutedAccess.withRecoverOnce` 实现，畅行嘉大同样使用); account/auth-epoch changes clear the cache and drop late results. **NOT VERIFIED**：验证仅浏览器抓包 + 脱敏 fixtures + 离线测试，未做设备端到端验收。（更细的约束见 networking 文档与 testing.md。）
+
+---
+
+## 9. 教务 H5 入口（指针）
+
+协议、结果类型、兜底矩阵、`onMainFrameLoadFailure` 契约、入口 / 我的页 logout 行为与 OPEN / NOT VERIFIED 清单全部在 `@docs/agents/networking-auth-security.md`「教务 H5 入口」。核心不变量：never mutate global `ZhengfangAuth.mode`, never `markLoggedOut` / log out, never clear the unified CAS CookieJar, never bypass TLS。
+
+---
+
+## 10. 本分支新增的共享 helper（先复用，不要重复实现）
+
+| 位置 | 用途 |
+|---|---|
+| `lib/core/academic/*` | 教务纯模型（课表 / 考试 / 调课规则 / 节次时间 / 缓存快照）、`AcademicRequestException`、`postZhengfangQuery`、`buildEffectiveWeekCourses` |
+| `lib/core/async/`（`runIsolated` / `SerialQueue` / `Debouncer`） | 单项任务异常隔离并记录继续、串行队列、去抖 |
+| `lib/core/platform/safe_invoke.dart`（`safeInvoke`） | MethodChannel 调用统一降级（`MissingPluginException` → missing；`PlatformException` → 记日志后 failed）。**不适用于**需要抛类型化异常（calendar_sync）或带超时 / 隐私日志（验证码 OCR）的通道 |
+| `lib/core/storage/atomic_json_file.dart`（`AtomicJsonFile`） | 应用支持目录单 JSON 文件：临时文件 + rename 原子写、带 `onCorrupt` 回调的读取；只管 IO，锁（`AuthFileLock`）与损坏策略由调用方负责 |
+| `lib/core/network/cancel_token_x.dart` | `CancelToken?.throwIfCancelled()` 扩展 |
+| `lib/core/notice/jwc_html_fetch.dart` | 教务处 `getResource` 抓取 + 三态结果（同步 / 详情 / 搜索共用） |
+| `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`） | 深链 / 快捷方式冷启动动作挂起至导航就绪后下一帧投递（只保留最新一条；`canDeliver` 不满足时保留） |
+| `UnifiedAuthService.verifiedAccount` / `ZhengfangAuth.verifiedStudentId` | 当前已验证身份的统一读取点（空白账号 / 无可信 metadata 返回 null）；业务层不要自己拼身份 |
+| `CasRoutedAccess.withRecoverOnce` | 「attempt → 命中 `CasAuthExpiredException` → recover → 仅再试一次」，二次失败原样上抛、不清全局会话 |
+| `test/helpers/fake_inappwebview.dart`（`FakeInAppWebViewPlatform`，`FakeCookieManagerMode` 三档） | 共享 InAppWebView 平台 fake；Cookie 档位刻意保持三档（不提供 / 只接受写入 / 内存罐），不要随意合并 |
+| `tools/check_release_workflow.py` | 发布 workflow 静态守卫单一来源，被 `.github/workflows/ci.yml`（`workflow-smoke`）与 `tools/ci_test.ps1` 共同调用 |
+
+---
+
+## 11. 已退役 / 已删除项
+
+- Firebase 推送已退役：仓库内无 `PushService`，`pubspec.yaml` 与 Android Gradle 无 firebase 依赖；不要重新引入。
+- `features/dorm_electricity/epay_electricity_gateway.dart` 兼容 shim 已删除，直接 import `lib/core/epay100/`。
+- `lib/shared/widgets/zhengfang_protected_webview_page.dart` 已更名为 `academic_web_entry_page.dart`；旧 `/academic-service` 路由与 `academic_service_page.dart` 已删除。
+- 独立的微生活 / 校务服务页面已折叠为 `CampusActionRegistry` + `external-webview`（见 §7）。
+- `ShipCard`、点阵电池头 `electricity_battery_header.dart`、亚克力 / 玻璃样式选择器与模糊 / 不透明度滑块已移除。
