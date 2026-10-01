@@ -216,8 +216,10 @@ lib/
       app_error_view.dart
       app_feedback.dart          # 统一轻提示 / 确认框 / 底部弹层入口（AppFeedback.toast / confirm / sheet，走亚克力弹层）
       app_icon_badge.dart
+      app_list_tile.dart         # C2 列表页单列行（标题 / 元信息 / 明细 / 右侧值，平色底不模糊）
       app_search_field.dart
       app_state_view_transition.dart
+      app_status_tag.dart        # 状态标签（neutral / positive / attention / danger → ColorScheme container）
       app_surface_style.dart
       app_tile_surface.dart
       auth_required_view.dart
