@@ -194,7 +194,7 @@ flutter build apk --profile --split-per-abi --target-platform android-arm64
 # 产物：build\app\outputs\flutter-apk\app-arm64-v8a-profile.apk
 ```
 
-- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存；`android/app/google-services.json` 已含 `.dev` client。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
+- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
 - dev 图标覆盖（蓝色 `ic_launcher_background`）放在 `android/app/src/dev/res/`，由 `sourceSets` 同时挂给 `debug` 与 `profile`；不要再放到 `src/debug/res/`，否则 `--profile` 包会回落成正式版酒红图标。
 - 不要用 `--debug` 做真机包体积对比：debug 是 JIT，`kernel_blob.bin` 单文件约 116MB，整包 120MB+；profile/release 才是 AOT（profile 约 45MB）。
 - 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 AAR（如 ONNX Runtime `onnxruntime-android`）仍会带上 v7a/x86_64 的 `.so`。
