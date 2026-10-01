@@ -96,5 +96,5 @@
 ## 5. 待确认
 
 - 手机 23:00 那次 WebVPN 网关换票 4xx 的具体是哪一跳：模拟器上未复现，需要在手机上装带诊断日志的包再试一次。
-- 手机当时是否开着代理 / VPN 类应用（`ignoreSystemProxy` 不绕过 VPN/TUN，出口 IP 可能在境外）。
+- 手机常开 Clash（已确认）。Clash for Android 以 VPN/TUN 接管流量，`ignoreSystemProxy` 绕不过；`zjxu.edu.cn` 各子域若被规则分到不同出口（直连 / 代理节点），WebVPN 网关可能拒绝境外或不一致的出口 IP，这是手机上网关换票 4xx 的首要嫌疑。App 侧可做：用 `connectivity_plus` 的 `ConnectivityResult.vpn` 检测到 VPN 时，在 WebVPN / 直连失败的提示里加一句「检测到 VPN，请把本应用加入 Clash 绕行或为 zjxu.edu.cn 设直连规则」，并写进日志。
 - 一卡通 mobilehall SSO 约每 10 秒经 WebVPN 跑一次，疑似重复触发，需单独排查。
