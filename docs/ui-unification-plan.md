@@ -312,7 +312,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | **5 畅行嘉大** ✅ | 主页：错误横幅改用 `AppBanner`，申请状态改用 `AppStatusTag`（审批中 attention / 驳回 danger / 通过 positive），三个统计数字改为行值档 24，分区标题改用 `PlainSectionHeader`（「我的申请 · n」），快速办理改为 `PlainListGroup` + `PlainListRow`（去掉组内分隔线），申请加载改为骨架；删除 `ChangxingSectionHeading` / `ChangxingActionRow` / `ChangxingStatusChip` / `ChangxingErrorBanner`。三个表单页转 D 型：页边距 16，`PlainSectionHeader` 分组，时间 / 目的地 / 报到日期 / 附件等选择行由裸 `Card` + `ListTile` 改为 `PlainListGroup` + `PlainListRow`（值在右）；三份私有 `_showSnackBar` 改走 `AppFeedback.toast`。生源地选择框改用 `showGlassDialog`，错误提示改用 `AppBanner` | — |
 | **6a 校园卡 / 电费** ✅ | 兜底付款页（裸 `Card(elevation 4)` 改为 `AppCard`，页边距 16，字号改用 `AppTypography`，二维码码点改为固定黑色——原先深色模式下 `onSurface` 是浅色，白底上几乎扫不出；与主付款页一致）；校园卡详情 / 付款页、电费详情页剩余的写死字号与直接 `showSnackBar` 改用 `AppTypography` / `AppFeedback`（电费错误横幅保留原样，登录按钮仍是 `FilledButton.tonal`） | — |
 | **6b 首页** ✅ | home：写死字号 32 → 3。能落到现有档位的都换掉——13 → `label` / `secondary`，12 → `meta`，11 → `tag`，15 → `rowTitle`，14 → 主题 `bodyMedium` / `titleSmall` / `labelLarge`（本主题下正好 14），Hero 课程名 32 → `headlineLarge`（正好 32），「功能」20 → `titleLarge`；次日预览降一档用 `_small` / `_name` 两个 helper 表达。刻意保留 3 处展示字号：Hero 时间行 18、状态 Hero 大字 25、资产条数值 18（没有对应档位，改档会改变首页观感，留待首页视觉单独评审）。功能区置顶提示改走 `AppFeedback.toast` | — |
-| **6c 课表** | schedule（22 处字号；课程详情弹层改用 `AppFeedback.sheet`） | — |
+| **6c 课表** ✅ | schedule：写死字号 19 → 3。调课弹层 11 处全部落档：标题 → `titleLarge`，课程名 17 → `titleMedium`（16），正文 14 → `bodyMedium`，12 → `meta`，13 → `secondary`，「原 / 改 / 补」11 → `tag`；类型标签由私有 `_Tag` 改为 `AppStatusTag`（已生效 positive / 待确认 attention，色值与原来一致）。周次头、节次列、提示条的 12 / 14 → `labelMedium` / `titleSmall` / `meta`。课程详情弹层改用 `AppFeedback.sheet`（亚克力，去掉手绘拖拽条）。课表网格里刻意保留 3 处紧凑字号：周标签 10.5、节次时间 9.5、课程格右下角 9（格子按列宽算字号，不适合套档位） | — |
 
 ## 8. 单页验收清单
 
