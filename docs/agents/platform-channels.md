@@ -18,7 +18,7 @@
   `MainActivity` 注册」的说法不再成立。`calendar_sync` 也**不**在后台引擎注册（仅前台）。
 
 Dart 侧必须把 `MissingPluginException`
-（非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。
+（非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。统一降级封装见 `lib/core/platform/safe_invoke.dart`（`safeInvoke`，新通道调用优先复用；不适用于需抛类型化异常的 calendar_sync 与带超时 / 隐私日志的 captcha_ocr）；冷启动动作（快捷方式 / 深链）挂起至导航就绪用 `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`）。
 
 | Channel | Dart 入口 | Kotlin 方法 | 用途 |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Dart 侧必须把 `MissingPluginException`
 
 - `CampusWidgetBridge.instance.pushSnapshot(projection)` 下发无凭据投影；`requestPin()` / `isSupported()` 处理固定与能力探测。
 - 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`）→ `CampusWidgetBridge` → 原生 `CampusWidgetProvider`/`CampusWidgetStore`（RemoteViews）。投影**不含任何凭据**（Cookie / Token / 密码）。
-- 刷新由 `CampusWidgetSync` 去抖统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）；快照写入 `generatedAt`，超过 6h 由原生显示「数据可能已过期，打开 App 更新」。
+- 刷新由 `CampusWidgetSync`（800ms debounce）统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）：课表 / 成绩 / 考试 / 校园卡 / 电费写入点经 `CampusDataChangeBus` ping，另监听通知未读 / 学期 / 个性化；快照写入 `generatedAt`，超过 6h 由原生显示「数据可能已过期，打开 App 更新」。
 - 尺寸适配（原生侧，Dart 不感知 resize）：渲染尺寸解析优先级为 `onAppWidgetOptionsChanged` 回调携带的 `newOptions`（API 31+ 先取 `OPTION_APPWIDGET_SIZES` 精确尺寸）→ 上次可信尺寸持久化（`campus_widget` prefs `size_w_/size_h_<id>`，`onDeleted` 清理）→ manager options（部分 OEM 桌面该值滞后于 resize 手势，仅在尚无持久化时首次播种，不覆盖已有可信尺寸）→ 默认 180/220dp。紧凑高度阈值 165dp（低于它的实例只渲染主课程区）。
 - 交互统一走 `jxucampushub://action/<action-id>` PendingIntent，不再新增独立入口。
 
@@ -94,7 +94,7 @@ Dart 侧必须把 `MissingPluginException`
 
 ## CAPTCHA OCR (`.../captcha_ocr`)
 
-- 实现：本地 Flutter 插件 `packages/campus_captcha_ocr`（`pubspec.yaml` 里为 path 依赖），原生类 `CampusCaptchaOcrPlugin` 只实现 `FlutterPlugin`，不依赖 Activity；`GeneratedPluginRegistrant` 会在主引擎与 WorkManager 后台引擎都自动注册，因此**后台 isolate 也能识别验证码**，不需要在 `MainActivity` 自建通道。识别引擎为 bundled（离线）ddddocr `common_old.onnx`（13,606,051 B，MIT）+ ONNX Runtime Android `1.30.0`（CPU）；模型与字符集（8209 + blank）随 `android/src/main/assets/captcha_ocr/` 分发，不触网、不下载。许可与来源见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep（当前 AGP `8.11.1` / Kotlin `2.2.20`），minSdk `24`。
+- 实现：本地 Flutter 插件 `packages/campus_captcha_ocr`（`pubspec.yaml` 里为 path 依赖），原生类 `CampusCaptchaOcrPlugin` 只实现 `FlutterPlugin`，不依赖 Activity；`GeneratedPluginRegistrant` 会在主引擎与 WorkManager 后台引擎都自动注册，因此**后台 isolate 也能识别验证码**，不需要在 `MainActivity` 自建通道。识别引擎为 bundled（离线）ddddocr `common_old.onnx`（13,606,051 B，MIT）+ ONNX Runtime Android `1.30.0`（CPU）；模型与字符集（8209 + blank）随 `android/src/main/assets/captcha_ocr/` 分发，不触网、不下载。许可与来源见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep（当前 AGP `9.1.0` / Kotlin `2.4.0`），minSdk `24`。相较旧 MLKit 包，profile 分包 arm64 约 +31.46MiB、armeabi-v7a 约 +29.11MiB。release 构建必须保留 ORT 的 R8 keep 规则（`consumer-rules.pro`，v0.8.0 事故详情见 `@docs/agents/build-and-run.md`「Android Release Safety」与 `docs/releases/v0.8.1.md`），不得删除。该能力不代表验证码识别准确率。
 - 通道契约：方法 `recognize`，参数 `bytes`(PNG/JPEG 图片字节) + `expectedLength`(仅 4 或 6)，原生返回候选列表（每项 `text` / `confidence`）；其中 `confidence` 是 ddddocr 全帧 mean-max-softmax 的序列统计量，**不是**逐字符置信度，也不代表识别准确率；无可信值时返回 `null` 而非伪造数值。
 - 识别全程内存：`BitmapFactory` 解码，输入体积/像素上限有界，**不落任何临时文件**，也不记录图片或识别答案（答案不得写日志、不缓存、不持久化）。
 - Dart 门面 `lib/core/captcha/captcha_recognizer.dart` 只接受去空白后长度与字符集（`[A-Za-z0-9]`）合法的候选；多候选歧义（大小写不敏感比较后文本不同）、超时、`MissingPluginException`（非 Android / 测试环境）、`PlatformException` 一律返回 `null`，调用方按「需重试 / 人工兜底」处理，**不得猜测**。
