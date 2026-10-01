@@ -117,6 +117,7 @@ lib/
       app_theme_builder.dart
       app_theme_controller.dart
       app_theme_palette.dart
+      app_typography.dart        # 内容层字号角色 ThemeExtension（context.appText：label / rowTitle / readout 76 …）
       glass_style_controller.dart
       personalization_controller.dart
       text_scale_controller.dart
@@ -209,13 +210,18 @@ lib/
   shared/
     widgets/
       app_app_bar.dart
+      app_banner.dart            # 页内细横幅（neutral / error，可带动作按钮）
       app_card.dart
       app_dropdown.dart
       app_empty_view.dart
       app_error_view.dart
+      app_filter_chips.dart      # 一行横向单选 chip 筛选条（AppFilterChips<T>）
+      app_feedback.dart          # 统一轻提示 / 确认框 / 底部弹层入口（AppFeedback.toast / confirm / sheet，走亚克力弹层）
       app_icon_badge.dart
+      app_list_tile.dart         # C2 列表页单列行（标题 / 元信息 / 明细 / 右侧值，平色底不模糊）
       app_search_field.dart
       app_state_view_transition.dart
+      app_status_tag.dart        # 状态标签（neutral / positive / attention / danger → ColorScheme container）
       app_surface_style.dart
       app_tile_surface.dart
       auth_required_view.dart
@@ -240,6 +246,15 @@ lib/
       webview_page_build.dart
       webview_page_helpers.dart
       zhengfang_protected_webview_page.dart
+```
+
+打包字体（`pubspec.yaml` 的 `fonts:`）：
+
+```text
+assets/fonts/inter/
+  Inter-{Regular,Medium,SemiBold,Bold}.ttf   # Inter 4.1 拉丁 + 数字子集，400–700，中文回退系统字体
+  LICENSE.txt                                # SIL OFL 1.1，作为 asset 随包分发
+  README.md                                  # 来源、子集范围与重新生成命令
 ```
 
 本地 Flutter 插件（`pubspec.yaml` path 依赖，仅 Android）：
