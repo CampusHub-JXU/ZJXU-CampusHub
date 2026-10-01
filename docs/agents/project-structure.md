@@ -261,7 +261,6 @@ lib/
       skeleton_box.dart          # 静态骨架占位
       system_downloader.dart
       unified_auth_login_widget.dart
-      identity_watermark.dart    # 我的页全屏极淡斜向身份水印（静态、不拦截触摸）
       unified_auth_protected_webview_page.dart
       update_dialog.dart
       webview_page.dart

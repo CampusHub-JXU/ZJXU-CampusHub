@@ -27,6 +27,21 @@
 
 ---
 
+## 2026-10-01（v0.9.3）
+
+**提交哈希**: `v0.9.3 分支（待合并）`（未提交）
+**修改类型**: refactor / docs / chore
+**修改范围**: lib/features/my, lib/shared/widgets, test/, docs/, pubspec.yaml
+**修改摘要**: 移除我的页全屏身份水印并发布 v0.9.3
+**详细说明**:
+- 我的页只显示「已登录 / 去登录」状态，无成绩 / 余额等敏感数据，身份水印无防外传价值，只增加画面干扰：删除 `lib/shared/widgets/identity_watermark.dart` 与 `test/shared/widgets/identity_watermark_test.dart`，`MyPage` 去掉水印层与 `_watermarkLines()`；我的页测试改为「副标题无身份数字」「360x640 / 1.5x 字号不溢出」。
+- 文档：同步 AGENTS.md、`docs/agents/{features,testing,project-structure,code-style}.md`、`docs/design-guidelines.md`（均改为「不做身份水印、勿重新引入」），新增 `docs/releases/v0.9.3.md`；版本 `0.9.3+42`。
+- 验证：离线单测 / CI 为准；纯 UI 元素删除，未做设备验证。
+**关联文件**:
+- `lib/features/my/my_page.dart`
+- `test/features/my/my_page_test.dart`
+- `docs/releases/v0.9.3.md`
+
 ## 2026-10-01
 
 **提交哈希**: `v0.9.2 分支（待合并）`（分支 `fix/v0.9.2-login-calendar-watermark-widgets`，未提交）
