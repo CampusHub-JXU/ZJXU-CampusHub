@@ -24,6 +24,8 @@
 - `package_info_plus ^8.0.0` — 应用信息
 - `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
 
+> 依赖说明：Firebase 推送已退役，`pubspec.yaml` 无任何 firebase 依赖、仓库无 `PushService`，不要重新引入。功能侧叙述见 `@docs/agents/features.md`。
+
 ## Repository Structure
 ```text
 lib/
@@ -39,10 +41,27 @@ lib/
     routes.dart
     theme.dart
   core/
+    academic/                    # 教务纯模型与共用请求（自 features/exam、schedule 下沉）
+      academic_exceptions.dart
+      effective_week_courses.dart  # buildEffectiveWeekCourses 纯函数
+      exam_model.dart
+      schedule_cache_snapshot.dart
+      schedule_change_rule.dart
+      schedule_constants.dart
+      schedule_model.dart
+      schedule_slot_times.dart
+      zhengfang_query_post.dart    # 成绩/考试共用的正方 query POST
+    actions/
+      pending_action_inbox.dart    # 深链/快捷方式冷启动动作挂起至导航就绪
+    async/
+      debouncer.dart
+      run_isolated.dart
+      serial_queue.dart
     cache/
       cache_policy.dart
       cached_resource.dart
       json_cache_store.dart
+      private_owner_cache.dart     # 成绩/考试共用私有缓存核心（owner + epoch + TTL）
     calendar/
       calendar_event_ledger_store.dart
       calendar_sync_channel.dart
@@ -69,25 +88,23 @@ lib/
     config/
       app_config.dart
       feature_entry_catalog.dart
+      service_hub_usage_store.dart
     crypto/
       auth_crypto.dart
-      auth_crypto_config.dart
     epay100/
       epay100_gateway.dart
       epay100_gateway_scripts.dart
     logging/
       app_logger.dart
     network/
+      cancel_token_x.dart          # CancelToken?.throwIfCancelled()
       cookie_interceptor.dart
-      cookie_interceptor_io.dart
-      cookie_interceptor_stub.dart
       dio_client.dart
       network_settings.dart
       proxy_fallback.dart
       proxy_mode.dart
-      proxy_mode_io.dart
-      proxy_mode_stub.dart
     notice/
+      jwc_html_fetch.dart          # 三个教务处服务共用的 getResource 抓取（三态结果）
       notice_model.dart
       notice_fetch_service.dart
       notice_sync_service.dart
@@ -99,17 +116,18 @@ lib/
       current_term_resolver.dart
       schedule_term_context.dart
       semester_calendar.dart
+    platform/
+      safe_invoke.dart             # MethodChannel 调用的统一降级封装
     shortcut/
       app_shortcut_service.dart
     storage/
       app_preferences_store.dart
+      atomic_json_file.dart        # 临时文件 + rename 原子写 JSON
     notification/
       app_notification_service.dart
       background_task_service.dart
     profile/
       user_profile_controller.dart
-    push/
-      push_service.dart
     theme/
       app_colors.dart
       app_design_tokens.dart
@@ -126,6 +144,8 @@ lib/
         home_ambient_background.dart
         home_background_layer.dart
         home_glass_background_filter.dart
+    util/
+      json_coerce.dart
     update/
       update_checker.dart
       update_model.dart
@@ -172,12 +192,6 @@ lib/
     schedule/
       schedule_page.dart
       schedule_service.dart
-      schedule_model.dart
-      schedule_cache_snapshot.dart
-      schedule_change_rule.dart
-      schedule_constants.dart
-      schedule_slot_times.dart
-      schedule_term_context.dart
       schedule_week_view_model.dart
       controllers/
         schedule_page_controller.dart
@@ -192,7 +206,6 @@ lib/
       second_classroom_background.dart
     service_hall/
     service_hub/
-      service_hub_usage_store.dart
     shuati/
       shuati_asset_service.dart
       shuati_webview_page.dart
@@ -232,6 +245,7 @@ lib/
       glass_dialog_route.dart
       glass_nav_bar.dart
       login_shell.dart
+      login_parts.dart           # 登录组件共用：RememberAccountTile / CaptchaRow
       login_widget.dart
       network_error_toast.dart
       plain_list.dart
@@ -245,7 +259,7 @@ lib/
       webview_page.dart
       webview_page_build.dart
       webview_page_helpers.dart
-      zhengfang_protected_webview_page.dart
+      academic_web_entry_page.dart
 ```
 
 打包字体（`pubspec.yaml` 的 `fonts:`）：

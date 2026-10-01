@@ -75,7 +75,7 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 - Android release builds require the production keystore and all signing inputs. Missing signing material is a hard failure; release builds never fall back to the debug key.
 - The release workflow verifies every split APK with `apksigner` against the established production certificate before upload. A signer mismatch must stop the release.
 - Existing users should install the matching official APK directly over the old version so application data is retained. Do not advise uninstalling first; an overwrite rejection indicates a package/signature/version problem that must be investigated.
-- Release builds run R8 (the Flutter Gradle plugin sets `isMinifyEnabled = true` for the release build type; this project has no `android/app/proguard-rules.pro`). Any dependency whose classes are looked up by literal name from JNI/native code must ship its own consumer keep rules. The bundled ONNX Runtime captcha OCR is the known case: `v0.8.0` shipped a release dex with `ai.onnxruntime.TensorInfo` (and `MapInfo`/`SequenceInfo`/`OnnxJavaType`/`OrtException`) stripped, so `GetMethodID(null, …)` made ART `abort()` (SIGABRT) on every OCR call. The release workflow now fails the build when that class is missing from the release dex — do not remove that gate or `packages/campus_captcha_ocr/android/consumer-rules.pro`.
+- Release builds run R8 (the Flutter Gradle plugin sets `isMinifyEnabled = true` for the release build type; this project has no `android/app/proguard-rules.pro`). Any dependency whose classes are looked up by literal name from JNI/native code must ship its own consumer keep rules. The bundled ONNX Runtime captcha OCR is the known case: `v0.8.0` shipped a release dex with `ai.onnxruntime.TensorInfo` (and `MapInfo`/`SequenceInfo`/`OnnxJavaType`/`OrtException`) stripped, so `GetMethodID(null, …)` made ART `abort()` (SIGABRT) on every OCR call. The release workflow now fails the build when that class is missing from the release dex — do not remove that gate or `packages/campus_captcha_ocr/android/consumer-rules.pro`. Detail: R8 is enabled by default in `FlutterPlugin.kt` (`isMinifyEnabled = true`); `OrtSession`/`OnnxTensor` survive because they carry native methods (default keep rules), so checking only "is the class still there" misleads; ORT's AAR `proguard.txt` keeps only telemetry classes and is not enough for JNI by-name lookups. v0.8.0 symptom: after the Zhengfang session expired, re-login / cold start crashed within ~1.5 s (18 tombstones; the published dex was measured missing `ai/onnxruntime/TensorInfo;`). The rule is `-keep class ai.onnxruntime.** { *; }` (matches ORT's official docs), distributed via the plugin's `consumerProguardFiles`; guarded by the workflow dex gate + `test/structure/ocr_r8_keep_rules_test.dart`. Incident record: `docs/releases/v0.8.1.md`.
 
 ### Release Automation Workflow (agent-driven)
 
@@ -177,6 +177,7 @@ also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart`
 .\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含串行 flutter test --coverage
 python tools\test_diagnostics.py        # 结构性排障报告
 python tools\test_diagnostics.py --list-checks
+python tools\check_release_workflow.py   # 发布 workflow 静态守卫（单一来源；ci.yml 的 workflow-smoke 与 ci_test.ps1 共同调用）
 ```
 `tools/test_diagnostics.py` 会输出 `build/test_diagnostics/test_diagnostics.md` 与 `.json`，并覆盖路由/功能入口一致性、命名、超大文件、feature 测试缺口、feature 层直接 `Dio()`、绕过 `AppLogger` 等结构性风险。CI 默认 `--fail-on error`，warning 用于集中暴露待治理风险，不应被忽略。
 
@@ -194,7 +195,7 @@ flutter build apk --profile --split-per-abi --target-platform android-arm64
 # 产物：build\app\outputs\flutter-apk\app-arm64-v8a-profile.apk
 ```
 
-- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存；`android/app/google-services.json` 已含 `.dev` client。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
+- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
 - dev 图标覆盖（蓝色 `ic_launcher_background`）放在 `android/app/src/dev/res/`，由 `sourceSets` 同时挂给 `debug` 与 `profile`；不要再放到 `src/debug/res/`，否则 `--profile` 包会回落成正式版酒红图标。
 - 不要用 `--debug` 做真机包体积对比：debug 是 JIT，`kernel_blob.bin` 单文件约 116MB，整包 120MB+；profile/release 才是 AOT（profile 约 45MB）。
 - 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 AAR（如 ONNX Runtime `onnxruntime-android`）仍会带上 v7a/x86_64 的 `.so`。

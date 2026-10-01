@@ -20,7 +20,7 @@
 
 1. 拉 `https://docs.flutter.dev/release/breaking-changes`，只看本次要跨越的 train（如 3.42→3.47 就是 3.44 与 3.47 两批）。
 2. 对每个 breaking change 在 `lib/` `test/` `integration_test/` grep 受影响符号（排除 `*.g.dart` 等），逐项记录 HIT（file:line）或 NO HIT 证据。这一步适合派一个只读子代理（Explore）做，主 agent 不要自己重复 grep。
-3. `pubspec.lock` 依赖风险清单：明显滞后于 Flutter stable 的插件（历史包袱见 `flutter_inappwebview`）、有 sdk 上限冲突的包、Firebase 系（通常每个 Flutter train 需要 minor 跟进）。
+3. `pubspec.lock` 依赖风险清单：明显滞后于 Flutter stable 的插件（历史包袱见 `flutter_inappwebview`）、有 sdk 上限冲突的包。
 4. 自定义 `shaders/*.frag` 项目要留意 Impeller 纹理方向类变更；本项目 shader 未做 Y-flip 补偿、也未绑定 `setImageSampler`，历史上不受影响，升级后重跑 `tools\render_previews.ps1` golden 作为视觉回归。
 
 ## 3. 版本 pin 修改清单（一次改齐）
@@ -57,7 +57,7 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 
 1. `flutter pub outdated` 盘点 → `flutter pub upgrade` 刷新约束内版本 → `flutter analyze` + `flutter test` 全量回归。
 2. 大版本（major）升级单独立项，不与 SDK 升级混在一个 changeset。
-3. 历史包袱快照（2026-08-30，go_router 已升 18）：约束内依赖已全部刷新。大版本待单独立项：`flutter_local_notifications` 18→22、`flutter_secure_storage` 9→11（注意存量凭据数据迁移）、`firebase_core` 3→4 / `firebase_messaging` 15→16、`file_picker` 10→12、`mobile_scanner` 6→7、`connectivity_plus` 6→7、`package_info_plus` 8→10、`pointycastle` 3→4（教务加密在用，风险最高，动前必须验证登录加解密）。`flutter_inappwebview` 6.1.5 已是发布最新版（跟进 Flutter stable 慢，但无更新版本可升）。
+3. 历史包袱快照（2026-08-30，go_router 已升 18）：约束内依赖已全部刷新。大版本待单独立项：`flutter_local_notifications` 18→22、`flutter_secure_storage` 9→11（注意存量凭据数据迁移）、`file_picker` 10→12、`mobile_scanner` 6→7、`connectivity_plus` 6→7、`package_info_plus` 8→10、`pointycastle` 3→4（教务加密在用，风险最高，动前必须验证登录加解密）。`flutter_inappwebview` 6.1.5 已是发布最新版（跟进 Flutter stable 慢，但无更新版本可升）。
 4. `material_ui` / `cupertino_ui` 是 3.47 起的可选解耦包，迁移放实验分支（路线见 `docs/JXU-CampusHub-home-redesign-apple-flavored.md`），不要直接全量替换 `package:flutter/material.dart`。
 
 ## 7. Android 工具链策略
