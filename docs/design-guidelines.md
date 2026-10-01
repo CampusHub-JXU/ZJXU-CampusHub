@@ -7,7 +7,7 @@
 *   **内容层（数据怎么排）= 瑞士国际主义排版（Swiss / International Typographic Style）**：靠字号与字重建立层级，数字是主角，左对齐，少套卡，颜色只作功能性强调。具体规则见 1.1，所有数据页、列表页、详情页都按它排。
 *   **氛围层（壁纸、shader、环境光晕）= 只在 A 型 Tab 页（首页、我的）**：不进入二级页与数据页的内容区；内容层**不使用循环装饰动效**（点阵、矩阵、流光、呼吸），只允许一次性入场 / 过渡与刷新中的小转圈，且全部尊重 `MediaQuery.disableAnimationsOf`。
 *   **MD3 是工程底座，不是视觉语言**：页面结构、导航逻辑、状态反馈、触达区域、控件与 ColorScheme 语义色角色沿用 MD3；观感按上面三层取舍，不追 MD3 默认样式（如彩色容器底、大面积 tonal 卡）。
-*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），用户侧只保留设置页「亚克力材质」单一开关（默认开启，关闭为实色），材质风格固定为亚克力（真实背景模糊 + 提饱和 + 颗粒 + hairline 描边）、模糊/透明度基准固定为默认值（不再提供风格切换与滑条）；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）。`AppTileSurface` 在亚克力下为真实 `BackdropFilter`（功能页瓦片、我的页、分组列表均用它；首页今日/资产/公告区保持无框、不套卡），`AppCard` 仍为无模糊的半透明 tint。
+*   **毛玻璃为分级材质体系**：通过 `GlassTier`（card / nav / overlay）与 `GlassStyleController`（参数单一来源）管理真实高斯模糊（`BackdropFilter + ImageFilter.blur`），用户侧只保留设置页「亚克力材质」单一开关（默认开启，关闭为实色），材质风格固定为亚克力（真实背景模糊 + 提饱和 + 颗粒 + hairline 描边）、模糊/透明度基准固定为默认值（不再提供风格切换与滑条）；仍**禁止**折射、镜面扭曲、形变等“液态玻璃”拟态算法，也**禁止**在卡面上叠加方向性受光高光/sheen 渐变（模糊提饱和除外）。`AppTileSurface` 在亚克力下为真实 `BackdropFilter`（功能页瓦片、我的页、分组列表均用它；首页今日/资产/公告区保持无框、不套卡），`AppCard` 为不模糊的平色实底（不随开关变化）。
 *   **效率至上**：信息获取的效率和操作的确定性永远高于视觉装饰。
 *   **微信链接兜底**：微信跳转提示始终提供「复制链接」；充值跳转失败自动复制，剪贴板失败明确反馈。仅启动微信首页不算网页打开成功，URL Intent 启动也不代表页面加载完成。
 *   **弱网反馈**：统一认证验证码准备最多等待 20 秒，超时提供点击重试，加载期间禁止重复刷新，关闭页面取消在途请求。校园卡、电费等数据页刷新失败保留上次数据并提示失败，不以缓存值冒充本次刷新成功；网络未知显示可重试错误态，只有明确认证失效才引导登录（统一加载契约见 4.5）。
@@ -43,10 +43,10 @@
 为了防止过度设计导致审美崩塌和性能浪费，特制定以下材质使用约束：
 
 ### 玻璃材质三级体系 (GlassTier)
-*   **`GlassTier.card`（内容卡）**：默认开启真实模糊，模糊强度 = 全局 `blurSigma`；密集列表/纯内容卡可显式 `blurred: false` 回到纯 tint。`AppCard` 的玻璃路径保持无 `BackdropFilter`（内容面定位）。
-*   **`GlassTier.nav`（导航/悬浮条）**：`clamp(blurSigma+10, 16, 30)`，每屏至多一个（底部 `GlassNavBar`、顶栏 `GlassAppBarSpace` 即此档）。
-*   **`GlassTier.overlay`（弹层）**：`clamp(blurSigma+16, 22, 36)`，用于对话框/底部弹层，统一走 `showGlassDialog` / `showGlassModalBottomSheet`（`lib/shared/widgets/glass_dialog_route.dart`）。
-*   **参数单一来源**：所有玻璃组件的开关与强度统一读 `GlassStyleController`（`enabled` / `blurSigma` / `tintOpacity`），禁止自建开关或硬编码 sigma。「亚克力材质」开关关闭（或测试中把 `blurSigma` 置 0）时，所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
+*   **`GlassTier.card`（内容卡）**：默认开启真实模糊，模糊强度 = 亚克力配方 `blurSigma`（×1.0）；密集列表/纯内容卡可显式 `blurred: false` 回到纯 tint。`AppCard` 不模糊（平色实底，内容面定位）。
+*   **`GlassTier.nav`（导航/悬浮条）**：配方 `blurSigma` ×1.2、填充 +0.15，每屏至多一个（底部 `GlassNavBar`、顶栏 `GlassAppBarSpace` 即此档）。
+*   **`GlassTier.overlay`（弹层）**：配方 `blurSigma` ×1.4、填充 +0.15，用于对话框/底部弹层，统一走 `showGlassDialog` / `showGlassModalBottomSheet`（`lib/shared/widgets/glass_dialog_route.dart`）。
+*   **参数单一来源**：材质只有亚克力 / 实色两种（`SurfaceMaterialStyle`），模糊与 tint 强度是 `lib/core/theme/surface_material.dart` 里的常量（`kSurfaceBlurBase` / `kSurfaceTintOpacity`），用户唯一可调的是 `GlassStyleController.enabled`（「亚克力材质」开关），禁止自建开关或硬编码 sigma。开关关闭时所有档位**完全不创建** `BackdropFilter`，降级为实色表面。
 
 ### 🔴 仍然禁止的场景 (Don't)
 *   **输入表单主区域**：登录、填写信息的输入框必须有明确的 MD3 轮廓与实色底。
@@ -80,7 +80,7 @@
 
 ### 4.2 卡片与容器 (Cards)
 *   **形态**：内容面（AppCard、品牌卡 cardAlt、功能区/服务瓦片、输入框、事件横幅）统一使用**单一圆角 16**（连续曲率 squircle，`AppRadius.card`，见 `app_design_tokens.dart`）；历史上 card=22 / cardAlt=18 / tile=16 / input=14 多档并存已收敛。悬浮面保留独立档：dock=20、sheet/dialog=26、overlay=28，与内容面构成「内容一档 + 悬浮三档」的同心圆角体系。
-*   **卡面质感配方（Apple 平色系）**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart`，深度感只来自「平色 + 细线 + 柔影」三要素，**不做任何方向性受光渐变（受光环/sheen 已移除）**——①平色填充：深色 `surfaceContainerLow`、浅色 `surfaceContainerLowest`，玻璃开启时替换为同色半透明 tint（card tier 深色 ×0.86）；②均匀 hairline 描边：1px 统一细线，参数与 GlassContainer 边框同源（深色 white 0.10/玻璃 0.14，浅色 outlineVariant 0.55/玻璃 0.70）；③落底投影：**仅深色模式保留单层环境影，浅色模式零投影**——白卡与中性灰 scaffold 的色调对比 + hairline 描边完成分层，弱投影在浅底上只会糊成脏灰雾（#E1E2E4 观感），禁止回加。装饰单层直接作用于卡面（描边走 shape 的 side，无 ring/fill 双层内缩），零 BackdropFilter；全局玻璃开关关闭走实色降级、投影保留。`backgroundBuilder` 自定义背景（品牌渐变卡）不走配方，投影回退 elevation 令牌。
+*   **卡面质感配方（Apple 平色系）**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart`，深度感只来自「平色 + 细线 + 柔影」三要素，**不做任何方向性受光渐变（受光环/sheen 已移除）**——①平色填充：深色 `surfaceContainerLow`、浅色 `surfaceContainerLowest`，`AppTileSurface` 在亚克力开启时替换为同色半透明 tint（`AppCard` 始终实底）；②均匀 hairline 描边：1px 统一细线，参数与 GlassContainer 边框同源（深色 white 0.10/玻璃 0.14，浅色 outlineVariant 0.55/玻璃 0.70）；③落底投影：**仅深色模式保留单层环境影，浅色模式零投影**——白卡与中性灰 scaffold 的色调对比 + hairline 描边完成分层，弱投影在浅底上只会糊成脏灰雾（#E1E2E4 观感），禁止回加。装饰单层直接作用于卡面（描边走 shape 的 side，无 ring/fill 双层内缩），零 BackdropFilter；全局亚克力开关关闭走实色降级、投影保留。（`AppCard` 的玻璃 tint 分支与 `backgroundBuilder` 自定义背景已移除。）
 *   **排版基准（Apple 字阶）**：全局 `textTheme` 见 `AppThemeBuilder._appleTextTheme`——展示档（headline/titleLarge）重字重 + 收紧字距（w600/w700，letterSpacing -0.2~-0.5），正文/标签档保持舒适行高；功能瓦片标题 small 15 / wide·large 16 w600（Apple semibold），统计副文案 13：实时数据（绩点/倒计时/余额/电费）用 `onSurface` w600 强调，无数据回退的描述保持常规 `onSurfaceVariant` 灰。
 *   **表面阶梯中性化**：中性种子（品牌红/石墨）下深浅两模式的 surface 阶梯均取中性色（`AppThemeBuilder` 内写死）——浅色卡面纯白 + 中性灰描边、scaffold 中性冷灰，禁止种子色粉调（#FEF8F7 底、#E2DDDC 粉灰线）渗入背景/卡面/描边；品牌色只出现在 primary/强调场景。
 *   **深色徽标**：`AppIconBadge` 在深色模式下把饱和 accent 图标色向白提亮 15%，避免暗底上沉成泥色。
@@ -151,7 +151,7 @@
 
 ### 5.2 我的 / 设置 / 关于 - 分组卡片列表页
 *   **定位**：首页保持无框；列表类页面统一用分组卡片（`lib/shared/widgets/plain_list.dart`：`PlainSectionHeader` 13 号灰字标题 + `PlainListGroup` 卡片 + `PlainListRow` 行（左右内边距 16，标题 16 / 值 14 灰色靠右，可选 `leading` 图标、`titleBadge` 小标签），开关行 `PlainSwitchRow`，滑条行 `PlainSliderRow`（标题左、数值右、滑条下挂，不画刻度点）），页面左右留白 `kPlainListGutter`=24（与首页功能区一致），分组间距 `kPlainListGroupGap`=20。
-*   **与功能页同材质**：`PlainListGroup` 不另立面色，直接复用 `AppTileSurface` 的卡面配方（`appSurfaceColor`，跟随玻璃开关与 tint 档位，squircle 圆角 `AppRadius.tile`），列表看起来就是几块磁贴拼在一起；但列表卡**不做**背景模糊（仅填充色），真实模糊只用于 `AppTileSurface` 磁贴。
+*   **与功能页同材质**：`PlainListGroup` 不另立面色，直接复用 `AppTileSurface` 的卡面配方（`appSurfaceColor`，跟随亚克力开关，tint 为常量 `kSurfaceTintOpacity`，squircle 圆角 `AppRadius.tile`），列表看起来就是几块磁贴拼在一起；但列表卡**不做**背景模糊（仅填充色），真实模糊只用于 `AppTileSurface` 磁贴。
 *   **按层级区分**：tab 页「我的」与功能区同语言——同一层 `AppWallpaperBackdrop`（壁纸 + Shader 渐隐遮罩，无壁纸时为环境光晕）+ 大标题（headlineMedium，0.8.2 行式）+ 与功能页同排版的「账号 · 点按进入对应服务」分组标题 + 功能页同配方磁贴（`AppTileSurface`、中号 `AppIconBadge`，磁贴间距 10）；点进去的二级页（设置 / 关于 / 通知）保持纯文字分组，不加图标。
 *   **我的**：顶部大标题「我的」+「嘉兴大学 · 学号」灰色小字（长学号不做主标题），有登录时标题行尾放低调的登出图标（确认框）→「账号」分组标题 → 两块并排等高方磁贴（统一认证 / 教务系统：上徽标、下标题 + 状态；已登录带主色圆点，未登录「去登录」染主色；只显示「已登录 / 去登录」，不暴露「未知」，校验结果不明时静默重试）→ 宽设置磁贴（徽标 + 标题/副标题 + 淡色箭头） → 底部锚定「嘉兴大学 v版本」签名（贴近悬浮导航条上缘，点按进关于）。只有「账号」一个分组标题，不放缓存时间等细节。
 *   **行文案**：标题 + 右侧灰色值（「开学日  9月1日」），不写成句子；副标题只留给确实需要解释的例外态（如「按日期推算」「已暂停」），常态不加说明文字。强调值（新版本）用主题色，不用红绿。
