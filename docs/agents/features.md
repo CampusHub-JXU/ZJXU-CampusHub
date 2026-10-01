@@ -50,7 +50,7 @@ Single-value detail pages (校园卡余额 / 寝室电费) share the frameless s
 
 Surface material is acrylic-only: `GlassStyleController` exposes a single user toggle 「亚克力材质」 (`enabled`, default on → `SurfaceMaterialStyle.acrylic`, off → solid); `AppTileSurface` renders real acrylic (ClipRSuperellipse > BackdropFilter blur (NOT `bounded` — bounded blur + saturation draws a violet/cyan band near the tile bottom on Impeller OpenGLES) + saturation > translucent fill + hairline + grain) so Feature Hub tiles and 我的 tiles blur the wallpaper (the home today/asset/notice sections stay frameless), while `AppCard` stays blur-free tint; the glass/acrylic selector and blur/opacity sliders were removed and their retired prefs keys are purged on `restore()` (setters for style/blur/tint remain `@visibleForTesting` only).
 
-> **文档与实现待核对**：旧文档曾写「Feature Hub tiles, 我的, `PlainListGroup` all blur the wallpaper」。2026-10-01 核对 `lib/shared/widgets/plain_list.dart`：`PlainListGroup` 实际是 `Material(color: appSurfaceColor(... glass tint ...), RoundedSuperellipseBorder(AppRadius.tileBorder), clipBehavior: antiAlias)`，**没有** `BackdropFilter`，即与磁贴共用「填充色 + squircle」配方，但**不模糊壁纸**（`app_tile_surface.dart` 才有 BackdropFilter 路径）。这是否为设计预期（避免每行列表重复模糊）尚未与设计文档 `docs/design-guidelines.md` 对齐——代码未改，仅如实记录。
+> **以代码为准**：`PlainListGroup` 是 `Material(color: appSurfaceColor(... glass tint ...), RoundedSuperellipseBorder(AppRadius.tileBorder), clipBehavior: antiAlias)`，与磁贴共用「填充色 + squircle」配方，但**不模糊壁纸**；只有 `AppTileSurface`（Feature Hub 磁贴、我的页磁贴）走 BackdropFilter 真实模糊。旧文档「`PlainListGroup` all blur the wallpaper」的说法已作废。
 
 ### 1.5 Motion
 
