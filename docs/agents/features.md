@@ -76,7 +76,7 @@ Motion tokens live in `AppMotion` (`lib/core/theme/app_design_tokens.dart`: `qui
 - **磁贴**：全部是 `AppTileSurface` 亚克力磁贴（`_WideFunctionTile` 唯一一块宽磁贴 + `_SmallFunctionTile` 小磁贴；窄屏 2 列、宽 ≥600 为 3 列、≥840 为 4 列，间距 10），整页由 `home_page.dart` 的一个 `BackdropGroup` 共用一次背景读取；**不是**无框小格子。
 - **「常用」**：置顶项全部进入，其次按访问次数降序补到至少 5 个（`_commonMinCount`），仍不足时按 `schedule` / `grades` / `exam` / `campus-card` / `dorm-electricity` 兜底；首位渲染为唯一的宽磁贴（可带校园卡余额 / 电费实时副文案）。「常用」只是快捷方式，入口本体仍完整留在各自分类里。排序 / 置顶 / 访问统计复用 `ServiceHubUsageStore`，点击磁贴必须 `recordVisit`。
 - **搜索**：`_FunctionSearchTile` 把 `AppSearchField(borderless: true)` 嵌在与磁贴同款的 `AppTileSurface` 卡面里（聚焦时卡面描边换 primary；`borderless` 形态无底色 / 无描边、固定 36dp 高，图标位按小号徽标几何排版以便与相邻磁贴左缘对齐）。按空白拆词，每个词都要命中标题 / 短标签 / 副标题 / `keywords` 之一（忽略大小写），结果按目录 `sortOrder` 排列；输入时「常用」与分类分组收起、只显示「搜索结果 · N」，无结果显示「没有找到相关功能」。不做 A–Z 侧边索引。
-- 「学业情况」（`academic-progress`，见 §8a）是 `study` 类入口；`campus_action_registry.dart` 里有对应 `academic-progress.open` 动作。
+- 学业情况已并入「成绩查询」入口（见 §8a），功能区不再单独列出；`grades` 的 `keywords` 含「学业情况 / 培养方案 / 毕业审核」以便搜索命中。`campus_action_registry.dart` 仍保留 `academic-progress.open` 动作（旧快捷方式 / 置顶不失效）。
 - 视觉与设备验收：截图在 `docs/captures/home_*.png`，**未做真机验收**。
 
 ---
@@ -138,6 +138,8 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 **公告详情原生阅读页**：jwc.zjxu.edu.cn 无移动版（`/m/`、`/wap/` 404，页面无 viewport），`isJwcNoticeDetailUrl` 命中的详情默认进原生阅读页 `/notice-detail`（`features/notice/notice_detail_page.dart`）：`core/notice/notice_detail_service.dart` 经 `getResource` 抓取（20 秒预算，不落盘缓存），`notice_detail.dart` 纯解析标题/发表时间/段落（缩进、加粗、红字强调、链接）/图片/表格/附件；结构不认识 fail closed 为「查看原网页」（旧受保护 WebView extras），含合并单元格的表格不硬画、给原网页入口；附件 `DownloadAttachUrl` 需 jwc JSESSIONID，经 `SystemDownloader.enqueue(cookieHeader:)` 注入统一认证 CookieJar 的 Cookie。**NOT VERIFIED**：仅离线 fixture 与 12 篇真实页面本地解析验证，未做设备端到端验收。
 
+**通知中心视觉**：列表用 `PlainListGroup` squircle 分组卡（`notification_center/notice_group_section.dart`：灰色小标题 + 计数），校园公告分「未读 / 已读（无未读时为「最近」）/ 更早（在线分页）」，实践通知与搜索结果同样成组；卡内行不画分隔线。
+
 **通知中心搜索**：本地收件箱匹配（「最近通知」）之外，`core/notice/notice_search_service.dart` 调教务处站内全文检索 `sousuo.jsp`（GET，`newskeycode2`=Base64(UTF-8 关键词)、`range=0` 精确、`order=1` 时间倒序、`currentnum` 翻页，每页 10 条，覆盖标题+正文全部年份；同样经 `getResource`，20 秒预算，不缓存、不记录关键词），`features/notification_center/campus_notice_site_search.dart` 500ms 防抖 + generation/CancelToken 丢弃旧结果，未登录给统一认证登录入口；模板标识 `table.listFrame`+`#orderSelect` 缺失 fail closed。**NOT VERIFIED**：仅离线 fixture + 模拟器校园网实测。
 
 ---
@@ -159,7 +161,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 ## 8a. 学业情况（Academic progress）
 
-`/academic-progress`（action `academic-progress.open`，功能入口「学业情况」），`lib/features/academic_progress/` 原生替代正方「学生学业情况查询」H5（gnmkdm `N105515`）。协议见 `docs/academic-progress-xsxyqk-api.md`。一次查询 = GET `xsxy/xsxyqk_cxXsxyqkIndex.html`（`#alertBox` 统计 + 8 个隐藏参数 + inline script 生成的学分要求树）+ 对每个末节点串行 POST 课程明细（`jdkcsx=1` / `qtkcxfyq` → `xsxyqk_cxJxzxjhxfyqKcxx.html`，课程组 → `xsxyqk_cxJxzxjhxfyqFKcxx.html`），全部经 `AcademicAuthGuard.guardWithSession`，课程请求中途 epoch 变化即整份作废。树解析按节点代码段（`if($("#ul{父}").size()==0&&'{父}'!='')` 开头）取首个属性串，结构不认识返回 `null` → fail closed，不猜。私有缓存 `academic_progress_private_cache_v1`（`PrivateOwnerCache`，15 分钟，owner+epoch 校验）。`#alertBox` 姓名、根容器学号不进入模型。页面有两种视图：列表（按类别递归展开，任意深度的非末节点画缩进小标题，不丢子树）与 AppBar 切换的树状图（`requirement_tree_canvas.dart`：纯函数 `layoutRequirementTree` 从左到右排布；`InteractiveViewer(constrained: false)` + 有限 `boundaryMargin` 限制平移在树边界内，最小缩放 = 整树放得下；节点与校园卡动作格同色同描边（`surfaceContainerLowest` + hairline）但不用 `AppTileSurface` 真实模糊；画布不放进可滚动列表以免手势冲突；点末节点经 `AppFeedback.sheet` 弹出课程）。**NOT VERIFIED**：仅 WebVPN 形态抓包 + 假数据 fixture + 离线测试；直连形态、`cxcyqkxfyq` 有数据、XDZT 5–10、GPA 明细 / 修读详情弹窗未覆盖，未做设备端到端验收。
+成绩页「学业进度」分段（`GradesPage(initialView: GradesPageView.progress)`；旧路由 `/academic-progress` 与 action `academic-progress.open` 直接打开该分段），`lib/features/grades/progress/` 原生替代正方「学生学业情况查询」H5（gnmkdm `N105515`）。协议见 `docs/academic-progress-xsxyqk-api.md`。一次查询 = GET `xsxy/xsxyqk_cxXsxyqkIndex.html`（`#alertBox` 统计 + 8 个隐藏参数 + inline script 生成的学分要求树）+ 对每个末节点串行 POST 课程明细（`jdkcsx=1` / `qtkcxfyq` → `xsxyqk_cxJxzxjhxfyqKcxx.html`，课程组 → `xsxyqk_cxJxzxjhxfyqFKcxx.html`），全部经 `AcademicAuthGuard.guardWithSession`，课程请求中途 epoch 变化即整份作废。树解析按节点代码段（`if($("#ul{父}").size()==0&&'{父}'!='')` 开头）取首个属性串，结构不认识返回 `null` → fail closed，不猜。私有缓存 `academic_progress_private_cache_v1`（`PrivateOwnerCache`，15 分钟，owner+epoch 校验）；不在暖启动恢复，由页面首次进入时 `restoreCache()` 后先展示磁盘缓存、再按 TTL 决定是否联网。`#alertBox` 姓名、根容器学号不进入模型。嵌入视图 `AcademicProgressView` 不自带 Scaffold，AppBar 按钮经 `AcademicProgressViewState.buildAppBarActions()` 交给宿主，`onChromeChanged` 通知宿主重建；不可见时不自动弹登录框。页面有两种视图：列表（按类别递归展开，任意深度的非末节点画缩进小标题，不丢子树）与 AppBar 切换的树状图（`requirement_tree_canvas.dart`：纯函数 `layoutRequirementTree` 从左到右排布；`InteractiveViewer(constrained: false)` + 有限 `boundaryMargin` 限制平移在树边界内，最小缩放 = 整树放得下；节点与校园卡动作格同色同描边（`surfaceContainerLowest` + hairline）但不用 `AppTileSurface` 真实模糊；画布不放进可滚动列表以免手势冲突；点末节点经 `AppFeedback.sheet` 弹出课程）。**NOT VERIFIED**：仅 WebVPN 形态抓包 + 假数据 fixture + 离线测试；直连形态、`cxcyqkxfyq` 有数据、XDZT 5–10、GPA 明细 / 修读详情弹窗未覆盖，未做设备端到端验收。
 
 ---
 
