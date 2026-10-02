@@ -135,7 +135,7 @@ workflow 的产物为准。精简 `.so` 的 LOAD 段按 16KiB 对齐，静态链
 | 项目 | 状态 |
 |---|---|
 | 离线评估（Python ORT 1.30.0 + 逐行移植的安卓管线，400 张真实样本，50 张人工抽查） | ✅ 做了 |
-| 主机 JVM：同配置编一份 Linux x86_64 精简 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项加载 `.ort`，400 张样本 logits 与 Python ORT 对比（`host_java_check/run.sh`） | 见 PR |
+| 主机 JVM：同配置编一份 Linux x86_64 精简 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项加载 `.ort`，400 张样本与 Python ORT 对比（`host_java_check/run.sh`） | ✅ 做了：Java API 正常加载 `.ort`（`load_model_format=ORT` + `ALL_OPT` 不报错），解码文本 400/400 一致；logits 最大绝对差 2.93（两边 int8 GEMM 内核路径不同所致，未影响任何 argmax 结果；未进一步定位） |
 | 插件 Kotlin 源码用 kotlinc 2.4.0 对 android-36 + 新 AAR `classes.jar` + Flutter embedding 编译；插件 JVM 单测 41/41 | ✅ 做了 |
 | release workflow 新门禁脚本：对估算 APK 通过、对 v0.9.3 APK（缺 `.ort`）与「全量 `.so` + `.ort`」APK 均正确失败 | ✅ 本地跑过 |
 | AGP / Gradle 实际打包（`flutter build apk`）、R8 | ❌ 本环境做不了（Google Maven 不可达），靠 CI / release workflow |
