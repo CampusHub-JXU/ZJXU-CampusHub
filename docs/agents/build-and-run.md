@@ -139,7 +139,10 @@ release 侧由 `test/structure/ocr_r8_keep_rules_test.dart` 与 release workflow
 flutter test
 flutter test test/path/to/file_test.dart
 flutter test --plain-name "case name substring" test/path/to/file_test.dart
+python tools/test_affected.py                    # 只跑受当前改动影响的测试（迭代首选）
+python tools/test_affected.py --base origin/main # 整个分支相对 main 的改动
 ```
+全量 `flutter test` 用默认并发即可（`test/flutter_test_config.dart` 按进程隔离临时目录），不要再加 `--concurrency=1`：串行时每个文件的编译与运行都排队，是「改代码 1 分钟、跑测试半小时」的主要来源。
 
 ### Device Integration Tests (destructive: dedicated disposable AVD only)
 

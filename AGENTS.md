@@ -123,7 +123,7 @@ Continue until acceptance criteria are satisfied.
 2. Make minimal edits consistent with nearby code.
 3. Run `python tools/test_diagnostics.py` after structural changes, or `.\tools\ci_test.ps1 -SkipFullTest` when CI behavior may be affected.
 4. Run `flutter analyze` after Dart changes.
-5. Run relevant tests (`flutter test` or single-file command); full suites must use `--concurrency=1`, and `.\tools\ci_test.ps1 -WithCoverage` is the release/CI-sensitive entry point.
+5. Run relevant tests: during iteration `python tools/test_affected.py` (only tests whose import graph reaches the change); full suite is plain `flutter test` (default concurrency, per-process temp isolation via `test/flutter_test_config.dart`); `.\tools\ci_test.ps1 -WithCoverage` is the release/CI-sensitive entry point.
 6. Avoid new state-management frameworks unless requested.
 7. Do not edit generated artifacts (`build/`, `.dart_tool/`, generated platform files).
 
