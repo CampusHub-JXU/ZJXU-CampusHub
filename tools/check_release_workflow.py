@@ -26,6 +26,12 @@ REQUIRED = [
     (r"apksigner.*verify --print-certs", "Release workflow does not verify the APK signing certificate"),
     (r"Missing required release secrets", "Release workflow does not guard required release secrets"),
     (r"R8 removed ai\.onnxruntime\.TensorInfo", "Release workflow lost the ORT R8 dex gate"),
+    (r"jni_classes=\"TensorInfo OnnxTensor OnnxValue OrtException SequenceInfo MapInfo OnnxMap OnnxSequence "
+     r"OnnxSparseTensor OnnxModelMetadata NodeInfo\"",
+     "Release workflow lost the full ORT JNI class list in the dex gate"),
+    (r"lib/\$\{abi\}/libonnxruntime4j_jni\.so", "Release workflow no longer checks the ORT JNI library is packaged"),
+    (r"assets/captcha_ocr/common_old_alnum\.ort", "Release workflow no longer checks the .ort captcha model is packaged"),
+    (r"ORT_MINIMAL_LIB_MAX_KIB:\s*\"\d+\"", "Release workflow lost the minimal ORT native size ceiling"),
     (r"FHfanshu/shuatipwa", "Release workflow does not checkout the Shuati PWA source"),
     (r"sync_shuati_pwa\.ps1", "Release workflow does not sync the Shuati PWA before build"),
 ]
