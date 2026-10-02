@@ -90,7 +90,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 `ScheduleService` 只对主课表 POST 使用 `AcademicAuthGuard`，学期 GET 与调课 POST 不追加 OCR；自动回退上学期不会取得第二轮 guard/OCR。课表缓存（含首页投影）必须有当前已验证的正方 owner 才可展示，不从 `_lastStudentId` 或旧 prefs 复活；同账号重登、登出和换号的迟到结果不得覆盖新会话。单 storage key 整 map 的写入仅保证同 isolate 串行，不宣称跨 isolate 原子性；只读课表 POST 的有界再查询尚未做服务端幂等性设备验证。
 
-首页假期态：`resolveHomePresentation` 把法定节假日（`lib/core/semester/china_public_holidays.dart` 静态表，国务院年度安排，**每年 11 月发布后需手动追加次年**，表外年份不猜测）当天视为无课（今日列表与下一节课扫描都跳过），调休上班日不在表内、交给调课规则；另由课表推断「停课日」（权威课表当天原本有课但被调课/停课规则全部取消）。今天放假且明天不上课时 Hero 为 `HomeHeroKind.holiday`（kicker「国庆节 · 放假中」+ 按日期轮换的轻松文案 + 「恢复上课」日期）；明天有课则照常 `nextCourseUpcoming`。依赖真实时钟的 widget 测试须置 `debugChinaPublicHolidaysOverride = const []`。
+首页假期态：`resolveHomePresentation` 把法定节假日（`lib/core/semester/china_public_holidays.dart` 静态表，国务院年度安排，**每年 11 月发布后需手动追加次年**，表外年份不猜测）当天视为无课（今日列表与下一节课扫描都跳过），调休上班日不在表内、交给调课规则；另由课表推断「停课日」（权威课表当天原本有课但被调课/停课规则全部取消）。今天放假且明天不上课时 Hero 为 `HomeHeroKind.holiday`（kicker「国庆节 · 放假中」+ 按日期轮换的轻松文案，不提示恢复上课日、Today 段落也不预览之后的课）；明天有课则照常 `nextCourseUpcoming`。依赖真实时钟的 widget 测试须置 `debugChinaPublicHolidaysOverride = const []`。
 
 共享纯函数（自 `features/schedule`、`features/exam` 下沉到 `lib/core/academic/`）：课表 / 考试模型、`AcademicRequestException`、`postZhengfangQuery`（成绩 / 考试共用的正方 query POST）、`buildEffectiveWeekCourses`（周课程展开纯函数，课表页与日历投影共用）。新代码从 `core/academic/` import，不要在 feature 内重建这些模型或重复实现正方 POST。
 
