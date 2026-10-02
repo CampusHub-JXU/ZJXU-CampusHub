@@ -59,6 +59,15 @@ Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 22
 
 **返回首页的转场让路**：`PageTransitionActivity`（`lib/core/theme/page_transition_activity.dart`）。首页壁纸 Shader 在转场期间暂停推进，返回后的刷新 / 数据变更重建推迟到转场结束；`MaterialNoisePainter` 对同尺寸噪点坐标做缓存（首页十几块磁贴不再每次重绘都重新生成数万个 `Offset`）。这些是基于代码推断的减负，模拟器（x86，任意帧 raster 约 17–20ms 的下限）上没测出可区分的差异，**未做真机验证**；曾试验过把整个外壳在转场期间快照化（`SnapshotWidget`），模拟器上首帧反而更慢，已放弃。
 
+**流体 Shader 壁纸（默认开启）**：`lib/core/theme/widgets/home_fluid_background.dart`（`HomeBackgroundLayer` 在 `shaderEnabled` 时使用；旧 `HomeGlassBackgroundFilter` / `HomeShaderMode` 已删除）。`shaders/home_collage_background.frag` 是纯程序化着色器，颜色只来自 uniform（主题色 + 壁纸取色板），`u_texture` 只取 alpha——**它替换壁纸画面而不是给壁纸加滤镜**，所以 Shader 只在设置了壁纸时可见（无壁纸退回 `HomeAmbientBackground`）。实现要点与不变量：
+
+- 以 `renderScale = 0.5` 倍物理分辨率把着色器画进小图（`Picture.toImageSync`，`u_texture` 绑一张 1×1 不透明图），双线性放大铺满；壁纸 alpha 不再参与遮罩（透明 PNG 的透明区也会被着色器填满）。着色器未就绪 / 出图抛错时回退原始壁纸图（`fallback`）。
+- 节拍用 `Timer.periodic(64ms)` ≈ 15fps，**不能换回 `Ticker`**：Ticker 每个 vsync 都会让框架提交整屏帧并让 raster 线程重绘（含首页磁贴的 `BackdropFilter` 背景模糊），自己节流回调并不能减少帧数。`test/core/theme/home_fluid_background_test.dart` 有「节拍之间不请求任何帧」用例守住这一点。
+- 让路条件（均不依赖原生通道）：`TickerMode` 关闭（非当前分支 / 被不透明路由盖住）、App 非 resumed、`PageTransitionActivity` 转场期间、`MediaQuery.disableAnimations`（只画静态一帧）、动画速度滑条为 0、**无触摸 45 秒后 2 秒缓出并停掉定时器**（任意触摸经 `GestureBinding.pointerRouter` 全局路由唤醒并 0.6 秒缓入）。**未做** Android 省电模式检测（需新增原生方法 / 广播，暂不引入）。
+- 磁贴的背景模糊每次出图都要重采样下层，**帧率就是功耗**；RepaintBoundary 挡不住 backdrop 重采样。这是不能再低成本压缩的部分。
+- 默认值：`PersonalizationController.kShaderEnabledDefault = true`，键 `home_shader_enabled`。`init()` 优先读已存的值（含显式 false 与旧键 `home_color_filter_enabled`）；键缺失且 prefs 里已有壁纸路径 = 升级前的老用户，保持关闭并落盘为显式 false（避免静默把他们的壁纸替换成程序化图）；其余（全新安装）为开。「移除壁纸」仍会把它写成 false。
+- 成本数字（x86 模拟器 profile，**仅供参考，无真机数据**）：旧实现开启时主页空闲 ≈12–14fps（raster 受限，每帧约 55–65ms），新实现 ≈15fps、每帧 raster ≈24ms，约 45 秒无触摸后降到 0 帧；关闭 Shader 时空闲 0 帧；滚动时开 / 关 Shader 的帧率与 raster 无可测差异。电量 / 发热未测。
+
 ---
 
 ## 2. 缓存与前台刷新
