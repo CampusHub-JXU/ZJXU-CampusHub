@@ -106,7 +106,7 @@ fp16 反而更大。三者都**不做**。
 
 - 没用 `--disable_exceptions`：Java 绑定靠 C++ 异常把原生错误转成 `OrtException`（build.py 在该选项下不支持 Java）。
 - AAR 不经 AGP 组装（ORT 自带的 `build-android.gradle` 固定 AGP 7.4.2，需要 Google Maven），内容与上游 AAR 布局一致；
-  放在 `packages/campus_captcha_ocr/android/libs/`，插件用 `implementation files(...)` 引用，Java 包名仍是 `ai.onnxruntime`，
+  放在 `packages/campus_captcha_ocr/android/maven-repo/` 的本地 Maven 制品里（坐标 `edu.zjxu.campus_captcha_ocr:onnxruntime-android-minimal:1.30.0`，AGP 9 不接受库模块的 `files(*.aar)`，见「第二轮转交」第 2 步结果），Java 包名仍是 `ai.onnxruntime`，
   `consumer-rules.pro` 照常生效。
 - 编译环境访问不到 GitHub 的 archive 下载地址，`mirror_ort_deps.py` 用 git 按 `deps.txt` 固定的同一 commit / tag 克隆依赖后重新打包。
 
@@ -120,11 +120,11 @@ fp16 反而更大。三者都**不做**。
 | `libonnxruntime4j_jni.so` arm64 / armv7 | 83,224 / 54,896 B | 107,568 / 79,468 B |
 | 模型 asset（原始 / APK 内压缩后） | 13,606,051 / 6,826,669 B | **5,324,080 / 3,702,935 B** |
 | 字符集 asset（原始） | 24,407 B | 62 B |
-| 插件 AAR | Maven `onnxruntime-android:1.30.0`（含 4 个 ABI） | `libs/onnxruntime-android-minimal-1.30.0.aar` 3,437,385 B（3 个 ABI） |
-| **arm64-v8a release APK** | **72,889,803 B** | **≈ 39,868,317 B（−33.0MB，−45%）** |
-| **armeabi-v7a release APK** | **59,371,585 B** | **≈ 34,637,705 B（−24.7MB，−42%）** |
+| 插件 AAR | Maven `onnxruntime-android:1.30.0`（含 4 个 ABI） | `maven-repo/…/onnxruntime-android-minimal-1.30.0.aar` 3,437,385 B（3 个 ABI） |
+| **arm64-v8a release APK** | **72,889,803 B** | **39,916,260 B（实测，−33.0MB，−45%）** |
+| **armeabi-v7a release APK** | **59,371,585 B** | **34,721,114 B（实测，−24.6MB，−42%）** |
 
-APK 一列的「≈」是**估算**：本环境访问不到 Google Maven，无法跑 AGP / `flutter build apk`。估算方法见 `repack_apk_size.py`：
+APK 两行已替换为本地 `flutter build apk --release --split-per-abi` 的**实测值**（2026-10-02，临时自签 keystore；估算值 39,868,317 / 34,637,705 B，偏差约 +48KB / +83KB，估算可信）。下面是当初估算方法（`repack_apk_size.py`）：
 把公开发布的 v0.9.3 release APK 原样取出，只替换 ORT 两个 `.so`、换掉模型 / 字符集、去掉 1DS 遥测许可文件，按原存储方式
 （`.so` 不压缩、16KiB 对齐，asset deflate）重新打包。校准：不做替换直接重打包，与原 APK 相差 −6.9KB（arm64）/ −18.8KB（armv7），
 主要是签名块。dex 未重新生成（ORT Java API 是同一份上游源码，官方 AAR 里的遥测桥类会消失，只会更小）。正式数字以下次 release
@@ -138,8 +138,10 @@ workflow 的产物为准。精简 `.so` 的 LOAD 段按 16KiB 对齐，静态链
 | 主机 JVM：同配置编一份 Linux x86_64 精简 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项加载 `.ort`，400 张样本与 Python ORT 对比（`host_java_check/run.sh`） | ✅ 做了：Java API 正常加载 `.ort`（`load_model_format=ORT` + `ALL_OPT` 不报错），解码文本 400/400 一致；logits 最大绝对差 2.93（两边 int8 GEMM 内核路径不同所致，未影响任何 argmax 结果；未进一步定位） |
 | 插件 Kotlin 源码用 kotlinc 2.4.0 对 android-36 + 新 AAR `classes.jar` + Flutter embedding 编译；插件 JVM 单测 41/41 | ✅ 做了 |
 | release workflow 新门禁脚本：对估算 APK 通过、对 v0.9.3 APK（缺 `.ort`）与「全量 `.so` + `.ort`」APK 均正确失败 | ✅ 本地跑过 |
-| AGP / Gradle 实际打包（`flutter build apk`）、R8 | ❌ 本环境做不了（Google Maven 不可达），靠 CI / release workflow |
-| **设备 / 模拟器验证**（安卓上真正加载精简 `.so`、ARM 内核、识别结果、性能） | ❌ **没有做**（无 KVM、无真机） |
+| AGP / Gradle 实际打包（`flutter build apk` debug + release split）、R8 | ✅ 本地做了。**首次构建失败**：AGP 9 拒绝库模块的 `implementation files(*.aar)`，已改为插件内本地 Maven 仓库（见「第二轮结果」）；之后 debug / release 都构建成功，release 门禁脚本对实测 APK 通过 |
+| 设备验证：**x86_64 模拟器**（Android 15），debug 与 release(R8) 两种构建都加载精简 `.so`，400 张样本经真实插件识别，与 Python 参考 400/400 一致、0 次 `inference_failed` | ✅ 做了 |
+| 设备验证：**arm64 真机**（ARM 内核、冷启动、教务重登） | ❌ **没有做**（本机没有 arm64 设备；x86_64 不能代替 ARM 内核验证） |
+| 在线 CAS / 正方验证码端到端自动登录 | ❌ 没有做（需要真实账号凭据；模拟器里的 App 已登录，没有动它） |
 
 ---
 
@@ -170,3 +172,29 @@ workflow 的产物为准。精简 `.so` 的 LOAD 段按 16KiB 对齐，静态链
 本机重新跑脚本的注意事项：
 - `ocr_eval.py` 和 `make_variants.py` 在 Windows 上可以直接跑：`pip install onnxruntime==1.30.0 onnx pillow numpy`，样本放在 `.ocr_work/{cas,zf}/`。
 - `build_ort_minimal_aar.sh` 和 `host_java_check/run.sh` 是 Linux / bash 脚本，在 Windows 上要用 WSL2。AAR 已经提交，不换模型就不用重新编译。
+
+### 第二轮结果（本地 Windows，2026-10-02）
+
+1. **分支**：本地 `perf/ocr-slim` 已快进到 PR 分支 `claude/ocr-slim-optimization-x79mva`（PR 已是 `FHfanshu/JXU-CampusHub#31`）。
+2. **构建踩到了「最大风险点」**：`flutter build apk --debug` 在 `:campus_captcha_ocr:bundleDebugAar` 失败 ——
+   `Direct local .aar file dependencies are not supported when building an AAR`。AGP 9 不允许库模块直接依赖本地 AAR。
+   - 修法（README 预案）：AAR 放进插件内本地 Maven 仓库 `packages/campus_captcha_ocr/android/maven-repo/edu/zjxu/campus_captcha_ocr/onnxruntime-android-minimal/1.30.0/`（AAR 文件原样 `git mv`，SHA-256 不变，另加一个最小 `.pom`），
+     依赖改为 `implementation "edu.zjxu.campus_captcha_ocr:onnxruntime-android-minimal:1.30.0"`。
+   - 坑：仓库必须注册给**所有项目**（`rootProject.allprojects { repositories { maven { url = localMavenRepo } } }`），因为依赖是在宿主 App 上解析的；而且 `url` 要在闭包外先取好插件目录，闭包里的 `projectDir` 指向的是各个项目自己。
+   - 同步：`test/structure/ocr_r8_keep_rules_test.dart`（现在断言 Maven 坐标 + `maven-repo` 存在 + 不得回到 `files("libs/`）、AGENTS.md 与 `docs/agents/*`、`THIRD_PARTY_NOTICES.md`、`ci.yml` 注释、`build_ort_minimal_aar.sh` 的拷贝提示。
+3. **构建结果**：debug APK 含 3 个 ABI 的 `libonnxruntime.so` / `libonnxruntime4j_jni.so` 与 `common_old_alnum.ort`；
+   release split（`--target-platform android-arm64,android-arm`，**临时自签 keystore**，本机没有生产 keystore，所以包**不能**覆盖安装正式版）：
+   arm64-v8a 39,916,260 B、armeabi-v7a 34,721,114 B；`.so` 经 AGP strip 后 arm64 3,054,040 B / armv7 1,655,728 B。
+   release workflow「Verify ONNX Runtime JNI classes survive R8」整段在 Git Bash 里对这两个 APK 跑过，通过。
+4. **设备验证（x86_64 模拟器）**：在**专门新建、验证后已删除**的 AVD（`ocr_verify`，Android 15 google_apis x86_64）上跑。
+   用临时（未提交）的集成测试 / 临时入口，把 `.ocr_work/samples` 的 400 张真实样本逐张送进真实插件通道（`MethodChannelCaptchaRecognizer`，含 Dart 门面的长度 / 字符集 / 置信度判定），与 `ocr_eval.py` 对同一 `.ort` 的 Python 结果逐张比对：
+
+   | 构建 | 一致 | `PlatformException`（含 `inference_failed`） | null | 单次识别耗时（含通道往返）中位 / p95 / 最大 |
+   |---|---|---|---|---|
+   | debug（JIT） | 400/400 | 0 | 30（7.5%，与 Python 一致） | 32.0 / 35.9 / 48.7 ms |
+   | release（R8，`--target-platform android-x64`） | 400/400 | 0 | 30 | 15.6 / 18.9 / 20.6 ms |
+
+   release 构建的 dex 里 `Lai/onnxruntime/TensorInfo;` 仍在，OCR 未崩溃。未与旧版（全量 ORT）做同机耗时对比，只确认了量级在几十毫秒以内。
+   - 在开发用的 `jxu_test` 模拟器上只做了 `adb install -r -t` 覆盖安装 debug 包并冷启动：首页正常渲染，`libonnxruntime4j_jni.so` 加载成功，无崩溃；没有在它上面跑集成测试，也没有登出 / 动凭据。
+5. **没做**：arm64 真机（ARM 内核、冷启动 / 教务重登）；在线 CAS / 正方验证码的端到端自动登录；logits 差 2.93 的原因（x86_64 上文本 400/400 一致，未再深究）。
+   这两项仍需要有 arm64 设备和真实校园网账号的人来做，PR 保持 Draft。

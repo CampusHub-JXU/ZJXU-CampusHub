@@ -99,7 +99,7 @@ Lint config is inherited from `package:flutter_lints/flutter.yaml` via `analysis
 ### Local CAPTCHA OCR Plugin (`packages/campus_captcha_ocr`)
 
 独立 Flutter 插件（仅 Android，bundled ddddocr `common_old_alnum.ort` + 自编精简 ONNX Runtime `1.30.0` 本地 AAR
-`android/libs/onnxruntime-android-minimal-1.30.0.aar`，`pubspec.yaml` path 依赖）。
+`android/maven-repo/` 下的本地 Maven 制品 `edu.zjxu.campus_captcha_ocr:onnxruntime-android-minimal:1.30.0`，`pubspec.yaml` path 依赖）。AGP 9 对库模块的 `implementation files("x.aar")` 直接报错（`bundleDebugAar` 失败「Direct local .aar file dependencies are not supported」），所以 AAR 必须走 Maven 制品形式；插件 `build.gradle` 通过 `rootProject.allprojects { repositories { maven {...} } }` 把仓库注册给宿主（解析发生在宿主 App 上）。
 改动插件后分别验证：
 
 ```powershell
@@ -131,7 +131,7 @@ release 侧由 `test/structure/ocr_r8_keep_rules_test.dart` 与 release workflow
   再跑 `build_ort_minimal_aar.sh` 重编 AAR，否则 `createSession` 会因缺算子失败（Dart 侧降级为 `null`，不会闪退，但 OCR 全部失效）。
 - 换模型前用 `ocr_eval.py`（逐行移植 Android 预处理 / CTC / Dart 门面）对比旧模型，验收口径见 README。
 - 重编需要 NDK `28.2.13676358` + `platforms;android-34` + cmake ≥ 3.28 + ninja；`ANDROID_HOME=... tools/ocr_slim/build_ort_minimal_aar.sh`，
-  产物复制到 `packages/campus_captcha_ocr/android/libs/`。`tools/ocr_slim/host_java_check/run.sh` 在 Linux 主机上用同配置编一份
+  产物复制到 `packages/campus_captcha_ocr/android/maven-repo/edu/zjxu/campus_captcha_ocr/onnxruntime-android-minimal/1.30.0/`（同目录 `.pom` 保持不变）。`tools/ocr_slim/host_java_check/run.sh` 在 Linux 主机上用同配置编一份
   host 版 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项跑 `.ort`，与 Python ORT 的 logits 对比（**不是设备验证**）。
 
 ### Tests
