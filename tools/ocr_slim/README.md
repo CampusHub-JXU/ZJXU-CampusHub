@@ -62,3 +62,81 @@ v0.7.2（无 OCR）为 30.8MB，v0.8.0 引入 OCR 后跳到 69.3MB，此后不�
 - 文档同步。
 
 PR 中要如实写明哪些做过设备验证、哪些没有。
+
+---
+
+## 结果（2026-10-02，本分支）
+
+### 关键发现：`common_old.onnx` 本来就是 int8
+
+`common_old.onnx` 是 ddddocr 发布的**动态 int8 量化模型**（`ConvInteger` ×21、`MatMulInteger`、`DynamicQuantizeLSTM`，权重 uint8/int8），
+不是 fp32。因此「再做一次 `quantize_dynamic`」不适用；静态 QDQ 需要先反量化回 fp32 再量化，体积仍是 int8、只会引入额外误差；
+fp16 反而更大。三者都**不做**。
+
+体积大头是最后的分类层 `135_quantized`：`[1024, 8210]` uint8 = 8.4M / 13.5M 参数（62%）。App 只保留 ASCII 字母数字
+（`CtcDecoder.mapAsciiAlnum`），于是把分类层裁到 **blank + 62 个字母数字类**（`make_variants.py`）：
+
+- 分类层是**张量级**量化（标量 scale / zero point），`MatMulInteger` + 偏置 `Add` 的类别轴相互独立 ⇒ 保留类的 logits
+  与原模型**逐位一致**；
+- 唯一差别：原模型某帧 argmax 落在非字母数字类时，原先该帧被 `CtcDecoder` 删掉，现在落到 blank 或最佳字母数字类；
+- 置信度 `meanMaxSoftmax` 的分母变小、数值略升；但 400 张样本里原模型置信度最小值是 0.904，Dart 门槛 0.5 从未触发。
+
+### 离线评估（`ocr_eval.py`，400 张真实验证码：CAS 200 + 正方 200）
+
+基准 = 现网 `common_old.onnx`；「随机抽查」= 随机 25+25 张人工标注，排除 3 张 `I`/`l` 肉眼无法分辨的 CAS 图后 47 张；
+另外 3 张「定向」= 变体与基准结果不同的样本（只计入成对列，不计入准确率）。样本与标注在 git 忽略的 `.ocr_work/`，未提交。
+
+| 变体 | 模型大小（原始） | 来源 | 样本 | 与基准一致率 | null 率 | 随机抽查准确率 | 基准对→变体错(非null) | 基准错→变体对 |
+|---|---|---|---|---|---|---|---|---|
+| 基准 `common_old.onnx` | 13.61MB | CAS / 正方 | 200 / 200 | — | 8.5% / 6.0% | 18/22 = 81.8% / 23/25 = 92.0% | — | — |
+| `common_old.ort`（仅转格式） | 13.70MB | CAS / 正方 | 200 / 200 | 100% / 100% | 8.5% / 6.0% | 同基准 | 0 | 0 |
+| **`common_old_alnum.ort`（上线）** | **5.32MB** | CAS / 正方 | 200 / 200 | **100% / 99.5%** | 8.5% / 6.5% | 18/22 = 81.8% / 23/25 = 92.0% | **0** | 0 |
+
+- 400 张里只有 1 张（正方 `zf_0150`）结果不同：基准答对 `c2f8nb`，裁剪版多识别出一个 `d` → 7 位 → Dart 长度门拒绝 → `null`
+  （需要重试，**不是**错误答案）。其余 399 张最终输出完全相同。
+- 因为差异样本已全部人工标注，全量准确率变化可以**精确算出**：CAS 0pp，正方 −0.5pp（1/200）；「基准对→变体错且非 null」= 0，
+  反方向 = 0。⇒ 满足验收（各来源 ≥ 基准 −1pp；前者不多于后者），上线裁剪版。
+- 基准自身的错误（抽查 6 例）全部是 `null`（`I`/`l`/`i` 漏字、干扰线多出一个字符导致长度不符），抽查中没有出现「非 null 的错误答案」。
+- 已知偏差：JPEG 用 Pillow 解码，安卓用 `BitmapFactory`，个别像素可能差 ±1 灰阶。
+
+### 精简 ONNX Runtime
+
+`build_ort_minimal_aar.sh`：ORT `v1.30.0` 源码，`--minimal_build --include_ops_by_config required_operators_and_types.config
+--enable_reduced_operator_type_support --disable_ml_ops --no_telemetry --build_java --build_shared_lib --config MinSizeRel`，NDK 28.2，API 24。
+
+- 没用 `--disable_exceptions`：Java 绑定靠 C++ 异常把原生错误转成 `OrtException`（build.py 在该选项下不支持 Java）。
+- AAR 不经 AGP 组装（ORT 自带的 `build-android.gradle` 固定 AGP 7.4.2，需要 Google Maven），内容与上游 AAR 布局一致；
+  放在 `packages/campus_captcha_ocr/android/libs/`，插件用 `implementation files(...)` 引用，Java 包名仍是 `ai.onnxruntime`，
+  `consumer-rules.pro` 照常生效。
+- 编译环境访问不到 GitHub 的 archive 下载地址，`mirror_ort_deps.py` 用 git 按 `deps.txt` 固定的同一 commit / tag 克隆依赖后重新打包。
+
+### 体积
+
+| 条目 | v0.9.3（官方全量 ORT + `.onnx`） | 本分支（精简 ORT + `.ort`） |
+|---|---|---|
+| `lib/arm64-v8a/libonnxruntime.so`（不压缩存储） | 32,990,472 B | **3,054,048 B** |
+| `lib/armeabi-v7a/libonnxruntime.so` | 23,311,308 B | **1,655,764 B** |
+| `lib/x86_64/libonnxruntime.so`（仅 debug / 模拟器包） | — | 2,865,696 B |
+| `libonnxruntime4j_jni.so` arm64 / armv7 | 83,224 / 54,896 B | 107,568 / 79,468 B |
+| 模型 asset（原始 / APK 内压缩后） | 13,606,051 / 6,826,669 B | **5,324,080 / 3,702,935 B** |
+| 字符集 asset（原始） | 24,407 B | 62 B |
+| 插件 AAR | Maven `onnxruntime-android:1.30.0`（含 4 个 ABI） | `libs/onnxruntime-android-minimal-1.30.0.aar` 3,437,385 B（3 个 ABI） |
+| **arm64-v8a release APK** | **72,889,803 B** | **≈ 39,868,317 B（−33.0MB，−45%）** |
+| **armeabi-v7a release APK** | **59,371,585 B** | **≈ 34,637,705 B（−24.7MB，−42%）** |
+
+APK 一列的「≈」是**估算**：本环境访问不到 Google Maven，无法跑 AGP / `flutter build apk`。估算方法见 `repack_apk_size.py`：
+把公开发布的 v0.9.3 release APK 原样取出，只替换 ORT 两个 `.so`、换掉模型 / 字符集、去掉 1DS 遥测许可文件，按原存储方式
+（`.so` 不压缩、16KiB 对齐，asset deflate）重新打包。校准：不做替换直接重打包，与原 APK 相差 −6.9KB（arm64）/ −18.8KB（armv7），
+主要是签名块。dex 未重新生成（ORT Java API 是同一份上游源码，官方 AAR 里的遥测桥类会消失，只会更小）。正式数字以下次 release
+workflow 的产物为准。精简 `.so` 的 LOAD 段按 16KiB 对齐，静态链接 libc++。
+
+### 验证情况（如实）
+
+| 项目 | 状态 |
+|---|---|
+| 离线评估（Python ORT 1.30.0 + 逐行移植的安卓管线，400 张真实样本，50 张人工抽查） | ✅ 做了 |
+| 主机 JVM：同配置编一份 Linux x86_64 精简 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项加载 `.ort`，400 张样本 logits 与 Python ORT 对比（`host_java_check/run.sh`） | 见 PR |
+| 插件 Kotlin 源码用 kotlinc 2.4.0 对 android-36 + 新 AAR `classes.jar` + Flutter embedding 编译；插件 JVM 单测 41/41 | ✅ 做了 |
+| release workflow 新门禁脚本：对估算 APK 通过、对 v0.9.3 APK（缺 `.ort`）与「全量 `.so` + `.ort`」APK 均正确失败 | ✅ 本地跑过 |
+| AGP / Gradle 实际打包（`flutter build apk`）、R8 | ❌ 本环境做不了（Google Maven 不可达），靠 CI / release workflow |
+| **设备 / 模拟器验证**（安卓上真正加载精简 `.so`、ARM 内核、识别结果、性能） | ❌ **没有做**（无 KVM、无真机） |

@@ -98,7 +98,8 @@ Lint config is inherited from `package:flutter_lints/flutter.yaml` via `analysis
 
 ### Local CAPTCHA OCR Plugin (`packages/campus_captcha_ocr`)
 
-独立 Flutter 插件（仅 Android，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，`pubspec.yaml` path 依赖）。
+独立 Flutter 插件（仅 Android，bundled ddddocr `common_old_alnum.ort` + 自编精简 ONNX Runtime `1.30.0` 本地 AAR
+`android/libs/onnxruntime-android-minimal-1.30.0.aar`，`pubspec.yaml` path 依赖）。
 改动插件后分别验证：
 
 ```powershell
@@ -122,6 +123,16 @@ Flutter 3.47.2 的 `FlutterExtension.minSdkVersion = 24`，App 用 `flutter.minS
 只保留 telemetry 类，不能替代。改动插件后除上面的 `dart analyze` / `gradlew assembleDebug` 外，
 release 侧由 `test/structure/ocr_r8_keep_rules_test.dart` 与 release workflow 的 dex 门禁双重把关，
 事故记录见 `docs/releases/v0.8.1.md`。
+
+**精简 ONNX Runtime / `.ort` 模型（`tools/ocr_slim/`，详见其 README）**：
+
+- 精简 ORT 是 `--minimal_build --include_ops_by_config`，**只能加载 ORT 格式**且只含当前模型用到的算子 / 类型；
+  换模型（或改模型结构）后必须先跑 `make_variants.py` 重新生成 `required_operators_and_types.config`，
+  再跑 `build_ort_minimal_aar.sh` 重编 AAR，否则 `createSession` 会因缺算子失败（Dart 侧降级为 `null`，不会闪退，但 OCR 全部失效）。
+- 换模型前用 `ocr_eval.py`（逐行移植 Android 预处理 / CTC / Dart 门面）对比旧模型，验收口径见 README。
+- 重编需要 NDK `28.2.13676358` + `platforms;android-34` + cmake ≥ 3.28 + ninja；`ANDROID_HOME=... tools/ocr_slim/build_ort_minimal_aar.sh`，
+  产物复制到 `packages/campus_captcha_ocr/android/libs/`。`tools/ocr_slim/host_java_check/run.sh` 在 Linux 主机上用同配置编一份
+  host 版 ORT，经 Java API + `DdddocrEngine.kt` 同款 session 选项跑 `.ort`，与 Python ORT 的 logits 对比（**不是设备验证**）。
 
 ### Tests
 ```bash
