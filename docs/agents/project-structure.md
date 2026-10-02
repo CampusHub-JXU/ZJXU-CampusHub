@@ -22,7 +22,7 @@
 - `material_color_utilities ^0.13.0` — 背景图 Celebi 量化取色（替代已停更的 palette_generator）
 - `url_launcher ^6.3.1` — 外部链接启动
 - `package_info_plus ^8.0.0` — 应用信息
-- `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old.onnx` + ONNX Runtime Android `1.30.0`，许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
+- `campus_captcha_ocr`（本地 path 依赖 `packages/campus_captcha_ocr`，仅 Android）— 本地（离线）验证码 OCR 桥，bundled ddddocr `common_old_alnum.ort` + 自编精简 ONNX Runtime `1.30.0`（本地 Maven 仓库 `android/maven-repo/` 里的 AAR，非 Maven Central 的 `onnxruntime-android`；重编与评估脚本在 `tools/ocr_slim/`），许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`，见 `@docs/agents/platform-channels.md`
 
 > 依赖说明：Firebase 推送已退役，`pubspec.yaml` 无任何 firebase 依赖、仓库无 `PushService`，不要重新引入。功能侧叙述见 `@docs/agents/features.md`。
 
@@ -288,7 +288,9 @@ packages/
     THIRD_PARTY_NOTICES.md
     android/build.gradle
     android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/CampusCaptchaOcrPlugin.kt
-    android/src/main/assets/captcha_ocr/          # common_old.onnx + charset_old.txt + 许可文本
+    android/maven-repo/edu/zjxu/campus_captcha_ocr/onnxruntime-android-minimal/1.30.0/   # 自编精简 ORT AAR + POM（tools/ocr_slim/build_ort_minimal_aar.sh）
+    android/src/main/assets/captcha_ocr/          # common_old_alnum.ort + charset_alnum.txt + 许可文本
+tools/ocr_slim/                                   # OCR 瘦身：模型派生 / 离线评估 / 精简 ORT 编译脚本（README 为准）
 ```
 
 插件属独立 package：单独跑 `dart analyze`（在 `packages/campus_captcha_ocr` 内）与 Gradle 检查；`android/build.gradle` 的 AGP/Kotlin classpath 与根工程 lockstep，minSdk 与 App 同为 `24`。

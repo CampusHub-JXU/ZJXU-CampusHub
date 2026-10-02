@@ -173,6 +173,11 @@ jobs:
 
       - name: Verify ONNX Runtime JNI classes survive R8
         shell: bash
+        env:
+          # Ceiling for the self-built minimal libonnxruntime.so (uncompressed,
+          # per ABI). Minimal build: arm64 ~2.9 MiB, armv7 ~1.6 MiB; the official
+          # full 1.30.0 runtime is ~31 MiB on arm64. Raise only with a new model.
+          ORT_MINIMAL_LIB_MAX_KIB: "6144"
         run: |
           set -euo pipefail
           # v0.8.0 regression: the Flutter Gradle plugin enables R8 for release
@@ -182,8 +187,16 @@ jobs:
           # every captcha OCR call. The keep rules live in
           # packages/campus_captcha_ocr/android/consumer-rules.pro; this gate
           # fails the release if they are dropped or stop being applied.
+          #
+          # Since the minimal ONNX Runtime build (tools/ocr_slim/) the gate also
+          # checks every class the ORT JNI layer resolves via FindClass, that the
+          # self-built native libraries and the ORT-format model are packaged, and
+          # that the full runtime / old .onnx model did not sneak back in.
           apk_dir="build/app/outputs/flutter-apk"
-          for apk in "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk"; do
+          jni_classes="TensorInfo OnnxTensor OnnxValue OrtException SequenceInfo MapInfo OnnxMap OnnxSequence OnnxSparseTensor OnnxModelMetadata NodeInfo"
+          max_ort_lib_bytes=$((ORT_MINIMAL_LIB_MAX_KIB * 1024))
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="${apk_dir}/app-${abi}-release.apk"
             if [ ! -f "${apk}" ]; then
               echo "Missing expected release APK: ${apk}" >&2
               exit 1
@@ -195,8 +208,31 @@ jobs:
               rm -rf "${dex_dir}"
               exit 1
             fi
+            for cls in ${jni_classes}; do
+              if ! grep -a -q "Lai/onnxruntime/${cls};" "${dex_dir}"/classes*.dex; then
+                echo "R8 removed ai.onnxruntime.${cls} from $(basename "${apk}"); ORT JNI resolves it by name." >&2
+                rm -rf "${dex_dir}"
+                exit 1
+              fi
+            done
             rm -rf "${dex_dir}"
-            echo "ONNX Runtime JNI classes present in $(basename "${apk}")"
+            listing="$(unzip -l "${apk}")"
+            for entry in "lib/${abi}/libonnxruntime.so" "lib/${abi}/libonnxruntime4j_jni.so" "assets/captcha_ocr/common_old_alnum.ort" "assets/captcha_ocr/charset_alnum.txt"; do
+              if ! grep -q " ${entry}\$" <<<"${listing}"; then
+                echo "Missing ${entry} in $(basename "${apk}"); captcha OCR cannot load." >&2
+                exit 1
+              fi
+            done
+            if grep -q "assets/captcha_ocr/common_old\.onnx\$" <<<"${listing}"; then
+              echo "$(basename "${apk}") still ships common_old.onnx; the minimal ORT can only load the .ort model." >&2
+              exit 1
+            fi
+            ort_lib_bytes="$(awk -v e="lib/${abi}/libonnxruntime.so" '$4 == e { print $1 }' <<<"${listing}")"
+            if [ "${ort_lib_bytes}" -gt "${max_ort_lib_bytes}" ]; then
+              echo "lib/${abi}/libonnxruntime.so is ${ort_lib_bytes} bytes (> ${max_ort_lib_bytes}); the full ONNX Runtime came back instead of the minimal build." >&2
+              exit 1
+            fi
+            echo "ONNX Runtime JNI classes, minimal native libs (${ort_lib_bytes} bytes) and .ort model present in $(basename "${apk}")"
           done
 
       - name: Prepare release metadata
