@@ -145,7 +145,7 @@ lib/
         app_wallpaper_backdrop.dart
         home_ambient_background.dart
         home_background_layer.dart
-        home_glass_background_filter.dart
+        home_fluid_background.dart
     util/
       json_coerce.dart
     update/

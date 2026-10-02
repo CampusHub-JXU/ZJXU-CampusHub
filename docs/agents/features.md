@@ -59,6 +59,15 @@ Motion tokens live in `AppMotion` (`lib/core/theme/app_design_tokens.dart`: `qui
 
 **返回首页的转场让路**：`PageTransitionActivity`（`lib/core/theme/page_transition_activity.dart`）。首页壁纸 Shader 在转场期间暂停推进，返回后的刷新 / 数据变更重建推迟到转场结束；`MaterialNoisePainter` 对同尺寸噪点坐标做缓存（首页十几块磁贴不再每次重绘都重新生成数万个 `Offset`）。这些是基于代码推断的减负，模拟器（x86，任意帧 raster 约 17–20ms 的下限）上没测出可区分的差异，**未做真机验证**；曾试验过把整个外壳在转场期间快照化（`SnapshotWidget`），模拟器上首帧反而更慢，已放弃。
 
+**流体 Shader 壁纸（默认开启，帧率可调）**：`lib/core/theme/widgets/home_fluid_background.dart`（`HomeBackgroundLayer` 在 `shaderEnabled` 时使用；旧 `HomeGlassBackgroundFilter` / `HomeShaderMode` 已删除）。`shaders/home_collage_background.frag` 是纯程序化着色器，颜色只来自 uniform（主题色 + 壁纸取色板），`u_texture` 只取 alpha——**它替换壁纸画面而不是给壁纸加滤镜**，所以 Shader 只在设置了壁纸时可见（无壁纸退回 `HomeAmbientBackground`）。实现要点与不变量：
+
+- 渲染：着色器作为普通 `Paint.shader` 画进 `renderScale = 0.5` 的子树（物理像素 1/4），再由 `ImageFilter.matrix` 双线性放大铺满；`u_texture` 绑一张 1×1 不透明图（壁纸 alpha 不再参与遮罩，透明 PNG 的透明区也会被着色器填满）。**`u_size` 必须传逻辑像素尺寸**（`FlutterFragCoord` 是画布局部坐标；传物理像素会让 uv 只覆盖图案一角、细节全丢，已踩过）。着色器外观为 Apple 动态壁纸式「液态渐变」：5 层低频正弦场扭曲坐标（幅度按 fi^1.45 衰减）+ 两层低频 value noise，扭曲相位做柔和褶皱明暗，噪声驱动的白（浅色）/ 近黑（暗色）色团混入；不叠高频 fbm / 细噪点（旧版因此像烟雾），也不加高光 / 亮片。配色取 Monet 主色 + 互补色，uniform 布局不变；**不依赖壁纸**：未设壁纸时按主题色配色并照常渲染（关闭 Shader 才退回 `HomeAmbientBackground`）。单像素约 20 次 sin，远低于旧版。着色器未就绪 / 绘制抛错 / 无界约束时回退 `fallback`（原始壁纸图）。
+- 帧率：设置 → 个性化 → 流体 Shader →「帧率」滑条（`PersonalizationController.shaderFps`，键 `home_shader_fps`，档位 30 / 45 / 60 / 90 / 120，**默认 60**，非档位值吸附到最近档，仅 Shader 开启时显示，改动即时生效）。档位 ≥ 屏幕刷新率（`View.display.refreshRate`）= 每个 vsync 一帧；低于刷新率用 `Timer` 把下一帧排到该到的 vsync（`HomeFluidBackground.frameIntervalFor`）。**不能换回 `Ticker`**：Ticker 每个 vsync 都会让框架提交整屏帧并让 raster 线程重绘（含首页磁贴的 `BackdropFilter` 背景模糊），在回调里自己节流并不能减少帧数；`home_fluid_background_test.dart` 有「节流时节拍之间不请求任何帧」用例守住。45fps 在 60Hz 屏上是 16/33ms 交替（均值 45，有轻微不均匀，物理上无法更匀）。
+- 让路条件（均不依赖原生通道）：`TickerMode` 关闭（非当前分支 / 被不透明路由盖住）、App 非 resumed、`PageTransitionActivity.isBusy` 转场期间（含看门狗，用 `isBusy` 而非原始 `active`；转场中改 100ms 轮询而不是继续请求帧）、`MediaQuery.disableAnimations`（只画静态一帧）、动画速度滑条为 0。暂停期间的时间不补算，恢复不跳变。**未做** Android 省电模式检测（需新增原生方法 / 广播，暂不引入）；曾试过「无触摸 N 秒后冻结」，因用户要求动画持续 ≥60fps 已移除。
+- 磁贴的背景模糊每次出帧都要重采样下层，**帧率就是功耗**；RepaintBoundary 挡不住 backdrop 重采样。
+- 默认值：`PersonalizationController.kShaderEnabledDefault = true`，键 `home_shader_enabled`。`init()` 优先读已存的值（含显式 false 与旧键 `home_color_filter_enabled`）；键缺失且 prefs 里已有壁纸路径 = 升级前的老用户，保持关闭并落盘为显式 false（避免静默把他们的壁纸替换成程序化图）；其余（全新安装）为开。「移除壁纸」仍会把它写成 false。
+- 成本数据（x86 模拟器 profile，**仅供参考，无真机数据，电量 / 发热未测**）：模拟器 raster 约 35ms/帧、受限于约 22–25fps，且「强制连续出帧」下 Shader 开 / 关、旧 / 新着色器几乎无差别（均 ≈22fps / ≈35ms）——说明模拟器上单帧成本由整屏合成（磁贴背景模糊等）主导，**分辨不出着色器本身的差异**；能确认的只有「出帧数」：节流到 15fps 时实测 15fps / 24ms 每帧。着色器本身的节省需真机（GPU 时间）验证。
+
 ---
 
 ## 2. 缓存与前台刷新
