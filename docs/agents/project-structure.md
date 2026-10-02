@@ -139,13 +139,15 @@ lib/
       app_theme_palette.dart
       app_typography.dart        # 内容层字号角色 ThemeExtension（context.appText：label / rowTitle / readout 76 …）
       glass_style_controller.dart
+      page_transition_activity.dart   # 全局「页面转场进行中」计数信号（带看门狗）：Shader 暂停 / 首页刷新让路
       personalization_controller.dart
+      surface_material.dart           # MaterialRecipe 亚克力 / 实色配方（blurSigma / surfaceOpacity / saturation 常量）
       text_scale_controller.dart
       widgets/
         app_wallpaper_backdrop.dart
         home_ambient_background.dart
         home_background_layer.dart
-        home_fluid_background.dart
+        home_fluid_background.dart   # 流体 Shader 壁纸（低分辨率渲染，帧率可调，全实例共用静态时钟）
     util/
       json_coerce.dart
     update/
@@ -156,7 +158,7 @@ lib/
     wechat/
       wechat_launcher.dart
   features/
-    academic_progress/                # 学业情况（正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 页面 / 学分树画布
+    academic_progress/                # 学业情况（正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 页面（列表 + 树状图视图）/ 学分树画布 requirement_tree_canvas.dart
     campus_card/
       campus_card_page.dart
       campus_card_payment_page.dart
@@ -180,7 +182,7 @@ lib/
       home_presentation_resolver.dart
       home_zone_controller.dart
       function_zone/
-        function_zone_section.dart
+        function_zone_section.dart   # 搜索框 +「常用」+ 固定分类磁贴
       models/
         home_snapshot.dart
         home_presentation.dart
@@ -250,6 +252,7 @@ lib/
       copy_text_feedback.dart
       detail_readout.dart        # 单值详情页骨架：DetailReadout / DetailLevelBar / DetailActionGrid
       external_url_launcher.dart
+      frost_grain.dart           # 磨砂颗粒：64×64 噪点 PNG，经 DecorationImage 平铺（磁贴 / 顶栏 / GlassContainer）
       glass_container.dart
       glass_dialog_route.dart
       glass_nav_bar.dart

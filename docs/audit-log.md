@@ -27,6 +27,40 @@
 
 ---
 
+## 2026-10-02（v0.10.0）
+
+**提交哈希**: `v0.10.0 发布前文档对齐`（未提交；覆盖 v0.9.3..HEAD，最近提交 `6da35a2`）
+**修改类型**: feat / fix / perf / docs / chore
+**修改范围**: lib/core/auth, lib/core/theme, lib/core/semester, lib/features/{home,academic_progress,schedule}, lib/shared/widgets, packages/campus_captcha_ocr, tools/ocr_slim, docs/, pubspec.yaml
+**修改摘要**: 发布 v0.10.0：OCR 瘦身、智能分流修复、学业情况页、功能区「常用」、磨砂亚克力、流体 Shader 与统一动效、首页假期态
+**详细说明**:
+- OCR 瘦身：自编精简 ONNX Runtime `1.30.0`（minimal build，只能加载 `.ort`，ABI arm64-v8a / armeabi-v7a / x86_64）+ 字母数字裁剪模型 `common_old_alnum.ort`（保留类 logits 与原模型逐位一致），AAR 经插件内本地 Maven 仓库 `packages/campus_captcha_ocr/android/maven-repo/` 发布（AGP 9 不允许库模块直接依赖本地 AAR）；脚本与评估在 `tools/ocr_slim/`。400 张离线样本一致率 CAS 100% / 正方 99.5%，x86_64 模拟器 debug / release(R8) 与 Python 参考 400/400 一致；**arm64 / armv7 真机与在线端到端未验证**。R8 keep 规则与 dex 门禁保留。
+- 智能分流修复（`AcademicAuthGuard`）：新增 `isRouteMovedResponse`——3xx 改道到同一来源的 WebVPN 包装视为选路过期而非登录过期，只重新选路重试，失败绝不撤销会话、回滚被切换的全局模式并保留旧数据；`postZhengfangQuery` 改以 `Object?` 接收响应体；网关 / 直连探测诊断日志补出错那一跳的 host/path（不含 query / jsessionid）。设计草案 `docs/smart-routing-design.md` 仅落地 guard 部分；仅离线测试，**未做设备验收**。
+- 学业情况（`/academic-progress`）：原生替代正方 N105515 H5，解析学分要求树、末节点串行 POST 课程明细，列表 + 树状图两种视图，版式对齐校园卡详情页；协议见 `docs/academic-progress-xsxyqk-api.md`；**未做设备端到端验收**。
+- 首页功能区：新增搜索框（磁贴卡面）、「常用」分组（置顶 / 高频 / 兜底，只是快捷方式）与固定分类（`FeatureEntryCategory`）。
+- 材质：旧程序化颗粒绘制器删除，改为 `frost_grain.dart` 平铺 64×64 噪点 PNG（磁贴 / 顶栏 / `GlassContainer`）；亚克力配方 `blurSigma = kSurfaceBlurBase × 1.2 + 2`、`surfaceOpacity = kSurfaceTintOpacity × 0.50`、`saturation = 1.2`（仅非 bounded 磁贴生效），乳白雾填充（浅 18% / 深 6%）+ 白亮边；弹层拖拽把手画进玻璃表面；课程详情弹层标题上留白。
+- 流体 Shader：`home_fluid_background.dart` 取代旧 glass 滤镜壁纸，默认开、帧率档位可调、低分辨率渲染、不依赖壁纸、Apple 式液态渐变；转场期间暂停；主页与「我的」所有实例共用一份静态时钟（同帧只推进一次）。仅模拟器数据，**无真机功耗 / 发热验证**。
+- 动效与转场：统一 `AppMotion` 节奏，同级分支切换只淡入不位移，尊重系统「移除动画」；`PageTransitionActivity`（带看门狗）让首页返回刷新 / 数据变更重建推迟到转场结束；缓存噪点坐标的旧优化随颗粒绘制器删除；未做真机验证。
+- 首页假期态：`china_public_holidays.dart` 静态表（每年 11 月后手动追加）+ 课表推断停课日 → `HomeHeroKind.holiday`，Hero 只留 kicker + 轻松大字（`headlineLarge` 32），不写复课日期，Today 不预览之后的课，明天有课才恢复下一节课提醒；环境行改为「第 N 周 · 10月2日 周五」；「今日全部课程」只决定行数上限 6 / 3，已结束的课不显示；Today 为空时只留一段间距。
+- CI：`dart format` 门禁修复。
+- 文档：同步 AGENTS.md（版本 `0.10.0+43`、Theme / UI、功能区、流体 Shader、假期态、选路、OCR 验证现状）与 `docs/agents/{features,networking-auth-security,platform-channels,build-and-run,project-structure}.md`、`docs/design-guidelines.md`；发布说明 `docs/releases/v0.10.0.md` 由发布流程另写。
+**关联文件**:
+- `lib/core/auth/academic_auth_guard.dart`
+- `lib/core/theme/surface_material.dart`
+- `lib/core/theme/widgets/home_fluid_background.dart`
+- `lib/core/theme/page_transition_activity.dart`
+- `lib/core/semester/china_public_holidays.dart`
+- `lib/shared/widgets/frost_grain.dart`
+- `lib/features/academic_progress/`
+- `lib/features/home/function_zone/function_zone_section.dart`
+- `lib/features/home/home_presentation_resolver.dart`
+- `packages/campus_captcha_ocr/android/maven-repo/`
+- `tools/ocr_slim/`
+- `docs/smart-routing-design.md`
+- `docs/academic-progress-xsxyqk-api.md`
+
+---
+
 ## 2026-10-01（v0.9.3）
 
 **提交哈希**: `v0.9.3 分支（待合并）`（未提交）
