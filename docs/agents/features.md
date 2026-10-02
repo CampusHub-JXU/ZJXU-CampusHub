@@ -57,6 +57,8 @@ Surface material is acrylic-only: acrylic is always on — there is no user togg
 
 Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 220ms, forward `Curves.easeOutCubic` + explicit `reverseCurve: Curves.easeInCubic` — 不写 reverseCurve 时 pop 会把正向曲线倒放，观感退化成「先慢后快」；new page slides in 12% + fades, old page exits with -4% parallax / fade to 0.55 / scale 0.98, snapshotted via `SnapshotWidget` while animating; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets. 动效测试须覆盖 push 与 pop 两个方向（模板 `test/core/theme/app_page_transitions_test.dart`，见 testing.md）。
 
+**返回首页的转场让路**：`PageTransitionActivity`（`lib/core/theme/page_transition_activity.dart`）。首页壁纸 Shader 在转场期间暂停推进，返回后的刷新 / 数据变更重建推迟到转场结束；`MaterialNoisePainter` 对同尺寸噪点坐标做缓存（首页十几块磁贴不再每次重绘都重新生成数万个 `Offset`）。这些是基于代码推断的减负，模拟器（x86，任意帧 raster 约 17–20ms 的下限）上没测出可区分的差异，**未做真机验证**；曾试验过把整个外壳在转场期间快照化（`SnapshotWidget`），模拟器上首帧反而更慢，已放弃。
+
 ---
 
 ## 2. 缓存与前台刷新
@@ -159,6 +161,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 | `CasRoutedAccess.withRecoverOnce` | 「attempt → 命中 `CasAuthExpiredException` → recover → 仅再试一次」，二次失败原样上抛、不清全局会话 |
 | `test/helpers/fake_inappwebview.dart`（`FakeInAppWebViewPlatform`，`FakeCookieManagerMode` 三档） | 共享 InAppWebView 平台 fake；Cookie 档位刻意保持三档（不提供 / 只接受写入 / 内存罐），不要随意合并 |
 | `lib/core/cache/private_owner_cache.dart`（`PrivateOwnerCache<T>`） | 成绩 / 考试共用的私有缓存核心：固定 key + owner + epoch 信封（v2）、15 分钟 TTL、`sessionRevision` 守卫 inflight、身份可证才落盘；契约测试 `test/core/cache/private_owner_cache_contract_test.dart`（新接入的私有缓存先跑这套） |
+| `lib/core/theme/page_transition_activity.dart`（`PageTransitionActivity`） | 「页面转场进行中」计数信号：`_SlideFadePageTransition`（`app_theme_builder.dart`）在 push / pop 动画期间 `acquire`、结束或销毁时 `release`。首页壁纸 Shader 在转场期间不推进；`HomePage` 把「返回后的刷新」（`_pushFeatureRoute` 的 `await pushNamed` 在 pop **开始**时就完成）与「`CampusDataChangeBus` 重建」经 `whenIdle()` 推迟到转场落定后。身份变更（登出 / 换号）**不**推迟。新增会在返回首页时跑的 UI 线程重活，先看能否也走 `whenIdle()`。**看门狗**：漏配对的登记超过 `maxHold`（2s）无活动即视为陈旧——消费方一律用 `isBusy`（而非原始 `active`）判断让路，`whenIdle()` 最多等 `maxHold`，下次 `acquire` 清陈旧计数，避免壁纸永久定格 / 首页永不刷新 |
 | `lib/shared/widgets/login_parts.dart`（`RememberAccountTile` / `CaptchaRow`） | 教务与统一认证登录组件共用的「记住账号」行与验证码行；登录错误提示直接用 `AppBanner(tone: error)` |
 | `lib/features/changxing_jiada/changxing_form_support.dart` | 畅行嘉大三张表单共用的选区、附件上传、加载 / 提交包装与提示 |
 | `tools/check_release_workflow.py` | 发布 workflow 静态守卫单一来源，被 `.github/workflows/ci.yml`（`workflow-smoke`）与 `tools/ci_test.ps1` 共同调用 |
