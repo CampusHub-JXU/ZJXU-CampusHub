@@ -114,6 +114,7 @@ lib/
       notice_detail_service.dart   # 详情抓取（getResource，不落盘）
       notice_search_service.dart   # 教务处站内全文检索（sousuo.jsp，不缓存）
     semester/
+      china_public_holidays.dart   # 法定节假日静态表（逐年维护，表外年份返回 null）
       current_term_resolver.dart
       schedule_term_context.dart
       semester_calendar.dart
