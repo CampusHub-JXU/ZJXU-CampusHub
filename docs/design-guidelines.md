@@ -203,6 +203,7 @@
 *   **设备集成测试只在专用可丢弃 AVD 上跑**：`flutter test integration_test` 默认结束时卸载被测应用并清空该包私有数据；`--no-uninstall` 只阻止该 finalizer、不覆盖安装失败回退卸载，`flutter drive` 默认也停止并卸载。绝不在需要保数据的设备上运行，也不得假定 `.dev`/release 隔离能保住 `.dev` 数据（同签名重装只得到全新安装，不能恢复旧私有状态）。课表日历设备 fixture `integration_test/calendar_sync_provider_test.dart` 只是合成 provider 契约自检（仅 `.dev`、合成课程 + 随机 opaqueId、按 `(calendarId, opaqueId, eventId)` 精确清理），不等于真实账号/真实课表端到端验收；`--no-uninstall` 还可能把**测试入口 APK** 留在设备上（实测 `.dev` 启动黑屏，Dart VM `rootLib` 为 `flutter_test_listener/listener.dart`、无 `lib/main.dart`），`build/app/outputs/flutter-apk/app-debug.apk` 也可能已是该测试入口；手动验收前须显式重建正常包（`flutter build apk --debug --target lib/main.dart`）并在专用可丢弃 AVD 验证启动，保数据设备改用 `adb -s <device> install -r -t` 修复（签名一致时失败即停、无卸载回退），不要用 `flutter run`；细节见 `docs/agents/testing.md`。
 *   **认证测试断言真实行为**：一卡通/受保护 WebView 测试必须断言 CAS 登录 H5 不被导航或展示、且不出现统一认证一键填充，不能只检查布尔配置；详见 `docs/agents/testing.md`。
 *   **体测成绩已原生接入**：`/physical-test` 是原生页面（非 WebView），`PhysicalTestService` 解析当前（`healthscore`）与历年（`scoreTotal`/`scoreDetails`）成绩 HTML；身份只从菜单页 hidden 字段读取，历年明细链接过白名单后用可信参数重建；CAS bounce 有界重试一次且不清全局会话，登出/换号清缓存并丢弃迟到结果。验证范围仅浏览器抓包 + 脱敏 fixtures + 离线测试，不得声称设备端到端验收已通过。
+*   **学业情况已原生接入**：`/academic-progress` 原生替代正方「学生学业情况查询」H5：顶部主修 GPA + 门数概览，按学分要求树分区（类别学分进度条 + 末节点可展开课程），状态筛选（未修 / 在修 / 未过 / 已修）平铺课程；姓名与学号不展示。验证范围仅 WebVPN 抓包 + 假数据 fixture + 离线测试，不得声称设备端到端验收已通过。
 
 ---
 

@@ -14,6 +14,7 @@
 6. 教务处通知同步 / 详情 / 搜索
 7. 受保护 WebView 与 WebView 下载
 8. 体测成绩（Physical test）
+8a. 学业情况（Academic progress）
 9. 教务 H5 入口（指针）
 10. 本分支新增的共享 helper（先复用，不要重复实现）
 11. 已退役 / 已删除项
@@ -127,6 +128,12 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 ## 8. 体测成绩（Physical test）
 
 `/physical-test`，`lib/features/physical_test/` 是原生，不是 WebView：`PhysicalTestService` parses the current (`healthscore`) and historical (`scoreTotal` / `scoreDetails`) score HTML; `CasService.physicalTest` registers `http://jkjy.zjxu.edu.cn/weixin/login.jsp` and WebVPN routes via the `jkjy.zjxu.edu.cn` host mapping. The menu page and historical detail GETs go through `CasAuthBroker.getResource` (resource URLs, never `CasSession.ensure`); the `/spQuery` POSTs use the unified-auth Dio against the same resource URLs rebuilt per selected mode, both detecting bounces with `CasAuthBroker.isCasLoginExchange`. Identity (hidden `stuNo` / `schoolid`) comes only from the menu page; historical detail links must pass the same-origin/identity whitelist and are rebuilt from trusted params. Auth bounce gets exactly one recover-and-retry (second bounce → `CasAuthExpiredException`, no global-session clearing；一次恢复重试由 `CasRoutedAccess.withRecoverOnce` 实现，畅行嘉大同样使用); account/auth-epoch changes clear the cache and drop late results. **NOT VERIFIED**：验证仅浏览器抓包 + 脱敏 fixtures + 离线测试，未做设备端到端验收。（更细的约束见 networking 文档与 testing.md。）
+
+---
+
+## 8a. 学业情况（Academic progress）
+
+`/academic-progress`（action `academic-progress.open`，功能入口「学业情况」），`lib/features/academic_progress/` 原生替代正方「学生学业情况查询」H5（gnmkdm `N105515`）。协议见 `docs/academic-progress-xsxyqk-api.md`。一次查询 = GET `xsxy/xsxyqk_cxXsxyqkIndex.html`（`#alertBox` 统计 + 8 个隐藏参数 + inline script 生成的学分要求树）+ 对每个末节点串行 POST 课程明细（`jdkcsx=1` / `qtkcxfyq` → `xsxyqk_cxJxzxjhxfyqKcxx.html`，课程组 → `xsxyqk_cxJxzxjhxfyqFKcxx.html`），全部经 `AcademicAuthGuard.guardWithSession`，课程请求中途 epoch 变化即整份作废。树解析按节点代码段（`if($("#ul{父}").size()==0&&'{父}'!='')` 开头）取首个属性串，结构不认识返回 `null` → fail closed，不猜。私有缓存 `academic_progress_private_cache_v1`（`PrivateOwnerCache`，15 分钟，owner+epoch 校验）。`#alertBox` 姓名、根容器学号不进入模型。**NOT VERIFIED**：仅 WebVPN 形态抓包 + 假数据 fixture + 离线测试；直连形态、`cxcyqkxfyq` 有数据、XDZT 5–10、GPA 明细 / 修读详情弹窗未覆盖，未做设备端到端验收。
 
 ---
 
