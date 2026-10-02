@@ -59,14 +59,14 @@ Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 22
 
 **返回首页的转场让路**：`PageTransitionActivity`（`lib/core/theme/page_transition_activity.dart`）。首页壁纸 Shader 在转场期间暂停推进，返回后的刷新 / 数据变更重建推迟到转场结束；`MaterialNoisePainter` 对同尺寸噪点坐标做缓存（首页十几块磁贴不再每次重绘都重新生成数万个 `Offset`）。这些是基于代码推断的减负，模拟器（x86，任意帧 raster 约 17–20ms 的下限）上没测出可区分的差异，**未做真机验证**；曾试验过把整个外壳在转场期间快照化（`SnapshotWidget`），模拟器上首帧反而更慢，已放弃。
 
-**流体 Shader 壁纸（默认开启）**：`lib/core/theme/widgets/home_fluid_background.dart`（`HomeBackgroundLayer` 在 `shaderEnabled` 时使用；旧 `HomeGlassBackgroundFilter` / `HomeShaderMode` 已删除）。`shaders/home_collage_background.frag` 是纯程序化着色器，颜色只来自 uniform（主题色 + 壁纸取色板），`u_texture` 只取 alpha——**它替换壁纸画面而不是给壁纸加滤镜**，所以 Shader 只在设置了壁纸时可见（无壁纸退回 `HomeAmbientBackground`）。实现要点与不变量：
+**流体 Shader 壁纸（默认开启，帧率可调）**：`lib/core/theme/widgets/home_fluid_background.dart`（`HomeBackgroundLayer` 在 `shaderEnabled` 时使用；旧 `HomeGlassBackgroundFilter` / `HomeShaderMode` 已删除）。`shaders/home_collage_background.frag` 是纯程序化着色器，颜色只来自 uniform（主题色 + 壁纸取色板），`u_texture` 只取 alpha——**它替换壁纸画面而不是给壁纸加滤镜**，所以 Shader 只在设置了壁纸时可见（无壁纸退回 `HomeAmbientBackground`）。实现要点与不变量：
 
-- 以 `renderScale = 0.5` 倍物理分辨率把着色器画进小图（`Picture.toImageSync`，`u_texture` 绑一张 1×1 不透明图），双线性放大铺满；壁纸 alpha 不再参与遮罩（透明 PNG 的透明区也会被着色器填满）。着色器未就绪 / 出图抛错时回退原始壁纸图（`fallback`）。
-- 节拍用 `Timer.periodic(64ms)` ≈ 15fps，**不能换回 `Ticker`**：Ticker 每个 vsync 都会让框架提交整屏帧并让 raster 线程重绘（含首页磁贴的 `BackdropFilter` 背景模糊），自己节流回调并不能减少帧数。`test/core/theme/home_fluid_background_test.dart` 有「节拍之间不请求任何帧」用例守住这一点。
-- 让路条件（均不依赖原生通道）：`TickerMode` 关闭（非当前分支 / 被不透明路由盖住）、App 非 resumed、`PageTransitionActivity` 转场期间、`MediaQuery.disableAnimations`（只画静态一帧）、动画速度滑条为 0、**无触摸 45 秒后 2 秒缓出并停掉定时器**（任意触摸经 `GestureBinding.pointerRouter` 全局路由唤醒并 0.6 秒缓入）。**未做** Android 省电模式检测（需新增原生方法 / 广播，暂不引入）。
-- 磁贴的背景模糊每次出图都要重采样下层，**帧率就是功耗**；RepaintBoundary 挡不住 backdrop 重采样。这是不能再低成本压缩的部分。
+- 渲染：着色器作为普通 `Paint.shader` 画进 `renderScale = 0.5` 的子树（物理像素 1/4），再由 `ImageFilter.matrix` 双线性放大铺满；`u_texture` 绑一张 1×1 不透明图（壁纸 alpha 不再参与遮罩，透明 PNG 的透明区也会被着色器填满）。**`u_size` 必须传逻辑像素尺寸**（`FlutterFragCoord` 是画布局部坐标；传物理像素会让 uv 只覆盖图案一角、细节全丢，已踩过）。着色器里 fbm 倍频数从 7×5 裁到 4/4/5/5/3（`fbm4/5/3` 乘「7 层总振幅 / n 层总振幅」补偿保持均值），噪声哈希改 `vec4` 一次 sin。与旧版逐帧对比（同一 t=0、同一壁纸取色，x86 模拟器截图）平均绝对差：顶部 hero 区约 2/255、整屏约 0.5/255，肉眼一致；截图见交付报告。着色器未就绪 / 绘制抛错 / 无界约束时回退 `fallback`（原始壁纸图）。
+- 帧率：设置 → 个性化 → 流体 Shader →「帧率」滑条（`PersonalizationController.shaderFps`，键 `home_shader_fps`，档位 30 / 45 / 60 / 90 / 120，**默认 60**，非档位值吸附到最近档，仅 Shader 开启时显示，改动即时生效）。档位 ≥ 屏幕刷新率（`View.display.refreshRate`）= 每个 vsync 一帧；低于刷新率用 `Timer` 把下一帧排到该到的 vsync（`HomeFluidBackground.frameIntervalFor`）。**不能换回 `Ticker`**：Ticker 每个 vsync 都会让框架提交整屏帧并让 raster 线程重绘（含首页磁贴的 `BackdropFilter` 背景模糊），在回调里自己节流并不能减少帧数；`home_fluid_background_test.dart` 有「节流时节拍之间不请求任何帧」用例守住。45fps 在 60Hz 屏上是 16/33ms 交替（均值 45，有轻微不均匀，物理上无法更匀）。
+- 让路条件（均不依赖原生通道）：`TickerMode` 关闭（非当前分支 / 被不透明路由盖住）、App 非 resumed、`PageTransitionActivity.isBusy` 转场期间（含看门狗，用 `isBusy` 而非原始 `active`；转场中改 100ms 轮询而不是继续请求帧）、`MediaQuery.disableAnimations`（只画静态一帧）、动画速度滑条为 0。暂停期间的时间不补算，恢复不跳变。**未做** Android 省电模式检测（需新增原生方法 / 广播，暂不引入）；曾试过「无触摸 N 秒后冻结」，因用户要求动画持续 ≥60fps 已移除。
+- 磁贴的背景模糊每次出帧都要重采样下层，**帧率就是功耗**；RepaintBoundary 挡不住 backdrop 重采样。
 - 默认值：`PersonalizationController.kShaderEnabledDefault = true`，键 `home_shader_enabled`。`init()` 优先读已存的值（含显式 false 与旧键 `home_color_filter_enabled`）；键缺失且 prefs 里已有壁纸路径 = 升级前的老用户，保持关闭并落盘为显式 false（避免静默把他们的壁纸替换成程序化图）；其余（全新安装）为开。「移除壁纸」仍会把它写成 false。
-- 成本数字（x86 模拟器 profile，**仅供参考，无真机数据**）：旧实现开启时主页空闲 ≈12–14fps（raster 受限，每帧约 55–65ms），新实现 ≈15fps、每帧 raster ≈24ms，约 45 秒无触摸后降到 0 帧；关闭 Shader 时空闲 0 帧；滚动时开 / 关 Shader 的帧率与 raster 无可测差异。电量 / 发热未测。
+- 成本数据（x86 模拟器 profile，**仅供参考，无真机数据，电量 / 发热未测**）：模拟器 raster 约 35ms/帧、受限于约 22–25fps，且「强制连续出帧」下 Shader 开 / 关、旧 / 新着色器几乎无差别（均 ≈22fps / ≈35ms）——说明模拟器上单帧成本由整屏合成（磁贴背景模糊等）主导，**分辨不出着色器本身的差异**；能确认的只有「出帧数」：节流到 15fps 时实测 15fps / 24ms 每帧。着色器本身的节省需真机（GPU 时间）验证。
 
 ---
 
@@ -170,7 +170,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 | `CasRoutedAccess.withRecoverOnce` | 「attempt → 命中 `CasAuthExpiredException` → recover → 仅再试一次」，二次失败原样上抛、不清全局会话 |
 | `test/helpers/fake_inappwebview.dart`（`FakeInAppWebViewPlatform`，`FakeCookieManagerMode` 三档） | 共享 InAppWebView 平台 fake；Cookie 档位刻意保持三档（不提供 / 只接受写入 / 内存罐），不要随意合并 |
 | `lib/core/cache/private_owner_cache.dart`（`PrivateOwnerCache<T>`） | 成绩 / 考试共用的私有缓存核心：固定 key + owner + epoch 信封（v2）、15 分钟 TTL、`sessionRevision` 守卫 inflight、身份可证才落盘；契约测试 `test/core/cache/private_owner_cache_contract_test.dart`（新接入的私有缓存先跑这套） |
-| `lib/core/theme/page_transition_activity.dart`（`PageTransitionActivity`） | 「页面转场进行中」计数信号：`_SlideFadePageTransition`（`app_theme_builder.dart`）在 push / pop 动画期间 `acquire`、结束或销毁时 `release`。首页壁纸 Shader 在转场期间不推进；`HomePage` 把「返回后的刷新」（`_pushFeatureRoute` 的 `await pushNamed` 在 pop **开始**时就完成）与「`CampusDataChangeBus` 重建」经 `whenIdle()` 推迟到转场落定后。身份变更（登出 / 换号）**不**推迟。新增会在返回首页时跑的 UI 线程重活，先看能否也走 `whenIdle()` |
+| `lib/core/theme/page_transition_activity.dart`（`PageTransitionActivity`） | 「页面转场进行中」计数信号：`_SlideFadePageTransition`（`app_theme_builder.dart`）在 push / pop 动画期间 `acquire`、结束或销毁时 `release`。首页壁纸 Shader 在转场期间不推进；`HomePage` 把「返回后的刷新」（`_pushFeatureRoute` 的 `await pushNamed` 在 pop **开始**时就完成）与「`CampusDataChangeBus` 重建」经 `whenIdle()` 推迟到转场落定后。身份变更（登出 / 换号）**不**推迟。新增会在返回首页时跑的 UI 线程重活，先看能否也走 `whenIdle()`。**看门狗**：漏配对的登记超过 `maxHold`（2s）无活动即视为陈旧——消费方一律用 `isBusy`（而非原始 `active`）判断让路，`whenIdle()` 最多等 `maxHold`，下次 `acquire` 清陈旧计数，避免壁纸永久定格 / 首页永不刷新 |
 | `lib/shared/widgets/login_parts.dart`（`RememberAccountTile` / `CaptchaRow`） | 教务与统一认证登录组件共用的「记住账号」行与验证码行；登录错误提示直接用 `AppBanner(tone: error)` |
 | `lib/features/changxing_jiada/changxing_form_support.dart` | 畅行嘉大三张表单共用的选区、附件上传、加载 / 提交包装与提示 |
 | `tools/check_release_workflow.py` | 发布 workflow 静态守卫单一来源，被 `.github/workflows/ci.yml`（`workflow-smoke`）与 `tools/ci_test.ps1` 共同调用 |
