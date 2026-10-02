@@ -140,3 +140,33 @@ workflow 的产物为准。精简 `.so` 的 LOAD 段按 16KiB 对齐，静态链
 | release workflow 新门禁脚本：对估算 APK 通过、对 v0.9.3 APK（缺 `.ort`）与「全量 `.so` + `.ort`」APK 均正确失败 | ✅ 本地跑过 |
 | AGP / Gradle 实际打包（`flutter build apk`）、R8 | ❌ 本环境做不了（Google Maven 不可达），靠 CI / release workflow |
 | **设备 / 模拟器验证**（安卓上真正加载精简 `.so`、ARM 内核、识别结果、性能） | ❌ **没有做**（无 KVM、无真机） |
+
+---
+
+## 第二轮转交：交给本地 Windows（2026-10-02）
+
+云端会话已完成的内容见上文「结果」，代码在分支 `claude/ocr-slim-optimization-x79mva`（基于 `perf/ocr-slim`，未开 PR）。
+云端环境的限制：连不上 Google Maven（跑不了 AGP / `flutter build apk`），没有 KVM（没有模拟器），也没有真机。
+下面这些只能在本机做，按顺序来：
+
+1. **拉分支**：`git fetch origin claude/ocr-slim-optimization-x79mva` 后切过去。
+   如果想用 `perf/ocr-slim` 这个分支名，就把这些提交合进去再推。
+2. **真实构建**：`flutter build apk --debug`，再按 release 签名构建 `flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm`。
+   - 第一个风险点：插件用 `implementation files("libs/onnxruntime-android-minimal-1.30.0.aar")` 引用本地 AAR。
+     要确认 AGP 9 能编过，并且 APK 里有 `lib/<abi>/libonnxruntime.so`、`libonnxruntime4j_jni.so`、`assets/captcha_ocr/common_old_alnum.ort`。
+     可以用 `unzip -l` 或 Android Studio 的 APK Analyzer 查看。
+     如果 AGP 报 local AAR 不支持，改成插件内的本地 maven 仓库，同时同步 `test/structure/ocr_r8_keep_rules_test.dart`。
+   - 记录真实 APK 大小，替换上文「体积」表里的 ≈ 估算值。
+   - release 包上跑一遍门禁：把 `.github/workflows/release-to-public-github.yml` 里「Verify ONNX Runtime JNI classes survive R8」那一步拿出来，在 Git Bash 里执行（需要 `unzip`）。
+3. **设备验证**（AGENTS.md 纪律：集成测试只在**可丢弃 AVD** 上跑；保数据的设备用 `adb install -r -t`，不要 `flutter run`）：
+   - x86_64 AVD：debug 包触发 CAS 和教务验证码自动识别，确认没有 `inference_failed`，识别正常。
+   - arm64 真机：release 包重复上面的检查。这一项最关键：ARM 内核和 R8 只有在这里才算真正验证过。
+     冷启动以及教务重登都要试，v0.8.0 的闪退就发生在这两个场景。
+   - 有条件的话对比单次识别耗时，原版和精简版应在同一量级。
+4. **开 PR**（base `master`，不合并、不打 tag）：正文用上文「结果」里的评估表、体积表、验证情况表，把第 2、3 步的实测结果补进去。
+   如实写明哪些做过设备验证，哪些没有。
+5. 可选：主机 JVM 检查里 logits 最大差 2.93（文本 400/400 一致），原因没有定位。设备上要是识别正常，可以只在 PR 里记一笔。
+
+本机重新跑脚本的注意事项：
+- `ocr_eval.py` 和 `make_variants.py` 在 Windows 上可以直接跑：`pip install onnxruntime==1.30.0 onnx pillow numpy`，样本放在 `.ocr_work/{cas,zf}/`。
+- `build_ort_minimal_aar.sh` 和 `host_java_check/run.sh` 是 Linux / bash 脚本，在 Windows 上要用 WSL2。AAR 已经提交，不换模型就不用重新编译。
