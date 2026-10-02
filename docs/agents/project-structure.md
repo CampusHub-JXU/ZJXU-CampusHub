@@ -155,7 +155,7 @@ lib/
     wechat/
       wechat_launcher.dart
   features/
-    academic_progress/                # 学业情况（正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 页面
+    academic_progress/                # 学业情况（正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 页面 / 学分树画布
     campus_card/
       campus_card_page.dart
       campus_card_payment_page.dart
