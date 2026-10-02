@@ -12,6 +12,7 @@
 - 测试基线重置统一走 `test/helpers/test_setup.dart`，新增可缓存状态的 service 时补充 `debugReset()` 或等价测试钩子。
 - 全量测试统一使用 `flutter test --concurrency=1`（覆盖率场景追加 `--coverage`）；认证、网络单例和文件型 CookieJar 会跨套件竞争外部状态，并行全量测试不能作为发布门禁。
 - widget 测试运行在 FakeAsync 区：`PersistCookieJar` 的 `FileStorage` 读盘 future **不会完成**，请求会卡在 `CookieManager` 拦截器里（adapter 收不到请求、`pumpAndSettle` 超时，且只在部分平台/CI 复现）。`test/helpers/test_setup.dart` 已统一置 `DioClient.debugUseMemoryCookieStorage = true` 改用内存存储；widget 测试不要绕过 `resetTestEnvironment()` 自行初始化 `DioClient`，文件型 Cookie 落盘断言放 `test/core/network/dio_client_test.dart`（`test()` 而非 `testWidgets()`）。
+- widget 测试里的磁盘 I/O（如 `JsonCacheStore`）同样跑在 FakeAsync 区、不会自行完成。**不要**用 `tester.runAsync` + 固定毫秒的真实等待去「赌」磁盘读写在预算内完成——机器忙（`--concurrency=8`、CI）时会偶发失败（寝室配置页 `dorm_electricity_settings_page_test.dart` 曾因此在负载下失败）。改用 `test/helpers/in_memory_file_io.dart`（`InMemoryFileIo`，`IOOverrides` 内存文件系统，仅 microtask 完成）并只用假时钟 `pump` 推进。
 - 接入 `lib/core/cache/` 时至少覆盖冷启动并发、fresh 命中、stale-while-revalidate、过期回源、失败后重试与损坏文件恢复；业务测试还需证明相同查询不重复触网、不同参数不串缓存。
 - 涉及 `PopupMenuButton`、对话框、平台通道等交互时，测试需先触发真实 UI 入口，再断言菜单项或回调结果，避免直接查找懒加载菜单内容。
 - 变更日志、认证、WebView、网络层时，优先回归 `test/core/auth/`、`test/core/update/`、`test/shared/widgets/`、`test/features/campus_card/`、`test/features/grades/`。
