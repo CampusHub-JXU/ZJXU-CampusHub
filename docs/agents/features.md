@@ -37,7 +37,7 @@ Material 3 seed theme in `lib/app/theme.dart`, light/dark follows system. Visual
 
 ### 1.3 Shell
 
-`AppShellPage` uses a `StatefulShellRoute` whose `navigatorContainerBuilder` is `AppShellBranchContainer` (IndexedStack-equivalent keep-alive; on branch switch the new branch fades/slides in **over** the still-visible old one — never fade the whole shell, it flashes the scaffold colour).
+`AppShellPage` uses a `StatefulShellRoute` whose `navigatorContainerBuilder` is `AppShellBranchContainer` (IndexedStack-equivalent keep-alive; on branch switch the new branch fades in **over** the still-visible old one — never fade the whole shell, it flashes the scaffold colour). 同级分支切换**只淡入、不位移**（`AppMotion.switchFade` 180ms；反复切换时位移会叠成左右晃动），过渡未结束再次切换直接落位、不重播淡入。
 
 ### 1.4 Shared surfaces
 
@@ -55,7 +55,7 @@ Surface material is acrylic-only: acrylic is always on — there is no user togg
 
 ### 1.5 Motion
 
-Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: 220ms, forward `Curves.easeOutCubic` + explicit `reverseCurve: Curves.easeInCubic` — 不写 reverseCurve 时 pop 会把正向曲线倒放，观感退化成「先慢后快」；new page slides in 12% + fades, old page exits with -4% parallax / fade to 0.55 / scale 0.98, snapshotted via `SnapshotWidget` while animating; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. 系统「移除动画」（`MediaQuery.disableAnimations`）时页面转场直接返回 child、壳层分支直接切换、dock 指示器 duration 归零。壳层分支切换期间**旧分支**经 `SnapshotWidget` 栅格化（与页面转场同策略，避免其亚克力磁贴每帧重模糊）；新分支刻意不快照（dock「功能」切换后立即锚点滚动，快照会先定格再跳变）。首页校徽水印用 `Image.asset(color:, colorBlendMode: srcIn)` 一次着色，不要再套 `Opacity` + `ColorFiltered`。 State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets. 动效测试须覆盖 push 与 pop 两个方向（模板 `test/core/theme/app_page_transitions_test.dart`，见 testing.md）。
+Motion tokens live in `AppMotion` (`lib/core/theme/app_design_tokens.dart`: `quick` 150 / `switchFade` 180 / `page` 220 / `scroll` 360, `standard` easeOutCubic + `standardReverse` easeInCubic, `reduced(context)`) — new motion uses these instead of literal durations. 原则：高频可来回切换的交互只做短促淡入、不加位移；只有层级跳转（push/pop）保留方向位移。Page transitions live in `AppThemeBuilder`'s `pageTransitionsTheme` (Android: `AppMotion.page`, forward `standard` + explicit `reverseCurve: standardReverse` — 不写 reverseCurve 时 pop 会把正向曲线倒放，观感退化成「先慢后快」；new page slides in 8% + fades, old page exits with -4% parallax / fade to 0.55（no scale — removed to cut simultaneous motion）, snapshotted via `SnapshotWidget` while animating; iOS/macOS keep Cupertino) — do NOT add per-route `pageBuilder` transitions. 系统「移除动画」（`MediaQuery.disableAnimations`）时页面转场直接返回 child、壳层分支直接切换、dock 指示器 duration 归零。壳层分支切换期间**旧分支**经 `SnapshotWidget` 栅格化（与页面转场同策略，避免其亚克力磁贴每帧重模糊）；新分支刻意不快照（dock「功能」切换后立即锚点滚动，快照会先定格再跳变）。首页校徽水印用 `Image.asset(color:, colorBlendMode: srcIn)` 一次着色，不要再套 `Opacity` + `ColorFiltered`。 State views (`AppEmptyView` / `AppErrorView` / `AuthRequiredView`) share an entrance animation via `AppStateViewTransition` (240ms fade + slight rise, aligned with `login_shell`'s modal timing); don't wrap their call sites in extra animation widgets. 动效测试须覆盖 push 与 pop 两个方向（模板 `test/core/theme/app_page_transitions_test.dart`，见 testing.md）。
 
 ---
 
