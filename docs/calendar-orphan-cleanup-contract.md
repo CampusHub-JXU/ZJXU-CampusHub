@@ -101,3 +101,74 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
 - 清理执行、预览 UI、协调器串行化 / 在途 drain、pending 恢复**均未实现**（后续 core / UI
   阶段）。
 - 绝不 `clearAll`、绝不按标题 / 时间模糊删除、绝不删除日历行或他 App 事件。
+
+## 11. 单日历事件扫描（`scanOwnedEvents`，冻结）
+
+- 通道：同一 `edu.zjxu.jxucampushub/calendar_sync`；方法 `scanOwnedEvents`。
+- 入参：`{calendarId: positive Long}`（只此一项，无任何身份 / 业务键）。
+- 返回：`{events:[{opaqueId:strict, eventId:positive}], complete:Boolean, reason:String?}`。
+- **允许**同一 `opaqueId` 对应多个 `eventId`（历史重复）；拒绝重复的
+  `(opaqueId,eventId)` 精确对与非法行（令 `complete=false`）。
+- 只读列 `_ID + CUSTOM_APP_URI`，selection 精确限定 `calendar_id = ? AND
+  custom_app_package = 当前包名 AND custom_app_uri LIKE 前缀% AND deleted=0`。
+- 行数上限 `10_000`；provider / 权限异常整体降级 `complete=false`。
+- Dart 门面 `CalendarOwnedEventDiscovery.scanOwnedEvents` **绝不抛异常**，
+  降级为 `CalendarOwnedEventScan.unavailable()`。
+
+## 12. 遗留清理只读预览 + 用户确认（P0，冻结）
+
+控制层（`CalendarSyncControl`）新增三个 API（core-only，不依赖 UI）：
+
+- `Future<CalendarLegacyCleanupScan> scanLegacyOwnedEvents()`
+- `Future<CalendarLegacyCleanupResult> cleanupLegacyOwnedEvents(CalendarLegacyCleanupScan preview)`
+- `Future<void> dismissLegacyCleanupPreview(CalendarLegacyCleanupScan preview)`
+
+DTO：
+- `CalendarLegacyCleanupCalendarPreview { calendarId, displayName?, writable?,
+  recordedCount, orphanCount, ownedCount }`
+- `CalendarLegacyCleanupScan { token, calendars, complete, reason?,
+  totalKnownOwnedCount, recordedOrphanCount, dismissible, candidates }`
+- `CalendarLegacyCleanupResult { deletedCount, residualCount, complete, failures, aborted }`
+- `enum CalendarLegacyCleanupFailure { providerUnavailable, permissionDenied,
+  scanLimit, calendarUnavailable, ledgerUnavailable, ledgerCorrupted,
+  pendingUnreconciled, invalidPreview, aborted }`
+
+DTO 定义在 `lib/core/calendar/calendar_legacy_cleanup.dart`，由
+`calendar_sync_control.dart` `export`（`import calendar_sync_control.dart` 的公开
+API 不变；拆分以满足仓库 `large_dart_files` ≤ 1600 行规则）。`candidates` 为控制层
+持有的候选三元组；`cleanupLegacyOwnedEvents` 只接受与 `_latestScan` **同一对象**的
+预览，伪造预览返回 `invalidPreview` 且不删除。
+
+语义：
+- 扫描先原子置 `cleanupPending` + 推进 generation（使在途写失效）→ drain →
+  只读扫描候选日历（discovery ∪ 账本批次日历 ∪ 当前绑定日历）。
+- **只读扫描绝不写 provider**，也不创建本地日历；`off` 且账本为空同样可扫描。
+- `cleanup` 只接受**当前**预览（token + 同一对象）；删除前对每个候选日历**重新
+  扫描**，只删除重新证实仍在 provider 中的精确 `(calendarId, opaqueId, eventId)`。
+- 同一 `opaqueId` 多 `eventId` 时按轮次拆分调用（批次内 opaqueId 唯一），保留全部。
+- 删除后复扫全部候选日历：`residualCount` 为**已知下界**；仅当复扫完整、残留 0、
+  账本已解决且已 drain 时才 `complete=true` 并回到 `off`；否则保持 `cleanupPending`。
+- 陈旧账本项（完整复扫证实缺失）才移除；扫描不完整时保留。绝不 `clearAll`。
+- `dismiss` 仅当预览可 dismiss（完整扫描 0 残留且账本为空）才回 `off`，否则保持
+  `cleanupPending`。
+
+## 13. 清理 drain 钩子（冻结）
+
+- `CalendarSyncControl.setBeforeCleanupDrain(Future<void> Function()? hook)`：
+  由协调器在 `start()` 安装，core 不 import app。
+- 钩子在**临界区之外**调用（避免与内部串行队列死锁），用于让协调器在途 upsert
+  先落地；未安装钩子表示无在途写入者（未启动的协调器 / 测试），跳过。
+- 协调器 `Future<void> stopAndDrainForCleanup()`：`_runToken++`、抑制补跑、等待
+  当前 `_activeRun` 结束。`scanLegacyOwnedEvents` / `cleanupLegacyOwnedEvents` /
+  `disableAndCleanup` 均先 drain。
+
+## 14. P1 根因守卫（冻结）
+
+- **C1（重复生成根因）**：协调器在**插入新键之前**只读扫描当前日历；若存在
+  「账本未记录的自有事件」或扫描不完整，则 `blocked`，**绝不新建 opaque**。
+- **C2（跨日历副本）**：`CalendarSyncControl.enable` 在目标日历与既有账本归属
+  日历不同（或账本不可读）时 `blockedByCleanup`，保留旧绑定与批次直到用户清理。
+- **C3（业务键变化）**：采用「保留顺序 + 可恢复」方案（**不**在写入前删除陈旧项，
+  以维持既有「写入失败时不执行删除」不变量）：陈旧项删除失败时保留账本项（非
+  孤儿化），由后续清理 / 复扫处理。破坏性重排被显式拒绝。
+
