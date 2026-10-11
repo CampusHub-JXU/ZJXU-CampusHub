@@ -19,8 +19,8 @@
   `autoEnrollmentYear`（`autoEnrollmentYear.value`）。
 - 不再存在任何可编辑 / 可持久化的手动覆盖；旧的
   `manualEnrollmentYear` / `setManualEnrollmentYear` 公开 API 已删除。
-- 自动识别仍由 `NoticeRelevance.inferEnrollmentYearFromId` 完成：取学号
-  开头的 `20XX`（2000–2035 视为合理），非 `20XX` 前缀返回 `null`。
+- 自动识别仍由 `NoticeRelevance.inferEnrollmentYearFromId` 完成：取账号 /
+  学号开头的 `20XX`（2000–2035 视为合理），非 `20XX` 前缀返回 `null`。
 
 ### 升级迁移
 
@@ -31,14 +31,21 @@
   自动识别。
 - 未安装该 key 时无副作用。
 
-### 刷新时机
+### 身份来源与刷新时机
 
-- 首帧准备阶段（`AppBootstrapController._prepareForFirstFrame`）调用一次
-  `refreshAutoEnrollmentYear()`。
-- `init()` 挂载到既有认证变更通知（`UnifiedAuthService` / `ZhengfangAuth`
-  的 `ChangeNotifier`），登录 / 换号 / 登出后自动重新识别；不新增认证逻辑、
-  不改动认证会话。
-- 登出后已保存会话清空，`effectiveEnrollmentYear` 变为 `null`。
+- **认证变更（登录 / 换号 / 登出）**：`init()` 挂载到既有认证变更通知
+  （`UnifiedAuthService` / `ZhengfangAuth` 的 `ChangeNotifier`）。通知回调
+  **同步读内存权威身份** `UnifiedAuthService.verifiedAccount`（优先）/
+  `ZhengfangAuth.verifiedStudentId`，不读保存的用户名 / 旧持久 envelope。
+  真实登录与登出都会在 `notifyListeners` 之前同步更新内存会话，因此通知
+  回调拿到的就是当前身份；登出后 `effectiveEnrollmentYear` 立即变为
+  `null`，不会把按设计保留的已保存凭据读成旧年级。
+- **冷启动**：首帧准备阶段（`AppBootstrapController._prepareForFirstFrame`）
+  调用一次 `refreshAutoEnrollmentYear()`。此时内存尚无身份，函数从**激活的**
+  持久 session envelope 恢复一次（`active` 才计，不读保存的用户名 / 密码）；
+  读取期间若发生认证变更则以修订号（`_identityRevision`）作废本次结果，
+  绝不覆盖更新的内存身份 / 登出；已有内存身份时不读盘、直接以内存为准。
+- 不新增认证逻辑、不改动认证会话、不调用登出 / 撤销 / 删除凭据。
 
 ### Fail-open 语义（未知年级）
 
@@ -60,11 +67,16 @@
 ## 测试覆盖
 
 - `test/core/profile/user_profile_controller_test.dart`（新增）：
-  1. 遗留 `profile_enrollment_year` 在 `init()` 被清理，且生效年级来自
-     学号自动识别而非旧手动值（确定性迁移）。
-  2. 合法学号（`20230101`）识别为对应年级。
-  3. 非法 / 未知学号（`32123456`）为 unknown，fail-open。
-  4. 认证变更通知在换号后更新、登出后变为 unknown。
+  1. 遗留 `profile_enrollment_year` 在 `init()` 被清理，且生效年级来自身份
+     自动识别而非旧手动值（确定性迁移）。
+  2. 登录通知按内存权威身份识别（合法账号 `20230101` → 2023）。
+  3. 未知 / 非法身份（`32123456`）为 unknown，fail-open。
+  4. 统一认证身份优先于正方学生号（换正方号不越过统一认证）。
+  5. **真实 `markLoggedOut`**（合成保留凭据）：通知后立即 unknown、持久撤销
+     完成后仍 unknown，且保存的凭据仍在（profile 不清凭据）。
+  6. **迟到冷启动读取**（`GatedSecureStoragePlatform` 挂起读盘）：读取期间
+     真实登出，释放旧读盘后年级仍为 unknown，旧持久身份不复活。
+  7. `init()` 重复调用幂等，`debugReset()` 释放监听后不再响应通知。
 - `test/features/settings/settings_page_test.dart`（更新）：
   - 移除手动年级下拉的交互断言；
   - 新增：学期分组不再出现「年级」，且「当前学期」「开学日」仍在。
@@ -73,10 +85,12 @@
 
 ## 范围外 / 残留
 
-- 未改动 `lib/core/notice/notice_relevance.dart` 源码。其中
-  `inferEnrollmentYearFromId` 的行内注释仍提及「用户可在『我的』手动设置」，
-  现已不准确；为遵守本次文件边界（notice 相关源码由并发 Issue #45 触及），
-  未修改该注释，建议后续单独清理。
+- 仅修改 `lib/core/notice/notice_relevance.dart` 中
+  `inferEnrollmentYearFromId` 的行内注释（原提及「用户可在『我的』手动设置」，
+  改为自动识别 / fail-open 语义），无任何逻辑或测试改动。
 - 未改动任何全局文档（`docs/agents/*`、`docs/design-guidelines.md`）；
   经核查这些文档当前并未描述手动年级覆盖，无需同步措辞。
-- 仅模拟器 / 单测验证，未做真机端到端验收。
+- 未改动认证 / 服务 / Cookie / 缓存 / 网络 / 通知中心 / 首页。
+- 仅单测 / 分析器验证，**未做真机端到端登录 / 登出验收**；不据此宣称
+  设备端登录行为已验证。
+
