@@ -65,6 +65,48 @@ Widget Test（断言 `selected`、key）不受影响。
 `page_personalization_*` 场景（它们含分段控件）。渲染命令：
 `.\tools\render_previews.ps1 -Filter segmented_controls`。
 
+## 5.1 真实页面「调整前后」预览（本 Issue 验收证据）
+
+`segmented_controls_*` 是**复刻配置的合成场景**；Issue #51 另要求真实页面
+对比。`test/preview/segmented_actual_pages_preview_test.dart`（新增，与
+`preview_render_test.dart` 同款 opt-in：`JXU_PREVIEW_RENDER=1` +
+`--update-goldens`，默认 `flutter test` 8 个用例全部 skip、零副作用）**直接
+渲染真实页面类**：
+
+* 真实 `GradesPage`：注入 `fetchGrades` 合成 fixture + `ZhengfangAuth.debugSetSession`；
+* 真实 `LibraryBorrowsPage`：经既有 Dio mock 适配器 + `LibrarySession` +
+  `LibraryTokenReader.debugReadOverride` 注入缝（无真实账号 / 网络）。
+
+每个用例只装载一种主题，浅 / 深各一对：
+
+* `before`：`AppThemeBuilder.light/dark(seed).copyWith(segmentedButtonTheme:
+  const SegmentedButtonThemeData())` —— 等价于改动前「主题里没有
+  `segmentedButtonTheme`」的 MD3 默认外观；
+* `after`：当前 `AppThemeBuilder`（含本次主题级 `segmentedButtonTheme`）。
+
+命令：
+`$env:JXU_PREVIEW_RENDER=1; flutter test test/preview/segmented_actual_pages_preview_test.dart --update-goldens`
+产物落在被 gitignore 的 `output/issue51/raw/segmented-actual/{before,after}/`，
+**不随 PR 提交**。
+
+**程序化差异证据**（1236×2712，dpr 3，详见
+`output/issue51/raw/followup-actual-preview-delta.txt`）：
+
+| 页面 / 主题 | 顶栏带 maxΔ | 控件带 maxΔ |
+|---|---|---|
+| grades light | 4/255 | 221/255 |
+| grades dark | 10/255 | 219/255 |
+| library light | 3/255 | 221/255 |
+| library dark | 9/255 | 219/255 |
+
+可见变化（`maxΔ 219–221/255`）**只落在分段控件带**（y ≈ 65–107 logical）；
+控件以下逐像素一致。顶栏带仅 3–10/255：`AppAppBar` 是半透明亚克力，其
+`BackdropFilter` 会采样下方正文，分段控件改动在模糊场里留下**肉眼不可见**的
+数级色差。另做**对照实验**（同一主题渲染两次）得 0 差异像素、逐字节一致，
+排除渲染噪声，证明顶栏带差异确由主题变化驱动。
+
+> 注意：上述是**渲染自动证据**，不是人工目视验收（见 §6）。
+
 ## 6. 已知限制 / 未验证
 
 * **未做真机 / 视觉人工验收**：本分支只产出程序化几何 / 颜色数据与预览 PNG，
@@ -78,3 +120,6 @@ Widget Test（断言 `selected`、key）不受影响。
   取 `surfaceContainerHigh`（不能再往上取一档）。
 * `changxing_back_school_form_page.dart` 归并发 #57/#58，本任务只读审计、未改动；
   主题会作用于它的 `emptySelectionAllowed` 空选态（空选时轨道近乎不可见）。
+* §5.1 的真实页面 PNG 由**测试进程离屏渲染**产出（含 `Inter` 运行时字体），
+  与真机 GPU 合成（亚克力 / 颗粒）仍可能有差异；`output/issue51/raw/segmented-actual/`
+  下的 before / after 需维护者**人工目视 gate**，尤其是浅 / 深下选中面阶的可辨识度。
