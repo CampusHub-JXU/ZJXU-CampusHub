@@ -87,6 +87,20 @@
 11. **体积上限（非网络硬限）**：`MAX_APK_BYTES` = 512 MiB 只用于**入队前校验清单
     声明的 `sizeBytes`** 与**下载完成后校验实际文件长度**，**不是** `DownloadManager`
     下载过程中的网络限速 / 硬中断；下载中途不承诺按该值提前终止。
+12. **取消语义（不静默清除）**：`cancelActiveUpdate` 复用与替换请求**完全相同**的
+    权威退役路径（确认归属 → `DownloadManager.remove` → 确认已移除 → 删自有受管文件）；
+    **只有退役确认后才**清除记录并返回 `canceled`。若归属不明 / 查询不可用 /
+    `remove` 失败 / 确认仍有行，则**保留 exact 记录**（含 id / generation，可重试取消）、
+    **不删文件、不 `clear`、不谎报 `canceled`**；此时用户已明确要求取消，故消费自动
+    安装意图（`userWantsInstall=false`，避免随后自动拉起安装器），并返回既有
+    `failed` / `nativeError` 类型化失败（不是静默清除）。无记录时无活动请求，幂等返回
+    `canceled`。取消成功后，在途校验 / 安装回调因记录被清除而经代际守卫自动作废。
+13. **安装回调代际守卫**：`requestInstall` / 安装中转页的校验结果回填与发起安装**全程**
+    以 `(requestKey, generation)` 守卫（与取消共用 `mutationLock`，检查与写入相对
+    start / cancel 原子）。取消或新请求会让迟到结果作废：绝不在**更新后的记录**上回填
+    `verified` / `failureReason` / `permissionRequired` / `installerOpened`，也绝不在
+    记录已变时返回「已发起安装」（`callback(true)`）；发起安装使用**最新匹配记录**而非
+    旧结果记录。
 
 ## 4. 测试
 
@@ -95,11 +109,14 @@
   控制字符 / 编码 `.` `/` `\` 拒绝、编码空格接受）、`update_model_test.dart`、
   `update_service_test.dart`（资产元数据 / 向后兼容）。
 - 原生归属纯逻辑：`AppUpdateOwnership`（URL 精确 + 本地目标精确匹配 / 有界扫描分类 /
-  fail-closed）有**可执行**的桌面 JVM 用例（编译生产源码 + 断言，非结构性正则），
-  记录在 `output/issue42/followup-ownership/native-harness/`；它不是设备运行时证明。
+  fail-closed / 取消决策 / 迟到回调代际 `isStale`）有**可执行**的桌面 JVM 用例
+  （编译生产源码 + 断言，非结构性正则），记录在
+  `output/issue42/followup-ownership/native-harness/` 与
+  `output/issue42/followup-cancel-race/native-harness/`；它不是设备运行时证明。
 - 结构性安全断言：`test/structure/app_update_security_test.dart`
   （manifest 非导出组件 / 窄 FileProvider / 无 Cookie 注入 / 安装校验存在性 /
-  归属判定与单活动请求退役存在性 / `requestInstall` 不再假失败）。
+  归属判定与单活动请求退役存在性 / **取消复用权威退役且不静默清除** /
+  **安装回调 `(requestKey, generation)` 代际守卫** / `requestInstall` 不再假失败）。
   **结构性断言不等于原生运行时安全证明。**
 
 ## 5. 手动验收 gate（**尚未完成**）
