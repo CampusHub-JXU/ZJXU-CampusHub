@@ -18,7 +18,8 @@
 
 ## 2. 通道契约
 
-- 通道：`edu.zjxu.jxucampushub/app_update`（仅前台，`MainActivity` 注册）。
+- 通道：`edu.zjxu.jxucampushub/app_update`（`MainActivity` 注册；平台调用 / UI 仅前台，
+  系统 `DownloadManager` 下载与 manifest 完成广播可在后台，**不做**后台自动登录）。
 - 方法：`isSupported` / `startDownload` / `queryActiveUpdate` /
   `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings`。
 - Dart 门面：`lib/core/update/apk_update_controller.dart`
@@ -44,40 +45,62 @@
    `AppUpdateContract.parseCanonicalAssetUrl` 都只接受
    `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`；
    拒绝 userinfo / 端口 / query / fragment / 编码路径穿越 / 非可信主机或仓库 /
-   非 `.apk`。`fileName` 必须等于 URL 解码后最后一段。
+   非 `.apk`。`fileName` 必须等于 URL 解码后最后一段。Dart 侧先对**原始字符串**
+   做 fail-closed 检查（字面 `\`、控制字符、authority 字面端口含 `:443`、编码的
+   `.` / `/` / `\`），再做 `Uri` 结构校验；原生侧不做等价归一（`android.net.Uri`
+   + `isSafeApkFileName` / `isSafePathSegment`），两侧结论一致。
 2. **下载无凭据**：`DownloadManager` 请求**不**注入 Cookie / 认证头；目标是
    应用外部私有目录 `Downloads/updates/`（`MANAGED_SUBDIR`）。
 3. **单一权威持久化**：原生 `AppUpdateStore`（SharedPreferences 私有档）是受管
    请求 id 的唯一权威；Dart 状态只是投影，**不做**双 JsonCache。
-4. **幂等**：单活动请求 + 稳定 `requestKey`；双击 / 弹窗重入 / 进程重启复用同
-   一受管记录。入队前写 pending 日志，`queryActiveUpdate` 按自己的 canonical
-   URL + 唯一目标文件对账，绝不盲目重开。
-5. **安装校验（强制）**：`archive.packageName` **精确等于**
+4. **归属判定（精确）**：对账 / 取消只认 **URL 精确相等 + 本地目标 URI 解析出的
+   规范文件与记录的受管文件完全一致** 的 DownloadManager 行（`file://` 且无
+   authority；`content://` / 带 host / 编码穿越 / `..` 一律 fail closed，不查任意
+   ContentResolver）。绝不按 URL 单独认领——否则会把「通用 WebView 附件下载」到公共
+   目录的同名 canonical URL 误认成自己的下载，进而让取消 / 删除误伤无关附件。
+5. **幂等 + 单活动请求**：稳定 `requestKey` 去重；双击 / 弹窗重入 / 进程重启复用同一
+   受管记录。替换旧请求前必须先**权威退役**旧的自己行（确认归属 →
+   `DownloadManager.remove` → 确认已移除），退役失败 / 归属不明时**绝不**丢弃旧记录
+   或盲目入队新请求，而是返回当前原生权威状态。
+6. **崩溃对账 fail closed**：入队前写 pending 日志。`queryActiveUpdate` 对账时：
+   唯一匹配 → 认领；多行匹配 / 扫描达到 500 行上限仍未扫完 / 查询失败或权限拒绝
+   → **绝不重新入队**，保守标记失败（可重试）；有界扫描完整且无匹配 → 仅当自有目标
+   文件也不存在时才可断定「从未入队」并重新入队，若残留自有目标文件（崩溃在 DM 写
+   文件之后）则保守失败、绝不覆盖 / 盲目新建。
+7. **安装校验（强制）**：`archive.packageName` **精确等于**
    `context.packageName`（release 与 `.dev` debug 天然互斥）、签名集合与已安装
    一致（轮换不确定 fail closed）、`versionCode` **严格大于**已安装（绝不从
    semver 推导）、ABI 与 `Build.SUPPORTED_ABIS` 兼容、`minSdk` 不高于当前 SDK。
    归档 sha256 仅在来源提供摘要时校验；未提供时如实标注「非摘要校验」。
-6. **FileProvider 窄路径**：authority `${applicationId}.app_update_files`，
+8. **FileProvider 窄路径**：authority `${applicationId}.app_update_files`，
    非导出、`grantUriPermissions`、路径仅 `Downloads/updates/`（`update_file_paths.xml`），
    绝不放行根路径 / 公共目录。
-7. **非静默安装**：经非导出 `AppUpdateInstallActivity` + 系统安装确认；
+9. **非静默安装**：经非导出 `AppUpdateInstallActivity` + 系统安装确认；
    `REQUEST_INSTALL_PACKAGES` 只用于发起系统安装器，用户仍须手动确认。
    缺「未知来源」权限时原生状态为 `permissionRequired`，`requestInstall` 返回
    `false`（Dart 以原生状态为准刷新，绝不假失败）。
-8. **后台不拉起 UI**：manifest 非导出 `AppUpdateDownloadReceiver`（`goAsync` +
-   单线程 executor 有界，只认自己的受管 id）→ 后台只发显式不可变 PendingIntent
-   的完成通知（直达 `AppUpdateInstallActivity`，只带不透明 `requestKey`）；
-   前台且用户此前点过「更新」时自动打开一次安装器（意图在发起前消费）。
-   绝不 background-activity-launch / trampoline / WorkManager 自动登录。
+10. **后台不拉起 UI**：manifest 非导出 `AppUpdateDownloadReceiver`（`goAsync` +
+    单线程 executor 有界，只认自己的受管 id）→ 后台只发显式不可变 PendingIntent
+    的完成通知（直达 `AppUpdateInstallActivity`，只带不透明 `requestKey`）；
+    前台且用户此前点过「更新」时自动打开一次安装器（意图在发起前消费）。
+    绝不 background-activity-launch / trampoline / WorkManager 自动登录。
+11. **体积上限（非网络硬限）**：`MAX_APK_BYTES` = 512 MiB 只用于**入队前校验清单
+    声明的 `sizeBytes`** 与**下载完成后校验实际文件长度**，**不是** `DownloadManager`
+    下载过程中的网络限速 / 硬中断；下载中途不承诺按该值提前终止。
 
 ## 4. 测试
 
 - Dart：`test/core/update/apk_update_controller_test.dart`（契约 / URL 策略 /
-  解码 / 幂等 / epoch / 权限保留）、`update_model_test.dart`、
+  解码 / 幂等 / epoch / 权限保留；含原始字符串 URL 回归：`:443` / 字面 `\` /
+  控制字符 / 编码 `.` `/` `\` 拒绝、编码空格接受）、`update_model_test.dart`、
   `update_service_test.dart`（资产元数据 / 向后兼容）。
+- 原生归属纯逻辑：`AppUpdateOwnership`（URL 精确 + 本地目标精确匹配 / 有界扫描分类 /
+  fail-closed）有**可执行**的桌面 JVM 用例（编译生产源码 + 断言，非结构性正则），
+  记录在 `output/issue42/followup-ownership/native-harness/`；它不是设备运行时证明。
 - 结构性安全断言：`test/structure/app_update_security_test.dart`
   （manifest 非导出组件 / 窄 FileProvider / 无 Cookie 注入 / 安装校验存在性 /
-  `requestInstall` 不再假失败）。**结构性断言不等于原生运行时安全证明。**
+  归属判定与单活动请求退役存在性 / `requestInstall` 不再假失败）。
+  **结构性断言不等于原生运行时安全证明。**
 
 ## 5. 手动验收 gate（**尚未完成**）
 
