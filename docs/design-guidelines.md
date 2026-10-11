@@ -43,7 +43,7 @@
 *   **正例（推荐）**：用 `AppSpacing`（`xs` 4 / `sm` 8 / `md` 12 / `lg` 16）建立行 / 段节奏；用 `context.appText` 角色（`rowTitle` / `secondary` / `meta`）与字重区分主次；用列对齐（等宽数字、右对齐值）建立「行」的边界；需要更强分组时用低对比背景分区（`surfaceContainerHighest` 等 ColorScheme 角色）而不是画线；列表页优先复用 `PlainListGroup`（**行之间不画分隔线**，见 5.2）。
 *   **例外（保留，各自独立语义，PR 需说明用途）**：交互焦点描边（`primary`，如搜索框 / 输入框聚焦）；输入框 / 表单边界；容器自身极弱轮廓（玻璃顶栏下边界、磁贴亮边、chip / 卡片圆角轮廓）；图表坐标 / 节点连线（学业进度 Graph）、课表时间轴网格；**真实数据表格的语义网格**（如通知原文合并表格 #45）；滑动指示；以及第三方网页原文（`<hr>` 等由来源页面控制，不承诺修改）。
 *   **不得用边框 / 阴影偷偷替换旧分隔线**：删掉一条装饰线后，也不许换成 `BoxDecoration.border` 细线或阴影「补上」分隔感。
-*   **静态守卫**：`tools/architecture/check_decorative_dividers.dart` + `test/structure/decorative_dividers_test.dart`——默认任何新出现的 `Divider(` / `VerticalDivider(` 或手工 1px 细线都失败，只有带理由的窄豁免（当前仅畅行专项，随 PR73 移除）放行；精确清单、分类与已知盲区见 `docs/decorative-divider-audit.md`。
+*   **静态守卫（有界自动兜底，≠ 规范范围）**：规范**禁止一切**装饰性分隔线（见上）；检测器只是有界的自动兜底，**不**声称能识别「任何一条线」。`tools/architecture/check_decorative_dividers.dart` + `test/structure/decorative_dividers_test.dart` 默认拦截：`Divider(` / `VerticalDivider(`，以及已证明的 API widget 细线形态——宿主 `Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` 的完整平衡实参区间内含细尺寸（`width` / `height` 取 `0.5|1|1.0`）+ 可见绘制（`color:` / `decoration:`），或其直接 `child:` 为细盒子（`Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` / `SizedBox`）。字面量与注释经词法遮蔽（保留偏移 / 换行），字符串插值内部代码整体遮蔽属已知盲区。`BorderSide` / `Border` / `TableBorder` / `CustomPainter.drawLine` 等**功能性线条**不在自动拦截范围，靠人工审计语义（图表连线、时间轴、表格网格、输入 / 焦点 / 轮廓）。豁免为窄范围：`decorativeDividerAllowlist` 每条带理由 + 数量上限，且**必须当前仍命中**（站点删除后因「豁免已过期」失败，强制随 PR73 移除畅行专项条目）。精确清单、分类与已知盲区见 `docs/decorative-divider-audit.md`。
 
 ---
 
