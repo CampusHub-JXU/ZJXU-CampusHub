@@ -314,6 +314,17 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | **6b 首页** ✅ | home：写死字号 32 → 3。能落到现有档位的都换掉——13 → `label` / `secondary`，12 → `meta`，11 → `tag`，15 → `rowTitle`，14 → 主题 `bodyMedium` / `titleSmall` / `labelLarge`（本主题下正好 14），Hero 课程名 32 → `headlineLarge`（正好 32），「功能」20 → `titleLarge`；次日预览降一档用 `_small` / `_name` 两个 helper 表达。刻意保留 3 处展示字号：Hero 时间行 18、状态 Hero 大字 25、资产条数值 18（没有对应档位，改档会改变首页观感，留待首页视觉单独评审）。功能区置顶提示改走 `AppFeedback.toast` | — |
 | **6c 课表** ✅ | schedule：写死字号 19 → 3。调课弹层 11 处全部落档：标题 → `titleLarge`，课程名 17 → `titleMedium`（16），正文 14 → `bodyMedium`，12 → `meta`，13 → `secondary`，「原 / 改 / 补」11 → `tag`；类型标签由私有 `_Tag` 改为 `AppStatusTag`（已生效 positive / 待确认 attention，色值与原来一致）。周次头、节次列、提示条的 12 / 14 → `labelMedium` / `titleSmall` / `meta`。课程详情弹层改用 `AppFeedback.sheet`（亚克力，去掉手绘拖拽条）。课表网格里刻意保留 3 处紧凑字号：周标签 10.5、节次时间 9.5、课程格右下角 9（格子按列宽算字号，不适合套档位） | — |
 
+### 畅行嘉大仪表盘（#57 / #58，批次 5 后续）
+
+批次 5 之后，畅行嘉大的个人概览卡仍残留两条横向 `Divider` 与两根 1dp 竖线
+（`_MetricDivider`），申请卡内还有第三条 `Divider`，观感像传统后台表格，且
+360dp + 2x 字号下「最近申请」行 `RenderFlex` 溢出。已在独立 PR 重排：身份卡
+（姓名为主，学号 / 电话 / 紧急联系人收进可发现的「个人资料」折叠）+ 无卡
+「概览」段落（办理中为主读数、未读 / 总数为次级小字，外加最近申请单行）+
+快速办理 + 我的申请，全程无装饰性分割线。详细版式、不变量与渲染证据见
+`docs/changxing-dashboard-layout.md`。全站「消除装饰性分割线」规范由
+#56 / #59 单独负责，本页只作为其已合规样板，不在此重复全局实现。
+
 ## 8. 单页验收清单
 
 - [ ] 已标明分型，并套用该分型的页头、页边距、骨架
