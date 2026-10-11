@@ -69,16 +69,24 @@
 
 ## 3. 静态守卫与豁免
 
-- 守卫：`tools/architecture/check_decorative_dividers.dart`
-  - `nativeDivider`：`Divider(` / `VerticalDivider(`（默认**任何**出现都报错）。
-  - `handDrawnThinBox`：`Container` / `DecoratedBox` / `ColoredBox` 里 `width` 或 `height`
-    取 `0.5|1|1.0` 且带 `color:` / `decoration:`（典型 1×32 竖线或整宽 `height:1` 发丝线）。
+- 守卫：`tools/architecture/check_decorative_dividers.dart`。**有界覆盖、默认拒绝**：只拦截下面
+  枚举的 API widget 形态，**不**声称能识别「任何一条线」。
+  - `nativeDivider`：`Divider(` / `VerticalDivider(`（默认任何出现都失败）。
+  - `handDrawnThinBox`（两类，均限定在宿主构造器的**完整平衡实参区间**内，与参数顺序无关）：
+    - **A**：宿主 `Container(` / `AnimatedContainer(` / `ColoredBox(` / `DecoratedBox(` 自身深度 0
+      实参同时含细尺寸（`width` / `height` 取 `0.5|1|1.0`）与可见绘制（`color:` / `decoration:`）。
+    - **B**：带可见绘制的宿主，其直接 `child:` 是**细盒子**（`Container` / `AnimatedContainer` /
+      `ColoredBox` / `DecoratedBox` / `SizedBox`，自身细尺寸且自身无绘制）——识别
+      `ColoredBox(color:…) + child: Container(width:1,…)`、`DecoratedBox(decoration:…) + child: SizedBox(width:1,…)`。
   - 明确排除：`DividerThemeData`、`TextStyle(height:)` / `copyWith(height:)`、
-    `BorderSide` / `Border` / `Border.all` / `TableBorder`、`SizedBox`、`CustomPainter.drawLine`、
-    注释、`SizedBox` 细间隔。
-- 测试：`test/structure/decorative_dividers_test.dart`（真实仓库 0 违规 + 正 / 反例 + 豁免不静默放宽）。
+    `BorderSide` / `Border` / `Border.all` / `TableBorder`、`SizedBox` 单用、`CustomPainter.drawLine`、
+    注释与字符串字面量、子节点 / 孙节点的无关绘制（深度 0 之外不继承）。
+  - 词法遮蔽：注释 + 字符串（单 / 双 / 三引号 / `r` raw / 转义 / `$` 插值）等长换成空格，
+    保留偏移与换行，保证括号平衡扫描与行号精确。
+- 测试：`test/structure/decorative_dividers_test.dart`（真实仓库 0 违规 + 参数顺序 / 嵌套 / 词法 /
+  语义例外 / 过期豁免 / 上限计数）。
 - 命令：`dart run tools/architecture/check_decorative_dividers.dart`。
-- **窄豁免**（`decorativeDividerAllowlist`，每条带理由 + 数量上限，默认新文件上限 0）：
+- **窄豁免**（`decorativeDividerAllowlist`，每条带理由 + 数量上限，默认新文件上限 0，且**必须当前仍命中**）：
 
 | 文件 | 模式 | 上限 | 理由 |
 |---|---|---|---|
@@ -88,18 +96,29 @@
 > 豁免**只按（文件 + 模式）计数**，不是整文件 / 整 feature 白名单：同文件第 4 条 `Divider` 或
 > 任何新文件的装饰线都会失败。`test/structure/decorative_dividers_test.dart` 另用一条断言把
 > 豁免文件集锁死为「只有 changxing 专项」，新增豁免必须在 diff 里显式暴露。
+>
+> **过期豁免规则（F3）**：每条豁免必须**当前至少命中 1 处**，否则直接失败（报「豁免已过期」）。
+> 这样 PR73 一旦删除 changxing 的线，守卫会立刻要求同步删掉这两条豁免，避免用「剩余上限」
+> 静默放行未来新增。注意计数上限**无法**拦截「同数量换站点」（删一条旧的、在同一文件另加一条
+> 数量不变）；要站点级指纹需另行设计，当前不做，不宣称「站点精确」。
 
 ## 4. 已知盲区（如实记录，不宣称语义完美）
 
-- `BoxDecoration(border: Border(left: BorderSide(width: 1)))` 之类「边框伪装的分割线」不报。
+- 用 `BoxDecoration(border: Border(left: BorderSide(width: 1)))` 之类「边框伪装的分割线」不报。
 - 尺寸不是字面量（`width: kHairline`）时无法识别。
-- 同一片段嵌套多个容器时可能误判归属；命中即人工复核。
-- 字符串字面量中出现 `Divider(` 的极少数误报。
+- 宿主与细尺寸之间被**非盒子包装层**隔开（如 `child: Padding(child: SizedBox(width: 1))`）时不报
+  （rule B 只认直接 `child:` 是盒子）。
+- 字符串插值 `"${...}"` 内部代码被整体遮蔽；不做完整 Dart 解析（只保证字面量不误报）。
+- 同一片段嵌套多个宿主时可能各自命中（如外层 + 内层各 1 处），需人工确认归属。
+- 计数上限是（文件 + 模式）级：**同数量换站点**无法拦截（见 §3 末）。
+- 字符串字面量里的 `Divider(` 已被词法遮蔽排除；若遮蔽器遇到极端未闭合字面量，可能少遮蔽
+  局部（不影响本仓真实代码）。
 
 ## 5. 依赖与集成协调（未合并的专项 Draft）
 
 - **PR73**（畅行嘉大，`fa4e2e3`）：移除 changxing 3 条 `Divider` + `_MetricDivider`。落地后
-  请删除本文件 §3 的两条窄豁免。若 PR73 未合并，master 上 changxing 仍会命中豁免（预期）。
+  必须删除本文件 §3 的两条窄豁免——**否则守卫会因「豁免已过期」失败**（这正是 F3 的强制机制）。
+  若 PR73 未合并，master 上 changxing 仍会命中豁免（预期）。
 - **PR69**（通知合并表格，`31a7f24`，已合并）：`notice_detail_page.dart` 的表格逻辑本 PR 未触碰；
   仅动了独立的页头 / 正文 `Divider` hunk。**集成风险**：若 PR69 分支基于旧 master 且同时改了
   `notice_detail_page.dart`，合并时以「保留 `_TableView` 全部逻辑 + 去掉页头 Divider」为准。
@@ -107,8 +126,14 @@
   本 PR 未触碰。
 - 其它未合并专项（PR72 体测 / PR71 首页资产 / PR74 主题）不在本审计范围，也不修改。
 
-## 6. 未验证边界
+## 6. 未验证边界与观察到的非绿记录（如实）
 
 - 仅离线 widget 测试 + 合成 fixture 预览渲染（本机 CJK 运行时字体，无打包字体 / 许可资源 / 真实身份数据）。
 - **未做**真机 / 模拟器视觉验收，**未**在 120Hz / ARM 上测性能；预览 PNG 仅几何 / 程序化产物，
   人工视觉复核由维护者完成。
+- 全量 `flutter test` **观察到非绿**：本 PR 首次全量运行报 `test/core/auth/auth_file_lock_test.dart`
+  失败；独立复核（另一 worktree）全量运行报 `test/core/theme/...wallpaper_backdrop_test.dart` 的
+  `setUpAll`/`tearDownAll` 未完成。两者**聚焦单独运行均通过**，计数与本次改动无关（同为 2344 pass /
+  38 skip）。这属于**负载敏感 / 间歇性**失败，**根因未证实**；「与本次改动无关」不因失败测试名不含
+  UI / 守卫而自动成立。未对测试 / 并发 / harness / 限流 / CI 做任何「强行转绿」的改动。
+
