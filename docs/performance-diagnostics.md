@@ -35,7 +35,8 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
    **离开页面不会停止采集**——采集器是 App 级单例，页面销毁只是注销界面监听。
 3. 回到本页点「停止采样」。也可以不等：到 60 秒 / 5000 帧，或应用退到后台，
    会自动停止。
-4. 复制 JSON / CSV，或导出到文件。
+4. **先停止采集**，再复制 JSON / CSV，或导出到文件。采集中导出 / 复制按钮全部
+   禁用（结果区标注「最近一次已完成」），避免把上一次的快照当成本次场景。
 
 场景（固定 4 个，不接受自由文本备注）：
 
@@ -108,6 +109,9 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
   固定文件名 `perf_diagnostics_1..3.{json,csv}`，**只保留最近 3 次**（槽位轮转），
   不会无限增长。写入用「临时文件 + rename」原子替换。
 
+采集中所有导出 / 复制动作都被禁用（处理器还会再查一次采集器真实状态），导出成功
+提示会写明**导出的是哪一次**（场景 + 开始时间）。结果区标题为「结果（最近一次已完成）」。
+
 文件在应用私有目录里，其它应用与电脑**无法直接读取**，只作本机留档；
 跨设备分享请用「复制」。导出失败只提示「导出失败，请稍后重试」，
 不打印绝对路径或异常细节。
@@ -115,13 +119,30 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
 ## 8. 诚实边界（未验证项）
 
 - **真机 120 Hz / 骁龙 8 Elite 端到端未测**：本页只提供仪器化，是否真有掉帧、
-  瓶颈在哪，需要真机跑出数据后另行分析。
+  瓶颈在哪，需要真机跑出数据后另行分析。本仓库**没有**骁龙 8 Elite 数据，
+  也不声称 120 FPS 达标。
 - Widget 测试**不能**证明 120 Hz 流畅度；`flutter test` 不产生真实帧时。
-- 未做 profile / release APK 构建验证（与本仓库 #42 集成构建排队，见 PR 说明）。
-- 未读温度 / 电池 / 真实面板 FPS（无 API，记为 `unknown`）。
-- 成都（本地）模拟数据可在有真实构建后另行补充，不属于本次仪器化的声明范围。
+- **本地 profile APK 已构建**（`flutter build apk --profile
+  --dart-define=JXU_PERF_DIAGNOSTICS=true`，产物 `app-profile.apk`，`.dev` 身份），
+  但**没有安装到任何设备、没有运行**：构建成功只证明能编译，**不证明**任何帧率，
+  也不代表已发布 / 可升级。真机 120 Hz 数据仍未采集。
+- Android 设备型号与 SDK 版本记为 `unknown`（**未引入 `device_info_plus`**，
+  不猜测）；Impeller 后端、GPU、温度、电池同样 `unknown`。
+- **帧时域自检（未来真机时再做，非本次声明）**：真机上建议对 4 个场景分别人工
+  核对 `vsync_offset_ms` 是否小范围（如 0..运行时长）单调递增——这只说明采集
+  用的是官方 `FrameTiming` 的同一原始单调时钟，**不是**合成数据证明。
+- `total_span_ms` 是 vsync→光栅结束的流水线跨度，**不等于**「系统掉帧总数」；
+  「超过120Hz理论间隔比例」只是固定 8.333 ms 预算下的超预算比例，两者都不应被
+  读成设备掉帧计数。
 
-## 9. 测试
+## 9. 文档状态
+
+- 本页（`docs/performance-diagnostics.md`）随 Issue #49 一起提交。
+- 全局文档（`AGENTS.md` 快照 + 拆分索引、`docs/agents/features.md` §8b、
+  `docs/agents/testing.md`、`docs/design-guidelines.md`）原先因并发 #42 车道
+  而排队，现已在同一分支应用；**不合并**任何其它 PR。
+
+## 10. 测试
 
 - `test/core/perf/frame_timing_stats_test.dart` — 分位数定义、极值、空集、预算回退、格式化。
 - `test/core/perf/frame_timing_collector_test.dart` — 显式开始、上限、时长、后台停止、
@@ -129,7 +150,7 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
 - `test/core/perf/frame_timing_report_test.dart` — JSON / CSV 白名单、隐私、转义、
   有界轮转、无网络。
 - `test/features/settings/performance_diagnostics_page_test.dart` — 页面交互、离开页面继续采集、
-  节流、复制 / 导出、失败提示、360dp + 2× 字号。
+  节流、复制 / 导出、采集中禁用导出且停止后导出的是当前运行、失败提示、360dp + 2× 字号。
 - `test/features/settings/about_diagnostic_entry_test.dart` — 入口开关一致性。
 - `test/app/performance_diagnostics_route_test.dart` — 路由注册 + 默认 fail closed。
 - `test/preview/performance_diagnostics_preview_test.dart` — 预览渲染（默认 skip）。
