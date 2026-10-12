@@ -1,17 +1,24 @@
-# 日历遗留清理契约（Issue #48，第一阶段：原生只读发现 + Dart 契约）
+# 日历遗留清理契约（Issue #48）
 
-> 状态：**只冻结契约**（原生只读方法 + Dart DTO + 通道门面）。控制层 / 清理执行 /
-> UI / 协调器改动**不在本阶段**。原生编译与设备端验收**未完成**，不得据此宣称已上线。
+> 状态：契约**已冻结并落地**——原生只读方法（`listOwnedEventCalendars` /
+> `scanOwnedEvents`）+ Dart DTO / 通道门面 + 控制层扫描 / 清理 / 预览 + 协调器守卫
+> 均已在 core 实现（`lib/core/calendar/calendar_legacy_cleanup.dart`、
+> `calendar_sync_control.dart`、`lib/app/calendar_sync_coordinator.dart`），设置页
+> 关闭流程见 `docs/calendar-legacy-cleanup-ui.md`。
+> **未完成**：设备 provider 端到端验收（真机删除 / 权限拒绝 / 只读日历 / OEM 日历可见性），
+> 不得据此宣称已上线。
 
 ## 1. 背景与范围
 
 v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍残留重复课程事件。根因尚未
 证明（可能涉及账本缺失 / 换日历 / 部分失败 / `.dev` 与 release 包名差异 / 旧版本归属
-失落）。本阶段只提供**只读发现**能力：跨全部日历找出「当前包名 + 合法 marker」证实的
-本 App 遗留事件日历，供后续（core 阶段）预览 / 确认 / 清理。
+失落）。本阶段（core）已提供**只读发现**能力：跨全部日历找出「当前包名 + 合法 marker」证实的
+本 App 遗留事件日历；预览 / 确认 / 清理执行与协调器守卫由 core 实现（见 §12–§14），
+设置页 UI 见 `docs/calendar-legacy-cleanup-ui.md`。
 
-**本阶段不做**：任何 create / insert / update / delete；不创建本地日历；不改绑定 /
-账本 / 控制态；不实现清理执行 / UI / 协调器；不删除任何东西。
+**只读发现阶段不做**：任何 create / insert / update / delete；不创建本地日历；不改绑定 /
+账本 / 控制态。删除**只**在用户于预览中确认后由 `cleanupLegacyOwnedEvents` 执行。
+（原生只读发现方法本身绝不删除任何东西。）
 
 ## 2. 通道方法
 
