@@ -93,8 +93,9 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
   → `Future<CalendarOwnedCalendarDiscovery>`。
 - **绝不抛异常**：平台缺失 / 平台异常 / 结构非法一律降级为 `complete=false` 的保守
   结果（`unavailable` / `permissionDenied`），调用方**不得**把空列表当「已清干净」。
-- 与写入门面 `CalendarSyncChannel` **分离**：本阶段不扩大既有 provider 接口，从而不
-  强迫既有 FakeProvider 更新（core 阶段再决定是否并入）。
+- 与写入门面 `CalendarSyncChannel` **分离**：第一阶段不扩大既有 provider 接口，从而不
+  强迫既有 FakeProvider 更新（「core 阶段再决定是否并入」是**第一阶段口径**；core 阶段已
+  明确**不合并**，见下方「落地结果」，当前无待决项）。
 - DTO：`CalendarOwnedCalendarInfo {calendarId, displayName?, writable?}`、
   `CalendarOwnedCalendarDiscovery {calendars, complete, reason?}`、
   `CalendarOwnedDiscoveryReason`。
@@ -124,6 +125,7 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
 | 遗留清理预览 UI（`CalendarLegacyCleanupPreviewSheet`，设置页关闭流程） | **已实现** |
 | pending 恢复 / `reconcilePending` | **已实现**（既有能力） |
 | 原生编译 / Android debug 构建（`e8ddf06` 阶段） | **已通过** |
+| 最终组合（core `461f324` + UI `d0da96c`）独立复核 debug 编译 | **已通过**（reviewer staging `c46278e5ae97dbb6bde577aa8cdd57d315b26bb6` / tree `a90c34e8c8c91fb652e5a12033acb4f44a4a0c77`；debug APK `BUILD_EXIT=0`，JIT 非 AOT，日志 `output/issue48-final-ui-review/raw/11-apk-build.log`；**未**安装、无设备运行） |
 | 设备 / 真实 provider 端到端验收 | **未完成** |
 | 真实日历 / 账号数据读取 | 未做（全部离线 / 合成 fixture） |
 
