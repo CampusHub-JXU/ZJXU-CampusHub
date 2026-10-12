@@ -64,7 +64,12 @@ UI 只调 core 门面，不读取课表、不生成事件、不碰原生通道�
   落到 `cleanupPending`，**只有用户在预览里确认才删除**。
 - **无删除按钮 = 无写入**：`canCleanupLegacyPreview(scan)` 为 false 时预览不提供删除
   按钮，任何分支都不会写 provider。
-- **非确认退出一律 dismiss 同一预览对象**（取消 / 重新扫描 / 授予权限 / 关闭弹层）。
+- **非确认退出一律 dismiss 同一预览对象**（取消 / 重新扫描 / 授予权限 / 关闭弹层，
+  含系统返回键）。
+- **不可删除的遗留**：存在只读（`writable == false`）或归属未知（`writable == null`）
+  日历上的自有事件时，预览显示手动处理指引、**不提供删除按钮**；只读来源本应用无法
+  代其删除，指引到系统日历 / 恢复可写权限 / 联系日历提供方，并说明同步会保持关闭直到
+  重新扫描确认遗留已解决。
 
 ## 5. 关键规则
 
@@ -77,9 +82,13 @@ UI 只调 core 门面，不读取课表、不生成事件、不碰原生通道�
 | 不谎称清干净 | 结果 `complete == false` 或 `residualCount > 0` → 「清理未完成；仍有未能确认的范围」；**禁止**写「0 残留 / 全部清理」 |
 | 过期本地记录出口 | provider 已无自有事件但本地仍有记录（`hasOnlyStaleLocalRecords`）→ 提供「清除过期记录」（core 只清本地、不写 provider），避免卡在 `cleanupPending` |
 | 不完整扫描文案 | 标题「扫描结果（不完整）」+ 原因标签 + 「下列结果仅为已确认部分」 |
+| 只读 / 未知 → 手动处理 | 存在 `writable != true && ownedCount > 0` 时显示手动指引（只读：系统日历 / 恢复可写权限 / 联系日历提供方；未知：「重新授权或确认日历可访问后，再扫描」，**不承诺**一定可写），并说明同步保持关闭；**不提供**删除按钮、**不承诺** App 内一定能删 |
+| 核心 typed failures | 不完整预览**不得**收敛回 `off`（即使已知残留 0），预览 reason 以 typed `failures` 上报；代际变化 → `aborted`；`store.clear()` 失败 → `ledgerUnavailable`；UI 逐项译为文案 |
 | 无 PII | 不显示 `calendarId` / `eventId` / `opaqueId` / 学号 / 课名；只显示 core 去敏后的展示名 |
-| 有界列表 | 预览用 `ListView.builder`（`shrinkWrap`），日历数由 core 收敛（≤ 300） |
+| 有界懒列表 | 正文（标题 / 原因 / 日历行 / 脚注 / 指引）同处一个有界 `ListView.builder`，日历行按需构建、上限由 core 收敛（≤ 300） |
+| 溢出安全 | 窄屏 + 2 倍字号 + 深色下正文整体滚动、动作行固定底部，不出现 `RenderFlex` 溢出 |
 | 触达 | 预览动作按钮统一 48 高点击区；日历名不截断 |
+| 静态脚注保留 | 「未带当前应用标记的事件…不能被扫描或计数」脚注始终展示，不被手动指引替换，也不计入手动指引 |
 
 ## 6. 设计系统约束
 
@@ -91,9 +100,20 @@ UI 只调 core 门面，不读取课表、不生成事件、不碰原生通道�
 
 ## 7. 证据与未验证边界
 
-- Dart：`test/features/settings/calendar_legacy_cleanup_ui_test.dart`（11 项）与
+- Dart：`test/features/settings/calendar_legacy_cleanup_ui_test.dart`（15 项）与
   `calendar_sync_settings_test.dart`（13 项）全绿；`flutter analyze` 干净；
   预览测试默认 skip（不写 golden）。
-- core：原生 debug 构建成功、全量单测通过（`.slim/worktrees/issue-48-calendar-orphan-core/output/issue48/core-cleanup/raw/`）。
+- core：原生 debug 构建成功、全量单测通过（`.slim/worktrees/issue-48-calendar-orphan-core/output/issue48/core-cleanup/raw/`）；
+  core 后续修复（F1 不完整预览保持 pending + typed reason、F2 `isDeletable == (writable == true)`、
+  同代原子提交 + `store.clear()` 才 `complete`）见 core 跟随提交 `461f324`，**API 未变**。
 - **未验证**：真机 provider 删除 / 权限拒绝 / 只读日历 / OEM 日历可见性 / 端到端安全
   gate 均**未**做设备验收，**不得**声称本功能已上线。
+
+## 8. 有意保留的限制（residual risk）
+
+- 只读 / 归属未知日历上的遗留**本应用无法删除**；本页只能如实说明并引导用户在系统日历
+  或日历提供方处处理。这是**有意的保守限制**（fail closed），不是「只读逃逸」实现：
+  同步会一直保持关闭，直到重新扫描确认遗留已解决。
+- 重新授权 / 恢复可写权限**不保证**一定成功（取决于日历提供方与系统账户权限，与应用内
+   Android 运行时权限不是同一件事），因此文案**不承诺**一定能删。
+- 若后续需要「在只读场景下也能彻底脱困」，需要单独的显式设计（本页不实现、不宣称已解决）。

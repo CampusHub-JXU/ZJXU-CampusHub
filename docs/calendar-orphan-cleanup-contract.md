@@ -20,6 +20,10 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
 账本 / 控制态。删除**只**在用户于预览中确认后由 `cleanupLegacyOwnedEvents` 执行。
 （原生只读发现方法本身绝不删除任何东西。）
 
+> 历史（第一阶段）：本文最初只冻结**只读发现**契约（§2–§9）。当时「控制层 / 清理执行 /
+>  UI / 协调器串行化 / 在途 drain / pending 恢复均未实现」——该表述描述的是当时的范围，
+>  **现已全部落地**，见 §10 状态表。
+
 ## 2. 通道方法
 
 - 通道：`edu.zjxu.jxucampushub/calendar_sync`（**既有**通道，不新增通道）。
@@ -46,6 +50,9 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
 - 展示名去敏（控制字符 / 换行、trim、≤ 256 字符）；**只**用于 UI 预览，绝不写日志。
 - 只读日历（access < CONTRIBUTOR）仍是候选，`writable=false`（报告「不可删除」）。
 - 日历缺失 / 元数据查询失败 → 该候选 `writable=null`（**未知**），并令 `complete=false`。
+- **后端冻结（可删性）**：原生只在 `CALENDAR_ACCESS_LEVEL >= CONTRIBUTOR` 时**显式**返回
+  `writable = true`；`false` 与 `null` 一律**不可删除**（`isDeletable == (writable == true)`）。
+  清理只删冻结预览中**显式** `true` 的候选，`null` / 缺失**绝不**因「看起来可删」被当作可删。
 
 ## 5. 返回 DTO（wire，冻结）
 
@@ -92,6 +99,10 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
   `CalendarOwnedCalendarDiscovery {calendars, complete, reason?}`、
   `CalendarOwnedDiscoveryReason`。
 - 默认实例：`defaultCalendarOwnedEventDiscovery`。
+- **落地结果**：与 `CalendarSyncChannel` **未合并**（保持能力更窄的独立接口）；
+  `MethodChannelCalendarSyncChannel` 同时 `implements` 两者，但两者是**分开的**默认实例
+  （`defaultCalendarSyncChannel` / `defaultCalendarOwnedEventDiscovery`），既有 provider
+  接口未扩大。
 
 ## 9. 行级解析宽松规则
 
@@ -100,13 +111,24 @@ v0.10.2 用户反馈：关闭「课表同步到系统日历」并清理后，仍
 - 未知多余字段忽略。
 - `reason` 非 null 时必须是固定枚举值；未知 code → 整体降级 unavailable。
 
-## 10. 明确未做 / 未验证
+## 10. 实现现状（已实现 vs 未验证）
 
-- 原生编译 / Android 构建**未**在本阶段执行（并行构建占用）；`CalendarProviderStore` /
-  handler 改动**未**经编译器验证。
-- 未做设备 / 真实 provider 端到端验收；未读取任何真实日历 / 账号数据。
-- 清理执行、预览 UI、协调器串行化 / 在途 drain、pending 恢复**均未实现**（后续 core / UI
-  阶段）。
+- 历史（第一阶段）：本节原为「明确未做 / 未验证」，其中「清理执行、预览 UI、协调器
+  串行化 / 在途 drain、pending 恢复**均未实现**」描述的是**当时范围**，现已全部落地。
+
+| 项目 | 状态 |
+|---|---|
+| 原生只读发现 `listOwnedEventCalendars` / `scanOwnedEvents` | **已实现** |
+| 控制层 `scanLegacyOwnedEvents` / `cleanupLegacyOwnedEvents` / `dismissLegacyCleanupPreview` | **已实现** |
+| 清理前 drain 钩子 `setBeforeCleanupDrain` + 协调器 `stopAndDrainForCleanup` | **已实现** |
+| 遗留清理预览 UI（`CalendarLegacyCleanupPreviewSheet`，设置页关闭流程） | **已实现** |
+| pending 恢复 / `reconcilePending` | **已实现**（既有能力） |
+| 原生编译 / Android debug 构建（`e8ddf06` 阶段） | **已通过** |
+| 设备 / 真实 provider 端到端验收 | **未完成** |
+| 真实日历 / 账号数据读取 | 未做（全部离线 / 合成 fixture） |
+
+- 未验证范围：真机 provider 删除 / 权限拒绝 / 只读日历 / OEM 日历可见性；不得据此宣称
+  已上线。
 - 绝不 `clearAll`、绝不按标题 / 时间模糊删除、绝不删除日历行或他 App 事件。
 
 ## 11. 单日历事件扫描（`scanOwnedEvents`，冻结）
@@ -144,17 +166,26 @@ DTO 定义在 `lib/core/calendar/calendar_legacy_cleanup.dart`，由
 `calendar_sync_control.dart` `export`（`import calendar_sync_control.dart` 的公开
 API 不变；拆分以满足仓库 `large_dart_files` ≤ 1600 行规则）。`candidates` 为控制层
 持有的候选三元组；`cleanupLegacyOwnedEvents` 只接受与 `_latestScan` **同一对象**的
-预览，伪造预览返回 `invalidPreview` 且不删除。
+预览，伪造预览返回 `invalidPreview` 且不删除。`CalendarLegacyCleanupCalendarPreview.isDeletable`
+**等于 `writable == true`**（后端冻结：`false` / `null` 一律不可删）。
 
 语义：
 - 扫描先原子置 `cleanupPending` + 推进 generation（使在途写失效）→ drain →
   只读扫描候选日历（discovery ∪ 账本批次日历 ∪ 当前绑定日历）。
 - **只读扫描绝不写 provider**，也不创建本地日历；`off` 且账本为空同样可扫描。
 - `cleanup` 只接受**当前**预览（token + 同一对象）；删除前对每个候选日历**重新
-  扫描**，只删除重新证实仍在 provider 中的精确 `(calendarId, opaqueId, eventId)`。
+  扫描**，只删除「重新证实仍在 provider 中」**且**冻结预览已显式认证 `writable == true`
+  的精确 `(calendarId, opaqueId, eventId)`。`writable == false` / `null` / 缺失一律**不删**
+  （残留下界保留并报 `calendarUnavailable`）。
 - 同一 `opaqueId` 多 `eventId` 时按轮次拆分调用（批次内 opaqueId 唯一），保留全部。
-- 删除后复扫全部候选日历：`residualCount` 为**已知下界**；仅当复扫完整、残留 0、
-  账本已解决且已 drain 时才 `complete=true` 并回到 `off`；否则保持 `cleanupPending`。
+- 删除后复扫全部候选日历：`residualCount` 为**已知下界**。仅当**冻结预览本身完整**
+  （`preview.complete == true && preview.reason == null`）、复扫完整、残留 0、账本已解决且
+  已 drain，**且同代原子提交与 `store.clear()` 都成功**时才 `complete=true` 并回到 `off`；
+  否则保持 `cleanupPending`。
+- **不完整预览不得收敛**：预览不完整（`permissionDenied` / `scanLimit` /
+  `calendarUnavailable`）时**即使已知残留为 0 也不得**回到 `off`，并须把预览 reason 作为
+  typed `failures` 条目上报。提交前代际变化 → `aborted=true`；`store.clear()` 失败 →
+  `failures` 含 `ledgerUnavailable`；两者都保留预览供重试，**绝不**返回假 `complete`。
 - 陈旧账本项（完整复扫证实缺失）才移除；扫描不完整时保留。绝不 `clearAll`。
 - `dismiss` 仅当预览可 dismiss（完整扫描 0 残留且账本为空）才回 `off`，否则保持
   `cleanupPending`。
