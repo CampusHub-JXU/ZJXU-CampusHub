@@ -106,6 +106,10 @@ Dart 侧必须把 `MissingPluginException`
 
 ## In-App Update (`.../app_update`)
 
+- 生命周期：manager 必须在 `super.onCreate` 前初始化（Flutter 会同步回调 engine
+  注册）。回前台重新读取安装权限；安装器返回后保留 APK、恢复手动安装，不反复
+  自动打开。JVM 回归入口为 `python tools/update_native_tests/run.py`，设备 gate 仍未完成。
+
 - 定位：应用内一键更新。**只做完整 APK 更新**（正式签名），不实现增量热更新；Shorebird 路线未接入（见 `docs/shorebird-compatibility-assessment.md`）。平台调用 / UI **仅前台注册**（`MainActivity`）；不注册 WorkManager 后台引擎、不后台自动登录——但系统 `DownloadManager` 的下载与 manifest 完成广播（`AppUpdateDownloadReceiver`）可在后台继续 / 触发（只发完成通知，绝不后台拉起 Activity）。
 - Dart 契约（冻结，`lib/core/update/apk_update_controller.dart`）：`ApkUpdateController`（`ValueListenable<ApkUpdateState> state` + `isSupported` / `startDownload(AppRelease)` / `refreshActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings`）；phase 枚举 `idle/enqueued/downloading/paused/verifying/readyToInstall/permissionRequired/installerOpened/failed/canceled/unavailable`，reason 为安全枚举（不含异常字符串）。Dart 只投影原生权威状态，**不**下载、不计时、不合成进度。
 - 通道参数（`startDownload`）：`version` / `url`（规范资产 URL）/ `fileName` / `requestKey` + 可选 `assetId` / `sizeBytes` / `sha256` / `abi`。原生**再次**校验 URL：只接受 `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`，拒绝 userinfo / 端口 / query / fragment / 编码路径穿越 / 非可信主机或仓库；`fileName` 必须等于 URL 解码后最后一段且为安全 `.apk` 名。**绝不**接受任意镜像 / 本地路径 / 下载 id / URI。Dart 侧先对**原始字符串** fail-closed（字面 `\`、控制字符、authority 字面端口含 `:443`、编码 `.` / `/` / `\`）再做 `Uri` 结构校验，与原生（不做归一）结论一致。

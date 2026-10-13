@@ -104,6 +104,17 @@
 
 ## 4. 测试
 
+- Activity 的 manager 在调用 `super.onCreate` 前初始化，因为 Flutter 会在其内部
+  同步回调 `configureFlutterEngine`。结构守卫检查该顺序，APK 构建检查 Kotlin 编译。
+- 回前台时原生重新读取安装权限并清除旧 `installerOpened` 标志；授权后保留首次
+  自动安装意图，已经打开过安装器的请求则只恢复手动安装，避免取消后反复弹出。
+- 可复现的 JVM 回归入口：`python tools/update_native_tests/run.py`（JDK 与 Gradle
+  缓存中的仓库 Kotlin 编译器，无新增依赖；编译并运行生产 `AppUpdateOwnership`，
+  覆盖权限授权/撤销、取消返回、重复恢复、取消及迟到代际、前台安装门禁，17 个场景）。
+  它不安装 APK、不读写设备，也不替代真实系统安装器验收。
+- 安装校验跨线程返回后再次核对 Activity 仍为当前 resumed 实例且未销毁；退后台、
+  Activity 被替换或正在结束时保留 APK 并返回未发起，回前台仅手动重试。
+
 - Dart：`test/core/update/apk_update_controller_test.dart`（契约 / URL 策略 /
   解码 / 幂等 / epoch / 权限保留；含原始字符串 URL 回归：`:443` / 字面 `\` /
   控制字符 / 编码 `.` `/` `\` 拒绝、编码空格接受）、`update_model_test.dart`、
