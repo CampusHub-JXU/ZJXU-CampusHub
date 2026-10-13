@@ -25,8 +25,8 @@
 |---|---|---|
 | `features/home/widgets/home_today_section.dart` `_buildDivider`（`Container(height:1, margin:left, color:outlineVariant@0.35)`） | 首页「今天」课程行之间的发丝分隔线 | **本 PR 移除**：改为行间 `AppSpacing.xs` 留白 + 「查看全部」前 `AppSpacing.sm`，行仍靠三列对齐 / 字重区分（0/1/N 行都保持节奏） |
 | `features/notice/notice_detail_page.dart:218` `Divider(color: outlineVariant@0.5)` | 通知详情页头（标题 + 元信息）与正文块之间的**页面装饰线**（UI 生成，非 HTML 内容） | **本 PR 移除**：`SizedBox(12) + Divider + SizedBox(8)` → 单个 `SizedBox(height:20)`；正文 `<hr>` 由网页原文控制，不在原生绘制范围 |
-| `features/changxing_jiada/changxing_jiada_page.dart:696 / 718 / 835` `Divider(height:1, thickness:1, color:outlineVariant)` | 畅行嘉大个人卡横线（专项 #57/#58） | **specialized → PR73**，本 PR 不动；仅登记为窄豁免 |
-| `features/changxing_jiada/changxing_jiada_page.dart:935-946` `_MetricDivider`（`Container(width:1, height:32, color:outlineVariant)`） | 畅行嘉大三统计列之间的自制竖线（专项 #57/#58） | **specialized → PR73**，本 PR 不动；仅登记为窄豁免 |
+| `features/changxing_jiada/changxing_jiada_page.dart` | 畅行嘉大个人卡三条横线（专项 #57/#58） | PR73 分支已移除；#77 以 PR73 分支为 base，不再保留豁免 |
+| `features/changxing_jiada/changxing_jiada_page.dart` | 畅行嘉大三统计列间竖线（专项 #57/#58） | PR73 分支已移除；#77 以 PR73 分支为 base，不再保留豁免 |
 
 ### 2.2 语义性（semantic，保留）
 
@@ -84,22 +84,20 @@
   - 词法遮蔽：注释 + 字符串（单 / 双 / 三引号 / `r` raw / 转义 / `$` 插值）等长换成空格，
     保留偏移与换行，保证括号平衡扫描与行号精确。
 - 测试：`test/structure/decorative_dividers_test.dart`（真实仓库 0 违规 + 参数顺序 / 嵌套 / 词法 /
-  语义例外 / 过期豁免 / 上限计数）。
+  语义例外 / 默认拒绝 / PR73 前后检测契约）。
 - 命令：`dart run tools/architecture/check_decorative_dividers.dart`。
 - **窄豁免**（`decorativeDividerAllowlist`，每条带理由 + 数量上限，默认新文件上限 0，且**必须当前仍命中**）：
 
 | 文件 | 模式 | 上限 | 理由 |
 |---|---|---|---|
-| `features/changxing_jiada/changxing_jiada_page.dart` | `nativeDivider` | 3 | #57/#58 → **PR73** 专项移除，未合并；PR73 落地后删除本条 |
-| `features/changxing_jiada/changxing_jiada_page.dart` | `handDrawnThinBox` | 1 | 同上（`_MetricDivider`）；PR73 落地后删除本条 |
 
-> 豁免**只按（文件 + 模式）计数**，不是整文件 / 整 feature 白名单：同文件第 4 条 `Divider` 或
-> 任何新文件的装饰线都会失败。`test/structure/decorative_dividers_test.dart` 另用一条断言把
-> 豁免文件集锁死为「只有 changxing 专项」，新增豁免必须在 diff 里显式暴露。
+> 豁免只按（文件 + 模式）计数，不是整文件 / 整 feature 白名单；目前 PR73 分支已移除畅行线条，
+> 因此当前 allowlist 为空，任何新文件或畅行页面重新添加装饰线都会失败。
+> 当前豁免集合锁定为空；新增豁免必须在 diff 里显式暴露，并同步调整回归断言。
 >
-> **过期豁免规则（F3）**：每条豁免必须**当前至少命中 1 处**，否则直接失败（报「豁免已过期」）。
-> 这样 PR73 一旦删除 changxing 的线，守卫会立刻要求同步删掉这两条豁免，避免用「剩余上限」
-> 静默放行未来新增。注意计数上限**无法**拦截「同数量换站点」（删一条旧的、在同一文件另加一条
+> **过期豁免规则（F3）**：每条豁免必须当前至少命中 1 处，否则失败；当前无任何豁免。
+> PR73 分支已移除这些线；#77 使用该分支作为 base 并删除对应豁免，避免剩余上限放行未来新增。
+> 注意计数上限**无法**拦截「同数量换站点」（删一条旧的、在同一文件另加一条
 > 数量不变）；要站点级指纹需另行设计，当前不做，不宣称「站点精确」。
 
 ## 4. 已知盲区（如实记录，不宣称语义完美）
@@ -116,9 +114,7 @@
 
 ## 5. 依赖与集成协调（未合并的专项 Draft）
 
-- **PR73**（畅行嘉大，`fa4e2e3`）：移除 changxing 3 条 `Divider` + `_MetricDivider`。落地后
-  必须删除本文件 §3 的两条窄豁免——**否则守卫会因「豁免已过期」失败**（这正是 F3 的强制机制）。
-  若 PR73 未合并，master 上 changxing 仍会命中豁免（预期）。
+- **PR73**（畅行嘉大，fa4e2e3）：移除畅行嘉大 3 条 Divider + _MetricDivider；PR77 以 deepseek/issues-57-58-changxing-dashboard 为 base，并移除两项过期豁免。
 - **PR69**（通知合并表格，`31a7f24`，已合并）：`notice_detail_page.dart` 的表格逻辑本 PR 未触碰；
   仅动了独立的页头 / 正文 `Divider` hunk。**集成风险**：若 PR69 分支基于旧 master 且同时改了
   `notice_detail_page.dart`，合并时以「保留 `_TableView` 全部逻辑 + 去掉页头 Divider」为准。
