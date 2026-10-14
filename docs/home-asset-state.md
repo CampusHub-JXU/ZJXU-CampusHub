@@ -16,9 +16,9 @@
 
 | phase | 含义 | 是否显示值 | 是否在途（转圈） |
 |---|---|---|---|
-| `recovering` | 冷启动 / 身份恢复中，尚未确定统一认证身份，未发起过真实请求 | 否 | 否 |
+| `recovering` | 冷启动 / 身份恢复中，尚未确定统一认证身份，**且没有可展示的值**（有 owner 校验过的值时缓存优先，见下） | 否 | 否 |
 | `waiting` | 未登录，等待用户完成统一认证，登录后自动更新 | 否 | 否 |
-| `preparing` | 已登录但**尚未发起**真实请求（登录后的等待窗口 / 身份变化复位后）：静态态 | 否 | 否 |
+| `preparing` | 已登录但**尚未发起**真实请求（登录后的等待窗口 / 身份变化复位后）：静态中性占位 `--`（次要色），不声称「获取中」 | 否 | 否 |
 | `loading` | 正在真正获取（在途），且当前没有可展示的缓存值 | 否 | **是** |
 | `refreshing` | 有可展示的缓存值，后台正在刷新（保留旧值，绝不闪回占位符） | 是 | **是** |
 | `ready` | 有可展示的值，当前无进行中的请求 | 是 | 否 |
@@ -29,12 +29,12 @@
 
 派生入口是纯函数 `resolveHomeAssetState({bootstrapReady, loggedIn, value, inFlight, attempted, authRequired, notConfigured})`（`home_presentation_resolver.dart`）。判定顺序（校园卡 / 电费各调用一次）：
 
-1. `!bootstrapReady` → `recovering`
+1. `!bootstrapReady` → **有值**（已通过 owner 校验的缓存）时缓存优先：`inFlight > 0` → `refreshing(value)`，否则 `ready(value)`；**无值**才 `recovering`
 2. `!loggedIn` → `waiting`
 3. `inFlight > 0`（真实在途）→ 有值 `refreshing(value)`，无值 `loading`
 4. `value != null` → `ready(value)`（**有值永远优先**：配置 / 认证提示不得覆盖真实值）
 5. `notConfigured` → `notConfigured`
-6. `!attempted` → `preparing`（已登录但还没发起请求：静态「获取中」，**不转圈**）
+6. `!attempted` → `preparing`（已登录但还没发起请求：静态 `--`，**不转圈**）
 7. `authRequired` → `waiting`
 8. 其余（已尝试且仍无值）→ `error`
 
@@ -54,16 +54,18 @@
 每项各自维护 `_campusCardInFlight` / `_electricityInFlight`（在途计数）、`_campusCardAttempted` / `_electricityAttempted`（是否尝试过）、`_electricityNotConfigured`（配置缺失）。
 
 - 刷新：刷新前若已有新鲜缓存则直接展示、**不发网络**；否则在途计数 +1 并计入「已尝试」，`await` 完成后在 `finally` 里 -1。值只在服务成功落盘后经 `CampusDataChangeBus` 回流，刷新方法**绝不写死字符串**。
-- 启动顺序：`_refreshDeferredContent` 先 `await` 校园卡刷新，再 `Future.wait` 并发发起课表 / 电费 / 考试 / 成绩。因此冷启动首帧可能只有校园卡处于真实在途（显示转圈），电费还在 `preparing`（静态「获取中」）；校园卡完成后电费才转为 `loading`。两项的**展示状态**仍彼此独立（一项失败 / 刷新不影响另一项）。
+- 启动顺序：`_refreshDeferredContent` 先 `await` 校园卡刷新，再 `Future.wait` 并发发起课表 / 电费 / 考试 / 成绩。因此冷启动首帧可能只有校园卡处于真实在途（显示转圈），电费还在 `preparing`（静态 `--`）；校园卡完成后电费才转为 `loading`。两项的**展示状态**仍彼此独立（一项失败 / 刷新不影响另一项）。
 - 电费配置：请求前先查 `hasElectricityRoomConfig()`（按当前 unified owner 归属，他人 owner = 无配置），无配置即置 `_electricityNotConfigured`，呈现「未设置」，**不伪装成加载**。
 - 身份变化（登录 / 登出 / 换号 / 同号重登）经 `_onUnifiedAuthChanged`：推进认证世代 `_authGeneration`（作废在途私有刷新结果）并 `_resetAssetLifecycle()`（清零在途计数与「已尝试 / 未配置」标记），再按当前 owner 重新采纳内存投影——登出 / 换号后旧值立即回落，不保留上一身份内容。请求前捕获世代，迟到的旧 owner 结果一律丢弃。
+- 身份变化后的补刷：前台 `CampusRefreshCoordinator` 虽也监听 `UnifiedAuthService` 并刷新服务层缓存，但它不经过本页的「在途 / 已尝试 / 未配置」信号，复位后资产行会一直停在 `preparing`（失败也进不了「获取失败」）。因此**已登录且 bootstrap 已就绪**时，`_onUnifiedAuthChanged` 会排一次校园卡 + 电费刷新（`_scheduleAssetRefreshAfterLogin`）：等 `PageTransitionActivity.whenIdle`，并核对认证世代未再推进；登出不排（资产行为「待登录」）；bootstrap 未就绪时由 bootstrap 完成后的 `_refreshDeferredContent` 负责。
+- 去重：`_refreshCampusCardBalance` / `_refreshDormElectricity` 在该项在途计数 > 0 时直接 no-op（含「获取失败」被连点重试、登录补刷与启动刷新重叠），不并发再发请求。
 
 ## 5. 视觉与无障碍（`home_asset_strip.dart`）
 
-- 状态文案（`_displayText`）：`preparing` / `loading`「获取中」/ `recovering`「正在恢复」/ `waiting`「待登录」/ `error`「获取失败」/ `notConfigured`「未设置」；`ready` / `refreshing` 显示真实值。
-- 小转圈**只在真实请求在途**（`isBusy`，即 `loading` / `refreshing`）出现；`preparing`（还没发起）/ `waiting` / `recovering` 是静态文案，**不假装加载**（避免假转圈与 `pumpAndSettle` 挂起）。系统「移除动画」（`MediaQuery.disableAnimations`）时转圈降级为静态小圆点，仍表达「进行中」但不引入持续动画。
+- 状态文案（`_displayText`）：`preparing`「--」（次要色，尚未发起请求）/ `loading`「获取中」/ `recovering`「正在恢复」/ `waiting`「待登录」/ `error`「获取失败」/ `notConfigured`「未设置」；`ready` / `refreshing` 显示真实值。
+- 小转圈**只在真实请求在途**（`isBusy`，即 `loading` / `refreshing`）出现；`preparing`（还没发起，显示 `--`）/ `waiting` / `recovering` 是静态文案，**不假装加载**（避免假转圈与 `pumpAndSettle` 挂起）。系统「移除动画」（`MediaQuery.disableAnimations`）时转圈降级为静态小圆点，仍表达「进行中」但不引入持续动画。
 - 高度稳定：`minHeight: 64`，含文本容器不写死高度，大字号自然增高。
-- 语义（`_semanticsText`）：每个状态各自准确播报，例如「校园卡余额获取失败，点按重试」「宿舍电费未设置」；不给所有无数据状态统一播报「未获取」。内层 `InkWell` 关闭自身语义，外层 `Semantics(button: true, excludeSemantics: true)` 补等价 tap 动作，保证无障碍可激活。
+- 语义（`_semanticsText`）：每个状态各自准确播报，例如「校园卡余额获取失败，点按重试」「宿舍电费未设置」「校园卡余额尚未获取」（`preparing`）；不给所有无数据状态统一播报「未获取」。内层 `InkWell` 关闭自身语义，外层 `Semantics(button: true, excludeSemantics: true)` 补等价 tap 动作，保证无障碍可激活。
 - 低电量是**唯一** error 双通道（error 圆点 + error 数值）；校园卡余额（含低余额）一律常规色。
 
 ## 6. 失败重试
