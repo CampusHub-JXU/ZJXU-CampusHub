@@ -24,7 +24,7 @@
 | `padding` | `symmetric(horizontal: 16, vertical: 8)` | 决定框架视觉高度算式（`fontSize + vertical` 与 40 取 max） |
 | `elevation` / `surfaceTintColor` | `0` / `transparent` | 无投影、无 tonal 染色，扁平 |
 | `iconSize` | `18` | 与默认一致，带 icon 分段不抢视觉 |
-| `backgroundColor` | 选中 `surfaceContainerHigh`；未选中 `surfaceContainer` | 中性面阶、不掺品牌色；不出现一大片生硬灰块 |
+| `backgroundColor` | 轨道：浅色 `surfaceContainerHighest` / 深色 `surfaceContainerHigh`；选中滑块：浅色 `surfaceContainerLowest`（≈白）/ 深色 `surfaceContainerHighest` 叠 16% `onSurface` | iOS 式轨道 + 亮滑块，中性、不掺品牌色；相邻面阶只差 1–3 个色调，不能只靠面阶区分选中 |
 | `foregroundColor` | 选中 `onSurface`；未选中 `onSurfaceVariant`；禁用 `onSurface` @ 38% | 以字色主次 + 面阶共同表达选择（层级靠字重/字色，不靠边框） |
 | `textStyle` | `labelLarge`（14），选中 w600 / 未选中 w500 | 与全局字阶一致，不放大成标题 |
 | `overlayColor` | pressed `onSurface` 12%；hovered `onSurface` 6%；focused `primary` 16%；disabled 透明 | hover / 按下有反馈；键盘焦点用主色淡化（功能性焦点提示，非装饰性描边 / 下划线） |
@@ -112,12 +112,9 @@ Widget Test（断言 `selected`、key）不受影响。
 * **未做真机 / 视觉人工验收**：本分支只产出程序化几何 / 颜色数据与预览 PNG，
   浅 / 深观感、与 #53（成绩图）/#56（下划线指示器规则）的协调仍需维护者人工
   目视 gate。
-* **中性种子的轨道面阶很接近页面底色**（浅色 `surfaceContainer` ≈ scaffold
-  `surface`，深色中性 `surfaceContainer == surface`）：未选中时轨道几乎不可见，
-  这是 Issue「低对比、去掉外框、不靠色块」的取舍；选择主要由**选中面阶 +
-  字色/字重**表达。若后续要求轨道更明显，应回到本文件统一调整，不要在页面里覆盖。
-* 深色中性种子下 `surfaceContainerHigh == surfaceContainerHighest`，因此选中项
-  取 `surfaceContainerHigh`（不能再往上取一档）。
+* 初版用相邻面阶（未选中 `surfaceContainer` / 选中 `surfaceContainerHigh`）区分选中，
+  中性种子下两者只差 1–3 个色调，深色几乎不可辨；已改为轨道 + 亮滑块，测试守住
+  滑块与轨道的对比度（> 1.2，旧方案约 1.05）。真机观感仍待人工目视。
 * `changxing_back_school_form_page.dart` 归并发 #57/#58，本任务只读审计、未改动；
   主题会作用于它的 `emptySelectionAllowed` 空选态（空选时轨道近乎不可见）。
 * §5.1 的真实页面 PNG 由**测试进程离屏渲染**产出（含 `Inter` 运行时字体），

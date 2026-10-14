@@ -113,7 +113,7 @@
 
 ### 4.6 页面内控件选型 (In-page Controls)
 *   **次要动作收进 ⋮**：AppBar 右侧至多一个直达图标 + 一个 `PopupMenuButton`（tooltip「更多操作」）；低频动作（添加到桌面、导出、手动刷新的备份入口）进 ⋮，不在页面主体放按钮。
-*   **短选项集用分段 / chip，不用下拉**：2–3 个互斥选项用 `SegmentedButton`（填充方式、已显示/待确认）；数量不定的可横滑选项（学期）用 `ChoiceChip` 横向行（选中 `secondaryContainer`，末项「全部」）；`AppDropdown` 只留给长列表或表单。`SegmentedButton` 的**外观已由主题统一**（`ThemeData.segmentedButtonTheme`，见 `docs/segmented-control-style.md`）：圆角 11、无显眼外框与段间分隔线、未选中 `surfaceContainer` / 选中 `surfaceContainerHigh`、字色 `onSurfaceVariant` → `onSurface`、视觉高度 40 且命中区 ≥48——**新页面不要再逐处写 `ButtonStyle` 或退回 MD3 默认 stadium 胶囊**，也不要改回 `secondaryContainer` 大色块与描边分隔线。
+*   **短选项集用分段 / chip，不用下拉**：2–3 个互斥选项用 `SegmentedButton`（填充方式、已显示/待确认）；数量不定的可横滑选项（学期）用 `ChoiceChip` 横向行（选中 `secondaryContainer`，末项「全部」）；`AppDropdown` 只留给长列表或表单。`SegmentedButton` 的**外观已由主题统一**（`ThemeData.segmentedButtonTheme`，见 `docs/segmented-control-style.md`）：圆角 11、无显眼外框与段间分隔线、轨道 + 亮滑块（浅色轨道 `surfaceContainerHighest`、滑块 `surfaceContainerLowest`；深色轨道 `surfaceContainerHigh`、滑块为最高面阶叠 16% `onSurface`）、字色 `onSurfaceVariant` → `onSurface`、视觉高度 40 且命中区 ≥48——**新页面不要再逐处写 `ButtonStyle` 或退回 MD3 默认 stadium 胶囊**，也不要改回 `secondaryContainer` 大色块与描边分隔线。
 *   **下拉选择只有一种实现**：全 App 的下拉选择一律用 `AppDropdown`（筛选条直接用；表单里传 `label`，得到「标题在上、撑满宽度」的字段；`onChanged: null` 或无选项即禁用态）。禁止 `DropdownButton` / `DropdownButtonFormField` / `DropdownMenu` 与 `CupertinoPicker` 底部滚轮（`test/structure/dropdown_unification_test.dart` 守卫）。AppBar 里的 `PopupMenuButton` 是动作菜单，材质由主题 `popupMenuTheme` 与 `AppDropdown` 弹层统一（surfaceContainerHigh + 输入框圆角 + 0.3 描边），不要逐处覆盖。
 *   **列表用单列行**：成绩、提醒等条目用单列行（左标题+元信息、右关键值右对齐 tabular），不用 2 列小卡网格——窄屏与大字号下网格最先溢出。
 *   **数字即主角，卡片少套**：概览类统计（GPA、余额、电量）用大号 tabular 数字 + 次级标签直接放在页面上，不再为每组统计单独套卡（单值详情页的完整骨架见 4.7）；分布用一条堆叠条 + 图例，不用可折叠统计卡。
