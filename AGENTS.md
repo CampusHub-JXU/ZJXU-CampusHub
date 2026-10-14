@@ -54,7 +54,7 @@ Guidance for agentic coding assistants working in this repository.
 - Retired: Firebase 推送已退役（无 `PushService`、无 firebase 依赖，勿重新引入）；其余已删除项见 `@docs/agents/features.md` §11。
 - Flutter agent plugins: prefer `flutter-add-widget-test` / `flutter-add-widget-preview` / `flutter-fix-layout-issues` / `flutter-build-responsive-layout` and the Dart/Flutter MCP (`dart mcp-server`); 不要盲目套用仓库 setup skills（路由已是 `go_router`、网络用 `dio`），`flutter-use-http-package`、大范围架构重写与本地化配置需显式任务（`@docs/agents/code-style.md`）。
 
-应用内更新生命周期：`MainActivity` 在 `super.onCreate` 前初始化 manager；回前台重读安装权限，安装器取消返回后保留 APK、恢复手动安装。异步校验完成时再次验证 Activity 仍处于前台，旧 Activity / 后台不拉起安装器。生产纯 Kotlin 回归入口 `python tools/update_native_tests/run.py`；设备安装 gate 仍未完成（`docs/in-app-update.md`）。
+应用内更新生命周期：`MainActivity` 在 `super.onCreate` 前初始化 manager；回前台重读安装权限，安装器取消返回后保留 APK、恢复手动安装。异步校验完成时再次验证 Activity 仍处于前台，旧 Activity / 后台不拉起安装器。完成广播接收器导出并由 `SEND_DOWNLOAD_COMPLETED_INTENTS` 签名权限保护，仍核对受管 id / 归属；尝试代际清除请求后不复用，关键持久化失败不入队。通知中转页支持权限设置返回续装。生产 Kotlin 回归入口 `python tools/update_native_tests/run.py` 覆盖 Store / Manager 交互（主机桩环境）；设备安装 gate 仍未完成（`docs/in-app-update.md`）。
 
 ## 关键依赖速记
 

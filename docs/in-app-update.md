@@ -35,6 +35,8 @@
 - phase：`idle` / `enqueued` / `downloading` / `paused` / `verifying` /
   `readyToInstall` / `permissionRequired` / `installerOpened` / `failed` /
   `canceled` / `unavailable`。
+- 受管状态含 `version` 与资产 URL 的 `releaseTag`；弹窗与 Release 按 tag 绑定，
+  安装时传 `expectedReleaseTag` 并由原生复核，拒绝展示版本与安装对象不一致。
 - reason（仅 `failed` / `unavailable`）：安全枚举，**不含**原生异常字符串。
 - 字节：`bytesDownloaded` / `totalBytes` 可空；总量未知时**不合成百分比**；
   已下载越界时收敛到总量（有限化）。
@@ -52,7 +54,8 @@
 2. **下载无凭据**：`DownloadManager` 请求**不**注入 Cookie / 认证头；目标是
    应用外部私有目录 `Downloads/updates/`（`MANAGED_SUBDIR`）。
 3. **单一权威持久化**：原生 `AppUpdateStore`（SharedPreferences 私有档）是受管
-   请求 id 的唯一权威；Dart 状态只是投影，**不做**双 JsonCache。
+   请求 id 的唯一权威；Dart 状态只是投影，**不做**双 JsonCache。尝试代际独立持久化，
+   清除请求不重置计数；关键 `commit()` 失败即中止操作，pending 日志未落盘不入队。
 4. **归属判定（精确）**：对账 / 取消只认 **URL 精确相等 + 本地目标 URI 解析出的
    规范文件与记录的受管文件完全一致** 的 DownloadManager 行（`file://` 且无
    authority；`content://` / 带 host / 编码穿越 / `..` 一律 fail closed，不查任意
@@ -78,11 +81,14 @@
 9. **非静默安装**：经非导出 `AppUpdateInstallActivity` + 系统安装确认；
    `REQUEST_INSTALL_PACKAGES` 只用于发起系统安装器，用户仍须手动确认。
    缺「未知来源」权限时原生状态为 `permissionRequired`，`requestInstall` 返回
-   `false`（Dart 以原生状态为准刷新，绝不假失败）。
-10. **后台不拉起 UI**：manifest 非导出 `AppUpdateDownloadReceiver`（`goAsync` +
-    单线程 executor 有界，只认自己的受管 id）→ 后台只发显式不可变 PendingIntent
+   `false`（Dart 以原生状态为准刷新，绝不假失败）。通知中转页会打开权限设置，
+   返回后重新校验并继续安装；拒绝授权不反复跳设置。
+10. **后台不拉起 UI**：manifest 导出 `AppUpdateDownloadReceiver`，以签名权限
+    `android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS` 限制发送者（只认自己的受管 id）→ 后台只发显式不可变 PendingIntent
     的完成通知（直达 `AppUpdateInstallActivity`，只带不透明 `requestKey`）；
     前台且用户此前点过「更新」时自动打开一次安装器（意图在发起前消费）。
+    校验前先查询 DM 状态，仅成功任务进入校验；失败原因保留系统语义（如空间不足）。
+    `goAsync()` 的完成回调覆盖实际校验；在途任务结束后补处理最新请求，迟到结果作废。
     绝不 background-activity-launch / trampoline / WorkManager 自动登录。
 11. **体积上限（非网络硬限）**：`MAX_APK_BYTES` = 512 MiB 只用于**入队前校验清单
     声明的 `sizeBytes`** 与**下载完成后校验实际文件长度**，**不是** `DownloadManager`
@@ -125,7 +131,7 @@
   `output/issue42/followup-ownership/native-harness/` 与
   `output/issue42/followup-cancel-race/native-harness/`；它不是设备运行时证明。
 - 结构性安全断言：`test/structure/app_update_security_test.dart`
-  （manifest 非导出组件 / 窄 FileProvider / 无 Cookie 注入 / 安装校验存在性 /
+  （manifest 签名权限接收器与非导出安装页 / 窄 FileProvider / 无 Cookie 注入 / 安装校验存在性 /
   归属判定与单活动请求退役存在性 / **取消复用权威退役且不静默清除** /
   **安装回调 `(requestKey, generation)` 代际守卫** / `requestInstall` 不再假失败）。
   **结构性断言不等于原生运行时安全证明。**
