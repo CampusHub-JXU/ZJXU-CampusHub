@@ -57,7 +57,7 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
 | `raster_ms` | 光栅线程耗时（`FrameTiming.rasterDuration`），含滤镜 / 模糊重采样 |
 | `total_span_ms` | vsync → 光栅结束的**流水线跨度**（`FrameTiming.totalSpan`） |
 | `vsync_overhead_ms` | 收到 vsync 到开始 build 的等待（`FrameTiming.vsyncOverhead`） |
-| `vsync_offset_ms` | 相对本次运行起点的偏移（原始单调时钟域，不是墙钟） |
+| `vsync_offset_ms` | 本帧 vsync 起点相对采样开始时刻的毫秒偏移；开始时刻用 `Timeline.now` 在与 `FrameTiming` 相同的原始单调时钟域采样，不是墙钟。采样起点之前的迟到帧会丢弃并计数。 |
 
 `total_span` **不是** `ui_build + raster`，也**不是** GPU 真实耗时。
 
