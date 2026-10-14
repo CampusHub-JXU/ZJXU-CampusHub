@@ -253,7 +253,7 @@ lib/
       copy_text_feedback.dart
       detail_readout.dart        # 单值详情页骨架：DetailReadout / DetailLevelBar / DetailActionGrid
       external_url_launcher.dart
-      frost_grain.dart           # 磨砂颗粒：64×64 噪点 PNG，经 DecorationImage 平铺（磁贴 / 顶栏 / GlassContainer）
+      frost_grain.dart           # 磨砂颗粒：预生成 512×512 稀疏闪点贴图（assets/textures/frost_grain_peaks.png），经 DecorationImage 平铺（磁贴 / 顶栏 / GlassContainer）
       glass_container.dart
       glass_dialog_route.dart
       glass_nav_bar.dart
