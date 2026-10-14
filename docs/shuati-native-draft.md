@@ -48,9 +48,16 @@
 - `issues`（非致命，逐条 `code` 可断言）：题库/题目缺 `id`、`id` 重复、
   题目 `bankId` 缺失或不在题库列表中、`type` 不在 5 种内、`answer` 缺失或为空、
   条目类型不是对象、题目列表不是数组。
+- 题目 `bankId` 必须命中题库 ID；即使 `banks` 为空，题目仍报告为 orphan。
+- 输入边界：JSON 文本最大 **10 MiB UTF-8**；`banks / records / favorites /
+  aiExplanations / settings / wrongQuestions` 各数组最大 **100,000** 条；`questions`
+  的所有题库桶合计最大 **100,000** 道题，题库桶数量也最多 **100,000**。
+  超限整体 fail closed（计数归零且 issues 为空）。最多收集 **100** 条 issue；若发现
+  第 101 条则整体 fail closed，避免返回被截断、看似完整的校验结果。`inspect` 对已解析对象
+  按 JSON 编码后的 UTF-8 字节数执行相同大小限制。
 - 致命（`errorMessage != null`）：JSON 非法、根节点非对象、版本不支持、
   顶层 `banks / questions / records / favorites / aiExplanations / settings / wrongQuestions`
-  类型错误（数组/对象不符）——一律 fail closed，计数归零。
+  类型错误（数组/对象不符）或超过上述输入边界——一律 fail closed，计数归零。
 
 ### 明确**不**支持（诚实边界）
 
