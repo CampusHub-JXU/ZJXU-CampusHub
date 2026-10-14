@@ -175,6 +175,9 @@ API 不变；拆分以满足仓库 `large_dart_files` ≤ 1600 行规则）。`c
 - 扫描先原子置 `cleanupPending` + 推进 generation（使在途写失效）→ drain →
   只读扫描候选日历（discovery ∪ 账本批次日历 ∪ 当前绑定日历）。
 - **只读扫描绝不写 provider**，也不创建本地日历；`off` 且账本为空同样可扫描。
+- 预览按完整 `(calendarId, opaqueId, eventId)` 与已提交账本匹配统计 `recordedCount`；
+  扫描到的同 opaqueId 未记账副本、尚无确认 eventId 的 pending 项均计入未确认（`orphanCount`），
+  只读扫描不补记 pending，亦不把已不在 provider 中的账本项计入已扫描事件数。
 - `cleanup` 只接受**当前**预览（token + 同一对象）；删除前对每个候选日历**重新
   扫描**，只删除「重新证实仍在 provider 中」**且**冻结预览已显式认证 `writable == true`
   的精确 `(calendarId, opaqueId, eventId)`。`writable == false` / `null` / 缺失一律**不删**
