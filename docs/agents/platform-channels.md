@@ -4,13 +4,13 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建通道（7 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync`，Kotlin 侧在
+- **App 内建通道（8 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync` / `app_update`，Kotlin 侧在
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
   `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
   `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
   具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/`、
-  `system_settings/`、`calendar/` 子包。
+  `system_settings/`、`calendar/`、`update/` 子包。
   新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
 - **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
@@ -29,6 +29,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
+| `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
@@ -104,6 +105,21 @@ Dart 侧必须把 `MissingPluginException`
 - 失败语义：业务方法返回 `PlatformException`，错误类别 `permission_denied` / `invalid_args` / `provider_unavailable` / `calendar_unavailable` / `ownership_conflict` / `batch_failed` / `requests_in_flight`，均不含 PII；Dart 侧 `MissingPluginException` / `PlatformException` 统一按可降级失败处理。
 - 验证现状：Dart 侧已有 facade / DTO / ledger / 控制状态机 / 纯投影 / 协调器 / 设置开关的离线单测（协调器与开关已接线），native 侧仅协议边界与源码自查；**未做设备端到端验收**，端到端安全 gate 未完成，不得声称已上线。本地日历在部分 OEM 日历 App 中可能不可见、`ACCOUNT_TYPE_LOCAL` 直插在个别 ROM 上行为差异，均未在设备上确认。
 - 相关测试：Dart 侧 `test/core/calendar/`（facade / DTO / ledger 与控制状态机）、`test/app/calendar_event_projector_test.dart`（纯投影 fail-closed）、`test/app/calendar_sync_coordinator_test.dart`（前台协调器：默认关闭零 native 写 / 可信投影 / 身份切换 / pending 崩溃恢复 / 只删当前学期）、`test/features/settings/calendar_sync_settings_test.dart`（Android-only 开关与清理 UI）、`test/features/settings/calendar_legacy_cleanup_ui_test.dart`（Issue #48 扫描 → 预览 → 确认全流程 / 只读与未知日历不给删除 / 不完整结果文案）；原生侧无独立单测，改动后需在真机 / 模拟器验证权限、日历可见性与删除路径。
+
+## In-App Update (`.../app_update`)
+
+- 生命周期：manager 必须在 `super.onCreate` 前初始化（Flutter 会同步回调 engine
+  注册）。回前台重新读取安装权限；安装器返回后保留 APK、恢复手动安装，不反复
+  自动打开。JVM 回归入口为 `python tools/update_native_tests/run.py`，设备 gate 仍未完成。
+
+- 定位：应用内一键更新。**只做完整 APK 更新**（正式签名），不实现增量热更新；Shorebird 路线未接入（见 `docs/shorebird-compatibility-assessment.md`）。平台调用 / UI **仅前台注册**（`MainActivity`）；不注册 WorkManager 后台引擎、不后台自动登录——但系统 `DownloadManager` 的下载与 manifest 完成广播（`AppUpdateDownloadReceiver`）可在后台继续 / 触发（只发完成通知，绝不后台拉起 Activity）。
+- Dart 契约（冻结，`lib/core/update/apk_update_controller.dart`）：`ApkUpdateController`（`ValueListenable<ApkUpdateState> state` + `isSupported` / `startDownload(AppRelease)` / `refreshActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings`）；phase 枚举 `idle/enqueued/downloading/paused/verifying/readyToInstall/permissionRequired/installerOpened/failed/canceled/unavailable`，reason 为安全枚举（不含异常字符串）。Dart 只投影原生权威状态，**不**下载、不计时、不合成进度；状态携带 `releaseTag`，弹窗按 tag 绑定展示与安装，`requestInstall` 传 `expectedReleaseTag` 由原生复核。设置页先查原生记录以支持冷启动离线恢复。
+- 通道参数（`startDownload`）：`version` / `url`（规范资产 URL）/ `fileName` / `requestKey` + 可选 `assetId` / `sizeBytes` / `sha256` / `abi`。原生**再次**校验 URL：只接受 `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`，拒绝 userinfo / 端口 / query / fragment / 编码路径穿越 / 非可信主机或仓库；`fileName` 必须等于 URL 解码后最后一段且为安全 `.apk` 名。**绝不**接受任意镜像 / 本地路径 / 下载 id / URI。Dart 侧先对**原始字符串** fail-closed（字面 `\`、控制字符、authority 字面端口含 `:443`、编码 `.` / `/` / `\`）再做 `Uri` 结构校验，与原生（不做归一）结论一致。
+- 下载：经系统 `DownloadManager` 写入应用外部私有目录 `Downloads/updates/`（无 Cookie / 认证头），原生持久化受管 id 为唯一权威；单活动请求 + 稳定 `requestKey` 幂等去重；尝试代际独立持久化且清除请求不重置，关键 `commit()` 失败中止操作、入队前日志未落盘不启动下载。**归属判定精确**（`AppUpdateOwnership`）：只认 **URL 精确 + 本地目标 URI 解析出的规范文件与记录的受管文件完全一致** 的 DM 行（`file://` 且无 authority；`content://` / 带 host / 编码穿越 fail closed），绝不按 URL 单独认领（避免误伤通用 WebView 附件下载）。替换旧请求前先**权威退役**旧的自己行（确认归属 → `remove` → 确认已移除），退役失败 / 归属不明时绝不丢弃旧记录或盲目入队。入队前写 pending 日志，`queryActiveUpdate` 对账时唯一匹配才认领；多行匹配 / 达到 500 行扫描上限 / 查询失败 → **绝不重新入队**（保守失败可重试）；有界扫描完整且无匹配时，仅当自有目标文件也不存在才重新入队。
+- 校验（安装前强制，后台线程）：归档 sha256（仅来源提供摘要时）、`archive.packageName` **精确等于** `context.packageName`（release 与 `.dev` debug 天然互斥）、签名集合与已安装一致（签名轮换不确定 fail closed）、`versionCode` **严格大于**已安装（绝不从 semver 推导）、ABI 与本机 `SUPPORTED_ABIS` 兼容、`minSdk` 不高于当前 SDK。未提供摘要时如实标注「非摘要校验」，包名 / 签名 / 版本 / ABI 仍强制。
+- 安装：`requestInstall` 仅在安装器 intent 实际发出时返回 `true`（phase `installerOpened`，**不代表已安装**）；缺「未知来源」权限时返回 `false` 且原生状态为 `permissionRequired`，UI 引导 `openInstallPermissionSettings` 后回前台重试；通知中转页也会打开设置，返回后重新校验续装，拒绝授权不循环跳转。安装经非导出 `AppUpdateInstallActivity` + 窄路径 FileProvider（`${applicationId}.app_update_files`，仅 `Downloads/updates/`）+ 系统安装确认，**绝不静默安装**。
+- 完成 / 后台：manifest 注册**导出且受签名权限 `android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS` 保护**的 `AppUpdateDownloadReceiver`（只处理 `DOWNLOAD_COMPLETE` 且只认自己的受管 id；仅 DM 成功后校验，失败保留 DM 原因；`goAsync` 直到实际校验结束后完成，在途校验后补最新请求）；前台且用户此前点过「更新」时自动打开一次安装器（`userWantsInstall` 在发起前消费，取消后仍可手动重试）；后台只发显式不可变 PendingIntent 的完成通知（直达 `AppUpdateInstallActivity`，只带不透明 `requestKey`），**绝不后台拉起 Activity / trampoline**。
+- 相关测试：Dart 侧 `test/core/update/apk_update_controller_test.dart`（契约 / URL 策略含原始字符串回归 / 解码 / 幂等 / epoch / 权限保留）、`test/core/update/update_model_test.dart`、`test/core/update/update_service_test.dart`（资产元数据）；原生归属纯逻辑 `AppUpdateOwnership` 有**可执行**桌面 JVM 用例（`output/issue42/followup-ownership/native-harness/`，编译生产源码 + 断言，非结构性正则）；结构性安全断言 `test/structure/app_update_security_test.dart`（manifest / FileProvider / 非导出组件 / 无 Cookie 注入 / 安装校验存在性 / 归属判定与单活动请求退役存在性）。**可执行纯逻辑与结构性测试都不等于设备运行时安全证明**；真机安装 / 未知来源 / 通知点击 / 进程死亡恢复 / ABI 兼容**均未做设备端到端验收**，不得声称「release-ready」。
 
 ## CAPTCHA OCR (`.../captcha_ocr`)
 
