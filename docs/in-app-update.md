@@ -2,7 +2,8 @@
 
 > Issue #42 第一阶段（Dart/core 契约）+ 第二阶段（原生实现）文档。
 > 契约快照分支 `deepseek/issue-42-in-app-update-core`，Dart 契约冻结于
-> `89de881`。**本功能尚未做设备端到端验收**，不得声称「release-ready」。
+> `89de881`。**设备端到端验收：模拟器已完成**（2026-10-15，x86_64 `jxu_test`，A/B 对照见 §5）；
+> **真机 / OEM ROM（MIUI 未知来源拦截）与 arm64 ABI 仍未验证**，不得声称「release-ready」。
 
 ## 1. 范围与不做的事
 
@@ -153,12 +154,16 @@
 > `computePhase` 始终显示 `readyToInstall`，故障因此完全不可见）。本轮已修 +
 > 结构回归锁定，并让 Dart 在原生未发起安装器时如实提示。
 
-## 5. 手动验收 gate（**尚未完成**）
+## 5. 手动验收 gate（**安装链路已在模拟器验收；其余仍待验**）
 
 以下必须在真机 / 专用可丢弃 AVD 上人工验证，本阶段只保证
 `flutter build apk --debug` 可编译：
 
 - [ ] 真实发布升级：下载 → 校验 → 系统安装器 → 覆盖安装成功。
+      （**后半段已在模拟器验收**：2026-10-15，x86_64 `jxu_test`，用受管记录种子把弹窗停在
+      「下载完成，可安装更新」⇒ 点「安装更新」→ FileProvider content URI →
+      `PackageInstallerActivity` → `InstallSuccess` → 应用升级为 `0.11.2`（`versionCode=48`）且数据保留。
+      **仍缺**：真实联网下载与完成广播这一段本次用本地种子包替代，未验证。）
 - [ ] 「未知来源」未授权 → `permissionRequired` → 打开设置页授权 → 回前台重试。
 - [ ] 完成通知点击进入安装中转页（后台 / 前台各一次）。
 - [ ] 下载中杀进程 → 重启后 `queryActiveUpdate` 对账恢复。
