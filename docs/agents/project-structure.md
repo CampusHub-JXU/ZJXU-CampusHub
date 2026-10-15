@@ -177,7 +177,7 @@ lib/
     exam/
     grades/
       grades_page.dart              # 成绩页：顶部分段「课程成绩 / 学业进度」（GradesPageView），两分段首次可见才加载
-      progress/                     # 学业进度（原 academic_progress，正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 嵌入视图 academic_progress_view.dart（列表 + 树状图）/ 学分树画布 requirement_tree_canvas.dart
+      progress/                     # 学业进度（原 academic_progress，正方 xsxyqk，原生）：模型 / 首页 HTML+脚本解析 / 服务 / 嵌入视图 academic_progress_view.dart（主修 GPA 读数 + 培养方案 Graph）/ 学分树画布 requirement_tree_canvas.dart
     home/
       home_page.dart
       home_presentation_resolver.dart

@@ -188,12 +188,14 @@ also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart`
 ### Local CI / Diagnostics
 ```powershell
 .\tools\ci_test.ps1 -SkipFullTest       # 快速回归：workflow、排障、格式、analyze、重点测试
-.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含串行 flutter test --coverage
+.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含 flutter test --coverage（默认并发）
 python tools\test_diagnostics.py        # 结构性排障报告
 python tools\test_diagnostics.py --list-checks
 python tools\check_release_workflow.py   # 发布 workflow 静态守卫（单一来源；ci.yml 的 workflow-smoke 与 ci_test.ps1 共同调用）
 ```
 `tools/test_diagnostics.py` 会输出 `build/test_diagnostics/test_diagnostics.md` 与 `.json`，并覆盖路由/功能入口一致性、命名、超大文件、feature 测试缺口、feature 层直接 `Dio()`、绕过 `AppLogger` 等结构性风险。CI 默认 `--fail-on error`，warning 用于集中暴露待治理风险，不应被忽略。
+
+GitHub CI（`.github/workflows/ci.yml`）的 job：`checks`（格式 / analyze / 排障）、`test`（3 个 runner 按文件轮流分片并行跑全量测试）、`flutter-test`（沿用旧名「Flutter Analyze And Test」，汇总前两者结果，供分支保护引用）、`workflow-smoke`。push / PR 不收集覆盖率（`--coverage` 实测慢约 75%）；需要 lcov 时手动触发 workflow 勾选 `with_coverage`，每个分片上传 `coverage-lcov-shard-N`。
 
 ### Build
 ```bash
