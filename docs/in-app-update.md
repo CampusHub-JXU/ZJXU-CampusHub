@@ -52,7 +52,8 @@
    `.` / `/` / `\`），再做 `Uri` 结构校验；原生侧不做等价归一（`android.net.Uri`
    + `isSafeApkFileName` / `isSafePathSegment`），两侧结论一致。
 2. **下载无凭据**：`DownloadManager` 请求**不**注入 Cookie / 认证头；目标是
-   应用外部私有目录 `Downloads/updates/`（`MANAGED_SUBDIR`）。
+   应用外部私有目录 `Download/updates/`（`Environment.DIRECTORY_DOWNLOADS`
+   的值是单数 `Download` + `MANAGED_SUBDIR`，**不是**公共 `Downloads/`）。
 3. **单一权威持久化**：原生 `AppUpdateStore`（SharedPreferences 私有档）是受管
    请求 id 的唯一权威；Dart 状态只是投影，**不做**双 JsonCache。尝试代际独立持久化，
    清除请求不重置计数；关键 `commit()` 失败即中止操作，pending 日志未落盘不入队。
@@ -76,7 +77,9 @@
    semver 推导）、ABI 与 `Build.SUPPORTED_ABIS` 兼容、`minSdk` 不高于当前 SDK。
    归档 sha256 仅在来源提供摘要时校验；未提供时如实标注「非摘要校验」。
 8. **FileProvider 窄路径**：authority `${applicationId}.app_update_files`，
-   非导出、`grantUriPermissions`、路径仅 `Downloads/updates/`（`update_file_paths.xml`），
+   非导出、`grantUriPermissions`、路径仅 `Download/updates/`（`update_file_paths.xml`，
+   必须与 `AppUpdateManager` 的 `getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)`
+   逐字一致，否则 `getUriForFile` 抛 `IllegalArgumentException` 导致安装器永远拉不起来），
    绝不放行根路径 / 公共目录。
 9. **非静默安装**：经非导出 `AppUpdateInstallActivity` + 系统安装确认；
    `REQUEST_INSTALL_PACKAGES` 只用于发起系统安装器，用户仍须手动确认。
@@ -133,8 +136,22 @@
 - 结构性安全断言：`test/structure/app_update_security_test.dart`
   （manifest 签名权限接收器与非导出安装页 / 窄 FileProvider / 无 Cookie 注入 / 安装校验存在性 /
   归属判定与单活动请求退役存在性 / **取消复用权威退役且不静默清除** /
-  **安装回调 `(requestKey, generation)` 代际守卫** / `requestInstall` 不再假失败）。
+  **安装回调 `(requestKey, generation)` 代际守卫** / `requestInstall` 不再假失败）
+  与 `test/structure/update_file_provider_paths_test.dart`（`update_file_paths.xml`
+  白名单路径 == `Environment.DIRECTORY_DOWNLOADS` + `MANAGED_SUBDIR`；原生仍从
+  `Environment` 派生受管目录；manifest 仍把该白名单接到更新 FileProvider authority）。
   **结构性断言不等于原生运行时安全证明。**
+
+> **FileProvider 路径不变量（曾真实失效）**：受管 APK 在
+> `getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)/updates/`，即
+> `.../files/Download/updates/`（`DIRECTORY_DOWNLOADS` 是单数 `Download`），
+> `update_file_paths.xml` 必须**逐字**匹配该前缀。v0.11.0 / v0.11.1 写成公共目录
+> `Downloads/updates/`，`FileProvider.getUriForFile` 抛
+> `IllegalArgumentException: Failed to find configured root ...`，被
+> `launchInstaller` 的 `catch` 吞掉 → **应用内「安装更新」自功能引入（be12686）起
+> 在所有设备上静默失效**（原生 `requestInstall` 恒 `false`，`verified=true` 又让
+> `computePhase` 始终显示 `readyToInstall`，故障因此完全不可见）。本轮已修 +
+> 结构回归锁定，并让 Dart 在原生未发起安装器时如实提示。
 
 ## 5. 手动验收 gate（**尚未完成**）
 
@@ -148,3 +165,13 @@
 - [ ] ABI 不兼容 / 包名不符 / 签名不符 / 旧 versionCode 一律拒绝安装。
 - [ ] arm64-v8a / armeabi-v7a 真机 ABI 兼容（仅 x86_64 模拟器构建验证过编译）。
 - [ ] 通知权限被拒（Android 13+）时安静降级，不误报成功。
+
+> **2026-10-15 故障复盘（本清单第 1 项失守的实例）**：用户报「应用内提示 v0.11.1，
+> MIUI 安装器却显示 `0.11.0 -> 0.11.0`，安装来源：文件管理」。录屏逐帧复核确认：
+> 2.88s 内全程只有更新弹窗，点「安装更新」约 20 次从未拉起任何系统界面
+> （原生 `requestInstall` 恒 `false`）→ 即上节 FileProvider 路径不匹配。修复
+> （`update_file_paths.xml` → `Download/updates/` + 结构回归 + Dart 在原生未发起
+> 安装器时如实提示）已通过全量单测、原生宿主回归与 `flutter build apk --debug`
+> 打包核对（APK 内 `res/xml/update_file_paths.xml` 确认 `path="Download/updates/"`），
+> 但**仍未经设备端到端验收**：本机 adb 只有 `emulator-5554`（x86_64，装不了 arm64
+> 发布包），用户手机未连接。
