@@ -27,7 +27,7 @@ Guidance for agentic coding assistants working in this repository.
 
 > 每条只保留「是什么 + 硬不变量 + 指针」；完整叙述与「未验证」边界见指针文档。
 
-- App: **嘉兴大学 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学. Version: `0.11.3+49`. Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
+- App: **嘉兴大学 (JXU-CampusHub)**, a Flutter campus hub for 嘉兴大学. Version: `0.11.4+50`. Stack: Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`.
 - Current local toolchain baseline: Flutter `3.47.2`, Dart `3.13.2`, Java `17`; this development machine uses `D:\flutter` as the Flutter SDK and `D:\Android\Sdk` as the Android SDK. `android/local.properties` is machine-local and must point to the paths actually installed on the current machine.
 - Android emulator startup: from the repository root run `pwsh -File .\tools\emulator_zh.ps1`; it auto-detects the SDK and the first local AVD (`jxu_test` on the current machine), prefers an online physical device, wakes an online emulator, restores the native Windows `- □ X` caption buttons, applies China Standard Time, and re-calibrates the guest clock against the host (Quick Boot restores a stale clock and `auto_time` is off, which makes `*.zjxu.edu.cn` certs read as 「尚未生效」and breaks all CAS/教务 TLS). Pass `-EmulatorName "<AVD name>"` to select an AVD explicitly, then run `flutter run`. If Quick Boot restores a visible but unresponsive emulator, use `-ColdBoot` once; it keeps app data.
 - Network limitation (updated): 本机模拟器已实测可连校园网并取到 CAS 与正方验证码，但「验证码可获取」≠ 全部校园服务可用：CAS/教务业务、校园卡、电费、后台同步仍须**逐目标确认连通性**，不得从验证码可得推断整体可用；端到端验收仍建议在校园网或 VPN 机器复核（`@docs/agents/build-and-run.md`）。
