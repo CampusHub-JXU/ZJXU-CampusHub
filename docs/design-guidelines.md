@@ -36,6 +36,15 @@
 
 **写法**：字号不要写 `TextStyle(fontSize: …)`，用 `context.appText` 的角色（`label` / `listTitle` / `rowTitle` / `secondary` / `meta` / `tag` / `readout` / `overview` / `rowValue` / `unit`，定义在 `lib/core/theme/app_typography.dart`）或主题 `textTheme`；轻提示、确认框、底部弹层走 `AppFeedback`（`lib/shared/widgets/app_feedback.dart`，底层是亚克力弹层）。列表数据页的条目用 `AppListTile`（平色底，不做背景模糊），状态标签用 `AppStatusTag`（只取 ColorScheme container 色调），分区标题用 `PlainSectionHeader`「标题 · 数量」，不画竖条。页内横幅用 `AppBanner`；单一维度的筛选用一行 `AppFilterChips`，其余维度收进「筛选」弹层。`test/structure/design_ratchet_test.dart` 按文件锁住写死字号 / 颜色值、直接 `showSnackBar` / `showDialog` / `showModalBottomSheet` 与裸 `Card` 的数量，只许减少。
 
+### 1.2 禁止装饰性分割线
+用户明确要求：**内容区域不再用一根横线 / 竖线机械分隔信息**。分组靠**留白、字号 / 字重层级、对齐关系、低对比背景分区**，不靠尺子画线（否则像旧式管理后台表格，与「Apple 外壳 + 瑞士式内容」不符）。
+
+*   **反例（禁止）**：概览卡 / 个人信息网格里的横向 `Divider`；三列统计值之间的 1px 竖线（如 `_MetricDivider`）；普通列表行之间的发丝线；卡片内区块之间的分隔线；用 `Container(width:1)` / `Container(height:1)`、`BorderSide`、`BoxDecoration.border` 细条**伪装**的分割线；把 `DividerThemeData` 设成透明来「掩盖」已有布局缺陷。
+*   **正例（推荐）**：用 `AppSpacing`（`xs` 4 / `sm` 8 / `md` 12 / `lg` 16）建立行 / 段节奏；用 `context.appText` 角色（`rowTitle` / `secondary` / `meta`）与字重区分主次；用列对齐（等宽数字、右对齐值）建立「行」的边界；需要更强分组时用低对比背景分区（`surfaceContainerHighest` 等 ColorScheme 角色）而不是画线；列表页优先复用 `PlainListGroup`（**行之间不画分隔线**，见 5.2）。
+*   **例外（保留，各自独立语义，PR 需说明用途）**：交互焦点描边（`primary`，如搜索框 / 输入框聚焦）；输入框 / 表单边界；容器自身极弱轮廓（玻璃顶栏下边界、磁贴亮边、chip / 卡片圆角轮廓）；图表坐标 / 节点连线（学业进度 Graph）、课表时间轴网格；**真实数据表格的语义网格**（如通知原文合并表格 #45）；滑动指示；以及第三方网页原文（`<hr>` 等由来源页面控制，不承诺修改）。
+*   **不得用边框 / 阴影偷偷替换旧分隔线**：删掉一条装饰线后，也不许换成 `BoxDecoration.border` 细线或阴影「补上」分隔感。
+*   **静态守卫（有界自动兜底，≠ 规范范围）**：规范**禁止一切**装饰性分隔线（见上）；检测器只是有界的自动兜底，**不**声称能识别「任何一条线」。`tools/architecture/check_decorative_dividers.dart` + `test/structure/decorative_dividers_test.dart` 默认拦截：`Divider(` / `VerticalDivider(`，以及已证明的 API widget 细线形态——宿主 `Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` 的完整平衡实参区间内含细尺寸（`width` / `height` 取 `0.5|1|1.0`）+ 可见绘制（`color:` / `decoration:`），或其直接 `child:` 为细盒子（`Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` / `SizedBox`）。字面量与注释经词法遮蔽（保留偏移 / 换行），字符串插值内部代码整体遮蔽属已知盲区。`BorderSide` / `Border` / `TableBorder` / `CustomPainter.drawLine` 等**功能性线条**不在自动拦截范围，靠人工审计语义（图表连线、时间轴、表格网格、输入 / 焦点 / 轮廓）。豁免为窄范围：`decorativeDividerAllowlist` 每条带理由 + 数量上限，且**必须当前仍命中**（站点删除后因「豁免已过期」失败，强制随 PR73 移除畅行专项条目）。精确清单、分类与已知盲区见 `docs/decorative-divider-audit.md`。
+
 ---
 
 ## 2. 材质与层级约束 (Material & Elevation)
