@@ -216,8 +216,11 @@
 - **诚实边界**：只有弹窗打开且应用在前台时才观察与回退（关闭弹窗后下载继续在当前
   线路，重开后重新计时）；DownloadManager 约每 2 秒 / 64 KiB 才更新一次进度，阈值
   是近似而非逐包测速；DownloadManager 的内部重试与暂停状态可能让「卡住」判定晚到。
-  **未做国内无代理真机吞吐实测，R2 线路尚未被真实 Release 端到端验证**（需要先发布
-  带 `r2-mirror.json` 的版本）。
+  **2026-10-16 v0.11.4 首次真实发布**：流水线把两个 APK 上传 R2 并通过公网 SHA-256
+  校验，Release 带 `r2-mirror.json`；服务端实测 `Content-Type: application/vnd.android.package-archive`、
+  第二次请求 `cf-cache-status: HIT`、`Range` 返回 `206` + `Content-Range`。**应用端经 R2
+  下载仍未在设备上验证**（需要一台更低版本的设备检查到 v0.11.4），国内无代理真机吞吐也
+  未实测。
 
 ### 6.1 模拟器实测发现并修复的既有缺陷：应用自建 `updates` 目录让 DownloadManager 写入失败
 
