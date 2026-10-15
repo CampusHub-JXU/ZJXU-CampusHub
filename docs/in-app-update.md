@@ -112,6 +112,8 @@
     记录已变时返回「已发起安装」（`callback(true)`）；发起安装使用**最新匹配记录**而非
     旧结果记录。
 
+**已安装即过期（Dart 侧，2026-10-16）**：`ApkUpdateController.refreshActiveUpdate` 拿到原生活动记录后，若其版本**不新于**当前已安装版本（`PackageInfo.version`，`AppRelease.isVersionNewer`），视为过期：调 `cancelActiveUpdate` 删除受管文件与记录并回到 idle，「检查更新」随后照常查询线上版本。背景：用户在安装器拉不起来时从文件管理器手动装了下载好的包，旧记录仍是 `verified`，设置页一直弹「已有更新 vX · 可安装」且不再查线上新版（v0.11.0–v0.11.2）。已安装版本读不到时保守保留记录。模拟器验收：`.dev` 0.11.2 写入同版本 verified 记录，修复前弹「已有更新 v0.11.2」，修复后提示「当前已是最新版本」且记录被清除。
+
 ## 4. 测试
 
 - Activity 的 manager 在调用 `super.onCreate` 前初始化，因为 Flutter 会在其内部
