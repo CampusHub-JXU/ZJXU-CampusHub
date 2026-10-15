@@ -35,6 +35,19 @@
 
 - 性能诊断（Issue #49，离线帧时仪器化）测试：`test/core/perf/` 下 `frame_timing_stats_test.dart`（分位数定义 / 极值 / 空集 / 预算回退）、`frame_timing_collector_test.dart`（显式开始 / 上限 / 时长 / 后台停止 / 迟到批次与 epoch / 不请求帧 / 开关守卫，含源码守卫）、`frame_timing_report_test.dart`（JSON/CSV 白名单 / 隐私 / 转义 / 有界轮转 / 无网络）；`test/features/settings/performance_diagnostics_page_test.dart`（交互 / 离开页面继续采集 / ≤1Hz 节流 / 复制与导出 / 采集中禁用导出且停止后导出的是当前运行 / 失败提示 / 360dp + 2× 字号）、`test/features/settings/about_diagnostic_entry_test.dart`（入口与编译期开关一致）、`test/app/performance_diagnostics_route_test.dart`（路由注册 + 默认 fail closed）。入口 / 页面「已启用」分支需以 `flutter test --dart-define=JXU_PERF_DIAGNOSTICS=true` 复跑一次（默认运行断言入口不存在，启用运行断言入口存在）。帧时测试替身放在 `test/helpers/perf_frame_timing_support.dart`（`test/` 下非测试 Dart 只能放 `test/helpers/`，由 `test_diagnostics.py` 的 `test_file_naming` 强制）。
 
+## 模拟器验收（强制）
+
+离线测试与「真机未验证」声明都**不能**替代在本机模拟器上把改动实际跑一遍。2026-10-15 起：
+
+- **何时必须做**：改动涉及用户可见行为、原生平台通道 / Kotlin、Android 系统交互（安装器 / FileProvider / 通知 / 日历 Provider / WorkManager / 运行时权限 / 下载）、页面流畅度，宣布完成或发版前都要做。纯 Dart 内部逻辑（无 UI / 平台交互）且已有离线测试覆盖的可免，但汇报要说明理由。
+- **怎么做**：
+  1. `pwsh -File .\tools\emulator_zh.ps1 -EmulatorName jxu_test`（会校准时区与时钟；`jxu_test` 为保数据设备，另有可丢弃 AVD 可用于破坏性测试）。
+  2. 构建正常入口包：`flutter build apk --debug --target lib/main.dart`（看性能用 `--profile --target-platform android-x64`）。
+  3. 保数据安装：`adb -s emulator-5554 install -r -t build/app/outputs/flutter-apk/<apk>`；不要 `flutter run`、不要在 `jxu_test` 上跑 `integration_test`。
+  4. 用 `adb shell input` / `am start` 操作到改动路径，`adb exec-out screencap -p` 截图、`adb logcat` 与应用日志（`run-as edu.zjxu.jxucampushub.dev` 读 `app_flutter/logs/`）核对结果；性能问题用 VM Timeline（`docs/emulator-performance-workflow.md`），不要用 `dumpsys gfxinfo`（不统计 Flutter 帧）。
+- **怎么汇报**：写明走了哪几步、看到了什么（截图 / 日志要点）；**模拟器没起就先启动**（步骤 1），不允许以「模拟器未启动 / 未测试」收尾，**没验证过不得宣称完成或发版**。「真机未验证」只用来描述模拟器覆盖不到的差异：ARM ABI / 签名与 release 包、真实 GPU / 120 Hz / 功耗发热、OEM ROM 行为（如 MIUI 未知来源拦截）。
+- **反例**：v0.11.0–v0.11.1 应用内更新的 FileProvider 白名单写成 `Downloads/updates/`，而 `Environment.DIRECTORY_DOWNLOADS` 是 `Download`，安装器从未拉起、UI 还静默停在「可安装」。在 x86_64 模拟器上点一次「安装更新」就能复现，但两次发版都只写了「真机未验证」。
+
 ## 相关文档
 
 - 构建 / 测试命令：`@docs/agents/build-and-run.md`
