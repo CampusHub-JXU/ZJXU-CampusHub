@@ -85,10 +85,15 @@ secret 值做日志脱敏，但这不是安全边界，不要在别处回显。
 
 ### 3.1 仍须维护者手动完成
 
-- **R2 S3 凭据**：当前登录令牌无「API Tokens」管理权限（`cf accounts tokens ...` 返回 403），
-  所以**没有**创建 CI 用的 R2 API Token，也**没有**写入任何 GitHub secret。请在控制台
-  R2 → Manage API tokens 创建「仅该桶 Object Read & Write」的令牌，并按 §2 配置 secrets；
-  在此之前发布流水线会 `skipped` R2，应用只走 EdgeOne。
+- **R2 S3 凭据（2026-10-16 已创建并配置）**：经 `cf user tokens create` 创建了名为
+  `jxu-campushub-apk-ci` 的用户 API Token，**仅**授予桶 `jxu-campushub-apk` 的
+  Object Read / Write（实测：list / put / head 200、delete 204，对其它桶 403）。
+  S3 Access Key ID = Token id，Secret Access Key = Token 值的 SHA-256 十六进制。
+  已写入私有仓库的 4 个 Actions secrets（`R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` /
+  `R2_SECRET_ACCESS_KEY` / `R2_BUCKET`），并在开发机持久化到
+  `%USERPROFILE%\.config\jxu-campushub\r2-ci.env`（仅当前用户 + SYSTEM / 管理员可读，
+  **不在仓库内**；文件里另有原始 Token 值与 id 的注释行，便于吊销 / 轮换）。
+  轮换：在控制台撤销该 Token（或 `cf user tokens delete <id>`），重建后重新写入 secrets 与该文件。
 - 首次真实发布后核对 `curl -I` 的 `cf-cache-status`（HIT / MISS）与 Range（206）行为。
 
 ### 3.2 原始步骤清单（供重建 / 他人参考）
