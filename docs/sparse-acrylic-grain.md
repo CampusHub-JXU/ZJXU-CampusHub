@@ -182,3 +182,18 @@ flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
 `05-preview-after.log` / `06-preview-before.log`（基线 worktree
 `.slim/worktrees/issue-47-baseline` @ master）、`07-compare-stats.json`（贴图 + 渲染前后对比）、
 `08-grain-visibility.json`（深 / 浅色颗粒可见性），以及各阶段 analyze / test / build 日志。
+
+## 用户开关
+
+闪粉层由用户开关控制：个性化 →「效果」→「磨砂闪粉」，**默认关闭**。
+
+- 状态：`GlassStyleController.frostGrainEnabled`（`ValueNotifier<bool>`），持久化键
+  `frost_grain_enabled_v1`；`AppBootstrapController` 在首帧前 `restore()`。
+- 作用范围：只去掉 `DecorationImage` 贴图层（`AppTileSurface` / `AppAppBar` /
+  `GlassContainer` 三处）；模糊、乳白雾、白亮边不变。
+- 重建：三处调用点监听 `GlassStyleController.surfaceChanged`（`enabled` 与
+  `frostGrainEnabled` 的合并 `Listenable`）。
+- **不声称性能收益**：关闭后少画一层平铺贴图，但没有真机数据证明帧时改善。
+- 测试：`test/core/theme/glass_style_controller_test.dart`（默认 / 持久化 / 不重复通知）、
+  `test/shared/widgets/frost_grain_test.dart`（「用户开关」组）、
+  `test/features/settings/personalization_page_test.dart`（开关写回）。
