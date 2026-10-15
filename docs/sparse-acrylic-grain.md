@@ -104,6 +104,11 @@ alpha    = clamp((z - T) / R, 0, 1)            # T 阈值、R 斜坡，单位 σ
 - `DecorationImage.scale` 是**逻辑像素**单位，与设备 DPR 无关：1x / 2x / 3x 手机都是
   **256dp 重复一次**。旧实现 `scale 3.0` + 64px → 约 21dp 周期，且在 3x 屏上约
   1 个物理像素一个点（这就是「细碎 / 皮革感」的来源之一）。
+- `fit: BoxFit.none`（**必须显式写**）：`DecorationImage.fit` 缺省时 Flutter 用
+  `BoxFit.scaleDown`（`paintImage` 里 `fit ??= …scaleDown`），任何短边 < 256dp 的组件
+  （顶栏、搜索框、小磁贴——几乎所有调用点）都会先把整张贴图等比缩小到短边再平铺，闪点按
+  `短边 / 256` 缩小、变密，42dp 高的搜索框上只剩亚像素灰尘。v0.11.3 及之前都有此问题；
+  `none` 后所有组件闪点同为 1–3 dp。`frost_grain_test.dart` 有回归断言。
 - `FilterQuality.low`：贴图在 DPR 3 上被放大 1.5×，双线性让闪点边缘柔和；`none` 会画出
   方块像素（闪点只有 2–6 光栅像素，对这一点更敏感）。贴图本身可平铺（噪声环绕 + 高斯环绕），配合 `ImageRepeat.repeat` 无缝。
 - 缓存：`ImageCache` 以 (asset, scale) 为键，`frostGrainImage` 另外缓存浅 / 深两个
