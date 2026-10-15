@@ -33,6 +33,8 @@
 - 动效类断言必须同时覆盖 **push 与 pop 两个方向**：`CurvedAnimation` 的 `reverseCurve` 缺失（默认复用正向曲线）在 push 方向完全看不出来，只有返回时才会退化成「先慢后快」。`test/core/theme/app_page_transitions_test.dart` 是这类回归的模板。
 - `flutter test` 卡死或报 `Unable to connect to flutter_tester process: WebSocketException: Invalid WebSocket upgrade request` 时，**先排查代理环境变量**：本机 `HTTP_PROXY`/`HTTPS_PROXY` 指向 `127.0.0.1`，flutter_tester 与本机的 WebSocket 握手会被代理劫持。改用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test ...` 即可恢复；这与 Flutter 缓存 lockfile 无关，不要去删 `bin/cache/lockfile`。
 
+- 性能诊断（Issue #49，离线帧时仪器化）测试：`test/core/perf/` 下 `frame_timing_stats_test.dart`（分位数定义 / 极值 / 空集 / 预算回退）、`frame_timing_collector_test.dart`（显式开始 / 上限 / 时长 / 后台停止 / 迟到批次与 epoch / 不请求帧 / 开关守卫，含源码守卫）、`frame_timing_report_test.dart`（JSON/CSV 白名单 / 隐私 / 转义 / 有界轮转 / 无网络）；`test/features/settings/performance_diagnostics_page_test.dart`（交互 / 离开页面继续采集 / ≤1Hz 节流 / 复制与导出 / 采集中禁用导出且停止后导出的是当前运行 / 失败提示 / 360dp + 2× 字号）、`test/features/settings/about_diagnostic_entry_test.dart`（入口与编译期开关一致）、`test/app/performance_diagnostics_route_test.dart`（路由注册 + 默认 fail closed）。入口 / 页面「已启用」分支需以 `flutter test --dart-define=JXU_PERF_DIAGNOSTICS=true` 复跑一次（默认运行断言入口不存在，启用运行断言入口存在）。帧时测试替身放在 `test/helpers/perf_frame_timing_support.dart`（`test/` 下非测试 Dart 只能放 `test/helpers/`，由 `test_diagnostics.py` 的 `test_file_naming` 强制）。
+
 ## 相关文档
 
 - 构建 / 测试命令：`@docs/agents/build-and-run.md`

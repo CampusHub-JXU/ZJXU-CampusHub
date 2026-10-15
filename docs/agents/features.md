@@ -175,6 +175,32 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 ---
 
+## 8b. 性能诊断（离线帧时仪器化，Issue #49）
+
+`lib/core/perf/` 三个模块 + `lib/features/settings/performance_diagnostics_page.dart`。
+
+- 开关：编译期 `bool.fromEnvironment('JXU_PERF_DIAGNOSTICS')`（默认 false）。未启用时
+  `关于` 页入口整行不出现，路由 fail closed（只显示「性能诊断未启用」，无开启开关）。
+  **不**靠 `kDebugMode` 自动开。
+- 采集：只在显式 `start()` 后注册 `SchedulerBinding.addTimingsCallback`；上限 5000 帧 /
+  60 秒；退后台（paused/hidden/detached）停止；站内导航不停止（App 级单例，页面 dispose
+  只注销界面监听）；不请求新帧、不建持续 ticker、不逐帧 `setState`。
+- 时间戳：起点之前的迟到批次丢弃并计数；每次运行唯一 epoch，重启后旧回调按 epoch +
+  时间戳丢弃，避免上一场景的帧混入。
+- 统计：`p50/p95/p99/max`（nearest-rank）+ 固定 8.333 ms 预算的超预算比例，标签写死
+  「超过120Hz理论间隔比例，非系统掉帧总数」。`totalSpan` = vsync→光栅结束的流水线跨度，
+  不是 `build + raster`，也不是 GPU 真实耗时。
+- 隐私：只含固定场景 id / 时长数字 / 元数据白名单；不联网、不读 `AppLogger`、不含
+  身份 / URL / 课表 / 日历 / 通知 / 日志；设备型号、Android SDK、Impeller 后端、GPU、
+  温度记为 `unknown`（未引入 `device_info_plus`，不猜测）；Flutter 版本是配置基线常量。
+- 导出：应用私有目录 `perf_diagnostics` 固定 3 槽轮转（`perf_diagnostics_1..3.{json,csv}`），
+  原子写；剪贴板复制为用户主动动作；文件目录其它应用不可读，跨设备用复制。**采集中禁用
+  导出 / 复制**（结果区标注「最近一次已完成」，避免把上一次快照当成当前场景）。
+- **诚实边界**：仅仪器化；真机 120 Hz / 骁龙 8 Elite 端到端未测；不宣称 120 FPS 达标或
+  瓶颈已修复。详见 `docs/performance-diagnostics.md`。
+
+---
+
 ## 9. 教务 H5 入口（指针）
 
 协议、结果类型、兜底矩阵、`onMainFrameLoadFailure` 契约、入口 / 我的页 logout 行为与 OPEN / NOT VERIFIED 清单全部在 `@docs/agents/networking-auth-security.md`「教务 H5 入口」。核心不变量：never mutate global `ZhengfangAuth.mode`, never `markLoggedOut` / log out, never clear the unified CAS CookieJar, never bypass TLS。

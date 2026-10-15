@@ -215,6 +215,7 @@
 *   **认证测试断言真实行为**：一卡通/受保护 WebView 测试必须断言 CAS 登录 H5 不被导航或展示、且不出现统一认证一键填充，不能只检查布尔配置；详见 `docs/agents/testing.md`。
 *   **体测成绩已原生接入**：`/physical-test` 是原生页面（非 WebView），`PhysicalTestService` 解析当前（`healthscore`）与历年（`scoreTotal`/`scoreDetails`）成绩 HTML；身份只从菜单页 hidden 字段读取，历年明细链接过白名单后用可信参数重建；CAS bounce 有界重试一次且不清全局会话，登出/换号清缓存并丢弃迟到结果。验证范围仅浏览器抓包 + 脱敏 fixtures + 离线测试，不得声称设备端到端验收已通过。
 *   **学业情况已原生接入并并入成绩页**：成绩页顶部 `SegmentedButton`「课程成绩 / 学业进度」（与图书馆借阅页同款，pageMargin 留白），`/academic-progress` 打开学业进度分段；原生替代正方「学生学业情况查询」H5，只有两项核心内容：顶部 `DetailReadout`「主修平均学分绩点」取教务培养方案口径的 `summary.gpa` 原文（缺省显示 `--`，不本地猜算、不填 0）＋低调 `RefreshStatusLine` ＋一行说明与「课程成绩」按学期计算口径不同；下方 `Expanded + ClipRect` 铺满剩余视口的培养方案 Graph（`InteractiveViewer` 可拖动缩放、平移限定在树边界内，节点高度随系统文字缩放，点末节点经底部弹层只看该节点要求 / 已获学分与课程修读状态，不复刻成绩页）；AppBar 只保留刷新；旧的平铺课程列表 / 状态筛选 / 四格门数瓦片 / 列表-树状图切换已删除；姓名与学号不展示。验证范围仅 WebVPN 抓包 + 假数据 fixture + 离线测试，不得声称设备端到端验收已通过。
+*   **内部工具页沿用现有组件与字号角色**：`性能诊断`（默认隐藏，需编译期开关）用 `PlainSectionHeader` / `PlainListGroup` / `PlainListRow` / `PlainTag` / `AppFeedback` / `AppDropdown` / `context.appText`；不引入新视觉语言、不新增动画或亚克力层；动作按钮最小高度 48；结果读数行允许换行，不用省略号截断数据。
 
 ---
 
