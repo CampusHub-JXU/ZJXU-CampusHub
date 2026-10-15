@@ -13,6 +13,7 @@
 - `connectivity_plus ^6.0.0` — 网络状态检测
 - `path_provider ^2.1.0` — 文件路径
 - `file_picker ^10.1.9` — 文件选择
+- `share_plus 12.0.2` — 系统分享（学业数据导出；精确版本，仅用户点「分享」时调用，用户取消不算成功）
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理

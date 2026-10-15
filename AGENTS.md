@@ -60,7 +60,7 @@ Guidance for agentic coding assistants working in this repository.
 
 ## 关键依赖速记
 
-核心依赖：`go_router` / `dio` + `cookie_jar` / `flutter_secure_storage` / `pointycastle` / `flutter_inappwebview` / `html` / `shared_preferences` / `workmanager` 等。本地验证码 OCR 插件 `campus_captcha_ocr`（`packages/`，path 依赖，仅 Android、bundled ddddocr `common_old_alnum.ort` + 自编精简 ONNX Runtime `1.30.0` 本地 AAR（非 Maven `onnxruntime-android`），许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`）。完整依赖表见 `@docs/agents/project-structure.md`。
+核心依赖：`go_router` / `dio` + `cookie_jar` / `flutter_secure_storage` / `pointycastle` / `flutter_inappwebview` / `html` / `shared_preferences` / `workmanager` / `share_plus`（系统分享，学业数据导出用，精确版本 12.0.2）等。本地验证码 OCR 插件 `campus_captcha_ocr`（`packages/`，path 依赖，仅 Android、bundled ddddocr `common_old_alnum.ort` + 自编精简 ONNX Runtime `1.30.0` 本地 AAR（非 Maven `onnxruntime-android`），许可见 `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md`）。完整依赖表见 `@docs/agents/project-structure.md`。
 
 ## 逆向工程 MCP 优先级（速记）
 
