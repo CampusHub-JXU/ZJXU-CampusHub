@@ -27,7 +27,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
 | `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸） |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
-| `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
+| `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
@@ -82,12 +82,12 @@ Dart 侧必须把 `MissingPluginException`
 
 ## System Settings (`.../system_settings`)
 
-- Dart 契约固定为 `SystemSettingsLauncher.instance.open(SystemSettingsTarget)`，目标枚举 `notifications` / `appDetails` / `exactAlarms` / `batteryOptimization` / `autostart`；方法 `open`，参数 `{'target': target.name}`，原生返回小写字符串 `target` / `appDetails` / `settings` / `unavailable`，映射为 `SystemSettingsOpenResult`（未知 / `null` 值降级 `unavailable`）。
-- **开始跳转不代表权限已授予**：本通道只打开设置页，不修改权限、不申请危险权限、不发起电池优化直接授权弹窗（`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 只打开列表页）。
-- 原生 API 守卫：`notifications` 需 API 26+，用 `ACTION_APP_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE`；`appDetails` 用 `ACTION_APPLICATION_DETAILS_SETTINGS`（`package:<pkg>`）；`exactAlarms` 需 API 31+，用 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（`package:<pkg>`），API < 31 无独立页面，降级到应用详情页；`batteryOptimization` 用 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`。
+- Dart 契约固定为 `SystemSettingsLauncher.instance.open(SystemSettingsTarget, {String? channelId})`，目标枚举 `notifications` / `notificationChannel` / `appDetails` / `exactAlarms` / `batteryOptimization` / `autostart`；方法 `open`，参数 `{'target': target.name}`，[SystemSettingsTarget.notificationChannel] 额外带非空 `channelId`（渠道 ID，如 `AppNotificationService.secondClassroomChannelId`）；原生返回小写字符串 `target` / `appDetails` / `settings` / `unavailable`，映射为 `SystemSettingsOpenResult`（未知 / `null` 值降级 `unavailable`）。
+- **开始跳转不代表权限已授予**：本通道只打开设置页，不修改权限、不申请危险权限、不发起电池优化直接授权弹窗（`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 只打开列表页）。打开单个渠道设置页**也不代表用户已开启横幅 / 悬浮通知**，App 读不到这些厂商开关、不得据此断言状态。
+- 原生 API 守卫：`notifications` 需 API 26+，用 `ACTION_APP_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE`；`notificationChannel` 需 API 26+，用 `ACTION_CHANNEL_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE` + `EXTRA_CHANNEL_ID`，`channelId` 缺失 / 页面不可用时返回 false 降级到应用详情页；不检测渠道是否存在，传入不存在的渠道 ID 时页面落点由系统决定；`appDetails` 用 `ACTION_APPLICATION_DETAILS_SETTINGS`（`package:<pkg>`）；`exactAlarms` 需 API 31+，用 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（`package:<pkg>`），API < 31 无独立页面，降级到应用详情页；`batteryOptimization` 用 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`。
 - `autostart` 仅对小米 / Redmi / POCO ROM 尽力尝试私有组件 `com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity`（无官方保证），其他设备 / 组件不存在 / 被拒时降级到应用详情页。
 - 逐级降级：目标页失败 → 应用详情页 → `ACTION_SETTINGS`；`SecurityException` / `ActivityNotFoundException` 及其他运行时异常一律按该级失败处理，全部失败返回 `unavailable`。Dart 侧 `MissingPluginException` / `PlatformException` 同样降级 `unavailable`，不向 UI 抛平台异常。
-- 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径）。
+- 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（Dart 契约 / 值映射 / `channelId` 透传与缺失降级 / `MissingPluginException` 与 `PlatformException` 降级）；原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径。
 
 ## Calendar Sync (`.../calendar_sync`)
 
@@ -115,7 +115,7 @@ Dart 侧必须把 `MissingPluginException`
 
 - 新增/删除通道属于 AGENTS.md「重大变更」，必须同步 AGENTS.md 与本文档。
 - 所有失败路径用 `AppLogger` 记录后降级返回。
-- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/core/system_surface/system_settings_launcher_test.dart`、`test/features/home/campus_widget_projection_test.dart`、`test/core/system_surface/campus_widget_bridge_test.dart`、`test/features/settings/desktop_background_page_test.dart`（三行固定入口 / 结果码提示）；下载通道、系统设置通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
+- 相关测试：`test/core/wechat/wechat_launcher_test.dart`、`test/core/shortcut/app_shortcut_service_test.dart`、`test/core/system_surface/system_settings_launcher_test.dart`、`test/core/notification/app_notification_service_test.dart`（冷启动通知 payload 补发）、`test/features/second_classroom/second_classroom_page_test.dart`（订阅弹层的通知渠道入口与降级文案）、`test/features/home/campus_widget_projection_test.dart`、`test/core/system_surface/campus_widget_bridge_test.dart`、`test/features/settings/desktop_background_page_test.dart`（三行固定入口 / 结果码提示）；下载通道、系统设置通道、Deep Link 与桌面组件原生侧无独立单测，改动后在真机/模拟器验证。
 
 ## 相关文档
 
