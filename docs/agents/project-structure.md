@@ -13,7 +13,7 @@
 - `connectivity_plus ^6.0.0` — 网络状态检测
 - `path_provider ^2.1.0` — 文件路径
 - `file_picker ^10.1.9` — 文件选择
-- `share_plus 12.0.2` — 系统分享（学业数据导出；精确版本，仅用户点「分享」时调用，用户取消不算成功）
+- `share_plus 12.0.2` — 系统分享（「导出给 AI」；精确版本，仅用户点「分享」时调用，用户取消不算成功）
 - `qr_flutter ^4.1.0` — QR 码生成
 - `mobile_scanner ^6.0.5` — 原生扫码
 - `charset ^2.0.1` — 编码处理
@@ -40,6 +40,7 @@ lib/
     calendar_event_projector.dart
     calendar_sync_coordinator.dart
     routes.dart
+    ai_export_sources.dart       # 「导出给 AI」各模块的本地读取 / 联网获取 + 白名单映射（组合层）
     theme.dart
   core/
     academic/                    # 教务纯模型与共用请求（自 features/exam、schedule 下沉）
@@ -159,6 +160,7 @@ lib/
     wechat/
       wechat_launcher.dart
   features/
+    ai_export/                     # 「导出给 AI」（只依赖 core/shared，取数来源由 lib/app/ai_export_sources.dart 注入；详见文末专节）
     campus_card/
       campus_card_page.dart
       campus_card_payment_page.dart
@@ -241,7 +243,7 @@ lib/
       app_dropdown.dart
       app_empty_view.dart
       app_error_view.dart
-      app_filter_chips.dart      # 一行横向单选 chip 筛选条（AppFilterChips<T>）
+      app_filter_chips.dart      # 一行横向单选 chip 筛选条（AppFilterChips<T>；`.multi` 为多选，由调用方决定切换逻辑）
       app_feedback.dart          # 统一轻提示 / 确认框 / 底部弹层入口（AppFeedback.toast / confirm / sheet，走亚克力弹层）
       app_icon_badge.dart
       app_list_tile.dart         # C2 列表页单列行（标题 / 元信息 / 明细 / 右侧值，平色底不模糊）
@@ -305,3 +307,7 @@ tools/ocr_slim/                                   # OCR 瘦身：模型派生 / 
 - Page: `<module_name>_page.dart`
 - Service: `<module_name>_service.dart`
 - Model: `<module_name>_model.dart`
+
+## `lib/features/ai_export/`（「导出给 AI」）
+
+只依赖 `core/` 与 `shared/`：`export_model.dart`（七个模块的白名单记录 + 预设 + 状态）、`export_background.dart`（给 AI 的背景说明）、`export_builder.dart` / `export_markdown.dart`（Markdown / JSON / CSV 纯函数序列化）、`export_controller.dart`（取数契约 `ExportModuleSource`、槽位状态机、账号切换清空）、`export_output.dart`（保存 / 系统分享可注入点）、`ai_export_page.dart`（页面）。取数来源由组合层 `lib/app/ai_export_sources.dart` 注入，路由 `ai-export` 在 `lib/app/routes.dart`。详见 `@docs/agents/features.md` §8a.1。
