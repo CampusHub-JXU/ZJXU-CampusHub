@@ -223,7 +223,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 目前「列表里一行一张圆角底」有 4 种写法：
 - 成绩行：自写 `Container(surfaceContainerLow, r16)`；
 - 考试：裸 `Card(r12 + 描边)`；
-- 体测、借阅：`AppCard`；
+- 体测（**#55/#60 已重排**：最新学年主读数 + 历年轻量选择器 + 单列明细，不再套 `AppCard`，见 `docs/physical-test-layout.md`）、借阅：`AppCard`；
 - 通知：自建 `Material`。
 
 抽出 `AppListTile`（**批次 2 已落地**，`lib/shared/widgets/app_list_tile.dart`），取代以上四种写法：
@@ -306,7 +306,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 |---|---|---|
 | **0 基建** ✅ | `AppTypography`，并让 `DetailReadout` / `DetailActionGrid` / `RefreshStatusLine` / `plain_list.dart` 改用它（`PlainSectionHeader` 按决策 #3 改为 w600，`PlainTag` 按 `tag` 角色改为 w600）；`AppSpacing.listGutter` / `listGroupGap`（`kPlainListGutter` 保留为别名）；`AppFeedback`；棘轮测试；Inter 字体打包 | — |
 | **1 B 型收尾** ✅ | desktop_background、dorm_electricity_settings（三个滚轮选择器改用 `AppFeedback.sheet`，寝室 / 提醒两组 PlainList）、appearance（主题模式改为 `SegmentedButton`，开关与缩放改用 `PlainSwitchRow` / `PlainSliderRow`）；settings 删除本地别名 `_GroupCard/_SettingsRow/_SwitchRow`，确认框改用 `AppFeedback.confirm`，选日历对话框改用 `showGlassDialog`，提示改用 `AppFeedback.toast`；关于页、个性化背景分区、取色弹层同步迁移。`PlainSwitchRow` 新增 `enabled` | personalization |
-| **2 C2 列表页（一）** ✅ | 新增 `AppListTile` / `AppStatusTag`；成绩行改用 `AppListTile`（行标题按决策 #4 改为 w600），概览与分布条改用 `AppTypography`；考试按成绩页重做（无缓存骨架、`RefreshStatusLine`、下拉刷新、`PlainSectionHeader`「标题 · 数量」、裸 `Card` 改为 `AppListTile`、倒计时与重修改为 `AppStatusTag`）；体测改为每学年一组 `PlainListGroup` 键值行 + 骨架加载。未做 `AppPageBody`（决策 #6） | grades |
+| **2 C2 列表页（一）** ✅ | 新增 `AppListTile` / `AppStatusTag`；成绩行改用 `AppListTile`（行标题按决策 #4 改为 w600），概览与分布条改用 `AppTypography`；考试按成绩页重做（无缓存骨架、`RefreshStatusLine`、下拉刷新、`PlainSectionHeader`「标题 · 数量」、裸 `Card` 改为 `AppListTile`、倒计时与重修改为 `AppStatusTag`）；体测改为每学年一组 `PlainListGroup` 键值行 + 骨架加载（**#55/#60 已重排为「最新学年主读数 + 历年轻量选择器 + 单列明细」，每学年一组键值行的旧样板作废，见 `docs/physical-test-layout.md`**）。未做 `AppPageBody`（决策 #6） | grades |
 | **3 C2 列表页（二）** ✅ | 新增 `AppBanner` / `AppFilterChips`；notification_center（页边距 16，分栏改用 `AppFilterChips`，行文字改用 `AppTypography`，分类标签改用 `AppStatusTag`，认证失效横幅改用 `AppBanner`）、sjjx_notice（分类改用 `AppFilterChips`，行改用 `AppListTile`，骨架加载）、成绩学期 chip 改用 `AppFilterChips`、library 两页（借阅页补下拉刷新与骨架，未登录改用 `AuthRequiredView`，到期提示改用 `AppStatusTag`；图书详情骨架加载） | grades |
 | **4 第二课堂** ✅ | 去掉 4 处写死颜色值（招募中 → `AppStatusTag` positive / `secondaryContainer`，已招满 → attention / `tertiaryContainer`，满员进度条 → `tertiary`）；搜索改用 `AppSearchField`（新增可选 `onSubmitted`，仍是提交时才查询）；筛选区按 §4.5 重排（1 行状态 chip + 「共 n 个活动 / 排序 ▾ / 筛选 · n」+ `AppFeedback.sheet` 筛选面板，组织类型 / 分类 / 学院用换行 chip，「全部活动（含未开放）」为开关，底部「重置 / 完成」）；原订阅概览条改为 `RefreshStatusLine`（订阅入口保留在顶栏铃铛角标）；加载改用骨架屏；两个底部弹层改用 `AppFeedback.sheet`，订阅列表行改用 `AppListTile`，小标签改用 `AppStatusTag` | grades |
 | **5 畅行嘉大** ✅ | 主页：错误横幅改用 `AppBanner`，申请状态改用 `AppStatusTag`（审批中 attention / 驳回 danger / 通过 positive），三个统计数字改为行值档 24，分区标题改用 `PlainSectionHeader`（「我的申请 · n」），快速办理改为 `PlainListGroup` + `PlainListRow`（去掉组内分隔线），申请加载改为骨架；删除 `ChangxingSectionHeading` / `ChangxingActionRow` / `ChangxingStatusChip` / `ChangxingErrorBanner`。三个表单页转 D 型：页边距 16，`PlainSectionHeader` 分组，时间 / 目的地 / 报到日期 / 附件等选择行由裸 `Card` + `ListTile` 改为 `PlainListGroup` + `PlainListRow`（值在右）；三份私有 `_showSnackBar` 改走 `AppFeedback.toast`。生源地选择框改用 `showGlassDialog`，错误提示改用 `AppBanner` | — |
