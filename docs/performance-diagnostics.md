@@ -1,5 +1,7 @@
 # 性能诊断（离线帧时采集）— Issue #49 仪器化说明
 
+电脑端模拟器的冷启动首三秒、设置页 push/pop 与后台恢复采集见 [emulator-performance-workflow.md](emulator-performance-workflow.md)。它使用外部 VM Timeline，不改变本页采集器「退后台停止」的规则。已安装 profile 包并完成模拟器采样的证据见后续实测报告；本页历史「尚未安装」只描述 Issue #49 当时的验收状态。
+
 > 状态：**仅仪器化（instrumentation）**。本页只采集与导出 Flutter 帧时数据，
 > **不代表** 120 FPS 已达标，也**没有**证明任何瓶颈已被修复。
 > 真机（骁龙 8 Elite / 120 Hz）端到端测量**尚未进行**，见「诚实边界」。
