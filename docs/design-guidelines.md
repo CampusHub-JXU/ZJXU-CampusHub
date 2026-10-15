@@ -124,7 +124,7 @@
 校园卡、寝室电费这类「一个主数值 + 少量动作」的详情页共用同一骨架，由 `lib/shared/widgets/detail_readout.dart` 提供（`DetailReadout` + `DetailLevelBar` + `DetailActionGrid`），不要每页自写一套卡片。逐页落地见 `docs/page-redesign-async-plan.md` §9。
 *   **无框读数**：主数值直接落在页面底色上，不套 `AppCard`、不铺 `primaryContainer` 底。顶行 13sp w600 `onSurfaceVariant` 标签（「剩余电量」「校园卡余额」）+ 行尾一个元素（状态文字或 44×44 图标按钮）；下方大号数字（76sp w700、tabular、收紧字距，超宽时整体等比缩小）+ 22sp w600 单位。
 *   **单位写在数字后**：金额写「128.50 元」、电量写「46.8 度」，不用前置「¥」；无数据写 `--`（`outlineVariant`），隐藏写 `****`。
-*   **电平条只给有上限的量**：有明确满值的量（电量）才配一条 6dp 细实心条（圆角 3，轨道 `surfaceContainerHighest`，填充 `primary`，异常 `error`）；余额这类无上限的量不配条。**不使用点阵 / 矩阵 / 流光动效**表达电平——条只做一次 600ms ease-out 入场，减弱动效时直接到位。
+*   **电平条只给有上限的量**：有明确满值的量（电量）才配一条 6dp 细实心条（圆角 3，轨道 `surfaceContainerHighest`，填充 `primary`，异常 `error`）；余额这类无上限的量不配条。**不使用点阵 / 矩阵 / 流光动效**表达电平——条**首帧直接呈现目标长度**（缓存读数一次到位，进页 / 重挂载 / 旋转 / 主题切换 / 同值刷新都不重播 `0→目标`），只有挂载后数值真实变化时才从**当前长度**做一次 600ms ease-out 过渡，减弱动效时任何变化都直接到位。
 *   **状态行**：读数下方一行 `RefreshStatusLine`，可带前缀（「47% · 满电 100 度」）；刷新入口为行尾 44×44 小图标 + 下拉刷新。
 *   **三格动作**：读数下方三等分瓦片（最小高 104，间距 10，圆角 `AppRadius.tile`）。第一格为页面主动作（`primary` 底 / `onPrimary` 字），其余两格 `AppTileSurface` + 主色图标；每格「图标在上、15sp w600 标题、12sp 副标题」左对齐。副标题写当前状态或去向（「微信」「低于 20 度」「消费明细」），不写空话。页面不再另放通栏 `FilledButton` 或单行设置列表。
 *   **AppBar 只留 ⋮**：设置类入口进三格瓦片，AppBar 右侧只保留 `PopupMenuButton`（tooltip「更多操作」），放刷新的备份入口与低频动作。
