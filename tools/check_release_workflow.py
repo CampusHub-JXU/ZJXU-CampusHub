@@ -43,11 +43,141 @@ FORBIDDEN = [
 ]
 
 
-def main() -> int:
-    if not WORKFLOW.is_file():
-        print(f"Missing release workflow: {WORKFLOW}", file=sys.stderr)
-        return 1
-    content = WORKFLOW.read_text(encoding="utf-8")
+PUBLISH_STEP = "Publish GitHub release to public repository"
+R2_UPLOAD_STEP = "Upload APKs to Cloudflare R2 (best effort)"
+R2_MARKER_STEP = "Reconcile R2 mirror marker on public release"
+SUMMARY_STEP = "Summarize release distribution"
+R2_MARKER_ASSET = "r2-mirror.json"
+APK_CONTENT_TYPE = "application/vnd.android.package-archive"
+
+# R2 step env keys that must be wired to `${{ secrets.<name> }}` and never to a
+# literal value: (env key, secret name).
+R2_SECRET_ENV = [
+    ("R2_ACCOUNT_ID", "R2_ACCOUNT_ID"),
+    ("R2_BUCKET", "R2_BUCKET"),
+    ("AWS_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID"),
+    ("AWS_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY"),
+]
+
+STEP_HEADER = re.compile(r"^      - name: (.+?)\s*$", re.MULTILINE)
+XTRACE = re.compile(r"^\s*set\s+-[a-zA-Z]*x", re.MULTILINE)
+
+
+def split_steps(content: str) -> list[tuple[str, str]]:
+    """Return [(step name, step text)] for every `      - name:` step."""
+    matches = list(STEP_HEADER.finditer(content))
+    steps: list[tuple[str, str]] = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(content)
+        steps.append((match.group(1), content[match.start():end]))
+    return steps
+
+
+def check_r2_mirror(content: str) -> list[str]:
+    """Guards for the best-effort Cloudflare R2 mirror (issue #102)."""
+    errors: list[str] = []
+    steps = split_steps(content)
+    names = [name for name, _ in steps]
+    bodies = dict(steps)
+
+    for required in (PUBLISH_STEP, R2_UPLOAD_STEP, R2_MARKER_STEP, SUMMARY_STEP):
+        if required not in bodies:
+            errors.append(f"Release workflow lost the step: {required}")
+    if errors:
+        return errors
+
+    publish_at = names.index(PUBLISH_STEP)
+    upload_at = names.index(R2_UPLOAD_STEP)
+    marker_at = names.index(R2_MARKER_STEP)
+    summary_at = names.index(SUMMARY_STEP)
+    if not publish_at < upload_at < marker_at < summary_at:
+        errors.append("R2 mirror steps must run after the GitHub release publish step and before the summary")
+
+    upload = bodies[R2_UPLOAD_STEP]
+    marker = bodies[R2_MARKER_STEP]
+
+    # Dry runs must have zero R2 / marker side effects, and neither step may
+    # be able to block the GitHub release.
+    for label, body in (("R2 upload", upload), ("R2 marker", marker)):
+        if not re.search(r"^        if: env\.DRY_RUN != 'true'\s*$", body, re.MULTILINE):
+            errors.append(f"{label} step is not skipped for dry runs (if: env.DRY_RUN != 'true')")
+        if not re.search(r"^        continue-on-error: true\s*$", body, re.MULTILINE):
+            errors.append(f"{label} step must be continue-on-error so it can never block the GitHub release")
+
+    # Credentials only via secrets, never literals; never echoed.
+    for env_key, secret in R2_SECRET_ENV:
+        expected = "${{ secrets." + secret + " }}"
+        match = re.search(rf"^          {env_key}:[ \t]*(.*?)\s*$", upload, re.MULTILINE)
+        if not match or match.group(1) != expected:
+            errors.append(f"R2 step must set {env_key} from {expected} (no literals)")
+    if XTRACE.search(content):
+        errors.append("Release workflow must not enable xtrace (secrets would leak)")
+    if not re.search(r"^\s*set \+x\s*$", upload, re.MULTILINE):
+        errors.append("R2 step must run with `set +x`")
+    if re.search(
+        r"(echo|printf)[^\n]*\$\{?(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|R2_ACCOUNT_ID|R2_BUCKET)\b",
+        upload,
+    ):
+        errors.append("R2 step must not echo credentials, account id or bucket")
+
+    # Upload target / content type / cache policy.
+    if APK_CONTENT_TYPE not in upload:
+        errors.append(f"R2 upload must use content type {APK_CONTENT_TYPE}")
+    if "public, max-age=31536000, immutable" not in upload:
+        errors.append("R2 upload lost the immutable cache-control header")
+    if 's3://${R2_BUCKET}/${object_key}' not in upload or 'object_key="${RELEASE_TAG}/${apk_name}"' not in upload:
+        errors.append("R2 object key must be <tag>/<apk file name>")
+    if ".r2.cloudflarestorage.com" not in upload:
+        errors.append("R2 step must target the account's r2.cloudflarestorage.com endpoint")
+
+    # Only the already-built APK files may be uploaded; never rebuild.
+    s3_commands = re.findall(r"^\s*(?:if ! )?aws\s+s3(?:api)?\s+(\S+)", upload, re.MULTILINE)
+    s3_commands += re.findall(r'=\s*"\$\(aws\s+s3(?:api)?\s+(\S+)', upload)
+    if s3_commands.count("cp") != 1 or any(cmd not in ("cp", "head-object") for cmd in s3_commands):
+        errors.append("R2 step may only use a single `aws s3 cp` (plus head-object); no sync/mv/rm/recursive")
+    if not re.search(r'aws s3 cp "\$\{apk_path\}" "s3://', upload):
+        errors.append("R2 upload source must be the prepared APK path (apk_path from APK_ASSETS)")
+    if "for entry in ${APK_ASSETS}" not in upload:
+        errors.append("R2 step must iterate exactly APK_ASSETS")
+    if re.search(r"--recursive|--include|--exclude|aws\s+s3\s+(sync|mv|rm)\b", upload):
+        errors.append("R2 step must not use recursive/glob uploads")
+    if re.search(r"RELEASE_BODY|release\.jks|KEYSTORE|shuatipwa|flutter\s+build|gradlew|apksigner", upload):
+        errors.append("R2 step must not touch anything other than the already-built APK files")
+    if len(re.findall(r"flutter build apk", content)) != 1:
+        errors.append("Release workflow must build the APKs exactly once (R2 mirror must reuse them)")
+    for name, body in steps:
+        if name != R2_UPLOAD_STEP and re.search(r"(?m)^\s*(?:if ! )?aws\s", body):
+            errors.append(f"Only the R2 step may call the aws CLI (found in: {name})")
+
+    # Verification before the marker is allowed.
+    if "head-object" not in upload or "ContentLength" not in upload:
+        errors.append("R2 step must verify stored object size via head-object")
+    if "sha256sum" not in upload or "${base_url}/${object_key}" not in upload:
+        errors.append("R2 step must verify the PUBLIC URL download SHA-256")
+    if "--proto '=https'" not in upload:
+        errors.append("R2 public verification must force HTTPS")
+
+    # Marker asset: exact name, only after verified upload, stale one withdrawn.
+    if R2_MARKER_ASSET not in marker or R2_MARKER_ASSET not in upload:
+        errors.append(f"Release workflow lost the {R2_MARKER_ASSET} marker asset")
+    if '"${R2_STATUS:-failed}"' not in marker or '= "uploaded"' not in marker:
+        errors.append("R2 marker must only be published when R2_STATUS is uploaded")
+    if "gh release delete-asset" not in marker or "--yes" not in marker:
+        errors.append("R2 marker step must delete a stale r2-mirror.json when R2 is skipped/failed")
+    if "gh release upload" in upload:
+        errors.append("R2 upload step must not publish release assets (marker belongs to the reconcile step)")
+    if not re.search(r"^          GH_TOKEN: \$\{\{ secrets\.PUBLIC_REPO_TOKEN \}\}\s*$", marker, re.MULTILINE):
+        errors.append("R2 marker step must use the PUBLIC_REPO_TOKEN secret")
+
+    # Summary must report R2 status.
+    summary = bodies[SUMMARY_STEP]
+    if "R2_STATUS" not in summary or "R2_MARKER" not in summary:
+        errors.append("Release summary must report the R2 mirror and marker status")
+    return errors
+
+
+def check(content: str) -> list[str]:
+    """Return every guard failure for the given workflow text."""
     errors: list[str] = []
     for pattern, message in REQUIRED:
         if not re.search(pattern, content):
@@ -55,6 +185,16 @@ def main() -> int:
     for pattern, message in FORBIDDEN:
         if re.search(pattern, content):
             errors.append(message)
+    errors.extend(check_r2_mirror(content))
+    return errors
+
+
+def main() -> int:
+    if not WORKFLOW.is_file():
+        print(f"Missing release workflow: {WORKFLOW}", file=sys.stderr)
+        return 1
+    content = WORKFLOW.read_text(encoding="utf-8")
+    errors: list[str] = check(content)
     if not APP_GRADLE.is_file() or "Release signing is required" not in APP_GRADLE.read_text(encoding="utf-8"):
         errors.append("android/app/build.gradle.kts lost the release signing guard")
     if errors:

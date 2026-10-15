@@ -15,7 +15,8 @@
 - 原生 / assets / 插件 ABI / shader 等变化本就只能走完整 APK；APK 路径
   不依赖 Shorebird。
 - 不新增下载框架：复用系统 `DownloadManager`；不新增依赖、不改 Gradle /
-  签名 / 工具链 / CI / 发布 workflow。
+  签名 / 工具链。（Issue #102 起发布 workflow 额外把同一份已签名 APK 传到
+  Cloudflare R2，应用端新增 R2 / EdgeOne 双线路与自动回退，见 §6。）
 
 ## 2. 通道契约
 
@@ -45,8 +46,11 @@
 ## 3. 安全不变量（原生强制）
 
 1. **URL 双重校验**：Dart `ApkUpdateUrlPolicy` 与原生
-   `AppUpdateContract.parseCanonicalAssetUrl` 都只接受
-   `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`；
+   `AppUpdateContract.parseCanonicalAssetUrl` 都只接受三种固定形态（Issue #102）：
+   GitHub 规范 `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`；
+   EdgeOne 镜像 = 精确前缀 `https://edgeone.gh-proxy.org/` + 上一形态（内层须小写
+   字面 `https://github.com/` 开头）；R2 `https://download.fhfanshu.xyz/<tag>/<apk>`
+   （恰好两段）。其余一律 fail closed。以下规则对三种形态同样适用：
    拒绝 userinfo / 端口 / query / fragment / 编码路径穿越 / 非可信主机或仓库 /
    非 `.apk`。`fileName` 必须等于 URL 解码后最后一段。Dart 侧先对**原始字符串**
    做 fail-closed 检查（字面 `\`、控制字符、authority 字面端口含 `:443`、编码的
@@ -182,3 +186,47 @@
 > 打包核对（APK 内 `res/xml/update_file_paths.xml` 确认 `path="Download/updates/"`），
 > 但**仍未经设备端到端验收**：本机 adb 只有 `emulator-5554`（x86_64，装不了 arm64
 > 发布包），用户手机未连接。
+
+## 6. 双下载线路：Cloudflare R2 + EdgeOne（Issue #102）
+
+> 维护者手册（Cloudflare 控制台配置 / 密钥 / 止损 / Metrics 口径）见
+> [`r2-apk-distribution.md`](r2-apk-distribution.md)。
+
+- **线路与元数据**：Release 元数据仍只提供 GitHub 规范资产 URL（`canonicalAssetUrl`）
+  + 大小 + SHA-256（GitHub `digest`）。EdgeOne URL 由规范 URL 加前缀派生；R2 URL 为
+  `https://download.fhfanshu.xyz/<tag>/<apk>`，**仅当**该 Release 带发布流水线在 R2
+  上传并校验成功后才附加的标记资产 `r2-mirror.json` 时才使用（只检查资产名，不额外
+  请求），否则只剩 EdgeOne——元数据不指向未确认存在的对象。三条线路同一文件名 /
+  大小 / SHA-256，由原生统一校验（包名 / 签名 / versionCode / ABI / 可选 SHA-256）。
+- **用户选线**：在「设置 → 更新下载线路」选 `自动（默认）` / `Cloudflare R2` / `EdgeOne`，
+  偏好存 `update_download_route_v1`（只存枚举名）；**更新弹窗本身不再展示选线**，只在点
+  「更新」时读取偏好并显示当前线路 / 回退说明。手动线路**不静默改线**，失败后提示去
+  设置更换。手动选 R2 但该版本无 R2 镜像时改用 EdgeOne 并如实提示，不让按钮没反应。
+- **自动回退（轮询近似）**：`ApkDownloadRouter`（`lib/core/update/apk_download_route.dart`）
+  在弹窗每秒一次的轮询回调里读取 DownloadManager 已投影的 `bytesDownloaded`，用
+  `DownloadStallDetector` 判定：开始后 8 秒仍 0 字节（连接超时近似）、已有数据后连续
+  10 秒无新增（停滞）、15 秒窗口平均 <100 KiB/s（低速，起步 3 秒缓冲与剩余 <1 MiB
+  收尾保护）、暂停 >12 秒；以及 DownloadManager 直接报失败（`network` /
+  `verificationFailed` / `unknown`）。候选顺序 `R2 → EdgeOne`，**每条线路最多一次，
+  不循环**；最后一条也失败则只报告「所有线路均未成功」，等用户手动重试。
+- **换线语义**：取消（复用 §3 第 12 条的权威退役路径，确认移除并删临时文件）后以带
+  线路后缀的新 `requestKey` 入队。DownloadManager 无法跨 URL 续传，因此**换线从零
+  重下，绝不拼接不同来源字节**；同一 URL 内的断点续传由系统 DownloadManager 自行
+  处理，本应用无法验证其 206 / Content-Range 行为。
+- **诚实边界**：只有弹窗打开且应用在前台时才观察与回退（关闭弹窗后下载继续在当前
+  线路，重开后重新计时）；DownloadManager 约每 2 秒 / 64 KiB 才更新一次进度，阈值
+  是近似而非逐包测速；DownloadManager 的内部重试与暂停状态可能让「卡住」判定晚到。
+  **未做国内无代理真机吞吐实测，R2 线路尚未被真实 Release 端到端验证**（需要先发布
+  带 `r2-mirror.json` 的版本）。
+
+### 6.1 模拟器实测发现并修复的既有缺陷：应用自建 `updates` 目录让 DownloadManager 写入失败
+
+2026-10-16 在 API 35 x86_64 模拟器上首次做**真实联网下载**（此前只用本地种子包替代，
+见 §5）：入队后 DownloadManager 永远停在「下载已暂停 / 0 B」，logcat 为
+`Failed to generate filename: java.io.IOException: Permission denied`。原因：`startDownload`
+在入队前自己 `mkdirs()` 出 `Android/data/<pkg>/files/Download/updates`，该目录属主 / 组是
+应用进程，DownloadProvider（`media` uid）不可写；删掉该目录后由 DownloadProvider 自己
+创建（`setDestinationInExternalFilesDir` 会建目录），同一请求随即下完整个 40 MB APK。
+修复：API ≥ 29 不再自己 `mkdirs()`，仅清理旧版本遗留的**空**目录（非空目录绝不动）；
+API < 29 保持原行为。该缺陷与线路无关（GitHub 直链同样受影响），在真机 / OEM 上是否
+同样触发未验证。

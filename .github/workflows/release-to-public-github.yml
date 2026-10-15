@@ -371,6 +371,199 @@ jobs:
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
           } >> "${GITHUB_ENV}"
 
+      # Best-effort Cloudflare R2 mirror of the SAME signed APKs that were just
+      # published to the public GitHub release (issue #102). This step never
+      # rebuilds or re-signs anything and must never block the GitHub release:
+      # it runs after the publish step, tolerates every expected failure and
+      # only reports its outcome through R2_STATUS / R2_REASON.
+      - name: Upload APKs to Cloudflare R2 (best effort)
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_PAGER: ''
+          # R2 does not implement every default integrity checksum newer AWS
+          # CLI builds send; only compute them when an operation requires it.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          set +x
+
+          # Pessimistic default: if anything below dies unexpectedly the later
+          # steps see "failed" and withdraw any stale r2-mirror.json marker.
+          emit() {
+            echo "R2_STATUS=$1" >> "${GITHUB_ENV}"
+            echo "R2_REASON=$2" >> "${GITHUB_ENV}"
+          }
+          skip() {
+            emit skipped "$1"
+            echo "::notice::Skipping Cloudflare R2 mirror: $1"
+            exit 0
+          }
+          fail() {
+            emit failed "$1"
+            echo "::warning::Cloudflare R2 mirror failed: $1. The GitHub release is unaffected and r2-mirror.json will not be published."
+            exit 0
+          }
+          emit failed "unexpected error before completion"
+
+          missing=()
+          [ -n "${R2_ACCOUNT_ID}" ] || missing+=(R2_ACCOUNT_ID)
+          [ -n "${AWS_ACCESS_KEY_ID}" ] || missing+=(R2_ACCESS_KEY_ID)
+          [ -n "${AWS_SECRET_ACCESS_KEY}" ] || missing+=(R2_SECRET_ACCESS_KEY)
+          [ -n "${R2_BUCKET}" ] || missing+=(R2_BUCKET)
+          if [ "${#missing[@]}" -ne 0 ]; then
+            skip "missing secrets: ${missing[*]}"
+          fi
+
+          if ! [[ "${R2_BUCKET}" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]]; then
+            fail "R2_BUCKET has an unexpected format"
+          fi
+          base_url="${R2_DOWNLOAD_BASE_URL%/}"
+          if ! [[ "${base_url}" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+            fail "R2_DOWNLOAD_BASE_URL is not a plain https URL"
+          fi
+          for tool in aws curl jq sha256sum; do
+            command -v "${tool}" >/dev/null 2>&1 || fail "required tool is unavailable: ${tool}"
+          done
+          [ -n "${APK_ASSETS// /}" ] || fail "no release APK assets were prepared"
+
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          apk_content_type="application/vnd.android.package-archive"
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "${work_dir}"' EXIT
+          assets_json='[]'
+
+          # Upload exactly the already-built, already-signed, already-renamed
+          # files from APK_ASSETS ("<path>#<name> ..."); nothing else.
+          for entry in ${APK_ASSETS}; do
+            apk_path="${entry%%#*}"
+            apk_name="${entry#*#}"
+            if ! [[ "${apk_name}" =~ ^JXU-CampusHub-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.apk$ ]]; then
+              fail "unexpected release asset name: ${apk_name}"
+            fi
+            [ -f "${apk_path}" ] || fail "release APK is missing: ${apk_name}"
+            local_size="$(stat -c '%s' "${apk_path}")"
+            local_sha="$(sha256sum "${apk_path}" | cut -d' ' -f1)"
+            object_key="${RELEASE_TAG}/${apk_name}"
+
+            if ! aws s3 cp "${apk_path}" "s3://${R2_BUCKET}/${object_key}" \
+              --endpoint-url "${endpoint}" \
+              --content-type "${apk_content_type}" \
+              --cache-control "public, max-age=31536000, immutable" \
+              --only-show-errors; then
+              fail "upload of ${apk_name} failed"
+            fi
+
+            head_out="$(aws s3api head-object \
+              --bucket "${R2_BUCKET}" \
+              --key "${object_key}" \
+              --endpoint-url "${endpoint}" \
+              --query '[ContentLength, ContentType]' \
+              --output text)" || fail "head-object of ${apk_name} failed"
+            read -r remote_size remote_type <<<"${head_out}"
+            if [ "${remote_size}" != "${local_size}" ]; then
+              fail "stored size of ${apk_name} does not match the local file"
+            fi
+            if [ "${remote_type}" != "${apk_content_type}" ]; then
+              fail "stored content type of ${apk_name} is not ${apk_content_type}"
+            fi
+
+            public_file="${work_dir}/${apk_name}"
+            if ! curl --fail --silent --show-error \
+              --proto '=https' --tlsv1.2 \
+              --retry 2 --retry-delay 3 --max-time 900 \
+              --output "${public_file}" \
+              "${base_url}/${object_key}"; then
+              fail "public download of ${apk_name} failed"
+            fi
+            public_sha="$(sha256sum "${public_file}" | cut -d' ' -f1)"
+            rm -f "${public_file}"
+            if [ "${public_sha}" != "${local_sha}" ]; then
+              fail "public download of ${apk_name} does not match the local SHA-256"
+            fi
+
+            assets_json="$(jq -c \
+              --arg name "${apk_name}" \
+              --argjson size "${local_size}" \
+              --arg sha256 "${local_sha}" \
+              '. + [{name: $name, size: $size, sha256: $sha256}]' <<<"${assets_json}")"
+            echo "Verified R2 object for ${apk_name} (${local_size} bytes)"
+          done
+
+          # Only reached when EVERY APK uploaded and verified.
+          jq -n \
+            --arg tag "${RELEASE_TAG}" \
+            --arg baseUrl "${base_url}" \
+            --argjson assets "${assets_json}" \
+            '{schema: 1, tag: $tag, baseUrl: $baseUrl, assets: $assets}' \
+            > "${RUNNER_TEMP}/r2-mirror.json"
+          test -s "${RUNNER_TEMP}/r2-mirror.json"
+          emit uploaded "all APKs uploaded and verified"
+          echo "Cloudflare R2 mirror uploaded and verified for ${RELEASE_TAG}"
+
+      # Marker asset consumed by the app (it only checks that the NAME exists).
+      # Published only after a fully verified R2 upload; otherwise a stale
+      # marker is withdrawn so the release never claims an R2 mirror it lacks.
+      - name: Reconcile R2 mirror marker on public release
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
+          marker_name="r2-mirror.json"
+          marker_file="${RUNNER_TEMP}/${marker_name}"
+          r2_status="${R2_STATUS:-failed}"
+
+          if [ "${r2_status}" = "uploaded" ] && [ -s "${marker_file}" ]; then
+            if gh release upload "${RELEASE_TAG}" "${marker_file}" \
+              --repo "${public_repo}" \
+              --clobber; then
+              echo "R2_MARKER=published" >> "${GITHUB_ENV}"
+              echo "Published ${marker_name} to ${public_repo}@${RELEASE_TAG}"
+            else
+              echo "R2_MARKER=failed" >> "${GITHUB_ENV}"
+              echo "::warning::Could not publish ${marker_name}; the GitHub release is unaffected."
+            fi
+            exit 0
+          fi
+
+          # R2 skipped or failed: make sure no stale marker claims otherwise.
+          if ! existing="$(gh release view "${RELEASE_TAG}" \
+            --repo "${public_repo}" \
+            --json assets \
+            --jq '.assets[].name')"; then
+            echo "R2_MARKER=remove-failed" >> "${GITHUB_ENV}"
+            echo "::warning::Could not list release assets to check for a stale ${marker_name}."
+            exit 0
+          fi
+          if grep -Fxq "${marker_name}" <<<"${existing}"; then
+            if gh release delete-asset "${RELEASE_TAG}" "${marker_name}" \
+              --repo "${public_repo}" \
+              --yes; then
+              echo "R2_MARKER=removed" >> "${GITHUB_ENV}"
+              echo "Removed stale ${marker_name} from ${public_repo}@${RELEASE_TAG}"
+            else
+              echo "R2_MARKER=remove-failed" >> "${GITHUB_ENV}"
+              echo "::warning::Could not remove stale ${marker_name}; the app may believe an R2 mirror exists."
+            fi
+          else
+            echo "R2_MARKER=absent" >> "${GITHUB_ENV}"
+            echo "No ${marker_name} on the release (R2 status: ${r2_status})"
+          fi
+
       - name: Summarize release distribution
         shell: bash
         run: |
@@ -382,8 +575,24 @@ jobs:
             if [ "${DRY_RUN}" = "true" ]; then
               echo "- Public GitHub release: skipped"
               echo "- Public GitHub APKs: skipped"
+              echo "- Cloudflare R2 mirror: skipped (dry run)"
+              echo "- R2 marker r2-mirror.json: not published (dry run)"
             else
               echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
               echo "- APKs: arm64-v8a, armeabi-v7a"
+              case "${R2_STATUS:-}" in
+                uploaded) echo "- Cloudflare R2 mirror: uploaded and verified (objects ${RELEASE_TAG}/JXU-CampusHub-${RELEASE_TAG}-<abi>.apk)" ;;
+                skipped) echo "- Cloudflare R2 mirror: skipped (${R2_REASON:-no reason recorded})" ;;
+                failed) echo "- Cloudflare R2 mirror: failed (${R2_REASON:-no reason recorded}); GitHub release unaffected" ;;
+                *) echo "- Cloudflare R2 mirror: not run" ;;
+              esac
+              case "${R2_MARKER:-}" in
+                published) echo "- R2 marker r2-mirror.json: published" ;;
+                removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;
+                absent) echo "- R2 marker r2-mirror.json: not published" ;;
+                failed) echo "- R2 marker r2-mirror.json: publish failed; GitHub release unaffected" ;;
+                remove-failed) echo "- R2 marker r2-mirror.json: stale marker could not be removed (check the release manually)" ;;
+                *) echo "- R2 marker r2-mirror.json: not run" ;;
+              esac
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
