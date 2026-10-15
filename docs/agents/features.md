@@ -81,6 +81,10 @@ Motion tokens live in `AppMotion` (`lib/core/theme/app_design_tokens.dart`: `qui
 - 学业情况已并入「成绩查询」入口（见 §8a），功能区不再单独列出；`grades` 的 `keywords` 含「学业情况 / 培养方案 / 毕业审核」以便搜索命中。`campus_action_registry.dart` 仍保留 `academic-progress.open` 动作（旧快捷方式 / 置顶不失效）。
 - 视觉与设备验收：截图在 `docs/captures/home_*.png`，**未做真机验收**。
 
+### 1.7 首页资产行状态（Home asset row）
+
+首页第一屏「校园卡余额 + 宿舍电费」资产行不再用 `--` 反推加载态（`--` 曾同时表示未登录 / 未配置 / 加载中 / 失败四种语义）。每项持有独立的显式状态 `HomeAssetState`（`models/home_asset_state.dart`，`HomeAssetPhase` = `recovering` / `waiting` / `preparing` / `loading` / `refreshing` / `ready` / `error` / `notConfigured`），由纯函数 `resolveHomeAssetState(...)`（`home_presentation_resolver.dart`）从**真实可观察信号**（身份就绪 / 是否有值 / 是否有在途请求 / 是否已尝试 / 是否认证缺失 / 是否配置缺失）派生，经 `HomeSnapshot` 可选字段 → `HomeStatusPresentation.campusCardState` / `electricityState` → `HomeAssetStrip`；旧字符串字段保留以便未改动调用点仍可编译。硬不变量：有可展示值**永远优先**（配置 / 认证提示不得覆盖真实值）；小转圈**只在真实请求在途**（`isBusy` = `loading` / `refreshing`）出现，`preparing`（已登录但还没发起请求）/ `waiting` / `recovering` 是静态文案不假装加载（`preparing` 与 `loading` 分开正是为避免身份复位后「假永久转圈」），系统「移除动画」时降级静态点；仅 `error`（无值 + 提供回调）时整行点击改为受控重试，其余状态保持进入详情页导航；身份变化推进 `_authGeneration` + `_resetAssetLifecycle()` 丢弃旧 owner 迟到结果、旧值立即回落。电费「未配置」（按当前 owner 归属的房间配置缺失）显式呈现「未设置」，不伪装加载。跨 feature 服务 / 身份访问仍只经 `campus_snapshot_coordinator.dart`。完整契约与边界见 `docs/home-asset-state.md`（**未做设备端到端验收**，仅 widget 测试 + 纯函数断言）。
+
 ---
 
 ## 2. 缓存与前台刷新
