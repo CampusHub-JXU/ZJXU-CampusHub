@@ -19,6 +19,7 @@ Guidance for agentic coding assistants working in this repository.
 | 写测试 / 跑测试 / 改 CI / 排障规则 | `@docs/agents/testing.md` |
 | 升级 Flutter / Dart SDK、调整工具链版本基线、依赖大版本跟进 | `@docs/agents/sdk-upgrade.md` |
 | 性能诊断仪器化（帧时采集 / 开关 / 导出 / 诚实边界） | `docs/performance-diagnostics.md`（仓库 `docs/` 根目录，非 `docs/agents/`） |
+| 模拟器冷启动前三秒 / 我的→设置 Timeline 对比 | `docs/emulator-performance-workflow.md`（显式 serial、保数据安装、启动 trace、固定操作窗口） |
 | 历史提交审计摘要与完整日志 | `@docs/audit-log.md` |
 
 ## Project Snapshot
@@ -58,6 +59,8 @@ Guidance for agentic coding assistants working in this repository.
 - Flutter agent plugins: prefer `flutter-add-widget-test` / `flutter-add-widget-preview` / `flutter-fix-layout-issues` / `flutter-build-responsive-layout` and the Dart/Flutter MCP (`dart mcp-server`); 不要盲目套用仓库 setup skills（路由已是 `go_router`、网络用 `dio`），`flutter-use-http-package`、大范围架构重写与本地化配置需显式任务（`@docs/agents/code-style.md`）。
 
 应用内更新生命周期：`MainActivity` 在 `super.onCreate` 前初始化 manager；回前台重读安装权限，安装器取消返回后保留 APK、恢复手动安装。异步校验完成时再次验证 Activity 仍处于前台，旧 Activity / 后台不拉起安装器。完成广播接收器导出并由 `SEND_DOWNLOAD_COMPLETED_INTENTS` 签名权限保护，仍核对受管 id / 归属；尝试代际清除请求后不复用，关键持久化失败不入队。通知中转页支持权限设置返回续装。生产 Kotlin 回归入口 `python tools/update_native_tests/run.py` 覆盖 Store / Manager 交互（主机桩环境）；设备安装 gate 仍未完成（`docs/in-app-update.md`）。
+
+性能排查补充（2026-10-15）：冷启动的电费周期兜底任务首次延迟 15 分钟、后续仍每 8 小时；身份与私有缓存就绪且 App 为 resumed 后，由主引擎非阻塞执行一次电费提醒检查（沿用 owner/revision 与 30 分钟缓存，不发起自动登录）。每日 8 点提醒不变。第二课堂自动检查在同 isolate 内合并在途请求、成功后 5 分钟内不重复查询，订阅变化失效、手动检查不节流；不声称跨 isolate 单飞。设置页学期/日历异步显示、我的页最终测活结果在 `PageTransitionActivity.whenIdle()` 后应用，初始本地身份撤销仍即时显示。`CalendarReminderSettings.load()` 仅首次加载 / 有效值变化时通知，避免进设置重复全量同步；原生日历 Provider 操作走串行后台 TaskQueue，权限 UI 与 pending result 留在主线程（`@docs/agents/platform-channels.md`）。外部 Timeline 流程见上表，内置帧时采集器退后台停止的契约不变；真机性能仍需实测。
 
 ## 关键依赖速记
 

@@ -47,6 +47,8 @@
 
 ## 前台认证恢复与定时刷新（0.8.2）
 
+性能调整（2026-10-15）不改变认证权限：电费新注册周期兜底首次延迟 15 分钟，主引擎本地身份/缓存恢复后且 resumed 时补一次非阻塞检查，复用已有新鲜缓存并复核 owner/revision；该检查不发起自动登录。第二课堂自动监控成功后同 isolate 限频 5 分钟、合并在途，手动检查与订阅变更不受成功节流限制；并非跨 isolate 锁。我的页只延后最终测活显示至转场结束并省略相同布尔状态重建，本地登出/换号显示仍即时更新。
+
 - `AcademicAuthGuard.guardWithSession` 将响应与 account/revision/durable epoch 一起返回。恢复单飞键为发起时 owner + revision + epoch；仅本次 typed receipt 的身份可接替旧版本。成绩/考试按返回版本条件落盘；课表使用同一返回版本，不增加第三次 POST；成绩/考试落盘与课表重试不得重读「同 owner 最新版本」来推断归属。旁路同账号重登仍丢弃旧结果，下一调用方再查。
 - 901/401、明确跳向登录入口的 302/303 或严格登录 HTML 才触发恢复（改到同一来源 WebVPN 包装的 3xx 触发**只换路**恢复，见上文「改道 ≠ 登录过期」）。权限 403、未知跳转、5xx/结构异常不得触发撤销，也不得解析为“成功的空数据”覆盖缓存。正方会话探测要求既有已认证 HTML/受信跳转正向标记；WebVPN 网关就绪后仍须验证正方业务会话。
 - 教务验证码事务分**人工 / 自动两条通道**（`ZhengfangAuth` 两个 `CaptchaChallengeStore`，提交按 challenge id 定位通道），互不顶替；身份变化/登出同时失效两条。每个事务在 prepare 时**显式绑定连接模式**（独立会话 + 目标 jar），`setMode` 不再失效 challenge，全局模式变化也不算过期；提交成功后全局模式收敛到该事务模式。自动恢复不得为 prepare 修改全局模式。`AuthOperationCoordinator.acquireManualAttempt` 会**立即取消**同域在途自动交换，无 receipt 时按 `aborted` 只清 ticket，不计失败、不冷却。曾经的症状：验证码正常显示、提交却失败，过一阵又好（后台恢复在人工登录期间 arm/切模式顶掉了人工 challenge）。

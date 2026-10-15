@@ -1,5 +1,7 @@
 # Build / Lint / Test Commands
 
+模拟器性能采集另见 [emulator-performance-workflow.md](../emulator-performance-workflow.md)：真正冷启动首三秒与「我的→设置」固定 push/pop 窗口，使用 VM Timeline；保留数据的模拟器只用 `adb install -r -t` 安装正常 profile 入口，禁止集成测试卸载回退。
+
 > 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-08-29）。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
 
 Run commands at repo root: `<repository-root>`

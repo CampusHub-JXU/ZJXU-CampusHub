@@ -91,6 +91,8 @@ Motion tokens live in `AppMotion` (`lib/core/theme/app_design_tokens.dart`: `qui
 
 ## 2. 缓存与前台刷新
 
+2026-10-15 性能调整：冷启动电费周期任务注册时带 15 分钟 `initialDelay`（8 小时频率不变），避免身份恢复触发「取消→重新注册」后立刻在首屏旁启动后台 Flutter 引擎。主引擎在本地身份/缓存就绪且 resumed 后非阻塞执行一次 `foregroundCheck`，继续按当前 owner/revision 判断提醒；前台检查复用 30 分钟新鲜缓存，过期/缺失仍查询。每日提醒、用户手动强刷不变。第二课堂 `checkRecruitingMatches(automatic: true)` 只在同 isolate 内单飞并按成功时间限频 5 分钟，订阅增删立即失效，失败与时钟回拨不误命中新鲜期；默认手动调用不节流。
+
 ### 2.1 Cache
 
 Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `CachedResource` + `JsonCacheStore`). Cache only explicitly classified idempotent resources; auth exchanges and mutations must never be cached. Dorm-electricity catalog RPCs use the catalog policy, while balance remains on its existing short-lived cache. 测试要求见 testing.md（冷启动并发 / fresh / SWR / 过期回源 / 失败重试 / 损坏恢复）。
@@ -188,6 +190,8 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 ---
 
 ## 8b. 性能诊断（离线帧时仪器化，Issue #49）
+
+设置页性能守卫：`CalendarReminderSettings.load()` 每次仍读取并消毒本地值，但仅首次加载或有效值变化才通知协调器；同值恢复不应触发 Provider 查询 / upsert。Android 日历通道把 Provider I/O 放到串行后台 TaskQueue，权限 UI 留主线程，细节与主机回归见 `platform-channels.md`。模拟器对照记录见 `../perf-cold-start-settings-results.md`。
 
 `lib/core/perf/` 三个模块 + `lib/features/settings/performance_diagnostics_page.dart`。
 
