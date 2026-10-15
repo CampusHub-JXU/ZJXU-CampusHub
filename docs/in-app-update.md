@@ -198,9 +198,10 @@
   上传并校验成功后才附加的标记资产 `r2-mirror.json` 时才使用（只检查资产名，不额外
   请求），否则只剩 EdgeOne——元数据不指向未确认存在的对象。三条线路同一文件名 /
   大小 / SHA-256，由原生统一校验（包名 / 签名 / versionCode / ABI / 可选 SHA-256）。
-- **用户选线**：弹窗在未开始 / 失败 / 已取消时给出 `自动（默认）` / `Cloudflare` /
-  `EdgeOne` 分段；偏好存 `update_download_route_v1`（只存枚举名）。无 R2 镜像的
-  版本上 Cloudflare 项不可选。手动线路**不静默改线**；失败后给「改用 X 重试」。
+- **用户选线**：在「设置 → 更新下载线路」选 `自动（默认）` / `Cloudflare R2` / `EdgeOne`，
+  偏好存 `update_download_route_v1`（只存枚举名）；**更新弹窗本身不再展示选线**，只在点
+  「更新」时读取偏好并显示当前线路 / 回退说明。手动线路**不静默改线**，失败后提示去
+  设置更换。手动选 R2 但该版本无 R2 镜像时改用 EdgeOne 并如实提示，不让按钮没反应。
 - **自动回退（轮询近似）**：`ApkDownloadRouter`（`lib/core/update/apk_download_route.dart`）
   在弹窗每秒一次的轮询回调里读取 DownloadManager 已投影的 `bytesDownloaded`，用
   `DownloadStallDetector` 判定：开始后 8 秒仍 0 字节（连接超时近似）、已有数据后连续
