@@ -103,7 +103,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 ### 2.3 Foreground refresh
 
-`lib/app/campus_refresh_coordinator.dart` 在主引擎暖启动就绪、登录提交、恢复前台、网络恢复与每分钟检查时刷新到期资源；成绩/考试与课表 15 分钟、校园卡 5 分钟、电费沿用 30 分钟缓存策略。各资源失败隔离，成功由 service 条件落盘；后台暂停轮询并取消自动登录，不注册后台登录。教务恢复按 owner+revision+epoch 单飞，`guardWithSession` 返回原会话或真实 receipt 证明的身份版本，成绩/考试落盘与课表重试不得重读“同 owner 最新版本”推断归属。busy/cooldown/瞬时失败不撤销身份，未知响应不覆盖最后成功数据；CAS 探测不推进 epoch，教务探测只认正向成功标记。（认证侧细节：`@docs/agents/networking-auth-security.md`「前台认证恢复与定时刷新」。）
+`lib/app/campus_refresh_coordinator.dart` 在主引擎暖启动就绪、登录提交、恢复前台、网络恢复与每分钟检查时刷新到期资源；成绩/考试与课表 15 分钟、校园卡 5 分钟、电费沿用 30 分钟缓存策略。各资源失败隔离，成功由 service 条件落盘；退到后台时暂停轮询并取消本协调器在途的自动登录（后台刷新 / 登录由 WorkManager 任务负责，策略允许后台自动登录，见 `@docs/agents/networking-auth-security.md`「后台自动登录」）。教务恢复按 owner+revision+epoch 单飞，`guardWithSession` 返回原会话或真实 receipt 证明的身份版本，成绩/考试落盘与课表重试不得重读“同 owner 最新版本”推断归属。busy/cooldown/瞬时失败不撤销身份，未知响应不覆盖最后成功数据；CAS 探测不推进 epoch，教务探测只认正向成功标记。（认证侧细节：`@docs/agents/networking-auth-security.md`「前台认证恢复与定时刷新」。）
 
 ---
 
@@ -146,7 +146,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 ## 6. 教务处通知同步 / 详情 / 搜索
 
-**同步闭环**：教务处通知同步在 `lib/core/notice/`（三态抓取协议，抓取经 `CasAuthBroker.getResource` 逐跳建立 CMS Cookie + 独立锁文件的状态存储 `NoticeSyncStore` + 待播报队列状态机 `NoticeSyncService`，唯一入口 `sync(trigger)`）；`features/notice/` 只剩 UI 与 `notice_background.dart`。通知中心与首页经 `NoticeSyncStore.instance.unreadSummary`（ValueListenable）消费未读，跨 isolate 一致性靠 store 的 `reload()`（冷启动 / resumed / 进入通知中心）。设计文档 `docs/notice-sync-prd.md`。公告正文必须经 `warmUpAsResource` 走 `getResource`（20 秒总预算 + 到期取消 Dio），资源 URL 不是 CAS service。三个教务处服务（同步 / 详情 / 搜索）共用 `lib/core/notice/jwc_html_fetch.dart` 的 `getResource` 抓取与三态结果（`JwcHtmlOk` / `JwcHtmlAuthRequired` / `JwcHtmlUnavailable`），新增教务处抓取先复用它。后台 CAS 恢复的有限例外见 `@docs/agents/networking-auth-security.md`「后台 CAS 恢复」。
+**同步闭环**：教务处通知同步在 `lib/core/notice/`（三态抓取协议，抓取经 `CasAuthBroker.getResource` 逐跳建立 CMS Cookie + 独立锁文件的状态存储 `NoticeSyncStore` + 待播报队列状态机 `NoticeSyncService`，唯一入口 `sync(trigger)`）；`features/notice/` 只剩 UI 与 `notice_background.dart`。通知中心与首页经 `NoticeSyncStore.instance.unreadSummary`（ValueListenable）消费未读，跨 isolate 一致性靠 store 的 `reload()`（冷启动 / resumed / 进入通知中心）。设计文档 `docs/notice-sync-prd.md`。公告正文必须经 `warmUpAsResource` 走 `getResource`（20 秒总预算 + 到期取消 Dio），资源 URL 不是 CAS service。三个教务处服务（同步 / 详情 / 搜索）共用 `lib/core/notice/jwc_html_fetch.dart` 的 `getResource` 抓取与三态结果（`JwcHtmlOk` / `JwcHtmlAuthRequired` / `JwcHtmlUnavailable`），新增教务处抓取先复用它。后台会话过期时的 CAS 自动恢复见 `@docs/agents/networking-auth-security.md`「后台自动登录」。
 
 **公告详情原生阅读页**：jwc.zjxu.edu.cn 无移动版（`/m/`、`/wap/` 404，页面无 viewport），`isJwcNoticeDetailUrl` 命中的详情默认进原生阅读页 `/notice-detail`（`features/notice/notice_detail_page.dart`）：`core/notice/notice_detail_service.dart` 经 `getResource` 抓取（20 秒预算，不落盘缓存），`notice_detail.dart` 纯解析标题/发表时间/段落（缩进、加粗、红字强调、链接）/图片/表格/附件；表格解析成带起始坐标与 `rowspan`/`colspan` 的单元格（占用矩阵 + 行列/单元格上限 + 冲突与畸形跨度检查，`th` 表头语义保留，嵌套表格判为不支持），原生页面用有界自绘布局（固定列宽 + 逐格测量行高 + `Stack` 定位 + 自绘网格）真实还原合并单元格与单元格内换行，窄屏局部横向滚动；结构不认识 fail closed 为「查看原网页」（旧受保护 WebView extras），仅嵌套 / 畸形 / 超限等明确不支持的表格才回退原网页；附件 `DownloadAttachUrl` 需 jwc JSESSIONID，经 `SystemDownloader.enqueue(cookieHeader:)` 注入统一认证 CookieJar 的 Cookie。**NOT VERIFIED**：仅离线 fixture 与 12 篇真实页面本地解析验证，未做设备端到端验收。
 
@@ -243,6 +243,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 | `lib/core/cache/private_owner_cache.dart`（`PrivateOwnerCache<T>`） | 成绩 / 考试共用的私有缓存核心：固定 key + owner + epoch 信封（v2）、15 分钟 TTL、`sessionRevision` 守卫 inflight、身份可证才落盘；契约测试 `test/core/cache/private_owner_cache_contract_test.dart`（新接入的私有缓存先跑这套） |
 | `lib/core/theme/page_transition_activity.dart`（`PageTransitionActivity`） | 「页面转场进行中」计数信号：`_SharedAxisPageTransition`（`app_theme_builder.dart`）在 push / pop 动画期间 `acquire`、结束或销毁时 `release`。首页壁纸 Shader 在转场期间不推进；`HomePage` 把「返回后的刷新」（`_pushFeatureRoute` 的 `await pushNamed` 在 pop **开始**时就完成）与「`CampusDataChangeBus` 重建」经 `whenIdle()` 推迟到转场落定后。身份变更（登出 / 换号）**不**推迟。新增会在返回首页时跑的 UI 线程重活，先看能否也走 `whenIdle()`。**看门狗**：漏配对的登记超过 `maxHold`（2s）无活动即视为陈旧——消费方一律用 `isBusy`（而非原始 `active`）判断让路，`whenIdle()` 最多等 `maxHold`，下次 `acquire` 清陈旧计数，避免壁纸永久定格 / 首页永不刷新 |
 | `lib/shared/widgets/frost_grain.dart`（`frostGrainImage`）+ `app_surface_style.dart`（`frostedFillColor` / `frostedBorderColor` / `acrylicBackdropFilter`） | 磨砂亚克力的共用零件：平铺颗粒装饰图、乳白雾填充、白亮边、背景滤镜（提饱和只在非 bounded 时）。磁贴 / 顶栏 / `GlassContainer` 都从这里取，组件不要各自拼 `ImageFilterConfig` 或自画颗粒 |
+| `lib/shared/widgets/info_popover_button.dart`（`InfoPopoverButton`） | 行尾 ⓘ：点按弹出说明 popover（`OverlayPortal` 锚定，屏幕下半部向上弹，点外部关闭，实底 + 阴影而非磨砂——磨砂会让下层行文字透出来），尊重「移除动画」，读屏标签「关于 + subject」。把设置行的说明性副标题收起来时用它；**放在 `PlainListRow` 外面**（行内是 `MergeSemantics`，放进 `trailing` 会和行的点按合并），参考 `desktop_background_page.dart` 的 `_InfoRow` |
 | `lib/core/theme/app_design_tokens.dart`（`AppMotion`） | 动效时长 / 曲线 / `reduced(context)` 单一来源（见 §1.5），新动效不写字面量时长 |
 | `lib/shared/widgets/login_parts.dart`（`RememberAccountTile` / `CaptchaRow`） | 教务与统一认证登录组件共用的「记住账号」行与验证码行；登录错误提示直接用 `AppBanner(tone: error)` |
 | `lib/features/changxing_jiada/changxing_form_support.dart` | 畅行嘉大三张表单共用的选区、附件上传、加载 / 提交包装与提示 |
@@ -259,3 +260,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 - 独立的微生活 / 校务服务页面已折叠为 `CampusActionRegistry` + `external-webview`（见 §7）。
 - 程序化颗粒绘制器（逐帧生成随机点）与旧 glass 滤镜壁纸（多模式枚举）已删除，分别由 `frost_grain.dart`（§1.4）与 `home_fluid_background.dart`（§1.5）取代。
 - `ShipCard`、点阵电池头 `electricity_battery_header.dart`、亚克力 / 玻璃样式选择器与模糊 / 不透明度滑块已移除；glass / mica 材质配方、`AppMaterialSurface`（并入 `GlassContainer`）、`AppCard` 的玻璃分支与 `backgroundBuilder` 也已删除。
+
+### 桌面组件后台刷新（2026-10-16）
+
+`app/campus_widget_background.dart` 每 3 小时（联网）刷新课表/考试/通知，后台可经会话门与原有资格裁决自动登录两域；校园卡/电费只读缓存。电费/通知/二课任务结束后只读补推（失败隔离，不改变原任务重试结果）。`WidgetRefreshState` 原子 JSON 持久化，设置页按记录展示，前台返回重读业务缓存。`widget_store` 独立插件负责后台快照落盘与重绘广播。契约 `../desktop-widget-v2.md` §5；模拟器普通会话后台刷新、前台让位已验证，过期重登/真机竞争未验证。

@@ -311,3 +311,5 @@ tools/ocr_slim/                                   # OCR 瘦身：模型派生 / 
 ## `lib/features/ai_export/`（「导出给 AI」）
 
 只依赖 `core/` 与 `shared/`：`export_model.dart`（七个模块的白名单记录 + 预设 + 状态）、`export_background.dart`（给 AI 的背景说明）、`export_builder.dart` / `export_markdown.dart`（Markdown 纯函数序列化；导出只有 Markdown 一种格式）、`export_controller.dart`（取数契约 `ExportModuleSource`、槽位状态机、账号切换清空）、`export_output.dart`（保存 / 系统分享可注入点）、`ai_export_page.dart`（页面）。取数来源由组合层 `lib/app/ai_export_sources.dart` 注入，路由 `ai-export` 在 `lib/app/routes.dart`。详见 `@docs/agents/features.md` §8a.1。
+
+后台组件本地插件 `campus_widget_store`（path: `packages/campus_widget_store`）：FlutterPlugin 自动注册、无 Activity，仅快照落盘与显式广播。组合入口 `lib/app/campus_widget_background.dart`，契约 `docs/desktop-widget-v2.md` §5。

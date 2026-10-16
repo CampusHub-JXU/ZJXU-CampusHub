@@ -25,9 +25,9 @@ Dart 侧必须把 `MissingPluginException`
 | `.../wechat` | `lib/core/wechat/wechat_launcher.dart` | `openUrlInWeChat` | 拉起微信打开 URL |
 | `.../shortcut` | `lib/core/shortcut/app_shortcut_service.dart` | `consumeInitialShortcutAction` / `requestPinnedShortcut` / `syncDynamicShortcuts` / `openShortcutPermissionSettings` | 桌面快捷方式（固定 + 动态） |
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
-| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸） |
+| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` / `getStatus` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸）；`getStatus` 只读已放置数量与最近同步时间 |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
-| `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权） |
+| `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` / `getStatus` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权）；`getStatus` 只读这些项的真实状态 |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
 | `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
@@ -65,9 +65,10 @@ Dart 侧必须把 `MissingPluginException`
 
   每个 XML 带 `targetCellWidth/Height`（2×2 / 4×2 / 4×4，API 31+）、`previewLayout`（`*_preview.xml` 示例文案，API 31+，旧系统忽略）与 `minWidth/minHeight`（110/250dp，对应 `70n-30`）。**不再有 dp 阈值 / 尺寸持久化 / `onAppWidgetOptionsChanged` 适配**；旧版遗留的 `campus_widget` prefs `size_w_/size_h_<id>` 键在 `refreshAll` / `onUpdate` / `onDeleted` 时清除。大组件 4 行今日课程是按 250dp 最小高度做的纵向预算（根内边距 12dp + 标题 + Hero + 4 行 + 资产 + 考试 + 通知 ≈ 237dp），加行前先重算，否则底部会被裁。
 - 配置页 `CampusWidgetConfigActivity`（一卡通 / 电费 / 通知开关，按 appWidgetId 存 `campus_widget_config`）**只挂在大组件**，`widgetFeatures="reconfigurable|configuration_optional"`：一键添加不强制弹配置页，事后可在桌面重新配置（`reconfigurable` 为 API 28+，`configuration_optional` 为 API 31+；API 31 以下每次添加大组件都会先弹配置页）。小 / 中 XML 不再带 `android:configure`；旧中组件实例的已存开关键无副作用，随 `onDeleted` 清理。
-- 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`，含 `todayTitle`）→ `CampusWidgetBridge.pushSnapshot` → 原生 `CampusWidgetStore`（`campus_widget` prefs）→ `CampusWidgetRenderer`（RemoteViews）。`refreshAll` 逐个刷新三个 provider 的全部实例。投影**不含任何凭据**（Cookie / Token / 密码）。组件**只靠 App 前台推送**更新（无 WorkManager / 定时刷新），超过 6h 由原生显示「数据可能已过期」（小组件标签变「下一节课 · 过期」，中 / 大组件右上角替换周次）；Hero 的相对状态大字（「42 分钟后上课」）不上组件，因为推送间会变旧。
+- 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`，含 `todayTitle`）→ `CampusWidgetBridge.pushSnapshot` → 原生 `CampusWidgetStore`（`campus_widget` prefs）→ `CampusWidgetRenderer`（RemoteViews）。`refreshAll` 逐个刷新三个 provider 的全部实例。投影**不含任何凭据**（Cookie / Token / 密码）。数据仍**只由 App 前台推送**（无后台 WorkManager 刷新），但快照是 v2（`docs/desktop-widget-v2.md` §2：7 天带绝对起止时间的课程 + 考试 / 资产 / 通知 / `theme` 强调色），原生按设备时钟自行判定进行中 / 下一节 / 跨天，并用 `CampusWidgetScheduler` 在下一个课程边界 / 考试边界 / 午夜排一次性闹钟（可精确则精确，否则 `setAndAllowWhileIdle`；上课期间另排 10 分钟非唤醒 `RTC` 刷进度条）→ 不导出的 `CampusWidgetRefreshReceiver` 重渲（也处理 `TIME_SET` / `TIMEZONE_CHANGED` / `DATE_CHANGED` / `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`）。行数按 `getAppWidgetOptions` 实际高度决定；强调色跟随 App 主题色（快照 `theme`，API 34+ 用 `setColorInt` 双值随桌面深浅色切换，以下渲染时按当时模式取色）。资产 / 通知超过 24h 显示「N 小时前」，课程不再整体标「过期」。纯时间逻辑测试：`python tools/widget_native_tests/run.py`。
 - 刷新由 `CampusWidgetSync`（800ms debounce）统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）：课表 / 成绩 / 考试 / 校园卡 / 电费写入点经 `CampusDataChangeBus` ping，另监听通知未读 / 学期 / 个性化。
 - 固定：`CampusWidgetBridge.instance.requestPin(CampusWidgetSize)`，通道参数 `{'size': 'small'|'medium'|'large'}`（未知值回 `invalid_args`），原生返回 `requested` / `unsupported` / `rejected` / `error`，Dart 映射为 `CampusWidgetPinResult`（通道缺失 → `unsupported`；`PlatformException` / 未知异常 / 未知返回值（含旧版 bool）→ `error`）。`unsupported` = API < 26 或 launcher 不支持 `requestPinAppWidget`；`rejected` = launcher 拒绝请求（`requestPinAppWidget` 返回 false；若同时 app-op `10017` 被拒仅多记一条诊断日志），设置页提示通用文案并可跳 `shortcut.openShortcutPermissionSettings`；`error` = 原生异常。**组件固定的 app-op `10017` 预检是 advisory：不再在调用 `requestPinAppWidget` 前拦截；HyperOS 是否以该权限限制组件固定未经验证**。MIUI 探测与权限设置页跳转与快捷方式共用 `platform/PinRequestSupport.kt`（`MiuiShortcutPermission` / `PinRequestResult`）。`requestPinAppWidget` 带成功回调 PendingIntent（不可变广播 → `CampusWidgetPinReceiver`，仅记日志并 `refreshAll`）。
+- 状态：`CampusWidgetBridge.instance.getStatus()` → `CampusWidgetStatus`，通道方法 `getStatus` 返回 `{pinSupported: bool, installed: {small: int, medium: int, large: int}, lastSnapshotAtMs: int?}`（`lastSnapshotAtMs` 读 `campus_widget` prefs 的 `generated_at`，从未收到快照为 null）；通道缺失 / 异常 → `CampusWidgetStatus.unknown`（设置页此时不显示「未放置」）。
 - **旧实例兼容**：此前可缩放的 `CampusWidgetProvider` 已放置实例升级后一律渲染固定 4×2 布局，会按其当前占用的格子原样显示，格子更小时可能被裁切；用户可移除后重新添加。
 - **落点不可控**：`requested` 只表示请求已交给 launcher，**不代表用户已确认，也不保证放在当前桌面页的空位**。落在哪一页 / 哪个格子完全由 launcher 决定；固定的目标格数（2×2 / 4×2 / 4×4）只是让多数 launcher（含 MIUI/HyperOS）有机会直接放进当前页的空闲位置，页面已满时通常会新开一页——这一行为**未在小米 HyperOS 真机验证**。手动路径始终可用：长按桌面 → 小组件 → 嘉兴大学。
 - 交互统一走 `jxucampushub://action/<action-id>` PendingIntent（`schedule.today` / `campus-card.open` / `electricity.open` / `exam.open` / `notice.inbox`），不再新增独立入口。
@@ -88,7 +89,8 @@ Dart 侧必须把 `MissingPluginException`
 - 原生 API 守卫：`notifications` 需 API 26+，用 `ACTION_APP_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE`；`notificationChannel` 需 API 26+，用 `ACTION_CHANNEL_NOTIFICATION_SETTINGS` + `EXTRA_APP_PACKAGE` + `EXTRA_CHANNEL_ID`，`channelId` 缺失 / 页面不可用时返回 false 降级到应用详情页；不检测渠道是否存在，传入不存在的渠道 ID 时页面落点由系统决定；`appDetails` 用 `ACTION_APPLICATION_DETAILS_SETTINGS`（`package:<pkg>`）；`exactAlarms` 需 API 31+，用 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（`package:<pkg>`），API < 31 无独立页面，降级到应用详情页；`batteryOptimization` 用 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`。
 - `autostart` 仅对小米 / Redmi / POCO ROM 尽力尝试私有组件 `com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity`（无官方保证），其他设备 / 组件不存在 / 被拒时降级到应用详情页。
 - 逐级降级：目标页失败 → 应用详情页 → `ACTION_SETTINGS`；`SecurityException` / `ActivityNotFoundException` 及其他运行时异常一律按该级失败处理，全部失败返回 `unavailable`。Dart 侧 `MissingPluginException` / `PlatformException` 同样降级 `unavailable`，不向 UI 抛平台异常。
-- 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（Dart 契约 / 值映射 / `channelId` 透传与缺失降级 / `MissingPluginException` 与 `PlatformException` 降级）；原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径。
+- 只读状态 `getStatus`（「桌面与后台」设置页用）：返回 `{notificationsEnabled: bool?, exactAlarmsAllowed: bool?, ignoringBatteryOptimizations: bool?, isXiaomiFamily: bool}`，分别读 `NotificationManager.areNotificationsEnabled`、`AlarmManager.canScheduleExactAlarms`（API < 31 返回 null = 无需设置）、`PowerManager.isIgnoringBatteryOptimizations`（API < 23 返回 null）与小米系厂商判断；每项单独兜底为 null。Dart `SystemSettingsLauncher.getStatus()` → `SystemBackgroundStatus`（通道缺失 / 异常 → `available=false` 整体未知）。**只读，不改变也不代表任何授权**；自启动无公开 API，读不到。
+- 相关测试：`test/core/system_surface/system_settings_launcher_test.dart`（Dart 契约 / 值映射 / `channelId` 透传与缺失降级 / `MissingPluginException` 与 `PlatformException` 降级 / `getStatus` 解析）；原生侧无独立单测，改动后在真机 / 模拟器验证各 ROM 降级路径。
 
 ## Calendar Sync (`.../calendar_sync`)
 
@@ -141,3 +143,9 @@ Dart 侧必须把 `MissingPluginException`
 
 - WebView 与共享组件：`@docs/agents/code-style.md`
 - 网络/认证/安全（Cookie 语义）：`@docs/agents/networking-auth-security.md`
+
+## Widget 后台存储（`.../widget_store`）
+
+- 本地插件 `packages/campus_widget_store`，仅 FlutterPlugin、无 Activity，主/后台引擎自动注册。
+- `push({snapshot: map})` 提交同一 `campus_widget` SharedPreferences（snapshot / generated_at），成功返回 true 并显式广播给不导出的刷新 receiver。失败返回平台错误，Dart 降级 false，后台不记成功。
+- 仅展示投影，不含凭据 / Cookie / 身份数字；不增加 MainActivity 通道。契约 `docs/desktop-widget-v2.md` §5。
