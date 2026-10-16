@@ -197,7 +197,7 @@ python tools\check_release_workflow.py   # 发布 workflow 静态守卫（单一
 ```
 `tools/test_diagnostics.py` 会输出 `build/test_diagnostics/test_diagnostics.md` 与 `.json`，并覆盖路由/功能入口一致性、命名、超大文件、feature 测试缺口、feature 层直接 `Dio()`、绕过 `AppLogger` 等结构性风险。CI 默认 `--fail-on error`，warning 用于集中暴露待治理风险，不应被忽略。
 
-GitHub CI（`.github/workflows/ci.yml`）的 job：`checks`（格式 / analyze / 排障）、`test`（3 个 runner 按文件轮流分片并行跑全量测试）、`flutter-test`（沿用旧名「Flutter Analyze And Test」，汇总前两者结果，供分支保护引用）、`workflow-smoke`。push / PR 不收集覆盖率（`--coverage` 实测慢约 75%）；需要 lcov 时手动触发 workflow 勾选 `with_coverage`，每个分片上传 `coverage-lcov-shard-N`。
+GitHub CI（`.github/workflows/ci.yml`）的 job：`checks`（格式 / analyze / 排障）、`test`（3 个 runner 按文件轮流分片并行跑全量测试）、`update-native-tests`（「Update Native Host Tests」：先用 `tools/update_native_tests/ci/` 把 Kotlin 编译器 jar 拉进 Gradle 缓存，再跑 `tools/update_native_tests/run.py`）、`flutter-test`（沿用旧名「Flutter Analyze And Test」，汇总 `checks` / `test` / `update-native-tests` 结果，供分支保护引用）、`workflow-smoke`。push / PR 不收集覆盖率（`--coverage` 实测慢约 75%）；需要 lcov 时手动触发 workflow 勾选 `with_coverage`，每个分片上传 `coverage-lcov-shard-N`。
 
 ### Build
 ```bash

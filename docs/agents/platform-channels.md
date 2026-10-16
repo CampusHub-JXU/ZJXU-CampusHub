@@ -29,7 +29,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` / `getStatus` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权）；`getStatus` 只读这些项的真实状态 |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
-| `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
+| `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `switchSource` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
@@ -114,7 +114,12 @@ Dart 侧必须把 `MissingPluginException`
 
 - 生命周期：manager 必须在 `super.onCreate` 前初始化（Flutter 会同步回调 engine
   注册）。回前台重新读取安装权限；安装器返回后保留 APK、恢复手动安装，不反复
-  自动打开。JVM 回归入口为 `python tools/update_native_tests/run.py`，设备 gate 仍未完成。
+  自动打开。JVM 回归入口为 `python tools/update_native_tests/run.py`（CI 作业 `update-native-tests` 每次都跑），
+  模拟器端到端入口 `tools/update_e2e/run_e2e.ps1`；真机 gate 仍未完成。
+- **2026-10-16 起原生是显式状态机**（`AppUpdateMachine.reduce` 纯函数 + `AppUpdateManager` 执行 effect，
+  Store v2 `app_update_managed_v2`，首次读取自动迁移 v1）。状态 / 转移 / 线协议唯一契约：
+  `docs/in-app-update-state-machine.md`；下文与之冲突处以契约为准（尤其：requestKey 不含线路、
+  换线计划与「已安装即过期」都在原生、新增 `switchSource` 方法与 `reconcileRequired` / `cleanupPending` 两个 phase）。
 
 - 定位：应用内一键更新。**只做完整 APK 更新**（正式签名），不实现增量热更新；Shorebird 路线未接入（见 `docs/shorebird-compatibility-assessment.md`）。平台调用 / UI **仅前台注册**（`MainActivity`）；不注册 WorkManager 后台引擎、不后台自动登录——但系统 `DownloadManager` 的下载与 manifest 完成广播（`AppUpdateDownloadReceiver`）可在后台继续 / 触发（只发完成通知，绝不后台拉起 Activity）。
 - Dart 契约（冻结，`lib/core/update/apk_update_controller.dart`）：`ApkUpdateController`（`ValueListenable<ApkUpdateState> state` + `isSupported` / `startDownload(AppRelease)` / `refreshActiveUpdate` / `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings`）；phase 枚举 `idle/enqueued/downloading/paused/verifying/readyToInstall/permissionRequired/installerOpened/failed/canceled/unavailable`，reason 为安全枚举（不含异常字符串）。Dart 只投影原生权威状态，**不**下载、不计时、不合成进度；状态携带 `releaseTag`，弹窗按 tag 绑定展示与安装，`requestInstall` 传 `expectedReleaseTag` 由原生复核。设置页先查原生记录以支持冷启动离线恢复。

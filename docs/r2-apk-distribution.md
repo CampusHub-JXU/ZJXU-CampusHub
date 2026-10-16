@@ -171,8 +171,7 @@ secret 值做日志脱敏，但这不是安全边界，不要在别处回显。
   继续返回旧文件（公网 SHA-256 校验也会因此失败而撤回标记）。需要重发请递增版本号；
   确需覆盖时先在 Cloudflare 清除对应 URL 缓存。
 - **标记只表示「发布时 R2 校验通过」**：之后桶对象被删、域名解绑、缓存规则变更，标记不会
-  自动撤销；App 侧仍应在下载 / 校验失败时回退到 GitHub 源。
-- **未验证**：真实 Cloudflare 账号上的上传、公网校验（含 Cloudflare 对 GitHub runner IP 的
-  Bot / WAF 策略是否放行 `curl`）、`AWS_*_CHECKSUM_*=when_required` 与 R2 的兼容性、
-  `gh release delete-asset` 在真实公开仓库上的权限，都没有实测。首次真实发布请人工核对
-  汇总与对象。
+  自动撤销；App 侧在下载 / 校验失败时由原生自动回退到 EdgeOne（自动线路模式下）。
+- **已验证 / 未验证**：v0.11.4 起的真实发布已完成上传、公网 SHA-256 校验与标记资产
+  （服务端实测结果见 `docs/in-app-update.md` §6）；应用经 R2 实际下载、国内真机吞吐、
+  `gh release delete-asset` 撤回标记的分支仍未实测。

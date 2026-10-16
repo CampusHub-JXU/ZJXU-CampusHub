@@ -4,6 +4,10 @@
 > 契约快照分支 `deepseek/issue-42-in-app-update-core`，Dart 契约冻结于
 > `89de881`。**设备端到端验收：模拟器已完成**（2026-10-15，x86_64 `jxu_test`，A/B 对照见 §5）；
 > **真机 / OEM ROM（MIUI 未知来源拦截）与 arm64 ABI 仍未验证**，不得声称「release-ready」。
+>
+> **2026-10-16 重构**：原生改为显式状态机（`AppUpdateMachine`），成为更新任务的唯一权威；
+> Dart 不再判定记录过期、不再持有换线计划。状态 / 转移 / 线协议的**唯一契约**见
+> [`in-app-update-state-machine.md`](in-app-update-state-machine.md)，本文以下与之冲突处以该契约为准。
 
 ## 1. 范围与不做的事
 
@@ -23,20 +27,26 @@
 - 通道：`edu.zjxu.jxucampushub/app_update`（`MainActivity` 注册；平台调用 / UI 仅前台，
   系统 `DownloadManager` 下载与 manifest 完成广播可在后台，**不做**后台自动登录）。
 - 方法：`isSupported` / `startDownload` / `queryActiveUpdate` /
-  `cancelActiveUpdate` / `requestInstall` / `openInstallPermissionSettings`。
+  `cancelActiveUpdate` / `switchSource` / `requestInstall` / `openInstallPermissionSettings`。
+  通道跑在后台串行 TaskQueue；涉及 Activity 的两个方法回主线程执行。
 - Dart 门面：`lib/core/update/apk_update_controller.dart`
   （`ApkUpdateController`，单例 `instance` + 可注入 transport）。
 
 ### `startDownload` 参数（白名单，均由 `ApkUpdateRequest.toPlatformMap()` 构造）
 
-`version` / `url` / `fileName` / `requestKey` + 可选 `assetId` / `sizeBytes` /
-`sha256` / `abi`。**绝不**传账号 / Cookie / 任意本地路径 / 下载 id / URI。
+`version` / `releaseTag` / `fileName` / `requestKey`（`v2:...`，**不含线路**）/ `mode`
+（`auto` / `manual`）/ `sources`（有序 `{source, url}`，1–3 个）+ 可选 `sizeBytes` /
+`sha256` / `abi` / `unavailablePreferred`。原生逐个复核每个 URL。**绝不**传账号 / Cookie /
+任意本地路径 / 下载 id。
 
 ### 状态投影（原生 → Dart，wire code = Dart 枚举名）
 
 - phase：`idle` / `enqueued` / `downloading` / `paused` / `verifying` /
   `readyToInstall` / `permissionRequired` / `installerOpened` / `failed` /
-  `canceled` / `unavailable`。
+  `canceled` / `unavailable`，以及 `reconcileRequired`（归属待确认）/ `cleanupPending`
+  （退役未确认，含换线中）。另带 `source` / `mode` / `attempt` / `triedSources` /
+  `canSwitch` / `switchReason` / `fellBackFrom` / `switching` / `switchingTo` / `exhausted`，
+  取消返回带 `retired`（字段表见契约 §5.3）。
 - 受管状态含 `version` 与资产 URL 的 `releaseTag`；弹窗与 Release 按 tag 绑定，
   安装时传 `expectedReleaseTag` 并由原生复核，拒绝展示版本与安装对象不一致。
 - reason（仅 `failed` / `unavailable`）：安全枚举，**不含**原生异常字符串。
@@ -73,7 +83,8 @@
    或盲目入队新请求，而是返回当前原生权威状态。
 6. **崩溃对账 fail closed**：入队前写 pending 日志。`queryActiveUpdate` 对账时：
    唯一匹配 → 认领；多行匹配 / 扫描达到 500 行上限仍未扫完 / 查询失败或权限拒绝
-   → **绝不重新入队**，保守标记失败（可重试）；有界扫描完整且无匹配 → 仅当自有目标
+   → **绝不重新入队**，进入 `RECONCILE_REQUIRED` 并**完整保留身份**，之后每次查询 / 取消 / 重试前
+   都重新对账（2026-10-16 前这里写成可重试失败并丢掉 pending 标记，随后取消可能遗留孤儿下载）；有界扫描完整且无匹配 → 仅当自有目标
    文件也不存在时才可断定「从未入队」并重新入队，若残留自有目标文件（崩溃在 DM 写
    文件之后）则保守失败、绝不覆盖 / 盲目新建。
 7. **安装校验（强制）**：`archive.packageName` **精确等于**
@@ -96,7 +107,8 @@
     的完成通知（直达 `AppUpdateInstallActivity`，只带不透明 `requestKey`）；
     前台且用户此前点过「更新」时自动打开一次安装器（意图在发起前消费）。
     校验前先查询 DM 状态，仅成功任务进入校验；失败原因保留系统语义（如空间不足）。
-    `goAsync()` 的完成回调覆盖实际校验；在途任务结束后补处理最新请求，迟到结果作废。
+    接收器只做同步的状态转移（进入待校验 / 自动换线）后即 `finish()`，校验在 manager
+    单线程 executor 上跑、不再拖住广播；进程若被杀，下次查询看到 `AWAITING_VERIFY` 会重做校验。
     绝不 background-activity-launch / trampoline / WorkManager 自动登录。
 11. **体积上限（非网络硬限）**：`MAX_APK_BYTES` = 512 MiB 只用于**入队前校验清单
     声明的 `sizeBytes`** 与**下载完成后校验实际文件长度**，**不是** `DownloadManager`
@@ -106,8 +118,8 @@
     **只有退役确认后才**清除记录并返回 `canceled`。若归属不明 / 查询不可用 /
     `remove` 失败 / 确认仍有行，则**保留 exact 记录**（含 id / generation，可重试取消）、
     **不删文件、不 `clear`、不谎报 `canceled`**；此时用户已明确要求取消，故消费自动
-    安装意图（`userWantsInstall=false`，避免随后自动拉起安装器），并返回既有
-    `failed` / `nativeError` 类型化失败（不是静默清除）。无记录时无活动请求，幂等返回
+    安装意图（`wantsInstall=false`），任务进入 `CLEANUP_PENDING` 并返回 `cleanupPending` +
+    `retired=false`（Dart 照常显示，不再当成 idle），之后每次查询自动重试退役。无记录时无活动请求，幂等返回
     `canceled`。取消成功后，在途校验 / 安装回调因记录被清除而经代际守卫自动作废。
 13. **安装回调代际守卫**：`requestInstall` / 安装中转页的校验结果回填与发起安装**全程**
     以 `(requestKey, generation)` 守卫（与取消共用 `mutationLock`，检查与写入相对
@@ -116,7 +128,7 @@
     记录已变时返回「已发起安装」（`callback(true)`）；发起安装使用**最新匹配记录**而非
     旧结果记录。
 
-**已安装即过期（Dart 侧，2026-10-16）**：`ApkUpdateController.refreshActiveUpdate` 拿到原生活动记录后，若其版本**不新于**当前已安装版本（`PackageInfo.version`，`AppRelease.isVersionNewer`），视为过期：调 `cancelActiveUpdate` 删除受管文件与记录并回到 idle，「检查更新」随后照常查询线上版本。背景：用户在安装器拉不起来时从文件管理器手动装了下载好的包，旧记录仍是 `verified`，设置页一直弹「已有更新 vX · 可安装」且不再查线上新版（v0.11.0–v0.11.2）。已安装版本读不到时保守保留记录。模拟器验收：`.dev` 0.11.2 写入同版本 verified 记录，修复前弹「已有更新 v0.11.2」，修复后提示「当前已是最新版本」且记录被清除。
+**已安装即过期（原生，2026-10-16 起；此前在 Dart）**：原生每个入口（查询 / 开始 / 取消 / 换线 / 安装 / 回前台 / 完成广播 / 中转页）先读已安装 versionCode / versionName：已校验的任务按 versionCode，未校验的按 versionName（Kotlin 移植的 `isVersionNewer`，与 Dart 共用 `tools/update_native_tests/version_cases.tsv`）判定是否已被安装；是则权威退役并清空任务，Dart 只看到「无任务」。背景：用户在安装器拉不起来时从文件管理器手动装了下载好的包，旧记录仍是 `verified`，设置页一直弹「已有更新 vX · 可安装」且不再查线上新版（v0.11.0–v0.11.2）。已安装版本读不到时保守保留记录。模拟器验收：`.dev` 0.11.2 写入同版本 verified 记录，修复前弹「已有更新 v0.11.2」，修复后提示「当前已是最新版本」且记录被清除。
 
 ## 4. 测试
 
@@ -125,9 +137,14 @@
 - 回前台时原生重新读取安装权限并清除旧 `installerOpened` 标志；授权后保留首次
   自动安装意图，已经打开过安装器的请求则只恢复手动安装，避免取消后反复弹出。
 - 可复现的 JVM 回归入口：`python tools/update_native_tests/run.py`（JDK 与 Gradle
-  缓存中的仓库 Kotlin 编译器，无新增依赖；编译并运行生产 `AppUpdateOwnership`，
-  覆盖权限授权/撤销、取消返回、重复恢复、取消及迟到代际、前台安装门禁，17 个场景）。
+  缓存中的仓库 Kotlin 编译器，无新增依赖；编译并运行生产状态机 / Store / Manager / 归属
+  逻辑：状态 × 事件穷举、v1→v2 迁移、崩溃对账、取消失败、自动换线、已安装即清理等）。
+  **CI 作业 `update-native-tests` 每次都跑**（`tools/update_native_tests/ci/` 先把编译器 jar
+  拉进 Gradle 缓存，run.py 本身仍不联网），并纳入聚合检查 `Flutter Analyze And Test`。
   它不安装 APK、不读写设备，也不替代真实系统安装器验收。
+- 模拟器端到端：`pwsh -File ./tools/update_e2e/run_e2e.ps1`（debug 专用本地测试源，
+  两个同 debug 签名的包走真实 DownloadManager → FileProvider → 系统安装器 → 覆盖安装，
+  见 `tools/update_e2e/README.md` 与契约 §8）。
 - 安装校验跨线程返回后再次核对 Activity 仍为当前 resumed 实例且未销毁；退后台、
   Activity 被替换或正在结束时保留 APK 并返回未发起，回前台仅手动重试。
 
@@ -165,11 +182,18 @@
 以下必须在真机 / 专用可丢弃 AVD 上人工验证，本阶段只保证
 `flutter build apk --debug` 可编译：
 
-- [ ] 真实发布升级：下载 → 校验 → 系统安装器 → 覆盖安装成功。
-      （**后半段已在模拟器验收**：2026-10-15，x86_64 `jxu_test`，用受管记录种子把弹窗停在
-      「下载完成，可安装更新」⇒ 点「安装更新」→ FileProvider content URI →
-      `PackageInstallerActivity` → `InstallSuccess` → 应用升级为 `0.11.2`（`versionCode=48`）且数据保留。
-      **仍缺**：真实联网下载与完成广播这一段本次用本地种子包替代，未验证。）
+- [x] 下载 → 校验 → 系统安装器 → 覆盖安装（**模拟器全链路已验收**，2026-10-16 状态机重构后，
+      x86_64 `jxu_test`，`tools/update_e2e/run_e2e.ps1` debug 本地测试源，两轮）：
+      检查更新命中 `latest.json` → 弹窗「更新」→ 真实 DownloadManager 下载 204 MB（本地服务
+      200）→ 完成广播 → 原生校验通过（`verified_version_code=9999`）→ 前台自动拉起
+      `InstallStart`（content URI 经 FileProvider）→ 覆盖安装 `0.11.5(51)→0.11.6(9999)`、数据保留；
+      安装器点 Cancel 返回 → `READY` 且**不再自动弹出**，手动「安装更新」再次成功；
+      新版本启动后原生「已安装即过期」清空任务并删除受管 APK，首页不再提示新版本；
+      校验期间进程被杀后重开仍恢复为「下载完成，可安装更新」。
+      **未解释的现象**：第一轮点「更新」时 App 被移到后台一次、校验完成附近进程在前台被
+      SIGKILL 一次（无 lmkd / crash 记录，logcat 已被 artd 刷掉），第二轮在实时 logcat 下均未复现。
+      **仍缺**：真实 release 签名包与 R2 / EdgeOne 线路的设备下载。
+- [ ] 自动换源（R2 失败 → EdgeOne）的设备验证（宿主测试已覆盖，模拟器只有单一测试源）。
 - [ ] 「未知来源」未授权 → `permissionRequired` → 打开设置页授权 → 回前台重试。
 - [ ] 完成通知点击进入安装中转页（后台 / 前台各一次）。
 - [ ] 下载中杀进程 → 重启后 `queryActiveUpdate` 对账恢复。
@@ -202,19 +226,21 @@
   偏好存 `update_download_route_v1`（只存枚举名）；**更新弹窗本身不再展示选线**，只在点
   「更新」时读取偏好并显示当前线路 / 回退说明。手动线路**不静默改线**，失败后提示去
   设置更换。手动选 R2 但该版本无 R2 镜像时改用 EdgeOne 并如实提示，不让按钮没反应。
-- **自动回退（轮询近似）**：`ApkDownloadRouter`（`lib/core/update/apk_download_route.dart`）
+- **自动回退（原生为主，2026-10-16 起）**：换线计划（候选顺序、已试线路）持久化在原生任务里。
+  DownloadManager 报失败 / 摘要校验失败时由**原生**直接换下一条，不需要弹窗开着（完成广播即可驱动）。
+  停滞 / 低速仍由 Dart `ApkDownloadStallWatcher`（`lib/core/update/apk_download_route.dart`）
   在弹窗每秒一次的轮询回调里读取 DownloadManager 已投影的 `bytesDownloaded`，用
   `DownloadStallDetector` 判定：开始后 8 秒仍 0 字节（连接超时近似）、已有数据后连续
   10 秒无新增（停滞）、15 秒窗口平均 <100 KiB/s（低速，起步 3 秒缓冲与剩余 <1 MiB
-  收尾保护）、暂停 >12 秒；以及 DownloadManager 直接报失败（`network` /
-  `verificationFailed` / `unknown`）。候选顺序 `R2 → EdgeOne`，**每条线路最多一次，
+  收尾保护）、暂停 >12 秒，判定成立只调用 `switchSource(reason)`，由原生决定下一条。候选顺序 `R2 → EdgeOne`，**每条线路最多一次，
   不循环**；最后一条也失败则只报告「所有线路均未成功」，等用户手动重试。
-- **换线语义**：取消（复用 §3 第 12 条的权威退役路径，确认移除并删临时文件）后以带
-  线路后缀的新 `requestKey` 入队。DownloadManager 无法跨 URL 续传，因此**换线从零
+- **换线语义**：权威退役当前尝试（§3 第 12 条同一路径，确认移除并删临时文件）后，同一
+  任务（`requestKey` 不变）以新 generation 入队下一条线路；退役未确认则停在 `cleanupPending`
+  并在后续查询中重试。DownloadManager 无法跨 URL 续传，因此**换线从零
   重下，绝不拼接不同来源字节**；同一 URL 内的断点续传由系统 DownloadManager 自行
   处理，本应用无法验证其 206 / Content-Range 行为。
-- **诚实边界**：只有弹窗打开且应用在前台时才观察与回退（关闭弹窗后下载继续在当前
-  线路，重开后重新计时）；DownloadManager 约每 2 秒 / 64 KiB 才更新一次进度，阈值
+- **诚实边界**：明确失败的换线不依赖弹窗；停滞 / 低速判定只在弹窗打开且应用在前台时进行
+  （关闭弹窗后下载继续在当前线路，重开后从原生状态继续、停滞计时从头开始）；DownloadManager 约每 2 秒 / 64 KiB 才更新一次进度，阈值
   是近似而非逐包测速；DownloadManager 的内部重试与暂停状态可能让「卡住」判定晚到。
   **2026-10-16 v0.11.4 首次真实发布**：流水线把两个 APK 上传 R2 并通过公网 SHA-256
   校验，Release 带 `r2-mirror.json`；服务端实测 `Content-Type: application/vnd.android.package-archive`、

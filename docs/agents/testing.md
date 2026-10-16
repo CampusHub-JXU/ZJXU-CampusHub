@@ -46,6 +46,7 @@
   3. 保数据安装：`adb -s emulator-5554 install -r -t build/app/outputs/flutter-apk/<apk>`；不要 `flutter run`、不要在 `jxu_test` 上跑 `integration_test`。
   4. 用 `adb shell input` / `am start` 操作到改动路径，`adb exec-out screencap -p` 截图、`adb logcat` 与应用日志（`run-as edu.zjxu.jxucampushub.dev` 读 `app_flutter/logs/`）核对结果；性能问题用 VM Timeline（`docs/emulator-performance-workflow.md`），不要用 `dumpsys gfxinfo`（不统计 Flutter 帧）。
 - **怎么汇报**：写明走了哪几步、看到了什么（截图 / 日志要点）；**模拟器没起就先启动**（步骤 1），不允许以「模拟器未启动 / 未测试」收尾，**没验证过不得宣称完成或发版**。「真机未验证」只用来描述模拟器覆盖不到的差异：ARM ABI / 签名与 release 包、真实 GPU / 120 Hz / 功耗发热、OEM ROM 行为（如 MIUI 未知来源拦截）。
+- **应用内更新链路**：用 `pwsh -File .\tools\update_e2e\run_e2e.ps1`（构建两个同 debug 签名的包、起 debug 专用本地测试源，走真实 DownloadManager → FileProvider → 系统安装器 → 覆盖安装，并断言 versionCode 变化；只做覆盖安装、不卸载），说明见 `tools/update_e2e/README.md`。
 - **反例**：v0.11.0–v0.11.1 应用内更新的 FileProvider 白名单写成 `Downloads/updates/`，而 `Environment.DIRECTORY_DOWNLOADS` 是 `Download`，安装器从未拉起、UI 还静默停在「可安装」。在 x86_64 模拟器上点一次「安装更新」就能复现，但两次发版都只写了「真机未验证」。
 
 ## 相关文档
