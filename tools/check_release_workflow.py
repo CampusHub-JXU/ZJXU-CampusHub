@@ -46,6 +46,7 @@ FORBIDDEN = [
 PUBLISH_STEP = "Publish GitHub release to public repository"
 R2_UPLOAD_STEP = "Upload APKs to Cloudflare R2 (best effort)"
 R2_MARKER_STEP = "Reconcile R2 mirror marker on public release"
+R2_PRUNE_STEP = "Prune old R2 versions (best effort)"
 SUMMARY_STEP = "Summarize release distribution"
 R2_MARKER_ASSET = "r2-mirror.json"
 APK_CONTENT_TYPE = "application/vnd.android.package-archive"
@@ -146,8 +147,41 @@ def check_r2_mirror(content: str) -> list[str]:
     if len(re.findall(r"flutter build apk", content)) != 1:
         errors.append("Release workflow must build the APKs exactly once (R2 mirror must reuse them)")
     for name, body in steps:
-        if name != R2_UPLOAD_STEP and re.search(r"(?m)^\s*(?:if ! )?aws\s", body):
-            errors.append(f"Only the R2 step may call the aws CLI (found in: {name})")
+        if name not in (R2_UPLOAD_STEP, R2_PRUNE_STEP) and re.search(
+            r"(?m)^\s*(?:if ! )?aws\s", body
+        ):
+            errors.append(f"Only the R2 steps may call the aws CLI (found in: {name})")
+
+    # Retention: keeps the free-tier bucket bounded without ever risking the
+    # release or the current version.
+    if R2_PRUNE_STEP not in bodies:
+        errors.append(f"Release workflow lost the step: {R2_PRUNE_STEP}")
+    else:
+        prune = bodies[R2_PRUNE_STEP]
+        if names.index(R2_PRUNE_STEP) < marker_at or names.index(R2_PRUNE_STEP) > summary_at:
+            errors.append("R2 prune step must run after the marker step and before the summary")
+        if "env.DRY_RUN != 'true'" not in prune or "env.R2_STATUS == 'uploaded'" not in prune:
+            errors.append("R2 prune must be skipped for dry runs and only run when R2_STATUS is uploaded")
+        if not re.search(r"^        continue-on-error: true\s*$", prune, re.MULTILINE):
+            errors.append("R2 prune must be continue-on-error so it can never block the release")
+        for env_key, secret in R2_SECRET_ENV:
+            expected = "${{ secrets." + secret + " }}"
+            match = re.search(rf"^          {env_key}:[ \t]*(.*?)\s*$", prune, re.MULTILINE)
+            if not match or match.group(1) != expected:
+                errors.append(f"R2 prune must set {env_key} from {expected} (no literals)")
+        if "set +x" not in prune:
+            errors.append("R2 prune must run with `set +x`")
+        for forbidden in ("aws s3 rm", "aws s3 sync", "aws s3 mv", "--recursive", "delete-objects", "delete-bucket"):
+            if forbidden in prune:
+                errors.append(f"R2 prune must not use {forbidden}")
+        if "aws s3api delete-object " not in prune:
+            errors.append("R2 prune must delete objects one by one with delete-object")
+        if '[ "${version}" != "${RELEASE_TAG}" ] || continue' not in prune:
+            errors.append("R2 prune must never delete the version being released")
+        if "JXU-CampusHub-${version}-" not in prune or ".apk$" not in prune:
+            errors.append("R2 prune must only delete the release APK key pattern")
+        if "R2_KEEP_VERSIONS" not in prune or '-lt 2' not in prune:
+            errors.append("R2 prune must enforce a minimum of 2 kept versions")
 
     # Verification before the marker is allowed.
     if "head-object" not in upload or "ContentLength" not in upload:

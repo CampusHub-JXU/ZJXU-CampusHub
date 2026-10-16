@@ -564,6 +564,82 @@ jobs:
             echo "No ${marker_name} on the release (R2 status: ${r2_status})"
           fi
 
+      - name: Prune old R2 versions (best effort)
+        # Free R2 tier is 10 GB; keep only the newest N version folders so the
+        # bucket cannot grow without bound. Only runs after THIS release was
+        # uploaded and verified, never touches the current tag, and never fails
+        # the release.
+        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
+        continue-on-error: true
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_KEEP_VERSIONS: ${{ vars.R2_KEEP_VERSIONS || '5' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_PAGER: ''
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          set +x
+
+          echo "R2_PRUNED=0" >> "${GITHUB_ENV}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          keep="${R2_KEEP_VERSIONS}"
+          if ! [[ "${keep}" =~ ^[0-9]+$ ]] || [ "${keep}" -lt 2 ]; then
+            echo "::warning::R2_KEEP_VERSIONS must be an integer >= 2; using 5"
+            keep=5
+          fi
+
+          # Version folders look like "v0.11.4/"; anything else is ignored.
+          raw="$(aws s3api list-objects-v2 --bucket "${R2_BUCKET}" --endpoint-url "${endpoint}" \
+            --delimiter / --query 'CommonPrefixes[].Prefix' --output text)" || {
+            echo "::warning::Could not list R2 version folders; nothing pruned."
+            exit 0
+          }
+          versions="$(tr '\t' '\n' <<<"${raw}" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+/$' | sed 's#/$##' | sort -V -r || true)"
+          total="$(grep -c . <<<"${versions}" || true)"
+          echo "R2 holds ${total} version folder(s); keeping the newest ${keep}."
+
+          # Never delete the version that was just published, even if a re-run of
+          # an old tag makes it fall outside the newest N.
+          keep_set="$(head -n "${keep}" <<<"${versions}")"
+          pruned=0
+          while IFS= read -r version; do
+            [ -n "${version}" ] || continue
+            [ "${version}" != "${RELEASE_TAG}" ] || continue
+            if grep -Fxq "${version}" <<<"${keep_set}"; then
+              continue
+            fi
+            keys="$(aws s3api list-objects-v2 --bucket "${R2_BUCKET}" --endpoint-url "${endpoint}" \
+              --prefix "${version}/" --query 'Contents[].Key' --output text)" || {
+              echo "::warning::Could not list ${version}; skipped."
+              continue
+            }
+            while IFS= read -r key; do
+              [ -n "${key}" ] && [ "${key}" != "None" ] || continue
+              # Only ever delete our own release APKs inside a version folder.
+              if ! [[ "${key}" =~ ^${version}/JXU-CampusHub-${version}-[A-Za-z0-9._-]+\.apk$ ]]; then
+                echo "Skipping unexpected key under ${version}/"
+                continue
+              fi
+              if aws s3api delete-object --bucket "${R2_BUCKET}" --endpoint-url "${endpoint}" --key "${key}" >/dev/null; then
+                pruned=$((pruned + 1))
+              else
+                echo "::warning::Failed to delete one object under ${version}/"
+              fi
+            done < <(tr '\t' '\n' <<<"${keys}")
+            echo "Pruned old R2 version ${version}"
+          done <<<"${versions}"
+
+          echo "R2_PRUNED=${pruned}" >> "${GITHUB_ENV}"
+          echo "Pruned ${pruned} old R2 object(s)."
+
       - name: Summarize release distribution
         shell: bash
         run: |
@@ -586,6 +662,9 @@ jobs:
                 failed) echo "- Cloudflare R2 mirror: failed (${R2_REASON:-no reason recorded}); GitHub release unaffected" ;;
                 *) echo "- Cloudflare R2 mirror: not run" ;;
               esac
+              if [ "${R2_STATUS:-}" = "uploaded" ]; then
+                echo "- R2 retention: pruned ${R2_PRUNED:-0} old object(s), keeping the newest ${R2_KEEP_VERSIONS:-5} versions"
+              fi
               case "${R2_MARKER:-}" in
                 published) echo "- R2 marker r2-mirror.json: published" ;;
                 removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;

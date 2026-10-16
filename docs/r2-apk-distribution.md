@@ -55,10 +55,26 @@ public repository」之后新增两步，随后是原有的汇总步骤：
 | `R2_SECRET_ACCESS_KEY` | secret | 是 | R2 API Token 的 S3 Secret Access Key |
 | `R2_BUCKET` | secret | 是 | 桶名（小写字母 / 数字 / 连字符） |
 | `R2_DOWNLOAD_BASE_URL` | variable | 否 | 公网下载根地址，默认 `https://download.fhfanshu.xyz`，必须是 `https://` |
+| `R2_KEEP_VERSIONS` | variable | 否 | R2 只保留最新 N 个版本目录，默认 `5`（约 5 × 75 MB），小于 2 或非整数时回退为 5 |
 
 R2 API Token 建议：**只授予该桶的 Object Read & Write**（不要用账号级全局 key）。
 workflow 只通过 step `env` 传凭据、`set +x`、不输出凭据 / 账号 ID / 桶名；GitHub 也会对
 secret 值做日志脱敏，但这不是安全边界，不要在别处回显。
+
+### 2.1 版本保留（免费额度 10 GB 的保护）
+
+每次发布在 R2 上传并校验成功后，流水线的「Prune old R2 versions」步骤会按版本号排序
+（`sort -V`，`v0.11.10` > `v0.11.5`），只保留最新 `R2_KEEP_VERSIONS` 个版本目录，删除更旧的
+`<tag>/JXU-CampusHub-<tag>-*.apk`：
+
+- 只在本次 R2 上传 `uploaded` 之后才运行；DRY_RUN、跳过、失败时不会删除任何对象。
+- **永不删除本次发布的版本**；只删除符合 `<tag>/JXU-CampusHub-<tag>-<abi>.apk` 的对象，
+  其它前缀 / 文件（例如手工放进去的东西）一律不动。
+- 逐个 `delete-object`，不使用递归 / 批量删除；失败只告警，不影响发布。
+- 被删版本在 GitHub 上的 `r2-mirror.json` 标记仍在，但应用只读取**最新** Release 的标记，
+  不会去找旧版本对象。
+- 估算：每个版本两个 APK 约 75 MB，默认保留 5 个约 375 MB，远低于 10 GB。
+- 没有使用 R2 生命周期规则：它只能按时间过期，无法表达「保留最新 N 个」。
 
 ## 3. 维护者必须在 Cloudflare 控制台手动完成的事
 

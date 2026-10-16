@@ -106,7 +106,7 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
         self.assertRejected(
             _mutate("          set -euo pipefail\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]",
                     "          set -euo pipefail\n          aws s3 ls\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]"),
-            "Only the R2 step may call the aws CLI",
+            "Only the R2 steps may call the aws CLI",
         )
 
     def test_step_order_is_enforced(self) -> None:
@@ -122,6 +122,31 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
         )
         self.assertIn(r2, swapped)
         self.assertRejected(swapped, "must run after the GitHub release publish step")
+
+
+    def test_prune_must_not_delete_current_version(self) -> None:
+        self.assertRejected(
+            _mutate('[ "${version}" != "${RELEASE_TAG}" ] || continue', ':'),
+            "never delete the version being released",
+        )
+
+    def test_prune_must_not_be_recursive(self) -> None:
+        self.assertRejected(
+            _mutate('aws s3api delete-object --bucket', 'aws s3 rm --recursive s3://x # aws s3api delete-object --bucket'),
+            "R2 prune must not use",
+        )
+
+    def test_prune_requires_uploaded_status(self) -> None:
+        self.assertRejected(
+            _mutate("if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'", "if: env.DRY_RUN != 'true'"),
+            "only run when R2_STATUS is uploaded",
+        )
+
+    def test_prune_keeps_at_least_two(self) -> None:
+        self.assertRejected(
+            _mutate('[ "${keep}" -lt 2 ]', '[ "${keep}" -lt 0 ]'),
+            "minimum of 2",
+        )
 
 
 if __name__ == "__main__":
