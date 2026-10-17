@@ -175,7 +175,7 @@ internal data class Transition(val task: Task?, val effects: List<Effect>, val v
 以下每个入口都在 `mutationLock` 内依次执行：读任务 →（ENQUEUING / RECONCILE_REQUIRED 时）`ReconcileScan` → `Installed(读 PackageManager 的 versionCode / versionName)` → 入口本身的事件：
 
 - 通道：`queryActiveUpdate`（再加 `Observe`）、`startDownload`、`cancelActiveUpdate`、`switchSource`、`requestInstall`
-- `onActivityResumed`（再加 `Resumed`）
+- `onActivityResumed`（再加 `Resumed`）：主线程只 `attachActivity` 并投递，`enter()` + `Resumed` 在 `lifecycleExecutor`（单线程，与大文件校验用的 `executor` 分开）持 `mutationLock` 执行，权限 / 前台状态在持锁后取最新值；排队期间 Activity 已暂停 / 被替换则丢弃，下次 `onResume` 重新投递。中转页 `verifyAndInstall` 同走 `lifecycleExecutor`；通道 `requestInstall` 已在串行 TaskQueue 上直接执行。拉起安装器仍只在主线程并再次确认前台（`scheduleInstaller`）。
 - 完成广播 `onDownloadComplete(id)`（只认 `downloadId` 匹配且 `trackedRowOwnership == OWNED` 的行，再加 `Observe`）
 - 中转页 `verifyAndInstall`
 
