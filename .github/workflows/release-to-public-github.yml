@@ -23,7 +23,9 @@ on:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # 仓库变量 RELEASE_SELF_HOSTED=true 时改用自托管 runner（WSL 发行版 jxu-runner，
+    # 标签 jxu-release），不消耗 Actions 分钟数；未设置时仍是 GitHub 托管机器。
+    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     env:
@@ -675,3 +677,9 @@ jobs:
               esac
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      # 自托管 runner 的 RUNNER_TEMP 要到下一个 job 开始才清，签名文件不能留在磁盘上。
+      - name: Remove decoded keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.jks"
