@@ -217,6 +217,12 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 
 ---
 
+## 8c. 第二课堂（Second classroom）
+
+`lib/features/second_classroom/`：CAS service 固定 `https://twdekt.zjxu.edu.cn/dekt/`（`CasService.secondClassroom`），**不能**用 `/dekt/wx/index`（CAS 会签 ticket，但第二课堂不消费）。`SecondClassroomAuth` 独立完成 ticket 兑换与 `POST /dekt/mobile/index` 身份校验，只清 `twdekt` host-only `SESSION`，不调用全局 `UnifiedAuthService.validateSession` / `markLoggedOut`，也不提交凭据。API 使用 `DioClient.instance.unifiedAuthDio`，不再使用正方 jar；页面登录入口复用 `showUnifiedAuthLoginModal`，未登录只显示「登录后查看报名状态」，微信跳转保留为降级。详情报名状态三态：`extend.sfbm=true` 或 `extend.hdbm` 非空 → 已报名（标签取 `hdbm.shzt.label`）；已认证但两者都为空 → 未报名；未认证 → 未知。`mobile/search.sfbm` 不可信（已报名活动也可能为 null），列表徽标暂不接；`mobile/wdhd` 的记录 `id` 是报名 ID、`hdjl.id` 才是活动 ID。**没有自动报名**，真实报名仍需用户在微信中确认。协议、实测证据与未验证边界见 `docs/second-classroom-cas-auth.md`。
+
+---
+
 ## 9. 教务 H5 入口（指针）
 
 协议、结果类型、兜底矩阵、`onMainFrameLoadFailure` 契约、入口 / 我的页 logout 行为与 OPEN / NOT VERIFIED 清单全部在 `@docs/agents/networking-auth-security.md`「教务 H5 入口」。核心不变量：never mutate global `ZhengfangAuth.mode`, never `markLoggedOut` / log out, never clear the unified CAS CookieJar, never bypass TLS。

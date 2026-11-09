@@ -43,6 +43,7 @@
 - **流体壁纸**：`home_fluid_background.dart`，默认开、`shaderFps` 60、`renderScale` 0.5、不依赖壁纸；转场 / 后台 / 遮挡 /「移除动画」让路；实例共用一份静态时钟，**不得改回 `Ticker`**。
 - **节假日**：`china_public_holidays.dart` 静态表，**每年 11 月手动追加次年**、表外年份不猜测；Hero 只 kicker + 大字，**不写复课日期**。
 - **认证分层**：CAS 走 `CasAuthBroker`（`CasSession.ensure`；资源 URL 用 `getResource`，**不能传 `ensure`**）+ `CasRoutedAccess`；教务走 `ZhengfangAuth` + `AcademicAuthGuard`；全局 `ZhengfangAuth.mode` 只在网关 / 会话校验证实有效后才切换；登录页 / 过期判定唯一实现 `lib/core/auth/login_page_detection.dart`。`isLoggedIn` 必须会话 active 且账号非空；身份读 `verifiedAccount`/`verifiedStudentId`；不得把未知 CAS Cookie 写成登录成功。
+- **第二课堂**：`SecondClassroomAuth` 独立 CAS ticket（`CasService.secondClassroom`，service 必须 `/dekt/`，不能 `/dekt/wx/index`）；API 用 `unifiedAuthDio`，不进正方 jar；只清 `twdekt` host-only `SESSION`，不调用全局 CAS 校验 / 登出；详情报名状态三态 `sfbm`/`hdbm`，`mobile/search.sfbm` 不可信；微信仅降级，**禁止自动报名**。契约 `docs/second-classroom-cas-auth.md`。
 - **代理 / 选路**：`ignoreSystemProxy=true` 只让 Dart HttpClient `DIRECT`，WebView 也经 `WebViewDirectRoute` 直连；代理回退唯一实现 `proxy_fallback.dart`，**不要复制**；按 origin 用 `ConnectModeResolver.resolve` 选路，**不读**全局 `ZhengfangAuth.mode`；3xx 改道同源 WebVPN = **选路过期**：只重试，失败**绝不撤销会话**、回滚模式、保留旧数据。
 - **epay100**：`epay100_gateway.dart`（隐藏 WebView RPC，电费 / 付款码 / 校园卡）；会话绑账号 + epoch，登出 / 换号即销毁并定向清 token（**不清全局 Cookie**），旧 epoch 迟到结果拒绝，**禁止原生 dio 直连**。
 - **缓存**：`lib/core/cache/` 只缓存归类幂等资源，**认证交换与 mutation 永不缓存**；私有缓存（成绩 / 考试 15 分钟、校园卡 5 分钟）固定 key + owner + `sessionRevision`；`CampusRefreshCoordinator` 仅前台，busy / 瞬时失败不撤销身份、未知响应不覆盖旧数据。
