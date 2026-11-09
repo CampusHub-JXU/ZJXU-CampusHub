@@ -86,6 +86,7 @@ AGENTS.md / docs/agents/*.md                                     （同步认证
 - 中继已搭在 qtnas；迁移后按现有 qtnas 配置重新配对即可，不需要改 App 代码。
 - OpenChamber 重新配：扫码/配对即可；不影响 Flutter 构建与第二课堂认证。
 - SSH 用 Netcatty（`netcatty-external` 工具 / 本机 Netcatty 客户端）；远端条目按 qtnas 现有配置重建，不把私钥或密码写进仓库。
+- **本机不再跑 GitHub Actions runner**；发版构建迁到 Laptop 的 WSL2。重建步骤见 `docs/local-github-runner.md`，runner 名 `jxu-laptop-wsl`、标签 `jxu-release`。桌面上的旧 `jxu-runner` WSL 保留但不再启动/注册。
 - 这些属于环境迁移，不阻塞第二课堂 CAS 代码；先保证 Flutter/Android 工具链与 `jxu_test` 可用。
 
 ## 7. 安全与凭据
