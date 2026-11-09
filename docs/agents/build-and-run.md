@@ -18,13 +18,16 @@ Run commands at repo root: `<repository-root>`
 flutter pub get
 ```
 
-### Current Windows Development Machine
+### Current Windows Development Machine (PC id `LAPTOP-9GGN3PJU`, Lenovo Legion 83LV)
 
-- Flutter `3.47.2` at `D:\flutter`
+- Flutter `3.47.2` at `F:\Coding\vibecoding\flutter`
 - Dart `3.13.2` (bundled with that Flutter SDK)
-- Android SDK at `D:\Android\Sdk`
-- Current AVD: `jxu_test`
+- Android SDK at `C:\Users\FHfanshu\AppData\Local\Android\sdk`
+- Current AVD: `Pixel_9`
 - Java `17`
+
+Prior baseline machine was `DESKTOP-3090` (Flutter `D:\flutter`, Android SDK
+`D:\Android\Sdk`, AVD `jxu_test`).
 
 `android/local.properties` is machine-local. On a new computer, update its
 `flutter.sdk` and `sdk.dir` values instead of copying these paths blindly. If
@@ -32,7 +35,7 @@ flutter pub get
 session before running the project:
 
 ```powershell
-$env:Path = "D:\flutter\bin;$env:Path"
+$env:Path = "F:\Coding\vibecoding\flutter\bin;$env:Path"
 flutter --version
 dart --version
 flutter doctor -v
@@ -50,7 +53,7 @@ VPN 机器复核；离线 UI 与单测始终可在本机运行。
 > 手动恢复见下方「Android Emulator Setup」。
 
 ### Run
-Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH、本机 `D:\flutter` 顺序寻找 SDK；不要直接执行这个内部辅助脚本。
+Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH、旧机兜底 `D:\flutter` 顺序寻找 SDK（本机 `android/local.properties` 指向 `F:\Coding\vibecoding\flutter`）；不要直接执行这个内部辅助脚本。
 
 ```bash
 flutter run
@@ -81,7 +84,7 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 
 ### Release Automation Workflow (agent-driven)
 
-**自托管发版 runner（2026-10-17；重建步骤见 `docs/local-github-runner.md`）**：Actions 分钟数用完时，release workflow 可改跑本机 WSL 发行版 `jxu-runner`（`D:\WSL\jxu-runner`，root，runner 在 `/opt/actions-runner`，名称 `jxu-wsl`、标签 `jxu-release`）。开关是仓库变量 `RELEASE_SELF_HOSTED=true`（删掉即回到 `ubuntu-latest`）。机器依赖：apt 的 git / jq / zip / unzip / openjdk-17、gh、pwsh、AWS CLI v2、`/opt/android-sdk`（cmdline-tools + build-tools 36）；`/opt/actions-runner/.env` 提供 `ANDROID_SDK_ROOT` 与代理，`/root/.gradle/gradle.properties` 配 Gradle 代理。网络依赖 `%USERPROFILE%\.wslconfig` 的 `networkingMode=mirrored` + `autoProxy=true` 走 Windows 的 `127.0.0.1:7890`（NAT 模式下直连 GitHub 只有十几 KB/s）。WSL 空闲会停掉发行版，发版时需保持 `wsl -d jxu-runner -u root -- bash -c "cd /opt/actions-runner && RUNNER_ALLOW_RUNASROOT=1 ./run.sh"` 在前台运行。job 结束时 `Remove decoded keystore` 步骤删除解出的签名文件。另需 runner 本机配置（不进仓库）：root 的 `git config --global safe.directory '*'`（否则 Flutter SDK 目录属主不同，`flutter pub get` 报 dubious ownership）；`/root/.gradle/init.d/mirror.gradle` 把 Google / Maven Central / Gradle 插件门户换成阿里云镜像并在 `gradle.properties` 用 `nonProxyHosts` 直连 `*.aliyun.com`（经代理并发下载时 TLS 握手常被中断，Gradle 不重试这类错误）。自托管时 `setup-java` / `flutter-action` / `setup-node` 的缓存关闭，避免收尾把 Flutter SDK 上传到 GitHub 缓存（家宽上行要十几分钟）。
+**自托管发版 runner（2026-11-09 在 Laptop 上重建并跑通 dry-run；重建步骤见 `docs/local-github-runner.md`）**：**默认走托管 `ubuntu-latest`**，本机 runner 只作 Actions 分钟数耗尽后的 fallback——那时把仓库变量 `RELEASE_SELF_HOSTED` 置 `true`，release workflow 改跑 WSL 发行版 `jxu-runner`（`C:\WSL\jxu-runner`，root，runner 在 `/opt/actions-runner`，名称 `jxu-laptop-wsl`、标签 `jxu-release`；旧机为 `D:\WSL\jxu-runner` / `jxu-wsl`），跑完置回 `false`。机器依赖：apt 的 git / jq / zip / unzip / openjdk-17、gh、pwsh、AWS CLI v2、`/opt/android-sdk`（cmdline-tools + build-tools 36）；`/opt/actions-runner/.env` 提供 `ANDROID_SDK_ROOT` 与代理，`/root/.gradle/gradle.properties` 配 Gradle 代理。网络：本机 mirrored 模式起不来（`0x8007054f`，非管理员 + Tailscale/TUN），实际用 NAT + 宿主网关代理——`/usr/local/bin/jxu-net.sh` 开机把网关写入 `/etc/hosts` 的 `winhost` 并生成 `winhost:7890` 代理变量，`.env` 与 Gradle 都用 `winhost`（NAT 直连 GitHub 只有十几 KB/s）。WSL 在最后一个客户端断开后会回收发行版，故用 systemd 服务 `jxu-actions-runner.service`（`/etc/wsl.conf` 的 `[boot] systemd=true`，`ExecStartPre` 重跑 `jxu-net.sh`）加 Windows 计划任务 `JXU Actions Runner`（`wsl -d jxu-runner -u root -- bash -c "systemctl start jxu-actions-runner; exec sleep infinity"`）保活；只有临时调试才前台 `./run.sh`。job 结束时 `Remove decoded keystore` 步骤删除解出的签名文件。另需 runner 本机配置（不进仓库）：root 的 `git config --global safe.directory '*'`（否则 Flutter SDK 目录属主不同，`flutter pub get` 报 dubious ownership）；`/root/.gradle/init.d/mirror.gradle` 把 Google / Maven Central / Gradle 插件门户换成阿里云镜像并在 `gradle.properties` 用 `nonProxyHosts` 直连 `*.aliyun.com`（经代理并发下载时 TLS 握手常被中断，Gradle 不重试这类错误）。PWA 步骤的 `npm ci` 走代理会 `ECONNRESET`，runner 的 `/root/.npmrc` 固定 `registry=https://registry.npmmirror.com/` + `fetch-retries=6`、60s 超时、`maxsockets=4`（只在本机，不进仓库）。自托管时 `setup-java` / `flutter-action` / `setup-node` 的缓存关闭，避免收尾把 Flutter SDK 上传到 GitHub 缓存（家宽上行要十几分钟）。
 
 完整发版闭环（代理可自动执行的顺序，2026-09-08 沉淀）：
 
@@ -160,7 +163,7 @@ also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart`
 `--keep-app-running` avoids that cleanup path, but verify the tool source before relying on it).
 
 - Run device integration tests only on a dedicated, disposable AVD; never on a device whose app data
-  must be preserved (including a local dev AVD such as `jxu_test` if it carries debug data).
+  must be preserved (including a local dev AVD such as `Pixel_9` if it carries debug data).
 - Do not assume `.dev` vs release separation protects `.dev` data: debug/profile share the same
   `.dev` package, and its private data was already cleared once by a default integration-test run.
   Reinstalling the same-signature build yields a fresh install and cannot restore the old private
@@ -215,7 +218,7 @@ flutter build apk --profile --split-per-abi --target-platform android-arm64
 # 产物：build\app\outputs\flutter-apk\app-arm64-v8a-profile.apk
 ```
 
-- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存。flutter 不在 PATH 时用 `D:\flutter\bin\flutter.bat`。
+- `debug` 与 `profile` buildType 均设 `applicationIdSuffix = ".dev"`（`android/app/build.gradle.kts`），可与正式版 `edu.zjxu.jxucampushub` 共存。flutter 不在 PATH 时用 `F:\Coding\vibecoding\flutter\bin\flutter.bat`。
 - dev 图标覆盖（蓝色 `ic_launcher_background`）放在 `android/app/src/dev/res/`，由 `sourceSets` 同时挂给 `debug` 与 `profile`；不要再放到 `src/debug/res/`，否则 `--profile` 包会回落成正式版酒红图标。
 - 不要用 `--debug` 做真机包体积对比：debug 是 JIT，`kernel_blob.bin` 单文件约 116MB，整包 120MB+；profile/release 才是 AOT（profile 约 45MB）。
 - 必须带 `--split-per-abi`：只加 `--target-platform android-arm64` 时，第三方 / 自编 AAR（如插件内精简 ONNX Runtime，三个 ABI 都带 `.so`）仍会带上 v7a/x86_64 的 `.so`。
@@ -258,14 +261,14 @@ flutter run
 To select a specific AVD:
 
 ```powershell
-pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "jxu_test"
+pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "Pixel_9"
 ```
 
 If the emulator is visible but Android system commands stop responding after a
 Quick Boot restore, restart once with a full cold boot. This keeps app data:
 
 ```powershell
-pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "jxu_test" -ColdBoot
+pwsh -File .\tools\emulator_zh.ps1 -EmulatorName "Pixel_9" -ColdBoot
 ```
 
 ### Manual timezone setup (if needed)

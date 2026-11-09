@@ -26,9 +26,10 @@
 > 每条＝是什么 + 硬不变量 + 指针；完整叙述见指针文档。
 
 - **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`，`0.11.9+55`。
-- **工具链**：Flutter `3.47.2` / Dart `3.13.2` / Java `17`；本机 SDK `D:\flutter`、`D:\Android\Sdk`；`android/local.properties` 必须指向本机实际路径。
-- **模拟器**：仓库根 `pwsh -File .\tools\emulator_zh.ps1` 后 `flutter run`（本机 `jxu_test`；`-EmulatorName` 指定、`-ColdBoot` 解假死）。坑：Quick Boot 恢复陈旧时钟且 `auto_time` 关，`*.zjxu.edu.cn` 证书读作「尚未生效」致 CAS/教务 TLS 全断，脚本已按宿主校准。
+- **工具链**：Flutter `3.47.2` / Dart `3.13.2` / Java `17`；本机（`LAPTOP-9GGN3PJU`，Lenovo Legion 83LV）Flutter `F:\Coding\vibecoding\flutter`、Android SDK `C:\Users\FHfanshu\AppData\Local\Android\sdk`；旧机 `DESKTOP-3090` 为 `D:\flutter`、`D:\Android\Sdk`；`android/local.properties` 必须指向本机实际路径。
+- **模拟器**：仓库根 `pwsh -File .\tools\emulator_zh.ps1` 后 `flutter run`（本机 `Pixel_9`；`-EmulatorName` 指定、`-ColdBoot` 解假死）。坑：Quick Boot 恢复陈旧时钟且 `auto_time` 关，`*.zjxu.edu.cn` 证书读作「尚未生效」致 CAS/教务 TLS 全断，脚本已按宿主校准。
 - **校园网**：能取 CAS/正方验证码 ≠ 服务可用；CAS/教务、校园卡、电费、后台同步须**逐目标确认连通性**，不得据此推断整体可用。
+- **发版 runner**：默认走 GitHub 托管 `ubuntu-latest`（仓库变量 `RELEASE_SELF_HOSTED=false`）；Actions 分钟数耗尽时才置 `true` 切到本机 WSL 发行版 `jxu-runner`（runner `jxu-laptop-wsl`，标签 `jxu-release`，systemd 服务 + Windows 计划任务保活，网络走 NAT + `winhost` 网关代理）。重建与排障见 `docs/local-github-runner.md`。
 - **架构**：`lib/features/` feature-first；仅 `StatefulWidget`+`setState`，**禁止** Provider/Bloc/Riverpod。分层 `app → features → core/shared`：`core/`、`shared/` 不得 import `app/`/`features/`，同级 feature 不得互 import；`test/structure/import_layering_test.dart` 强制，`_allowedFeatureEdges` 只许减不许增。共享 helper 先复用，全表见 `@docs/agents/features.md` §10。
 - **路由**：`lib/app/routes.dart` + `context.pushNamed`。顶层 push MUST 用 `_appRoute`（显式 `MaterialPage`）；裸 `builder:` 在 go_router 18 下丢失转场；shell 分支根仍用裸 `builder:`。`RouteActionTarget.extra` 经 `AppActionDispatcher` / 快捷方式透传。
 - **主题 / 组件**：`lib/app/theme.dart` M3 seed（跟随系统）；Apple shell + Swiss content；只捆 Inter Latin subset，**不得**捆 CJK 或受限字体。必须 `context.appText`（非 `TextStyle(fontSize:)`）、`AppFeedback`（非裸 snackbar/dialog）、`AppDropdown`、`InfoPopoverButton`（放 `PlainListRow` 旁、不在 `trailing`）；`design_ratchet_test.dart` 只许减不许增。

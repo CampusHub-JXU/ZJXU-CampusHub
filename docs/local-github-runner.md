@@ -1,19 +1,22 @@
 # 本地 GitHub Actions Runner（WSL2）
 
-> 目标：在学校 Laptop 的 WSL2 Ubuntu 24.04 中重建 `jxu-laptop-wsl`，标签 `jxu-release`，供 release workflow 使用。
+> 目标：在学校 Laptop 的 WSL2 Ubuntu 24.04 中重建 `jxu-laptop-wsl`，标签 `jxu-release`。
+> **定位：fallback**。默认 `RELEASE_SELF_HOSTED=false` 走 GitHub 托管 runner；只有 Actions 分钟数耗尽时才置 `true` 切到本机。
+> 2026-11-09 已在本机（`LAPTOP-9GGN3PJU`）按本文件重建并跑通 dry-run（run 42620964828）。
 > 旧机器配置速记在 `docs/agents/build-and-run.md` §84；本文件是可复制的重建步骤。
 > **不要把 token、`.runner`、`.credentials`、keystore 或密码写进仓库。**
 
 ## 0. 拓扑与开关
 
 ```text
-Windows host（代理 127.0.0.1:7890）
-  └─ WSL2 mirrored 网络
-       └─ Ubuntu 24.04（发行版名 jxu-runner，root）
-            └─ /opt/actions-runner
-                 └─ GitHub Actions self-hosted runner
-                      name: jxu-laptop-wsl
-                      labels: self-hosted, Linux, X64, jxu-release
+Windows host（Clash/FlClash 代理 127.0.0.1:7890）
+  └─ WSL2 NAT 网络（mirrored 在本机不可用，见 §1）
+       └─ 网关 172.x.x.1，写入 /etc/hosts 作为 winhost
+            └─ Ubuntu 24.04（发行版名 jxu-runner，root，systemd）
+                 └─ /opt/actions-runner（systemd 服务 jxu-actions-runner）
+                      └─ GitHub Actions self-hosted runner
+                           name: jxu-laptop-wsl
+                           labels: self-hosted, Linux, X64, jxu-release
 ```
 
 `.github/workflows/release-to-public-github.yml` 的选择逻辑：
@@ -21,22 +24,29 @@ Windows host（代理 127.0.0.1:7890）
 - 仓库变量 `RELEASE_SELF_HOSTED=true` → `runs-on: ["self-hosted","jxu-release"]`
 - 变量不存在或为 `false` → `runs-on: ubuntu-latest`
 
-**runner 没在线、没跑通 dry-run 之前，不要把变量设为 `true`。**
+**默认保持 `false`**。runner 在线且 dry-run 通过后才允许临时置 `true`，跑完立刻置回 `false`。
 
 ## 1. Windows 侧前置
 
 需要 Windows 11 22H2+、WSL2、可用的本地代理（默认 `127.0.0.1:7890`）。
 
-`%USERPROFILE%\.wslconfig`：
+`%USERPROFILE%\.wslconfig`（本机实测配置）：
 
 ```ini
 [wsl2]
-networkingMode=mirrored
+networkingMode=NAT
 autoProxy=true
-# 内存紧的机器可加：memory=10GB
-# 编译慢可加：processors=8
-# swap=8GB
+memory=12GB
+processors=8
+swap=8GB
+
+[experimental]
+autoMemoryReclaim=gradual
 ```
+
+**本机 mirrored 不可用**：非管理员 + Tailscale/FlClash TUN 环境下，`networkingMode=mirrored` 启动报
+`CreateInstance/CreateVM/ConfigureNetworking/0x8007054f`，随后回退成 `networkingMode None`（完全没有网络）。
+所以本机固定用 NAT，代理指向 WSL 的默认网关（Windows 宿主）。
 
 改完执行：
 
@@ -45,13 +55,56 @@ wsl --shutdown
 wsl --version
 ```
 
-`networkingMode=mirrored` 需要较新的 WSL；如果启动报错，先升级 WSL：
+### 1.1 NAT 模式下的代理脚本（本机方案）
 
-```powershell
-wsl --update
+NAT 下 `127.0.0.1` 是 WSL 自己，必须用宿主网关地址。`/usr/local/bin/jxu-net.sh` 每次开机把网关写成
+`/etc/hosts` 里的 `winhost`，并同步 shell 代理与 runner `.env`：
+
+```bash
+#!/bin/bash
+set -u
+gw="$(ip route | awk '/^default/ {print $3; exit}')"
+[ -n "${gw:-}" ] || exit 0
+if grep -q ' winhost$' /etc/hosts; then
+  sed -i "s/^.* winhost$/ ${gw} winhost/" /etc/hosts
+else
+  echo "${gw} winhost" >> /etc/hosts
+fi
+cat > /etc/profile.d/jxu-proxy.sh <<EOF
+export HTTP_PROXY=http://winhost:7890
+export HTTPS_PROXY=http://winhost:7890
+export http_proxy=http://winhost:7890
+export https_proxy=http://winhost:7890
+export NO_PROXY=localhost,127.0.0.1,::1,*.aliyun.com
+export no_proxy=localhost,127.0.0.1,::1,*.aliyun.com
+EOF
+if [ -f /opt/actions-runner/.env ]; then
+  sed -i -E 's#^(HTTP_PROXY|HTTPS_PROXY|http_proxy|https_proxy)=.*#\1=http://winhost:7890#' /opt/actions-runner/.env
+fi
 ```
 
-没有 mirrored 时只能退回 NAT，并把 WSL 里的代理地址改成 Windows 宿主地址；本项目的旧配置按 mirrored 写死 `127.0.0.1:7890`，不建议混用。
+`chmod +x /usr/local/bin/jxu-net.sh`，并让它在开机时执行（systemd 见 §7，同一份 `[boot]` 段）：
+
+```ini
+# /etc/wsl.conf
+[boot]
+systemd=true
+command=/usr/local/bin/jxu-net.sh
+
+[user]
+default=root
+```
+
+> `systemd=true` **必须写在 `[boot]` 段内**；写到文件首行会报 `Unknown key 'systemd'` 且不生效。
+
+apt 也走代理（`/etc/apt/apt.conf.d/99jxu-proxy`），并把源换成阿里云 HTTPS 镜像（备份 `ubuntu.sources.bak`）：
+
+```text
+Acquire::http::Proxy "http://winhost:7890";
+Acquire::https::Proxy "http://winhost:7890";
+```
+
+验证：`curl -s -o /dev/null -w '%{http_code}\n' https://api.github.com` 应返回 `200`。
 
 ## 2. 创建独立 WSL 发行版
 
@@ -217,10 +270,10 @@ LANG=C.UTF-8
 ANDROID_SDK_ROOT=/opt/android-sdk
 ANDROID_HOME=/opt/android-sdk
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-HTTP_PROXY=http://127.0.0.1:7890
-HTTPS_PROXY=http://127.0.0.1:7890
-http_proxy=http://127.0.0.1:7890
-https_proxy=http://127.0.0.1:7890
+HTTP_PROXY=http://winhost:7890
+HTTPS_PROXY=http://winhost:7890
+http_proxy=http://winhost:7890
+https_proxy=http://winhost:7890
 NO_PROXY=localhost,127.0.0.1,::1,*.aliyun.com
 no_proxy=localhost,127.0.0.1,::1,*.aliyun.com
 EOF
@@ -232,9 +285,9 @@ Gradle 代理与重试：
 ```bash
 mkdir -p /root/.gradle/init.d
 cat > /root/.gradle/gradle.properties <<'EOF'
-systemProp.http.proxyHost=127.0.0.1
+systemProp.http.proxyHost=winhost
 systemProp.http.proxyPort=7890
-systemProp.https.proxyHost=127.0.0.1
+systemProp.https.proxyHost=winhost
 systemProp.https.proxyPort=7890
 systemProp.http.nonProxyHosts=localhost|127.0.0.1|*.aliyun.com
 systemProp.https.nonProxyHosts=localhost|127.0.0.1|*.aliyun.com
@@ -242,6 +295,7 @@ org.gradle.internal.repository.max.retries=10
 org.gradle.internal.repository.initial.backoff=1000
 org.gradle.internal.http.connectionTimeout=60000
 org.gradle.internal.http.socketTimeout=120000
+org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8
 EOF
 ```
 
@@ -281,6 +335,24 @@ allprojects {
 EOF
 ```
 
+### 6.1 npm（PWA 构建）
+
+release workflow 的 `tools/sync_shuati_pwa.ps1` 会跑 `npm ci`；经代理直连官方 registry 会 `ECONNRESET`（本机第一次 dry-run 就挂在这一步）。runner 上固定用 npmmirror + 重试（只在本机，不进仓库）：
+
+```bash
+cat > /root/.npmrc <<'EOF'
+registry=https://registry.npmmirror.com/
+fetch-retries=6
+fetch-retry-factor=2
+fetch-retry-mintimeout=10000
+fetch-retry-maxtimeout=120000
+fetch-timeout=600000
+maxsockets=4
+strict-ssl=true
+EOF
+npm config get registry   # https://registry.npmmirror.com/
+```
+
 ## 7. 启动 runner
 
 前台运行（推荐先这样验证；WSL 空闲会停，终端要留着）：
@@ -299,20 +371,56 @@ gh api repos/FHfanshu/JXU-CampusHub/actions/runners \
 
 期望：`status=online`、`busy=false`，labels 含 `self-hosted`、`Linux`、`X64`、`jxu-release`。
 
-需要常驻（可选，WSL 已开 systemd）：
+### 7.1 常驻（本机方案：systemd + Windows 计划任务）
 
-```bash
-cd /opt/actions-runner
-./svc.sh install root
-./svc.sh start
-./svc.sh status
+WSL 在最后一个客户端断开后会回收发行版，前台 `./run.sh` 会被一起杀掉。用两层保活：
+
+1）systemd 服务 `/etc/systemd/system/jxu-actions-runner.service`：
+
+```ini
+[Unit]
+Description=GitHub Actions Runner (JXU laptop, WSL distro jxu-runner)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/actions-runner
+Environment=HOME=/root
+Environment=RUNNER_ALLOW_RUNASROOT=1
+ExecStartPre=/usr/local/bin/jxu-net.sh
+ExecStart=/opt/actions-runner/run.sh
+Restart=always
+RestartSec=10
+KillMode=process
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
 ```
 
-服务方式会常驻占内存；Laptop 电池场景建议只在发版时前台启动。
+```bash
+systemctl daemon-reload
+systemctl enable --now jxu-actions-runner.service
+systemctl status jxu-actions-runner.service --no-pager
+```
+
+2）Windows 计划任务 `JXU Actions Runner`（登录时启动，保持一个 WSL 客户端常驻，防止发行版被回收）：
+
+```powershell
+$action = New-ScheduledTaskAction -Execute "C:\Windows\System32\wsl.exe" -Argument '-d jxu-runner -u root -- bash -c "systemctl start jxu-actions-runner; exec sleep infinity"'
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERNAME"
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName "JXU Actions Runner" -Action $action -Trigger $trigger -Settings $settings -Force
+Start-ScheduledTask -TaskName "JXU Actions Runner"
+```
+
+代价是常驻内存（runner 空闲约 100 MB，在 WSL 12 GB 上限内）；不用时 `Stop-ScheduledTask -TaskName "JXU Actions Runner"` 再 `wsl --terminate jxu-runner`。
 
 ## 8. 验证与切换
 
-先不要改仓库变量，直接跑 release dry-run（会真实构建，但不发布）：
+先不要改仓库变量，直接跑 release dry-run（会真实构建，但不发布）。注意这一步要临时把变量置 `true` 才会选中本机 runner，**验证完必须置回 `false`**（fallback 策略）：
 
 ```bash
 gh variable set RELEASE_SELF_HOSTED --body true
@@ -328,6 +436,11 @@ gh run watch <run-id>
 - job 的 runner 显示 `jxu-laptop-wsl` / `jxu-release`，不是 `ubuntu-latest`。
 - Flutter、PWA、split APK、`apksigner` 验签、R8/ORT 检查全部通过。
 - dry-run 不创建公开 release；日志里能看到 APK 产物。
+
+2026-11-09 本机实测（可作基线）：run
+`https://github.com/FHfanshu/JXU-CampusHub/actions/runs/42620964828`，tag `v0.11.9`、`dry_run=true`，
+全部构建与校验步骤通过，发布类步骤按预期 skipped。首次尝试（run 42616494527）挂在 PWA 的 `npm ci`
+（`ECONNRESET`），按 §6.1 换 npmmirror 后通过。
 
 失败时：
 
@@ -361,11 +474,18 @@ gh variable set RELEASE_SELF_HOSTED --body false
 
 | 现象 | 处理 |
 |---|---|
-| `curl https://github.com` 超时 | 检查 Windows 代理 `127.0.0.1:7890`；确认 `.wslconfig` mirrored + `autoProxy=true`；`wsl --shutdown` 后重试 |
+| `networkingMode=mirrored` 启动报 `0x8007054f` | 本机已知问题（非管理员 + Tailscale/TUN）；改回 `NAT`，用 §1.1 的 `winhost` 网关代理 |
+| `curl https://github.com` 超时 | NAT 下不能用 `127.0.0.1:7890`；确认 `/etc/hosts` 有 `winhost` 且指向默认网关，Windows 代理在监听 7890 |
 | `detected dubious ownership` | `git config --global safe.directory '*'` |
 | Gradle 下载 TLS 握手失败 | 确认 `mirror.gradle` 生效；`nonProxyHosts` 含 `*.aliyun.com`；重试 |
 | `apksigner` not found | 安装 `build-tools;36.0.0`；确认 `ANDROID_SDK_ROOT` |
-| runner 显示 offline | WSL 空闲被停；重新前台 `run.sh`，或启用 systemd 服务 |
+| `npm ci` 报 `ECONNRESET` | 按 §6.1 配 `/root/.npmrc`（npmmirror + 重试） |
+| runner 显示 offline | WSL 发行版被回收：确认计划任务 `JXU Actions Runner` 在跑、`systemctl is-active jxu-actions-runner`；`systemctl restart` 后重连 |
+| 日志 `A session for this runner already exists` / `Conflict` | 上次进程被强杀留下会话：等几分钟；仍冲突就 `gh api -X DELETE .../actions/runners/<id>`，`rm -f .runner .credentials .credentials_rsaparams` 后重新 `config.sh --token` |
+| `config.sh` 报 `Must not run with sudo` | `export RUNNER_ALLOW_RUNASROOT=1` |
+| `config.sh` 报 `Invalid configuration provided for token` | 漏了 `--token "$TOKEN"`，或 token 已过期（1 小时） |
+| `config.sh` 报 `already configured` | 先 `rm -f .runner .credentials .credentials_rsaparams` |
+| `/etc/wsl.conf` 报 `Unknown key 'systemd'` | `systemd=true` 必须写在 `[boot]` 段内 |
 | registration token 失效 | 重新 `gh api .../registration-token`，再 `config.sh` |
 | 磁盘不足 | Android SDK + Gradle + Flutter 约需 25–30 GB；`df -h` 检查 |
 | `flutter pub get` 报 SDK 权限 | `git config --global safe.directory '*'`；不要把 Flutter 装在 `/mnt/c` 的受限目录 |
