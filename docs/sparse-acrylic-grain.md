@@ -188,17 +188,30 @@ flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
 `.slim/worktrees/issue-47-baseline` @ master）、`07-compare-stats.json`（贴图 + 渲染前后对比）、
 `08-grain-visibility.json`（深 / 浅色颗粒可见性），以及各阶段 analyze / test / build 日志。
 
-## 用户开关
+## 用户开关（已下线）
 
-闪粉层由用户开关控制：个性化 →「效果」→「磨砂闪粉」，**默认关闭**。
+闪粉层的用户开关**已移除**：原个性化 →「效果」→「磨砂闪粉」一行不复存在
+（`personalization_frost_grain` 开关连同「亚克力材质」「课表卡片毛玻璃」
+一起下线，「效果」分组现只剩流体 Shader）。
 
-- 状态：`GlassStyleController.frostGrainEnabled`（`ValueNotifier<bool>`），持久化键
-  `frost_grain_enabled_v1`；`AppBootstrapController` 在首帧前 `restore()`。
-- 作用范围：只去掉 `DecorationImage` 贴图层（`AppTileSurface` / `AppAppBar` /
-  `GlassContainer` 三处）；模糊、乳白雾、白亮边不变。
+- 状态：`GlassStyleController.frostGrainEnabled`（`ValueNotifier<bool>`）
+  **恒为 false**；旧持久化键 `frost_grain_enabled_v1` 已并入
+  `GlassStyleController._retiredKeys`，`AppBootstrapController` 在首帧前
+  `restore()` 时将其清除并复位（旧版本开过闪粉的用户升级后回到默认关闭，
+  旧的「开」取值不会复活）。
+- 保留部分：`frost_grain.dart`（`frostGrainImage`）、
+  `assets/textures/frost_grain_peaks.png` 与
+  `@visibleForTesting` 的 `setFrostGrainEnabled` 全部保留——
+  `AppTileSurface` / `AppAppBar` / `GlassContainer` 三个调用点仍经
+  `frostGrainImage` 接贴图层，`sparse_grain_asset_test` / `frost_grain_test`
+  继续守住配方常量、贴图结构与「静态无新帧」契约；只是生产路径上
+  `grain` 恒为 false，贴图不会被画上去。
+- 作用范围（测试手动打开时）：只去掉 `DecorationImage` 贴图层；
+  模糊、乳白雾、白亮边不变。
 - 重建：三处调用点监听 `GlassStyleController.surfaceChanged`（`enabled` 与
   `frostGrainEnabled` 的合并 `Listenable`）。
-- **不声称性能收益**：关闭后少画一层平铺贴图，但没有真机数据证明帧时改善。
-- 测试：`test/core/theme/glass_style_controller_test.dart`（默认 / 持久化 / 不重复通知）、
-  `test/shared/widgets/frost_grain_test.dart`（「用户开关」组）、
-  `test/features/settings/personalization_page_test.dart`（开关写回）。
+- **不声称性能收益**：贴图层不绘制的帧时差异没有真机数据支撑。
+- 测试：`test/core/theme/glass_style_controller_test.dart`（恒 false /
+  旧键清理 / 不重复通知）、
+  `test/shared/widgets/frost_grain_test.dart`（手动开启路径）、
+  `test/features/settings/personalization_page_test.dart`（开关已移除）。

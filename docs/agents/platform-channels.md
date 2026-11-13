@@ -4,13 +4,13 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建通道（8 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync` / `app_update`，Kotlin 侧在
+- **App 内建通道（9 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync` / `app_update` / `app_icon`，Kotlin 侧在
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
   `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
   `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
   `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
   具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/`、
-  `system_settings/`、`calendar/`、`update/` 子包。
+  `system_settings/`、`calendar/`、`update/`、`app_icon/` 子包。
   新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
 - **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
@@ -30,6 +30,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` / `getStatus` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权）；`getStatus` 只读这些项的真实状态 |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
 | `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `switchSource` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
+| `.../app_icon` | `lib/core/system_surface/app_icon_switcher.dart` | `setIconAlias` / `getIconAlias` | 按 `<activity-alias>` 切换 Android 桌面自适应图标（青瓷·黛瓦 / 嘉大红 / 红黑 / 8 套预设主题色） |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)

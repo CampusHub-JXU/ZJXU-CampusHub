@@ -36,12 +36,13 @@
 - **分割线**：内容区域**禁止装饰性分割线**（`Divider`/`VerticalDivider`/手工 1px；分组用留白 / 层级 / 背景）；`decorative_dividers_test.dart` + `tools/architecture/check_decorative_dividers.dart` 拦截已证明形态（有界覆盖），仅放行仍命中的带理由豁免。
 - **Shell**：`AppShellPage` + `AppShellBranchContainer`，新分支叠旧分支渐入，**绝不**整壳淡入；同级切换只淡入不位移。
 - **亚克力**：始终开启（无开关）；`AppTileSurface` 真实模糊（`BackdropFilter.grouped` + 宿主 `BackdropGroup`），滤镜统一 `acrylicBackdropFilter`；`PlainListGroup` 不模糊壁纸。
-- **磨砂**：模糊 + 乳白雾（浅 18%/深 6%）+ 白亮边 + 稀疏闪粉（256dp 平铺，静态无动画）；旧实现（64×64 噪点 / 运行时 PNG）**已删除勿恢复**；闪粉开关**默认关**（键 `frost_grain_enabled_v1`），只去贴图层。
+- **磨砂**：模糊 + 乳白雾（浅 18%/深 6%）+ 白亮边 + 稀疏闪粉（256dp 平铺，静态无动画）；旧实现（64×64 噪点 / 运行时 PNG）**已删除勿恢复**；闪粉 UI 开关已下线，`frost_grain_enabled_v1` 并入 `GlassStyleController` 退役键、`restore()` 清理并恒置为关（贴图资产与 `frostGrainImage` 调用点保留），只去贴图层。
+- **液态玻璃**：浮动 Dock（`GlassTier.nav`）与「我的」页 4 张核心卡片（`GlassContainer(liquid: true)`）在 Impeller 支持时启用 `shaders/liquid_glass.frag` + `glass_refraction.dart`：经 `LiquidGlassBoundsTracker` 传入屏幕物理坐标 `u_bounds`，对非 bounded 模糊背景做 `refraction(blur(source))`（`band=28dp`、`displacement=18dp`、`chroma=0.8dp`、`mirror=14dp`，仅竖直方向透镜缩放 + 严格夹在控件内的纵向镜面折叠 + 沿位移向量微弱分通道 IOR 色散，不加内侧泛白高光带），轮廓高光与挖空外投影由 `_NavLiquidEdgePainter` / `_NavOuterShadowPainter` 绘制；生效时模糊系数收至 0.15（σ≈2.82）、填充浅色 0.18–0.26 / 深色 0.10–0.18、白描边收轻（`scale: 0.35`）。首页功能区密集磁贴仍用 `AppTileSurface` 纯亚克力，不做逐卡折射。无用户开关，shader 未就绪 / 后端不支持时自动退回纯磨砂（模糊系数 1.0 即 σ≈18.8、填充 0.18–0.26、描边 scale 1.0）。
 - **转场**：只走 `pageTransitionsTheme`，**不加** per-route `pageBuilder` 且须显式 `reverseCurve`；不得重新引入点阵 / 矩阵 / 流光动画；动效取 `AppMotion`，尊重系统「移除动画」。
 - **我的页**：不显示身份数字（副标题只写「嘉兴大学」；水印已删勿重新引入）。
 - **Segment**：`SegmentedButton` 统一由 `ThemeData.segmentedButtonTheme` 给出（圆角 11、无外框 / 段间线、命中区 ≥48），新调用点勿各写 `ButtonStyle`。
 - **首页功能区**：`lib/features/home/function_zone/`，入口元数据 `feature_entry_catalog.dart`；每个入口**必带** `category`；微生活 / 校务服务经 `CampusActionRegistry` + `external-webview`。
-- **流体壁纸**：`home_fluid_background.dart`，默认开、`shaderFps` 60、`renderScale` 0.5、不依赖壁纸；转场 / 后台 / 遮挡 /「移除动画」让路；实例共用一份静态时钟，**不得改回 `Ticker`**。
+- **流体壁纸**：`home_fluid_background.dart`，默认开、`shaderFps` 60、`renderScale` 0.3、不依赖壁纸；转场 / 后台 / 遮挡 / 滚动中 / 滚出视口 /「移除动画」让路，挂 `scrollController` 时闲置按 `scrollBoostFps`（默认 15）降频；实例共用一份静态时钟，**不得改回 `Ticker`**。
 - **节假日**：`china_public_holidays.dart` 静态表，**每年 11 月手动追加次年**、表外年份不猜测；Hero 只 kicker + 大字，**不写复课日期**。
 - **认证分层**：CAS 走 `CasAuthBroker`（`CasSession.ensure`；资源 URL 用 `getResource`，**不能传 `ensure`**）+ `CasRoutedAccess`；教务走 `ZhengfangAuth` + `AcademicAuthGuard`；全局 `ZhengfangAuth.mode` 只在网关 / 会话校验证实有效后才切换；登录页 / 过期判定唯一实现 `lib/core/auth/login_page_detection.dart`。`isLoggedIn` 必须会话 active 且账号非空；身份读 `verifiedAccount`/`verifiedStudentId`；不得把未知 CAS Cookie 写成登录成功。
 - **第二课堂**：`SecondClassroomAuth` 独立 CAS ticket（`CasService.secondClassroom`，service 必须 `/dekt/`，不能 `/dekt/wx/index`）；API 用 `unifiedAuthDio`，不进正方 jar；只清 `twdekt` host-only `SESSION`，不调用全局 CAS 校验 / 登出；详情报名状态三态 `sfbm`/`hdbm`，`mobile/search.sfbm` 不可信；微信仅降级，**禁止自动报名**。契约 `docs/second-classroom-cas-auth.md`。
@@ -60,7 +61,7 @@
 - **学业进度**（并入成绩页）：`/academic-progress` 分段保留，首次可见才构建；GPA 取教务原文；原生替代 N105515，全程 guard、fail closed。
 - **AI 导出**：`lib/features/ai_export/` **只依赖 core/shared**；**只输出 Markdown**；背景说明**不编造**换算表；**导出页永不自动登录**；账号切换 / 登出立即清空；「已报名 ≠ 已签到 ≠ 已认定学时」。
 - **体测**：原生解析；`CasAuthBroker.getResource`（资源 URL 不进 `ensure`），bounce 只重试一次、不清全局会话。
-- **平台通道**：8 个原生通道（wechat/shortcut/deeplink/widget/download/system_settings/calendar_sync/app_update）由 `MainActivity.configureFlutterEngine` 注册；`captcha_ocr` 是本地插件、由 `GeneratedPluginRegistrant` 注册、**不在** `MainActivity`；`calendar_sync` 仅前台。Dart 侧必须降级 `MissingPluginException`/`PlatformException`（`safe_invoke.dart`）；`WechatLauncher.openUrl` 返回值只代表 intent 已发出。
+- **平台通道**：9 个原生通道（wechat/shortcut/deeplink/widget/download/system_settings/calendar_sync/app_update/app_icon）由 `MainActivity.configureFlutterEngine` 注册；`captcha_ocr` 是本地插件、由 `GeneratedPluginRegistrant` 注册、**不在** `MainActivity`；`calendar_sync` 仅前台。Dart 侧必须降级 `MissingPluginException`/`PlatformException`（`safe_invoke.dart`）；`WechatLauncher.openUrl` 返回值只代表 intent 已发出；桌面图标走 `app_icon` 通道按 `<activity-alias>` 动态切换（`AppIconSwitcher`），样式偏好经 `resolveAppIconLauncherAlias` 映射到 manifest alias，通道失败只降级日志、不影响设置页状态。
 - **应用内更新**：只做完整 APK（受管下载 + 归属对账 + 包名 / 签名 / versionCode / ABI 校验 + 窄 FileProvider），**绝不静默安装**；不接增量热更新。原生显式状态机（`AppUpdateMachine`，Dart 只发命令），契约 `docs/in-app-update-state-machine.md`；双线路 R2/EdgeOne 自动回退、换线从零重下不拼接。坑：FileProvider `Downloads` vs `Download` 写错则安装器从不拉起。回归 `python tools/update_native_tests/run.py`。
 - **桌面组件**：三固定尺寸 provider 共用 `CampusWidgetRenderer`；`requestPin` 返回 `requested|unsupported|rejected|error`；后台每 3 小时刷新并推送，电费只读缓存，前台让位。
 - **验证码 OCR**：ddddocr `common_old_alnum.ort` + 精简 ONNX Runtime `1.30.0`（**只能加载 `.ort`**，本地 Maven AAR，AGP 9 **勿改回** `files(*.aar)`）；重编走 `tools/ocr_slim/`：`make_variants.py` → `ocr_eval.py` → `build_ort_minimal_aar.sh`；换模型必须同步 `required_operators_and_types.config` 并重编 AAR；门面歧义 / 超时 / 缺失一律 `null`，**不得猜测**；**release 必须保留 R8 keep 规则**，**不得删除或放松**。
