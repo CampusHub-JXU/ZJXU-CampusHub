@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JXUC / As-Is — Campus Card</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.cc { background: var(--bg); }
+
+  .balance { padding: 26px var(--page-margin) 0; }
+  .balance .lbl { display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 600; }
+  .balance .lbl .glyph { stroke: #3f444a; }
+  .balance .num {
+    display: flex; align-items: baseline; gap: 8px; margin-top: 2px;
+    font-size: 76px; font-weight: 700; letter-spacing: -2.5px; line-height: 1.02; color: #16181b;
+  }
+  .balance .num .u { font-size: 22px; font-weight: 600; letter-spacing: 0; }
+  .balance .upd { margin-top: 10px; font-size: 14px; color: #6f7378; }
+
+  .acts { display: flex; gap: 12px; padding: 22px var(--page-margin) 0; }
+  .act {
+    flex: 1; height: 120px; border-radius: var(--r-card);
+    padding: 16px; display: flex; flex-direction: column; justify-content: space-between;
+    background: var(--card);
+  }
+  .act .glyph { stroke: var(--wine); }
+  .act .tt { font-size: 18px; font-weight: 700; }
+  .act .ts { margin-top: 2px; font-size: 13px; color: #5f6368; }
+  .act.solid { background: var(--wine); }
+  .act.solid .glyph { stroke: #fff; }
+  .act.solid .tt { color: #fff; }
+  .act.solid .ts { color: rgba(255, 255, 255, 0.82); }
+
+  .eng { margin: 22px var(--page-margin) 0; font-size: 13px; line-height: 1.6; color: #6f7378; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Campus Card</h1>
+    <p class="sub">
+      一个「余额 + 三个动作」的页面。它的问题不是缺东西，而是<b>把工程说明写给了用户</b>，
+      同时把 55% 的屏幕留空。
+    </p>
+    <span class="route">/campus-card · 深 1 · jxucampushub://action/campus-card.open</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone cc">
+        <div class="statusbar">
+          <span>22:06</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="appbar">
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 12H4"/><path d="m10 6-6 6 6 6"/></svg></span>
+          <span class="title">校园卡</span>
+          <span class="spacer"></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24" style="fill:#2b2f34;stroke:none"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></span>
+        </div>
+
+        <div class="balance">
+          <div class="lbl">
+            <span>校园卡余额</span>
+            <svg class="glyph" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+          </div>
+          <div class="num">10.90<span class="u">元</span></div>
+          <div class="upd">22:04 更新</div>
+        </div>
+
+        <div class="acts">
+          <div class="act solid">
+            <svg class="glyph lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2M20 14h1"/></svg>
+            <div>
+              <div class="tt">付款码</div>
+              <div class="ts">出示扫码</div>
+            </div>
+          </div>
+          <div class="act">
+            <svg class="glyph lg" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2v-17Z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+            <div>
+              <div class="tt">账单</div>
+              <div class="ts">消费明细</div>
+            </div>
+          </div>
+          <div class="act">
+            <svg class="glyph lg" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M2.5 10.5h19"/><path d="M16.5 14.5h2"/></svg>
+            <div>
+              <div class="tt">充值</div>
+              <div class="ts">微信</div>
+            </div>
+          </div>
+        </div>
+
+        <p class="eng">下拉可立即刷新；余额 5 分钟内有效，离开页面也会在后台补齐。</p>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/12-campus-card.png" alt="真机：校园卡"></div>
+      <p class="cap"><b>真机</b> · light/12-campus-card.png · 22:06</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>把缓存策略念给用户听</h3>
+      <p>
+        「下拉可立即刷新；余额 5 分钟内有效，离开页面也会在后台补齐。」——
+        这是 <b>TTL 与刷新策略的实现说明</b>，不是用户需要的信息。它占掉了三块磁贴正下方最好的位置，
+        而用户真正会问的两件事（上次什么时候用的、在哪用的）全应用无处可查。
+        同一个句式的变体还出现在电费页。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>三块磁贴不是同级关系</h3>
+      <p>
+        「付款码」实心 maroon 白字，「账单」「充值」白底黑字 —— 视觉上后者像禁用。
+        但三者宽度、圆角、图标尺寸完全一致，只有填充色不同；这是一个用<b>填充色</b>表达的层级，
+        而同一个 App 里填充色还被用来表达「选中」(segmented)、「危险」(不及格)、「品牌」(第二课堂 chip)。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>55% 视口全空，而账单藏进 ⋮ 与磁贴</h3>
+      <p>
+        余额下方 480dp 是空的。最近三笔消费、本月总额、低余额提醒——任何一件都能填满它，
+        但现在这些信息要么不存在，要么需要再点两层。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>小数的两种写法</h3>
+      <p>
+        首页写 <code>¥10.9</code>，这里写 <code>10.90 元</code>。货币符号位置、小数位数、单位字都不同。
+        截图这里 <code>10.90</code> 用的不是等宽数字，切换金额时数字宽度会跳动。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

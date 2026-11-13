@@ -1,0 +1,281 @@
+/* ============================================================================
+   JXUC / As-Is  —  shared stylesheet
+   唯一目的：把 JXUC-CampusHub 0.11.9 的现状，用可编辑的 HTML/CSS 一比一复现。
+   所有数值来自 lib/core/theme/（app_colors.dart / app_design_tokens.dart /
+   app_typography.dart）与真机截图实测；不在此处新造设计。
+   画布单位 = 设备 dp（1 css px = 1 dp），设备 385.3 × 836.7 dp。
+   ========================================================================== */
+
+:root {
+  /* 色彩 —— AppColors 原值 */
+  --wine: #8b1a2d;
+  --wine-d: #6b0f1f;
+  --wine-l: #b85c6e;
+  --gold: #d4af37;
+  --ok: #2e7d32;
+  --warn: #f57c00;
+  --err: #c62828;
+  --info: #1565c0;
+
+  /* 表面 —— 截图取样 */
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --ink: #1a1a1a;
+  --ink-2: #5f6368;
+  --ink-3: #90949a;
+  --tint: #f7e9eb;
+  --tint-2: #edeff2;
+  --hairline: #e3e5e8;
+
+  /* 圆角 —— 7 档 token */
+  --r-card: 16px;
+  --r-tile: 16px;
+  --r-input: 16px;
+  --r-badge: 12px;
+  --r-badge-sm: 9px;
+  --r-chip: 10px;
+  --r-segment: 11px;
+  --r-sheet: 26px;
+  --r-dock: 20px;
+  --r-floating: 28px;
+
+  /* 间距 —— 13 个命名 token */
+  --xs: 4px;
+  --sm: 8px;
+  --md: 12px;
+  --lg: 16px;
+  --xl: 24px;
+  --xxl: 30px;
+  --section-break: 40px;
+  --page-margin: 16px;
+  --list-gutter: 24px;
+  --list-gap: 20px;
+  --card-pad: 16px;
+  --grid-gap: 14px;
+  --section-gap: 30px;
+
+  --font: "Inter", "Noto Sans SC", "Source Han Sans SC", "PingFang SC",
+    "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 32px 20px 72px;
+  background: #eceef1;
+  color: var(--ink);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 页面外壳：说明 + 双栏对照 ---------- */
+.wrap { max-width: 900px; margin: 0 auto; }
+
+.hd h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.hd .sub { margin: 0; font-size: 14px; line-height: 1.7; color: #565a61; }
+.hd .route {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #dfe2e7;
+  color: #33373d;
+  font-size: 12px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  margin: 26px 0 8px;
+  align-items: flex-start;
+}
+.col { flex: 0 0 385px; }
+.col .cap {
+  margin: 10px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: #6b6f76;
+  text-align: center;
+}
+.col .cap b { color: #2b2f36; font-weight: 600; }
+
+/* 手机画布 */
+.phone {
+  position: relative;
+  width: 385px;
+  height: 837px;
+  overflow: hidden;
+  border-radius: 26px;
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 18px 40px -18px rgba(0, 0, 0, 0.35);
+  isolation: isolate;
+}
+.ref img {
+  display: block;
+  width: 385px;
+  height: 837px;
+  border-radius: 26px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 18px 40px -18px rgba(0, 0, 0, 0.35);
+}
+
+/* 状态栏：0–46dp，与截图对齐（图标位置固定，避免"看起来像设计"） */
+.statusbar {
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px 0 24px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1b1b1b;
+  position: relative;
+  z-index: 4;
+}
+.statusbar .right { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+.statusbar .batt {
+  display: inline-block; width: 20px; height: 10px; border-radius: 2px;
+  border: 1.4px solid #1b1b1b; position: relative;
+}
+.statusbar .batt::after {
+  content: ""; position: absolute; inset: 1.6px; background: #2e7d32; border-radius: 1px;
+}
+
+/* AppBar：47–102dp，56dp 高 */
+.appbar {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  background: var(--card);
+  position: relative;
+  z-index: 4;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.appbar.plain { border-bottom: none; }
+.appbar .title {
+  position: absolute; left: 0; right: 0; text-align: center;
+  font-size: 19px; font-weight: 700; letter-spacing: 0.2px;
+  pointer-events: none;
+}
+.appbar .ic { width: 44px; height: 44px; display: grid; place-items: center; }
+.appbar .spacer { flex: 1; }
+
+/* 内容区：自 103dp 起 */
+.body { padding: 0; }
+
+/* ---------- 原子 ---------- */
+.glyph { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.glyph.sm { width: 18px; height: 18px; }
+.glyph.lg { width: 26px; height: 26px; }
+
+.sec { padding: 0 var(--page-margin); }
+.sec-hd {
+  font-size: 13px; font-weight: 600; color: var(--ink-2);
+  margin: 0 0 8px;
+}
+.sec-hd.big { font-size: 20px; font-weight: 700; color: var(--ink); }
+
+.row-title { font-size: 15px; font-weight: 600; }
+.secondary { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.meta { font-size: 12px; color: var(--ink-3); }
+
+.card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  padding: var(--card-pad);
+}
+
+.badge {
+  width: 44px; height: 44px; flex: 0 0 44px;
+  border-radius: var(--r-badge);
+  background: var(--tint);
+  display: grid; place-items: center;
+  color: var(--wine);
+}
+
+/* 底部 dock：floating pill，20 圆角 */
+.dock {
+  position: absolute; left: 16px; right: 16px; bottom: 18px;
+  height: 68px;
+  border-radius: var(--r-floating);
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: 0 8px 24px -10px rgba(70, 40, 46, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7);
+  display: flex;
+  align-items: center;
+  z-index: 6;
+}
+.dock .item {
+  flex: 1; height: 56px; margin: 0 6px;
+  border-radius: var(--r-dock);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.dock .item.on { background: rgba(139, 26, 45, 0.1); color: var(--wine); font-weight: 600; }
+.dock .item.on .glyph { stroke: var(--wine); }
+
+/* 手势条 —— 这是系统 UI，不属于 App，但截图里在，重建时也必须出现 */
+.homebar {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+  width: 108px; height: 4px; border-radius: 2px;
+  background: #1b1b1b; opacity: 0.28; z-index: 8;
+}
+
+/* ---------- 通用胶水 ---------- */
+.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.42); z-index: 5; }
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
+  background: rgba(250, 249, 249, 0.92);
+  backdrop-filter: blur(26px) saturate(1.2);
+  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  padding: 10px 20px 28px;
+}
+.sheet .grip { width: 40px; height: 4px; border-radius: 2px; background: #c9c9c9; margin: 0 auto 18px; }
+
+/* 说明块 */
+.notes { margin-top: 40px; display: grid; gap: 16px; }
+.note {
+  background: #fff; border-radius: 12px; padding: 16px 18px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.note h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.note p, .note li { margin: 0; font-size: 13px; line-height: 1.75; color: #3d4249; }
+.note ul { margin: 0; padding-left: 18px; }
+.note code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px; background: #f1f2f4; border-radius: 4px; padding: 1px 4px;
+}
+.tag {
+  display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.4px;
+  padding: 2px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 1px;
+}
+.tag.p0 { background: #fde8e8; color: #a51c1c; }
+.tag.p1 { background: #fdf0e0; color: #8a4b00; }
+.tag.p2 { background: #e9eef8; color: #274b8f; }
+.tag.fix { background: #e6f2e7; color: #205a26; }
+
+/* 索引页 */
+.grid {
+  display: grid; gap: 18px; margin-top: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+.tile-a {
+  display: block; text-decoration: none; color: inherit;
+  background: #fff; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+.tile-a img { display: block; width: 100%; height: 240px; object-fit: cover; object-position: top; }
+.tile-a .t { padding: 9px 11px 11px; font-size: 13px; font-weight: 600; }
+.tile-a .t small { display: block; font-weight: 400; color: #7b7f86; font-size: 11px; margin-top: 2px; }

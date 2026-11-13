@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / To-Be — 设计系统</title>
+<style>
+  :root{
+    --brand:#8b1a2d; --brand-d:#6b0f1f; --brand-t:#f7e9eb;
+    --ok:#2e7d32; --warn:#f57c00; --danger:#c62828;
+    --ink:#16181b; --ink-2:#5f6368; --ink-3:#8e9298;
+    --bg:#f4f5f7; --card:#fff; --line:#e3e5e8;
+    --r-surface:16px; --r-badge:12px; --r-pill:999px; --r-sheet:26px;
+    --s4:4px; --s8:8px; --s12:12px; --s16:16px; --s20:20px; --s24:24px; --s30:30px; --s40:40px;
+    --font:"Inter","Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:30px 22px 70px;background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
+  .wrap{max-width:880px;margin:0 auto}
+  h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.6px}
+  .lede{margin:8px 0 0;font-size:14px;line-height:1.75;color:#565a61;max-width:62ch}
+  .badge-line{display:inline-block;margin-top:12px;padding:3px 9px;border-radius:6px;background:#e2e5ea;font-size:12px;font-family:ui-monospace,Consolas,monospace;color:#33373d}
+
+  section{margin-top:40px}
+  .sec{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:8px}
+  .sec h2{margin:0;font-size:20px;font-weight:700}
+  .sec span{font-size:13px;color:var(--ink-2)}
+  .note{margin:10px 0 0;font-size:13px;line-height:1.7;color:#5a5f66}
+  .note b{color:var(--ink)}
+  .note code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#eceef1;border-radius:4px;padding:1px 4px}
+
+  /* 类型阶梯 */
+  .type{display:grid;gap:0;margin-top:14px;background:var(--card);border-radius:var(--r-surface);overflow:hidden}
+  .type .r{display:flex;align-items:baseline;gap:16px;padding:14px 18px;border-bottom:1px solid #f0f1f3}
+  .type .r:last-child{border-bottom:none}
+  .type .k{width:92px;flex:0 0 92px;font-size:11px;font-weight:600;letter-spacing:.4px;color:var(--ink-3);font-family:ui-monospace,Consolas,monospace}
+  .type .m{width:132px;flex:0 0 132px;font-size:11.5px;color:var(--ink-2);font-family:ui-monospace,Consolas,monospace}
+  .type .s{flex:1;color:var(--ink)}
+
+  .t-display{font-size:30px;font-weight:800;letter-spacing:-1px}
+  .t-title{font-size:26px;font-weight:700;letter-spacing:-.5px}
+  .t-section{font-size:20px;font-weight:700}
+  .t-row{font-size:16px;font-weight:600}
+  .t-body{font-size:15px;line-height:1.6}
+  .t-meta{font-size:13px;color:var(--ink-2)}
+  .t-tag{font-size:11px;font-weight:600;letter-spacing:.3px}
+  .t-readout{font-size:44px;font-weight:700;letter-spacing:-2px;line-height:1}
+  .t-stat{font-size:32px;font-weight:600;letter-spacing:-1px;line-height:1}
+  .t-value{font-size:24px;font-weight:700}
+
+  /* 色彩 */
+  .colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .sw{background:var(--card);border-radius:12px;padding:12px 14px}
+  .sw .chip{height:34px;border-radius:8px;margin-bottom:8px}
+  .sw .n{font-size:13px;font-weight:600}
+  .sw .u{font-size:11.5px;color:var(--ink-2);line-height:1.5;margin-top:2px}
+
+  /* 组件卡 */
+  .demo{background:var(--card);border-radius:var(--r-surface);padding:6px 18px 18px;margin-top:14px}
+  .demo .hd{display:flex;align-items:baseline;justify-content:space-between;padding:12px 0 10px;border-bottom:1px solid #f0f1f3}
+  .demo .hd .n{font-size:13px;font-weight:700}
+  .demo .hd .was{font-size:11.5px;color:var(--ink-3)}
+  .row{display:flex;align-items:center;gap:12px;padding:12px 0;min-height:56px}
+  .row + .row{border-top:1px solid #f4f5f7}
+  .row .ic{width:40px;height:40px;flex:0 0 40px;border-radius:var(--r-badge);background:var(--brand-t);display:grid;place-items:center;color:var(--brand)}
+  .row .tx{flex:1;min-width:0}
+  .row .tt{font-size:16px;font-weight:600}
+  .row .st{font-size:13px;color:var(--ink-2);margin-top:2px}
+  .row .val{font-size:15px;color:var(--ink-2)}
+  .row .chev{color:#a2a6ac}
+  .sw2{width:48px;height:28px;border-radius:14px;background:var(--ok);display:flex;align-items:center;padding:3px;justify-content:flex-end}
+  .sw2 i{width:22px;height:22px;border-radius:50%;background:#fff;display:block}
+  .glyph{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  .seg{display:flex;height:44px;border-radius:var(--r-pill);background:#e6e8eb;padding:4px;margin-top:14px}
+  .seg b{flex:1;display:grid;place-items:center;font-size:15px;font-weight:500;color:#3c4045;border-radius:var(--r-pill)}
+  .seg b.on{background:#fff;font-weight:600;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .tg{height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;letter-spacing:.3px}
+  .tgb{background:var(--brand-t);color:var(--brand)} .tgo{background:#e6f2e7;color:#205a26}
+  .tgw{background:#fdf0e0;color:#8a4b00} .tgd{background:#fde8e8;color:#a51c1c}
+  .tgn{background:#eceef1;color:#4a4f56}
+
+  .empty{margin-top:14px;padding:34px 20px;text-align:center}
+  .empty .g{width:44px;height:44px;margin:0 auto;border-radius:50%;background:#eceef1;display:grid;place-items:center;color:#8e9298}
+  .empty .t{margin-top:14px;font-size:16px;font-weight:600}
+  .empty .d{margin-top:6px;font-size:15px;line-height:1.6;color:var(--ink-2);max-width:30ch;margin-left:auto;margin-right:auto}
+  .empty .b{margin-top:16px;display:inline-flex;height:40px;align-items:center;padding:0 20px;border-radius:var(--r-pill);background:var(--brand);color:#fff;font-size:15px;font-weight:600}
+
+  .metric{display:flex;align-items:flex-end;gap:18px;margin-top:16px}
+  .metric .m1{flex:1}
+  .metric .lb{font-size:13px;font-weight:600;color:var(--ink-2)}
+  .metric .vl{font-size:44px;font-weight:700;letter-spacing:-2px;line-height:1.05;margin-top:2px}
+  .metric .u{font-size:20px;font-weight:600;margin-left:4px}
+  .metric .as{font-size:13px;color:var(--ink-3);margin-top:6px}
+
+  .diff{width:100%;border-collapse:collapse;margin-top:14px;background:var(--card);border-radius:var(--r-surface);overflow:hidden;font-size:13px}
+  .diff th,.diff td{text-align:left;padding:10px 14px;border-bottom:1px solid #f0f1f3;vertical-align:top}
+  .diff th{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink-3);background:#fafbfc}
+  .diff td:first-child{font-weight:600;width:120px}
+  .diff tr:last-child td{border-bottom:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>设计系统 · To-Be</h1>
+  <p class="lede">
+    这一页不是风格提案，是<b>约束表</b>。下面每一条都对应 As-Is 里一处已经被证实的漂移，
+    后续 8 屏 To-Be 只允许用这里的阶梯、色彩、圆角与组件。
+  </p>
+  <span class="badge-line">docs/design-baseline/to-be-system.md</span>
+
+  <section>
+    <div class="sec"><h2>1 · 文字阶梯</h2><span>文本 5 级 + 数字 2 级</span></div>
+    <p class="note">
+      现状 19 种字号、29 处字面 <code>fontSize</code>。To-Be 把"文字层级"和"读值"分开：
+      标题只用前 5 级，数值只用后 3 级，<b>不允许用加粗冒充更大一级</b>。
+    </p>
+    <div class="type">
+      <div class="r"><span class="k">display</span><span class="m">40 / 800 / -1px</span><span class="s t-display">我的</span></div>
+      <div class="r"><span class="k">title</span><span class="m">26 / 700 / -0.5px</span><span class="s t-title">关于开展 2026 年教学改革项目申报的通知</span></div>
+      <div class="r"><span class="k">section</span><span class="m">20 / 700</span><span class="s t-section">功能</span></div>
+      <div class="r"><span class="k">group</span><span class="m">13 / 600 / +0.2</span><span class="s" style="font-size:13px;font-weight:600;letter-spacing:.2px;color:#5f6368">外观</span></div>
+      <div class="r"><span class="k">rowTitle</span><span class="m">16 / 600</span><span class="s t-row">同步到系统日历</span></div>
+      <div class="r"><span class="k">body</span><span class="m">15 / 400 / 1.6</span><span class="s t-body">只读扫描，不会删除任何已有日程</span></div>
+      <div class="r"><span class="k">meta</span><span class="m">13 / 400</span><span class="s t-meta">22:04 更新 · 余额 5 分钟内有效</span></div>
+      <div class="r"><span class="k">tag</span><span class="m">11 / 600 / +0.3</span><span class="s t-tag" style="color:#5f6368">已登录</span></div>
+      <div class="r"><span class="k">readout</span><span class="m">76 / 700 / -2.5</span><span class="s"><span class="t-readout">10.90</span></span></div>
+      <div class="r"><span class="k">stat</span><span class="m">48 / 600 / -1</span><span class="s"><span class="t-stat">2.60</span></span></div>
+      <div class="r"><span class="k">value</span><span class="m">24 / 700</span><span class="s"><span class="t-value">27.0</span></span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>2 · 色彩语义</h2><span>一个色相只表达一件事</span></div>
+    <p class="note">
+      现状 maroon 同时是品牌、选中、<b>已登录</b>、<b>充足</b>、<b>不及格</b>、<b>4 条调课</b>。
+      To-Be 之后，绿色只表示"正常/已达成"，红色只表示"负向/失败"，maroon 回到它唯一该待的位置：品牌与选择。
+    </p>
+    <div class="colors">
+      <div class="sw"><div class="chip" style="background:#8b1a2d"></div><div class="n">brand</div><div class="u">品牌、主按钮、选中、链接</div></div>
+      <div class="sw"><div class="chip" style="background:#2e7d32"></div><div class="n">success</div><div class="u">已登录、正常、充足</div></div>
+      <div class="sw"><div class="chip" style="background:#f57c00"></div><div class="n">warning</div><div class="u">缓存过期、未同步</div></div>
+      <div class="sw"><div class="chip" style="background:#c62828"></div><div class="n">danger</div><div class="u">不及格、失败、低电</div></div>
+      <div class="sw"><div class="chip" style="background:#8e9298"></div><div class="n">neutral</div><div class="u">未设置、无数据、禁用</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>3 · 列表行与 trailing</h2><span>三种右缘，行为可预测</span></div>
+    <p class="note">
+      现状四种右缘控件（chevron / 纯文本 / switch / 上下箭头）在视觉上无法区分"会跳页"和"只读"。
+      To-Be 收敛成三态，并且<b>只读值不再与可点项长得一样</b>。
+    </p>
+    <div class="demo">
+      <div class="hd"><span class="n">ListRow · trailing = chevron</span><span class="was">会进入下一页</span></div>
+      <div class="row">
+        <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <span class="tx"><span class="tt">主题与色彩</span><span class="st" style="display:block">跟随系统 · 正文 maroon</span></span>
+        <svg class="glyph chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+      </div>
+      <div class="hd" style="border-top:1px solid #f0f1f3"><span class="n">ListRow · trailing = value</span><span class="was">只读，不可点</span></div>
+      <div class="row">
+        <span class="tx"><span class="tt">当前学期</span></span>
+        <span class="val">2026-2027 学年 第一学期</span>
+      </div>
+      <div class="hd" style="border-top:1px solid #f0f1f3"><span class="n">ListRow · trailing = control</span><span class="was">就地生效</span></div>
+      <div class="row">
+        <span class="tx"><span class="tt">同步到系统日历</span><span class="st" style="display:block">开启后课表变化会写进系统日历</span></span>
+        <span class="sw2"><i></i></span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>4 · Segmented</h2><span>4 套实现 → 1 套</span></div>
+    <p class="note">
+      现状：成绩页全宽 60 高、第二课堂胶囊 17/50/20、借阅页带勾、通知页其实是两个 chip。
+      To-Be 只有一种全宽分段：<b>44 高、胶囊槽、白底选中</b>；筛选类（可多选、非互斥）一律用 chip，不再冒充分段。
+    </p>
+    <div class="seg"><b class="on">课程成绩</b><b>学业进度</b></div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>5 · Tag</h2><span>五种语气，同一尺寸</span></div>
+    <div class="tags">
+      <span class="tg tgb">品牌</span><span class="tg tgo">已登录</span><span class="tg tgw">待补全</span>
+      <span class="tg tgd">不及格</span><span class="tg tgn">未设置</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>6 · EmptyState</h2><span>6 种构成 → 1 种</span></div>
+    <p class="note">
+      现状六种空态构成互不相同，且把"下拉刷新拉取"这种操作指令写成了结论。
+      To-Be：<b>一句结论 + 一句为什么 + 至多一个主按钮</b>，没有按钮就不放按钮。
+    </p>
+    <div class="empty">
+      <span class="g"><svg class="glyph" viewBox="0 0 24 24"><path d="M4 6h16v13H4z"/><path d="M4 10h16"/></svg></span>
+      <div class="t">还没有校园公告</div>
+      <div class="d">学校发布后会出现在这里，通常在工作日更新。</div>
+      <span class="b">手动刷新</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>7 · Metric</h2><span>校园卡 / 电费 / 成绩 三套 → 1 套</span></div>
+    <p class="note">
+      现状三个"读值页"的标签位置、时间戳位置、状态位、磁贴顺序全不一样。
+      To-Be 固定：<code>label → value → asOf → actions</code>，数值永远左对齐、单位永远跟随数值。
+    </p>
+    <div class="demo">
+      <div class="metric">
+        <div class="m1">
+          <div class="lb">校园卡余额</div>
+          <div class="vl">10.90<span class="u">元</span></div>
+          <div class="as">22:04 更新</div>
+        </div>
+        <span class="tg tgo" style="align-self:flex-start">正常</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec"><h2>8 · 圆角与间距</h2><span>7 档 → 4 档</span></div>
+    <table class="diff">
+      <tr><th>项</th><th>As-Is</th><th>To-Be</th></tr>
+      <tr><td>圆角</td><td>16 / 12 / 9 / 10 / 11 / 26 / 20 / 28，另有 29 处字面半径</td><td><b>16</b> surface · <b>12</b> badge · <b>999</b> pill · <b>26</b> sheet</td></tr>
+      <tr><td>间距</td><td>13 个 token，页面左缘 16 / 12 / 10 三种</td><td>4 的倍数：4 / 8 / 12 / 16 / 20 / 24 / 30 / 40；左缘恒 16</td></tr>
+      <tr><td>段标题</td><td>22 / 20 / 13 三种并存</td><td>L1 20/700 · L2 13/600</td></tr>
+      <tr><td>列表行</td><td>3 套组件 + 19 个手写类</td><td>1 个 <code>ListRow</code>，含 <code>leading</code> 槽</td></tr>
+      <tr><td>空态</td><td>6 种构成</td><td>1 种：结论 + 原因 + 可选主按钮</td></tr>
+    </table>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,750 @@
+/* ==========================================================================
+   JXU-CampusHub Design System v2 (ds-v2.css)
+   Stance: Apple Glass Shell × Swiss Dividerless Content
+   Typography: Lightweight CJK Rhythm + Tabular Numerals + O1–O5 Overrides
+   Viewport Reference: 385 × 837 dp (1 css px = 1 dp)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  /* Surfaces */
+  --bg: #F3F4F6;
+  --surface-lowest: #FFFFFF;
+  --surface-low: #ECEEF2;
+  --surface-mid: #E2E5EB;
+  --card-shadow: 0 1px 2px rgba(20, 22, 25, 0.04);
+
+  /* Ink */
+  --ink-1: #141619;
+  --ink-2: #5A6068;
+  --ink-3: #8C939D;
+
+  /* Brand & Semantic */
+  --brand: #8B1A2D;
+  --brand-strong: #6E1222;
+  --brand-tint: #F6E7EA;
+  --on-brand: #FFFFFF;
+
+  --success: #237A3B;
+  --success-tint: #E5F3E8;
+  --warning: #B85C00;
+  --warning-tint: #FDF0E1;
+  --danger: #C62828;
+  --danger-tint: #FDE8E8;
+  --neutral-ink: #4E545C;
+  --neutral-tint: #E8EBEF;
+
+  /* Apple Glass Shell (Navigation & Floating Overlays ONLY) */
+  --glass-fill: rgba(255, 255, 255, 0.82);
+  --glass-rim: rgba(255, 255, 255, 0.76);
+  --glass-shadow: 0 12px 28px -12px rgba(20, 22, 28, 0.18);
+  --scrim: rgba(15, 18, 22, 0.32);
+
+  /* 2D Coordinate Grid Hairline (Schedule Matrix ONLY — banned in lists) */
+  --matrix-line: rgba(20, 22, 25, 0.06);
+
+  /* 8-Hue Accessible Schedule Course Palette (Light) */
+  --c1-bg: #F9E6EA; --c1-fg: #7A1829;
+  --c2-bg: #E6EEFA; --c2-fg: #1B4580;
+  --c3-bg: #E2F3F0; --c3-fg: #135D53;
+  --c4-bg: #FDF0DC; --c4-fg: #7C4800;
+  --c5-bg: #EFE7F8; --c5-fg: #4E267A;
+  --c6-bg: #E6F4E8; --c6-fg: #1E5E2A;
+  --c7-bg: #FCE9E3; --c7-fg: #802F19;
+  --c8-bg: #E8EAFA; --c8-fg: #2B3582;
+
+  /* Shape — 7-Tier Squircle System */
+  --r-tag: 6px;
+  --r-cell: 9px;
+  --r-control: 10px;
+  --r-segment: 11px;
+  --r-badge: 12px;
+  --r-card: 16px;
+  --r-dock: 22px;
+  --r-sheet: 28px;
+  --r-pill: 999px;
+
+  /* Spacing (4dp Base) */
+  --s2: 2px; --s4: 4px; --s6: 6px; --s8: 8px;
+  --s10: 10px; --s12: 12px; --s16: 16px; --s20: 20px;
+  --s24: 24px; --s32: 32px;
+  --page: 16px;
+
+  /* Font Stacks (Inter Latin/Numerals + System CJK) */
+  --font-sans: "Inter", -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg: #111315;
+  --surface-lowest: #1A1D21;
+  --surface-low: #22262B;
+  --surface-mid: #2B3036;
+  --card-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.52);
+
+  --ink-1: #F1F3F5;
+  --ink-2: #9AA1AB;
+  --ink-3: #68707A;
+
+  --brand: #E06C7E;
+  --brand-strong: #EC8293;
+  --brand-tint: rgba(224, 108, 126, 0.16);
+  --on-brand: #1A0B0E;
+
+  --success: #66CE82;
+  --success-tint: rgba(102, 206, 130, 0.15);
+  --warning: #FFB357;
+  --warning-tint: rgba(255, 179, 87, 0.15);
+  --danger: #FF7676;
+  --danger-tint: rgba(255, 118, 118, 0.15);
+  --neutral-ink: #B4BBC4;
+  --neutral-tint: rgba(180, 187, 196, 0.12);
+
+  --glass-fill: rgba(26, 29, 33, 0.78);
+  --glass-rim: rgba(255, 255, 255, 0.10);
+  --glass-shadow: 0 16px 34px -14px rgba(0, 0, 0, 0.65);
+  --scrim: rgba(0, 0, 0, 0.56);
+  --matrix-line: rgba(255, 255, 255, 0.06);
+
+  --c1-bg: #3B1A22; --c1-fg: #F7B4C0;
+  --c2-bg: #192942; --c2-fg: #ADC9F8;
+  --c3-bg: #153330; --c3-fg: #97DFD4;
+  --c4-bg: #3A2812; --c4-fg: #FAD08C;
+  --c5-bg: #2B1D3D; --c5-fg: #D5B8F8;
+  --c6-bg: #193420; --c6-fg: #A3E0AE;
+  --c7-bg: #3B2019; --c7-fg: #F7B9A6;
+  --c8-bg: #1E2242; --c8-fg: #BAC2FA;
+}
+
+[data-theme="amoled"] {
+  --bg: #000000;
+  --surface-lowest: #0D0F12;
+  --surface-low: #16191E;
+  --surface-mid: #20242B;
+  --card-shadow: none;
+
+  --ink-1: #F5F7FA;
+  --ink-2: #A0A7B1;
+  --ink-3: #6E7681;
+
+  --brand: #E57889;
+  --brand-strong: #F08E9E;
+  --brand-tint: rgba(229, 120, 137, 0.18);
+  --on-brand: #1A0B0E;
+
+  --success: #66CE82;
+  --success-tint: rgba(102, 206, 130, 0.16);
+  --warning: #FFB357;
+  --warning-tint: rgba(255, 179, 87, 0.16);
+  --danger: #FF7676;
+  --danger-tint: rgba(255, 118, 118, 0.16);
+  --neutral-ink: #B8BFC8;
+  --neutral-tint: rgba(184, 191, 200, 0.13);
+
+  --glass-fill: rgba(18, 20, 24, 0.84);
+  --glass-rim: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 16px 34px -14px rgba(0, 0, 0, 0.85);
+  --scrim: rgba(0, 0, 0, 0.68);
+  --matrix-line: rgba(255, 255, 255, 0.07);
+
+  --c1-bg: #33151C; --c1-fg: #F9BDC8;
+  --c2-bg: #142238; --c2-fg: #B6D0FA;
+  --c3-bg: #112B28; --c3-fg: #A1E4DA;
+  --c4-bg: #33220E; --c4-fg: #FBD698;
+  --c5-bg: #241734; --c5-fg: #DCC2FA;
+  --c6-bg: #142C1B; --c6-fg: #ADE5B7;
+  --c7-bg: #331B15; --c7-fg: #F9C2B1;
+  --c8-bg: #181C38; --c8-fg: #C4CBFC;
+}
+
+/* ==========================================================================
+   Reset & Canvas Chrome
+   ========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+
+body.ds-board {
+  margin: 0;
+  padding: 36px 28px 88px;
+  background: var(--bg);
+  color: var(--ink-1);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.board-wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.board-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.board-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.board-title {
+  margin: 10px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+}
+
+.board-sub {
+  margin: 8px 0 0;
+  max-width: 72ch;
+  font-size: 15px;
+  color: var(--ink-2);
+  line-height: 1.65;
+}
+.board-sub b { color: var(--ink-1); font-weight: 600; }
+
+.board-sec { margin-top: 36px; }
+.board-sec-hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.board-sec-hd h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.board-sec-hd span {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.code-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-low);
+  color: var(--ink-2);
+}
+
+/* ==========================================================================
+   Base Typography (7 Text + 4 Numeric)
+   ========================================================================== */
+
+.t-display { font-size: 36px; font-weight: 700; line-height: 1.14; letter-spacing: -0.8px; margin: 0; }
+.t-title   { font-size: 26px; font-weight: 700; line-height: 1.20; letter-spacing: -0.5px; margin: 0; }
+.t-section { font-size: 19px; font-weight: 600; line-height: 1.28; letter-spacing: -0.2px; margin: 0; }
+.t-row     { font-size: 16px; font-weight: 500; line-height: 1.35; letter-spacing: 0; margin: 0; }
+.t-row-strong { font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: 0; margin: 0; }
+.t-body    { font-size: 15px; font-weight: 400; line-height: 1.55; letter-spacing: 0; margin: 0; }
+.t-group   { font-size: 13px; font-weight: 600; line-height: 1.40; letter-spacing: 0.2px; color: var(--ink-2); margin: 0; }
+.t-meta    { font-size: 13px; font-weight: 400; line-height: 1.42; letter-spacing: 0; color: var(--ink-2); margin: 0; }
+.t-tag     { font-size: 11px; font-weight: 600; line-height: 1.20; letter-spacing: 0.3px; }
+
+.t-num-readout {
+  font-size: 68px; font-weight: 700; line-height: 1.00; letter-spacing: -2.2px;
+  font-variant-numeric: tabular-nums;
+}
+.t-num-stat {
+  font-size: 46px; font-weight: 700; line-height: 1.02; letter-spacing: -1.2px;
+  font-variant-numeric: tabular-nums;
+}
+.t-num-value {
+  font-size: 24px; font-weight: 700; line-height: 1.12; letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+}
+.t-unit    { font-size: 14px; font-weight: 500; line-height: 1; color: var(--ink-2); margin-left: 3px; }
+.t-unit-sm { font-size: 12px; font-weight: 500; line-height: 1; color: var(--ink-2); margin-left: 2px; }
+.tnum      { font-variant-numeric: tabular-nums; }
+
+/* ==========================================================================
+   Whitelisted Typography Overrides (O1 – O5)
+   ========================================================================== */
+
+/* O1: Schedule Grid Micro-Scale (textScaler clamped [0.95, 1.08]) */
+.o1-day-wk    { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.o1-day-dt    { font-size: 10.5px; font-weight: 400; line-height: 1.2; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.o1-slot-num  { font-size: 12px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.o1-slot-time { font-size: 9.5px; font-weight: 400; line-height: 1.15; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.o1-cell-title {
+  font-size: 11px; font-weight: 600; line-height: 1.20;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.o1-cell-room {
+  font-size: 9.5px; font-weight: 500; line-height: 1.16; opacity: 0.88;
+  margin-top: 2px; word-break: break-all;
+}
+
+/* O2: Long-Form Reading (NoticeDetailPage, full textScaler [0.85, 1.35]) */
+.o2-article-title { font-size: 21px; font-weight: 700; line-height: 1.35; letter-spacing: -0.3px; margin: 0; }
+.o2-article-body  { font-size: 17px; font-weight: 400; line-height: 1.75; color: var(--ink-1); }
+.o2-article-body p { margin: 0 0 12px; text-indent: 2em; }
+.o2-article-body p.no-indent { text-indent: 0; }
+
+/* O3: Compact Multi-Column Metric (2-up / 3-up strips) */
+.o3-compact-val {
+  font-size: 20px; font-weight: 700; line-height: 1.10; letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* O4: Adaptive Hero Subject (step-down by character length, max 2 lines) */
+.o4-hero-short { font-size: 34px; font-weight: 700; line-height: 1.14; letter-spacing: -0.7px; margin: 0; }
+.o4-hero-mid   { font-size: 28px; font-weight: 700; line-height: 1.18; letter-spacing: -0.5px; margin: 0; }
+.o4-hero-long  {
+  font-size: 22px; font-weight: 600; line-height: 1.24; letter-spacing: -0.2px; margin: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* O5: Scale-Locked Chrome (textScaler <= 1.10) */
+.o5-segment { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+.o5-topbar  { font-size: 16px; font-weight: 600; line-height: 1.2; }
+.o5-dock    { font-size: 11px; font-weight: 600; line-height: 1.15; letter-spacing: 0.2px; }
+
+/* ==========================================================================
+   Surfaces & Dividerless List System
+   ========================================================================== */
+
+.ds-card {
+  background: var(--surface-lowest);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
+  color: var(--ink-1);
+}
+
+.ds-tile {
+  background: var(--surface-low);
+  border-radius: var(--r-badge);
+  color: var(--ink-1);
+}
+
+/* PlainListGroup — ZERO decorative dividers! */
+.ds-list {
+  background: var(--surface-lowest);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ds-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  color: var(--ink-1);
+  transition: background-color 0.12s ease, transform 0.12s ease;
+}
+.ds-row.interactive { cursor: pointer; }
+.ds-row.interactive:hover { background: var(--surface-low); }
+.ds-row.interactive:active,
+.ds-row.pressed { background: var(--surface-mid); transform: scale(0.992); }
+
+.ds-row-main { flex: 1; min-width: 0; }
+.ds-row-title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ds-row-sub { margin-top: 2px; font-size: 13px; color: var(--ink-2); line-height: 1.38; }
+
+.ds-row-trail {
+  flex: 0 1 auto;
+  max-width: 56%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-row-trail.strong { color: var(--ink-1); font-weight: 600; }
+
+/* Icon Badges & SVG Icons */
+.ic {
+  width: 20px; height: 20px; flex: 0 0 auto;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ic.sm { width: 15px; height: 15px; stroke-width: 1.8; }
+.ic.lg { width: 22px; height: 22px; }
+.chev { width: 15px; height: 15px; flex: 0 0 15px; color: var(--ink-3); }
+
+.ds-ib {
+  width: 36px; height: 36px; flex: 0 0 36px;
+  border-radius: var(--r-badge);
+  display: grid; place-items: center;
+  background: var(--surface-low);
+  color: var(--ink-2);
+}
+.ds-ib.brand   { background: var(--brand-tint); color: var(--brand); }
+.ds-ib.success { background: var(--success-tint); color: var(--success); }
+.ds-ib.warning { background: var(--warning-tint); color: var(--warning); }
+.ds-ib.danger  { background: var(--danger-tint); color: var(--danger); }
+
+/* InfoPopoverButton — always beside title, NEVER in trailing */
+.ds-info-btn {
+  width: 20px; height: 20px; flex: 0 0 20px;
+  border-radius: 50%;
+  display: inline-grid; place-items: center;
+  background: var(--surface-low);
+  color: var(--ink-2);
+  font-size: 11px; font-weight: 700;
+  border: none; cursor: pointer;
+}
+
+/* ==========================================================================
+   Controls: Segmented, Switch, Stepper, Dropdown, Buttons, Tags
+   ========================================================================== */
+
+.ds-seg {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 3px;
+  min-height: 38px;
+  border-radius: var(--r-segment);
+  background: var(--surface-low);
+  gap: 2px;
+}
+.ds-seg.full { display: flex; width: 100%; }
+.ds-seg button {
+  flex: 1 1 auto;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 0 14px;
+  border-radius: 8.5px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.ds-seg button[aria-selected="true"],
+.ds-seg button.on {
+  background: var(--surface-lowest);
+  color: var(--ink-1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10);
+}
+
+.ds-switch {
+  position: relative;
+  width: 46px; height: 28px; flex: 0 0 46px;
+  border-radius: var(--r-pill);
+  background: var(--surface-mid);
+  border: none; cursor: pointer; padding: 0;
+  transition: background-color 0.18s ease;
+}
+.ds-switch::after {
+  content: "";
+  position: absolute; top: 3px; left: 3px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s ease;
+}
+.ds-switch.on { background: var(--brand); }
+.ds-switch.on::after { transform: translateX(18px); }
+
+.ds-stepper {
+  display: inline-flex; align-items: center;
+  height: 34px; border-radius: var(--r-control);
+  background: var(--surface-low);
+  padding: 0 2px;
+}
+.ds-stepper .step-btn {
+  width: 30px; height: 30px; border: none; background: transparent;
+  color: var(--ink-1); border-radius: 8px; display: grid; place-items: center;
+  font-size: 16px; font-weight: 600; cursor: pointer;
+}
+.ds-stepper .step-val {
+  min-width: 52px; padding: 0 6px; text-align: center;
+  font-size: 13px; font-weight: 600; color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-dropdown {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 11px;
+  border-radius: var(--r-control);
+  background: var(--surface-low);
+  color: var(--ink-1);
+  font-size: 13.5px; font-weight: 500;
+}
+
+.ds-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 46px; padding: 0 18px;
+  border-radius: var(--r-pill);
+  border: none;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-family: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer;
+}
+.ds-btn.sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.ds-btn.tonal { background: var(--surface-low); color: var(--ink-1); }
+.ds-btn.brand-tonal { background: var(--brand-tint); color: var(--brand); }
+
+.ds-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 22px; padding: 0 8px;
+  border-radius: var(--r-tag);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+  background: var(--neutral-tint); color: var(--neutral-ink);
+  white-space: nowrap;
+}
+.ds-tag.brand   { background: var(--brand-tint); color: var(--brand); }
+.ds-tag.success { background: var(--success-tint); color: var(--success); }
+.ds-tag.warning { background: var(--warning-tint); color: var(--warning); }
+.ds-tag.danger  { background: var(--danger-tint); color: var(--danger); }
+
+.ds-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 6px;
+}
+
+.ds-fresh {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 500; color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.ds-fresh .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.ds-fresh.stale .live-dot { background: var(--warning); }
+
+/* ==========================================================================
+   6-State Feedback Machine
+   ========================================================================== */
+
+.ds-stale-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-badge);
+  background: var(--warning-tint);
+  color: var(--warning);
+  font-size: 13px; font-weight: 500;
+}
+.ds-stale-bar .act {
+  font-weight: 600; text-decoration: none; color: inherit;
+  padding: 3px 8px; border-radius: var(--r-pill);
+  background: rgba(184, 92, 0, 0.12);
+  font-size: 11px; white-space: nowrap;
+}
+
+.ds-env-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-badge);
+  background: var(--surface-low);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.ds-state-card {
+  background: var(--surface-lowest);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
+  padding: 24px 20px;
+  text-align: center;
+  display: flex; flex-direction: column; align-items: center;
+}
+.ds-state-ic {
+  width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--surface-low); color: var(--ink-2);
+  margin-bottom: 10px;
+}
+.ds-state-ic.warning { background: var(--warning-tint); color: var(--warning); }
+.ds-state-ic.danger  { background: var(--danger-tint); color: var(--danger); }
+.ds-state-ic.brand   { background: var(--brand-tint); color: var(--brand); }
+.ds-state-title { font-size: 16px; font-weight: 600; color: var(--ink-1); margin: 0; }
+.ds-state-desc  { font-size: 13px; color: var(--ink-2); line-height: 1.5; margin: 4px 0 0; max-width: 28ch; }
+.ds-state-act   { margin-top: 14px; }
+
+.ds-skel-box {
+  background: var(--surface-low);
+  border-radius: 8px;
+  opacity: 0.78;
+}
+
+/* ==========================================================================
+   Schedule 2D Grid Matrix & 8-Hue Course Cells
+   ========================================================================== */
+
+.sch-card {
+  background: var(--surface-lowest);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.sch-days {
+  display: grid;
+  grid-template-columns: 26px repeat(7, minmax(0, 1fr));
+  padding: 7px 4px 5px;
+  gap: 2px;
+  background: var(--surface-lowest);
+  border-bottom: 1px solid var(--matrix-line);
+}
+.sch-day {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 4px 0; border-radius: 8px;
+}
+.sch-day.today {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.sch-day.today .o1-day-dt { color: var(--brand); font-weight: 600; }
+
+.sch-matrix {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 47px;
+  padding: 4px 4px 8px;
+  gap: 2px;
+}
+.sch-slot-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-right: 1px solid var(--matrix-line);
+  padding-right: 2px;
+}
+.sch-empty-cell {
+  border-bottom: 1px dashed var(--matrix-line);
+}
+
+.sch-course {
+  border-radius: var(--r-cell);
+  padding: 4px 3.5px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  overflow: hidden;
+}
+.c-hue-1 { background: var(--c1-bg); color: var(--c1-fg); }
+.c-hue-2 { background: var(--c2-bg); color: var(--c2-fg); }
+.c-hue-3 { background: var(--c3-bg); color: var(--c3-fg); }
+.c-hue-4 { background: var(--c4-bg); color: var(--c4-fg); }
+.c-hue-5 { background: var(--c5-bg); color: var(--c5-fg); }
+.c-hue-6 { background: var(--c6-bg); color: var(--c6-fg); }
+.c-hue-7 { background: var(--c7-bg); color: var(--c7-fg); }
+.c-hue-8 { background: var(--c8-bg); color: var(--c8-fg); }
+.c-dim   { background: var(--surface-low); color: var(--ink-3); opacity: 0.78; }
+
+/* ==========================================================================
+   385 × 837 dp Reference Phone Frame & Apple Glass Shell
+   ========================================================================== */
+
+.phone-frame {
+  position: relative;
+  width: 385px;
+  height: 837px;
+  flex: 0 0 385px;
+  border-radius: var(--r-sheet);
+  background: var(--bg);
+  color: var(--ink-1);
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08), 0 20px 44px -18px rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(128, 134, 144, 0.18);
+  display: flex;
+  flex-direction: column;
+}
+
+.sys-statusbar {
+  height: 44px; flex: 0 0 44px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 22px 0 24px;
+  font-size: 13px; font-weight: 600; color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  z-index: 10;
+}
+.sys-statusbar .sys-r { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.sys-batt {
+  width: 20px; height: 10px; border: 1.4px solid currentColor; border-radius: 2.5px;
+  position: relative; display: inline-block;
+}
+.sys-batt::after {
+  content: ""; position: absolute; inset: 1.5px; background: var(--success); border-radius: 1px;
+}
+
+.ds-topbar {
+  height: 50px; flex: 0 0 50px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px;
+  position: relative; z-index: 9;
+}
+.ds-topbar.glass {
+  background: var(--glass-fill);
+  box-shadow: inset 0 -0.5px 0 var(--glass-rim);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+}
+.ds-topbar .tb-btn {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  border-radius: 50%; color: var(--ink-1);
+}
+.ds-topbar .tb-title {
+  position: absolute; left: 60px; right: 60px; text-align: center;
+  font-size: 16px; font-weight: 600; pointer-events: none;
+}
+
+.phone-scroll {
+  flex: 1; min-height: 0;
+  padding: 6px var(--page) 98px;
+  overflow: hidden;
+  display: flex; flex-direction: column;
+}
+
+.ds-dock {
+  position: absolute;
+  left: 16px; right: 16px; bottom: 18px;
+  height: 64px;
+  z-index: 20;
+  display: flex; align-items: stretch; padding: 4px; gap: 4px;
+  border-radius: var(--r-dock);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow), inset 0 0 0 0.5px var(--glass-rim);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+}
+.ds-dock-item {
+  flex: 1;
+  border-radius: 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+}
+.ds-dock-item.on {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+
+.sys-homebar {
+  position: absolute;
+  left: 50%; bottom: 6px; transform: translateX(-50%);
+  width: 116px; height: 4px; border-radius: 2px;
+  background: var(--ink-1); opacity: 0.24; z-index: 25;
+}

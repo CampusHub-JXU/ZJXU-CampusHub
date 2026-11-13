@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — 现状基线</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .hero2 {
+    background: linear-gradient(160deg, #5c3439 0%, #7d474e 38%, #a8757c 68%, #e8d6d8 100%);
+    border-radius: 16px; padding: 30px 28px; color: #fff; margin-top: 26px;
+  }
+  .hero2 .k { font-size: 12px; letter-spacing: 2px; opacity: 0.8; font-weight: 600; }
+  .hero2 h2 { margin: 8px 0 0; font-size: 30px; font-weight: 800; letter-spacing: -0.6px; }
+  .hero2 p { margin: 10px 0 0; font-size: 14px; line-height: 1.75; opacity: 0.92; max-width: 560px; }
+  .kpi { display: flex; flex-wrap: wrap; gap: 26px; margin-top: 22px; }
+  .kpi div { font-size: 12px; opacity: 0.8; }
+  .kpi div b { display: block; font-size: 22px; font-weight: 700; opacity: 1; letter-spacing: -0.5px; }
+  .sec-title { margin: 40px 0 0; font-size: 16px; font-weight: 700; }
+  .lede { margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: #565a61; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>JXUC / As-Is</h1>
+    <p class="sub">
+      JXU-CampusHub 的<b>现状设计基线</b>。不是提案，不是风格探索：每一屏都按真机截图一比一重建，
+      尺寸取设备 dp，颜色与圆角取 <code>lib/core/theme/</code> 的 token，文案取真实运行态。
+    </p>
+    <span class="route">Phase 0 · 0C 交付 · 8 个可编辑原型</span>
+  </header>
+
+  <div class="hero2">
+    <div class="k">AS-IS BASELINE</div>
+    <h2>先把现在画准，再谈改什么</h2>
+    <p>
+      这 8 屏覆盖了应用 80% 的使用频次。它们同时暴露了四个结构性问题：导航读的是滚动位置、
+      层级靠字号硬撑、同类信息有 3–5 套实现、WebView 与原生页面是两套排版。
+    </p>
+    <div class="kpi">
+      <div><b>33</b>GoRoute</div>
+      <div><b>41</b>页面级文件</div>
+      <div><b>67</b>真机截图</div>
+      <div><b>8</b>可编辑原型</div>
+      <div><b>385×837</b>dp 画布</div>
+    </div>
+  </div>
+
+  <h2 class="sec-title">八个核心屏</h2>
+  <p class="lede">点开任意一屏：左侧是重建、右侧是同一时刻的真机截图，下方是这一屏的具体债务。</p>
+
+  <div class="grid">
+    <a class="tile-a" href="home.html">
+      <img src="shots/light/00-launch-state.png" alt="">
+      <div class="t">Home <small>/ · 无 AppBar · 流体壁纸</small></div>
+    </a>
+    <a class="tile-a" href="function-directory.html">
+      <img src="shots/light/03-home-scroll-1.png" alt="">
+      <div class="t">Function Directory <small>不是页面 · 是首页的滚动位置</small></div>
+    </a>
+    <a class="tile-a" href="my.html">
+      <img src="shots/light/01-my-tab.png" alt="">
+      <div class="t">My <small>/my · branch 1</small></div>
+    </a>
+    <a class="tile-a" href="settings.html">
+      <img src="shots/light/30-settings.png" alt="">
+      <div class="t">Settings <small>/settings · 四种右缘控件</small></div>
+    </a>
+    <a class="tile-a" href="second-classroom.html">
+      <img src="shots/light/16-second-classroom.png" alt="">
+      <div class="t">Second Classroom <small>/second-classroom · 信息裁切</small></div>
+    </a>
+    <a class="tile-a" href="schedule.html">
+      <img src="shots/light/02-schedule.png" alt="">
+      <div class="t">Schedule <small>/schedule · 7×9 网格</small></div>
+    </a>
+    <a class="tile-a" href="grades.html">
+      <img src="shots/light/10-grades.png" alt="">
+      <div class="t">Grades <small>/grades · 两套成绩语言</small></div>
+    </a>
+    <a class="tile-a" href="campus-card.html">
+      <img src="shots/light/12-campus-card.png" alt="">
+      <div class="t">Campus Card <small>/campus-card · 余额 + 三动作</small></div>
+    </a>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>这套原型的可信度边界</h3>
+      <ul>
+        <li><b>可信</b>：布局结构、字号层级、颜色、圆角、间距、真实文案、各屏的空占比。</li>
+        <li><b>近似</b>：流体壁纸（CSS 渐变复现静态帧，真实实现是逐帧 <code>FragmentProgram</code>）；
+          图标（几何近似，不是生产图标集）；徽标水印（SVG 线稿替代 PNG）。</li>
+        <li><b>不含</b>：转场动画、滚动惯性、模糊的真实 GPU 成本、任何未被截图捕获的状态。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>为什么只有 8 屏</h3>
+      <p>
+        其余 25 个路由实例与 8 个运行时子视图保留截图基线与组件映射，见
+        <code>docs/design-baseline/screen-inventory.md</code> 与 <code>ui-audit.md</code>。
+        选这 8 屏的标准是：覆盖三个 shell 分支、两种页面骨架（无 AppBar / 有 AppBar）、
+        以及四类数据形态（网格、列表、大字读值、媒体卡）。
+      </p>
+    </div>
+    <div class="note">
+      <h3>采集条件</h3>
+      <p>
+        真机 Redmi 2510DRK44C（Android 17），1156×2510 px @3.0x = 385.3×836.7 dp，font_scale 1.0，
+        浅色模式，2026-11-09 22:04–22:47。包名 <code>edu.zjxu.jxucampushub.dev</code>（debug 后缀，与生产包并存），
+        已登录真实学生账号；交付前已对学号、姓名、手机号、支付令牌做过标注，未做像素级脱敏（截图为本地私有机密，
+        不外发）。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

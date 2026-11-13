@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Home</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  /* 首页独有的流体壁纸 —— 用 CSS 分层渐变近似 HomeFluidBackground 的静态帧。
+     真实实现是 FragmentProgram 逐帧渲染，这里只复现"这一帧"的观感。 */
+  .phone.home {
+    background:
+      linear-gradient(180deg,
+        #5c3439 0%, #77474e 5%, #9a666d 11%, #c1989e 18%,
+        #dcc3c6 25%, #eddfe0 32%, #f6efef 40%, #f8f5f5 52%,
+        #f7f5f5 72%, #f6f4f4 100%);
+  }
+  .phone.home::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(78% 34% at 86% 7%, rgba(255, 226, 232, 0.34), transparent 72%);
+    pointer-events: none;
+  }
+  .scroll { position: absolute; inset: 0; overflow: hidden; }
+
+  .kicker-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px var(--page-margin) 0;
+    font-size: 15px; font-weight: 600; color: #4a3a3d;
+  }
+  .kicker-row .glyph { stroke: #2f2224; }
+
+  /* Hero：kicker + 大字 + 元信息 + 链接 */
+  .hero { position: relative; padding: 34px var(--page-margin) 0; }
+  .hero .emblem {
+    position: absolute; right: -18px; top: 6px; width: 200px; height: 200px;
+    opacity: 0.13; pointer-events: none;
+  }
+  .hero .hk { font-size: 14px; font-weight: 700; color: var(--wine); letter-spacing: 0.2px; }
+  .hero .h1 {
+    margin: 8px 0 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; color: #1a1113;
+  }
+  .hero .when { margin: 10px 0 0; font-size: 20px; font-weight: 600; color: #241a1c; }
+  .hero .mr { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 16px; color: #3c3032; }
+  .hero .mr .glyph { stroke: #4a3c3e; }
+  .hero .link {
+    display: inline-flex; align-items: center; gap: 2px; margin-top: 18px;
+    font-size: 16px; font-weight: 600; color: var(--wine);
+  }
+
+  /* 资产行：两列，无卡片 */
+  .assets { display: flex; gap: 46px; padding: 40px var(--page-margin) 0; }
+  .assets .a { display: flex; flex-direction: column; gap: 2px; }
+  .assets .k { font-size: 15px; color: #4b3f41; }
+  .assets .v { display: flex; align-items: center; gap: 4px; font-size: 20px; font-weight: 700; color: #241a1c; }
+  .assets .v .glyph { stroke: #7d6266; }
+
+  /* 功能标题 + 搜索 */
+  .fz-hd {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 40px var(--page-margin) 0;
+  }
+  .fz-hd .t { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  .fz-hd .hint { font-size: 13px; color: #6a5d5f; }
+
+  .search {
+    margin: 14px var(--page-margin) 0; height: 52px;
+    border-radius: var(--r-floating);
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.8), 0 1px 3px rgba(120, 80, 86, 0.08);
+    display: flex; align-items: center; gap: 12px; padding: 0 18px;
+    color: #57585c; font-size: 16px;
+  }
+  .search .glyph { stroke: #3b3c40; }
+
+  .fav-hd { padding: 22px var(--page-margin) 8px; }
+  .fav-hd .t { font-size: 13px; font-weight: 600; color: #5c4f51; }
+
+  /* 磁贴：真实实现是 AppTileSurface（亚克力 + squircle + 柔和阴影） */
+  .tile {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    border-radius: var(--r-tile);
+    box-shadow: 0 1px 2px rgba(90, 50, 56, 0.06), 0 6px 16px -12px rgba(90, 50, 56, 0.35),
+                inset 0 0 0 0.5px rgba(255, 255, 255, 0.65);
+  }
+  .tile-row {
+    display: flex; align-items: center; gap: 14px;
+    margin: 0 var(--page-margin); padding: 14px;
+  }
+  .tile-row .txt { flex: 1; }
+  .tile-row .tt { font-size: 17px; font-weight: 700; }
+  .tile-row .ts { margin-top: 2px; font-size: 13px; color: #5d5153; }
+  .tile-row .glyph.chev { stroke: #8d7f81; }
+
+  .grid2 {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: var(--grid-gap); padding: 0 var(--page-margin); margin-top: var(--grid-gap);
+  }
+  .grid2 .tile { display: flex; align-items: center; gap: 12px; padding: 14px; }
+  .grid2 .tt { font-size: 16px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Home</h1>
+    <p class="sub">
+      首页是唯一没有 AppBar 的页面，也是唯一使用流体壁纸的页面。内容从状态栏下方直接开始。
+      这一屏包含三个互不相关的任务：<b>下一节课</b>、<b>两项资产余额</b>、<b>功能入口</b>。
+    </p>
+    <span class="route">/ · branch 0 · 无 AppBar</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone home">
+        <div class="scroll">
+          <div class="statusbar">
+            <span>22:04</span>
+            <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+          </div>
+
+          <div class="kicker-row">
+            <span>第 11 周 · 11月9日 周一</span>
+            <svg class="glyph" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3l-1.6 3.2A1 1 0 0 0 6.3 16h11.4a1 1 0 0 0 .9-1.8L17 11V8a5 5 0 0 0-5-5Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
+          </div>
+
+          <div class="hero">
+            <svg class="emblem" viewBox="0 0 200 200" aria-hidden="true">
+              <circle cx="100" cy="100" r="92" fill="none" stroke="#8b1a2d" stroke-width="2"/>
+              <circle cx="100" cy="100" r="80" fill="none" stroke="#8b1a2d" stroke-width="1"/>
+              <path d="M100 58c-14 0-24 8-24 8s10 6 24 6 24-6 24-6-10-8-24-8Z" fill="#8b1a2d"/>
+              <path d="M62 110c12-6 26-6 38 0 12-6 26-6 38 0v18c-12-6-26-6-38 0-12-6-26-6-38 0v-18Z" fill="#8b1a2d"/>
+              <path d="M52 150h96" stroke="#8b1a2d" stroke-width="2"/>
+            </svg>
+            <div class="hk">今天没课 · 下一节</div>
+            <h2 class="h1">篮球3</h2>
+            <p class="when">明天 09:45</p>
+            <div class="mr">
+              <svg class="glyph sm" viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <span>梁林校区 西区篮球场2</span>
+            </div>
+            <div class="mr">
+              <svg class="glyph sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+              <span>第 3-4 节</span>
+            </div>
+            <span class="link">查看课表
+              <svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </div>
+
+          <div class="assets">
+            <div class="a">
+              <span class="k">校园卡</span>
+              <span class="v">¥10.9
+                <svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+              </span>
+            </div>
+            <div class="a">
+              <span class="k">宿舍电费</span>
+              <span class="v">未设置
+                <svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <div class="fz-hd">
+            <span class="t">功能</span>
+            <span class="hint">长按置顶</span>
+          </div>
+
+          <div class="search">
+            <svg class="glyph" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+            <span>搜索功能，如 成绩、电费、请假</span>
+          </div>
+
+          <div class="fav-hd"><span class="t">常用</span></div>
+
+          <div class="tile-row tile">
+            <span class="badge">
+              <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+            </span>
+            <span class="txt">
+              <div class="tt">课表</div>
+              <div class="ts">查看本学期课程、周次与调课提醒</div>
+            </span>
+            <svg class="glyph chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </div>
+
+          <div class="grid2">
+            <div class="tile">
+              <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 4 9 4.5-9 4.5-9-4.5L12 4Z"/><path d="M7 10.5V15c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-4.5"/></svg></span>
+              <span class="tt">成绩</span>
+            </div>
+            <div class="tile">
+              <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15.5" rx="2.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>
+              <span class="tt">考试</span>
+            </div>
+            <div class="tile">
+              <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M3 11h18"/></svg></span>
+              <span class="tt">一卡通</span>
+            </div>
+            <div class="tile">
+              <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/></svg></span>
+              <span class="tt">宿舍电费</span>
+            </div>
+          </div>
+        </div>
+
+        <nav class="dock">
+          <div class="item on">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+            <span>主页</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>功能</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>
+            <span>我的</span>
+          </div>
+        </nav>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · HTML/CSS 可编辑 · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/00-launch-state.png" alt="真机：首页顶部"></div>
+      <p class="cap"><b>真机</b> · light/00-launch-state.png · 22:04</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>这一屏里有三个目的地，但只有一个返回栈</h3>
+      <p>
+        「查看课表」「一卡通」「成绩」…全部是 <code>context.pushNamed</code>，压进同一个返回栈。
+        从首页连点三个功能再按返回，会依次退回——而不是回到首页。顶部 dock 的选中态还会因为滚动位置改变而漂移（见 Function Directory）。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>资产行的数字格式与资产页不一致</h3>
+      <p>
+        首页写 <code>¥10.9</code>，校园卡页写 <code>10.90 元</code>。同一笔余额，两处两种精度、两种货币符号位置。
+        电费写 <code>未设置</code>，电费页写 <code>未配置</code>——同一个状态，两个词。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>校园公告区在本屏不可见</h3>
+      <p>
+        代码里它只在 <code>noticeEnabled &amp;&amp; _noticeHead.isNotEmpty</code> 时渲染（<code>home_page.dart</code> ~772–795），
+        否则整段 <code>SizedBox.shrink()</code>。截图此刻没有公告区，而用户无从知道"本来应该有"。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag fix">说明</span>重建时的取舍</h3>
+      <ul>
+        <li>流体壁纸用 CSS 渐变近似静态帧；真实实现是 <code>FragmentProgram</code>，会随时间流动。</li>
+        <li>徽标水印原图是 <code>assets/brand/jxu_emblem.png</code>（1024²，alpha 0.12 + srcIn），这里用 SVG 线稿近似。</li>
+        <li>图标是几何近似，不是生产图标集；图标审计见 <code>_work/icons.md</code>。</li>
+        <li>磁贴用 <code>backdrop-filter</code> 复现亚克力；真实实现在 <code>AppTileSurface</code> 里用 <code>BackdropFilter.grouped</code>。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

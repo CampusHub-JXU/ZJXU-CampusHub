@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Schedule</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.sch { background: #fff; }
+
+  .pill {
+    margin: 12px var(--page-margin) 0; height: 48px; border-radius: 24px;
+    background: #fff; box-shadow: 0 0 0 0.5px #e3e5e8;
+    display: flex; align-items: center; gap: 8px; padding: 0 16px;
+    font-size: 15px; color: #2b2f34;
+  }
+  .pill .glyph { stroke: #5f6368; }
+
+  .wk { display: flex; align-items: center; padding: 18px 0 0; }
+  .wk .lead { flex: 0 0 46px; padding-left: 6px; }
+  .wk .lead b { display: block; font-size: 14px; font-weight: 700; letter-spacing: -0.5px; white-space: nowrap; }
+  .wk .lead span { display: block; margin-top: 2px; font-size: 12px; color: #6f7378; }
+  .wk .d { flex: 1; text-align: center; }
+  .wk .d .n {
+    width: 34px; height: 34px; margin: 0 auto; border-radius: 50%;
+    display: grid; place-items: center; font-size: 17px; color: #1f2226;
+  }
+  .wk .d .w { margin-top: 4px; font-size: 13px; color: #6f7378; }
+  .wk .d.on .n { background: var(--wine); color: #fff; font-weight: 600; }
+  .wk .d.on .w { color: var(--wine); font-weight: 700; }
+
+  .gridwrap { position: relative; margin-top: 10px; }
+  .times { position: absolute; left: 0; top: 0; width: 46px; }
+  .times .t { height: 57px; padding-left: 6px; }
+  .times .t b { display: block; font-size: 19px; font-weight: 700; line-height: 1.15; color: #23262a; }
+  .times .t span { display: block; font-size: 10.5px; color: #8b8f95; letter-spacing: -0.2px; }
+
+  .grid {
+    position: relative; margin-left: 46px; height: 513px;
+    background-image:
+      repeating-linear-gradient(to bottom, transparent 0 56.5px, #eceef1 56.5px 57px),
+      repeating-linear-gradient(to right, transparent 0 48.2px, #f1f2f4 48.2px 48.7px);
+  }
+
+  .blk {
+    position: absolute; width: 45px; border-radius: 8px 10px 10px 8px;
+    overflow: hidden; padding: 5px 4px 8px 8px;
+    box-shadow: inset 3px 0 0 var(--bar);
+    background: var(--bgc);
+  }
+  .blk .nm {
+    font-size: 11.5px; font-weight: 700; line-height: 1.32;
+    word-break: break-all; color: var(--txt, #23262a);
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .blk .ft { position: absolute; left: 8px; right: 4px; bottom: 6px; font-size: 10.5px; line-height: 1.35; color: #5b6169; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Schedule</h1>
+    <p class="sub">
+      全应用最拥挤的一屏：7 列 × 9 节，每列约 50dp。<b>课程名每行只能放 2–3 个汉字</b>，
+      于是几乎所有课名都以省略号结束——包括「毛泽东思想和中国特色社会主义理论体系概论」。
+    </p>
+    <span class="route">/schedule · 深 1 · jxucampushub://action/schedule.open</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone sch">
+        <div class="statusbar">
+          <span>22:05</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="appbar plain">
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 12H4"/><path d="m10 6-6 6 6 6"/></svg></span>
+          <span class="title">课表</span>
+          <span class="spacer"></span>
+          <span class="ic" style="position:relative">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="M4 9h13v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9Z"/><path d="M17 12h3v3a2 2 0 0 1-2 2"/><path d="M8 9V5h7l2 4"/></svg>
+            <span style="position:absolute;top:2px;right:2px;min-width:18px;height:18px;border-radius:9px;background:#c62828;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px">4</span>
+          </span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></span>
+        </div>
+
+        <div class="pill">
+          <svg class="glyph sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.6v.6"/></svg>
+          <span>最近更新 11-09 22:04</span>
+        </div>
+
+        <div class="wk">
+          <div class="lead"><b>第11周</b><span>本周</span></div>
+          <div class="d on"><div class="n">9</div><div class="w">周一</div></div>
+          <div class="d"><div class="n">10</div><div class="w">周二</div></div>
+          <div class="d"><div class="n">11</div><div class="w">周三</div></div>
+          <div class="d"><div class="n">12</div><div class="w">周四</div></div>
+          <div class="d"><div class="n">13</div><div class="w">周五</div></div>
+          <div class="d"><div class="n">14</div><div class="w">周六</div></div>
+          <div class="d"><div class="n">15</div><div class="w">周日</div></div>
+        </div>
+
+        <div class="gridwrap">
+          <div class="times">
+            <div class="t"><b>1</b><span>08:00</span><span>08:40</span></div>
+            <div class="t"><b>2</b><span>08:45</span><span>09:25</span></div>
+            <div class="t"><b>3</b><span>09:45</span><span>10:25</span></div>
+            <div class="t"><b>4</b><span>10:30</span><span>11:10</span></div>
+            <div class="t"><b>5</b><span>11:15</span><span>11:55</span></div>
+            <div class="t"><b>6</b><span>13:30</span><span>14:10</span></div>
+            <div class="t"><b>7</b><span>14:15</span><span>14:55</span></div>
+            <div class="t"><b>8</b><span>15:15</span><span>15:55</span></div>
+            <div class="t"><b>9</b><span>16:00</span><span>16:40</span></div>
+          </div>
+
+          <div class="grid">
+            <!-- 周四 1-2 毛泽东思想 -->
+            <div class="blk" style="--bar:#a89a2a;--bgc:#f7f6e2;left:148.1px;top:2px;height:110px">
+              <div class="nm">毛泽东想…</div>
+              <div class="ft">铭德楼<br>553<br>屈娇</div>
+            </div>
+            <!-- 周一 3-5 线性代数B -->
+            <div class="blk" style="--bar:#5b4bd6;--bgc:#e7e4fa;left:2px;top:116px;height:167px">
+              <div class="nm">线性代数B</div>
+              <div class="ft">铭德楼<br>240<br>陈明</div>
+            </div>
+            <!-- 周二 3-4 篮球3 -->
+            <div class="blk" style="--bar:#2f6fd0;--bgc:#e6e9fa;left:50.7px;top:116px;height:110px">
+              <div class="nm">篮球3</div>
+              <div class="ft">西区篮<br>球场2<br>姜垠</div>
+            </div>
+            <!-- 周四 3-5 会计学 -->
+            <div class="blk" style="--bar:#1f7a8c;--bgc:#e0f0f3;left:148.1px;top:116px;height:167px">
+              <div class="nm">会计学</div>
+              <div class="ft">博学楼<br>(8号楼)501<br>张永学</div>
+            </div>
+            <!-- 周一 6-7 数字经济概论 -->
+            <div class="blk" style="--bar:#2e8b45;--bgc:#e1f3e5;left:2px;top:287px;height:110px">
+              <div class="nm">数字经济概论</div>
+              <div class="ft">博学楼<br>(8号…<br>李恒</div>
+            </div>
+            <!-- 周二 6-7 跨境电商 -->
+            <div class="blk" style="--bar:#c0392b;--bgc:#fbe4e1;left:50.7px;top:287px;height:110px">
+              <div class="nm">跨境电子商…</div>
+              <div class="ft">博学楼<br>(8号…<br>武润泽</div>
+            </div>
+            <!-- 周日 6-9 形势与政策3 -->
+            <div class="blk" style="--bar:#8a9a5b;--bgc:#fafbf2;left:294.2px;top:287px;height:224px">
+              <div class="nm">形势与政策3</div>
+              <div class="ft">仁心楼<br>(1号楼)545<br>郝敏<br>非本周</div>
+            </div>
+            <!-- 周一 8-9 宏观经济学 -->
+            <div class="blk" style="--bar:#5b4bd6;--bgc:#e7e4fa;left:2px;top:401px;height:110px">
+              <div class="nm">宏观经济学</div>
+            </div>
+            <!-- 周三 8-9 习近平新时代 -->
+            <div class="blk" style="--bar:#2e8b45;--bgc:#e1f3e5;left:99.4px;top:401px;height:110px">
+              <div class="nm">习近平新时代中…</div>
+            </div>
+            <!-- 周五 8-9 红船精神 -->
+            <div class="blk" style="--bar:#6b7280;--bgc:#eef0f2;left:196.8px;top:401px;height:110px">
+              <div class="nm">红船精神与…</div>
+              <div class="ft">博闻楼<br>(7号…<br>唐秀玲<br>非本周</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp（可纵向滚动）</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/02-schedule.png" alt="真机：课表"></div>
+      <p class="cap"><b>真机</b> · light/02-schedule.png · 22:05</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>课程名在 50dp 列里被压成 2 字一行</h3>
+      <p>
+        「毛泽东思想…」「跨境电子商…」「习近平新时代中…」「红船精神与…」——六门课里四门读不出全名。
+        真实列宽约 50dp，扣掉 3dp 色条和 12dp 内边距只剩 35dp，12sp 汉字一行放 2 个。
+        <b>这不是字体问题，是布局没有给名字留位置</b>（例如把课名移出网格、或用首字母+色块）。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>六种颜色，零图例</h3>
+      <p>
+        紫 / 蓝 / 青 / 绿 / 红 / 橄榄 —— 颜色按课程<i>任意</i>分配，与学院、课程类型都无关。
+        学生能学会的只有「这块是我的课」，学不会「这块是什么课」。
+        而颜色本身是有含义的（红是危险、绿是好），这里全部被当成分类色用。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>红点「4」没有任何解释</h3>
+      <p>
+        AppBar 上的调课图标带一个 <code>4</code> 的红色角标。点进去是调课列表；
+        但「4」是 4 条调课、4 门课有变动、还是 4 天内有变动？页面没有说明，通知里也没有对应项。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>「非本周」是唯一的状态标注，且只在部分块上</h3>
+      <p>
+        两块课脚注写「非本周」，其余没有。同一门课在本周与非本周之间切换时，
+        块的底色不变、位置不变，只有 10.5sp 的一行小字变化——扫视时完全注意不到。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
