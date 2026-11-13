@@ -25,7 +25,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../wechat` | `lib/core/wechat/wechat_launcher.dart` | `openUrlInWeChat` | 拉起微信打开 URL |
 | `.../shortcut` | `lib/core/shortcut/app_shortcut_service.dart` | `consumeInitialShortcutAction` / `requestPinnedShortcut` / `syncDynamicShortcuts` / `openShortcutPermissionSettings` | 桌面快捷方式（固定 + 动态） |
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
-| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` / `getStatus` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸）；`getStatus` 只读已放置数量与最近同步时间 |
+| `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` / `getStatus` / `getPreview(size, widthPx)` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸）；`getStatus` 只读已放置数量与最近同步时间；`getPreview` 把 launcher 选择器同款 `previewLayout` 按传入物理宽离屏渲染成 PNG（强调色取 `CampusWidgetTheme` 与真实组件一致），设置页预览用，失败返回 null |
 | `.../download` | `lib/shared/widgets/system_downloader.dart` | `enqueueDownload` | WebView 附件交给系统 `DownloadManager` |
 | `.../system_settings` | `lib/core/system_surface/system_settings_launcher.dart` | `open` / `getStatus` | 跳转通知 / 单个通知渠道 / 应用详情 / 精确闹钟 / 电池优化 / 自启动设置页（不代表授权）；`getStatus` 只读这些项的真实状态 |
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
