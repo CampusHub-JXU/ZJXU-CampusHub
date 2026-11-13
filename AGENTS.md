@@ -25,7 +25,7 @@
 
 > 每条＝是什么 + 硬不变量 + 指针；完整叙述见指针文档。
 
-- **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`，`0.12.0+56`。
+- **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`，`0.12.1+57`。
 - **工具链**：Flutter `3.47.2` / Dart `3.13.2` / Java `17`；本机（`LAPTOP-9GGN3PJU`，Lenovo Legion 83LV）Flutter `F:\Coding\vibecoding\flutter`、Android SDK `C:\Users\FHfanshu\AppData\Local\Android\sdk`；旧机 `DESKTOP-3090` 为 `D:\flutter`、`D:\Android\Sdk`；`android/local.properties` 必须指向本机实际路径。
 - **模拟器**：仓库根 `pwsh -File .\tools\emulator_zh.ps1` 后 `flutter run`（本机 `Pixel_9`；`-EmulatorName` 指定、`-ColdBoot` 解假死）。坑：Quick Boot 恢复陈旧时钟且 `auto_time` 关，`*.zjxu.edu.cn` 证书读作「尚未生效」致 CAS/教务 TLS 全断，脚本已按宿主校准。
 - **校园网**：能取 CAS/正方验证码 ≠ 服务可用；CAS/教务、校园卡、电费、后台同步须**逐目标确认连通性**，不得据此推断整体可用。
