@@ -50,6 +50,7 @@ lib/
       schedule_cache_snapshot.dart
       schedule_change_rule.dart
       schedule_constants.dart
+      schedule_date_override.dart # 特定日期课程编辑（不可变 override 值对象）
       schedule_model.dart
       schedule_slot_times.dart
       zhengfang_query_post.dart    # 成绩/考试共用的正方 query POST

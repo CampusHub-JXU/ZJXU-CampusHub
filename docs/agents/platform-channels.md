@@ -35,9 +35,11 @@ Dart 侧必须把 `MissingPluginException`
 
 ## WeChat (`.../wechat`)
 
-- `WechatLauncher.instance.openUrl(url)` 的返回值只表示「是否成功发出 URL intent」，**不代表网页加载完成**；只拉起微信首页不算成功。
-- 原生按顺序尝试 `com.tencent.mm` 的 `ACTION_VIEW` + `CATEGORY_BROWSABLE` → `SDKWebViewUI` → `WebViewUI`（带 `rawUrl` extra）；微信未安装或无可用路由返回 `false`。
-- 所有调用方必须在失败时提供复制链接兜底（`copyTextWithFeedback`）；充值类失败自动复制并反馈剪贴板错误。
+- `WechatLauncher.instance.openUrl(url)` 返回值只表示「是否成功发出 URL intent」，**不代表网页加载完成**；只拉起微信首页不算成功。结构化拉起用 `openUrlDetailed(url)` → `WechatLaunchResult`（`status`：`launched` / `not_installed` / `unsupported_url` / `no_handler` / `launch_failed` / `channel_unavailable`，附 `sanitizedUrl` / `route` / `detail`）；`openUrl` 保留为 `isLaunchRequested` 兼容封装。
+- 原生 `WeChatChannelHandler` + `WeChatLaunchPlanner`：仅尝试公开的 `ACTION_VIEW`（`setPackage("com.tencent.mm")`，http/https 附加 `CATEGORY_BROWSABLE`）；**已淘汰**非导出的 `SDKWebViewUI` / `WebViewUI` 内部 Activity 路径。`resolveHandler` 用 `resolveActivity` 命中后校验 `activityInfo.exported == true`，非导出或无匹配一律归为 `no_handler`；URL scheme 白名单（http/https/weixin）、`com.tencent.mm` 安装探测、`startActivity` 异常分类见 `WeChatLaunchPlanner.kt`，回包为结构化 `Map{status, route, detail}`。
+- `sanitizeWechatShareUrl` 在传原生 / 供复制前剥离一次性认证参数（`ticket` / `code` / `state` / `oauth_token` / `auth_code`），覆盖主 URL query 与 `#/...` 路由内 query；`hdId` / `schoolCode` / `platform` / `thirdAppid` / `_WXFTL` 等业务参数原样保留。
+- `CampusActionExecutor.executeWechat` 以 `openUrlDetailed` 分状态处理：`launched` 文案只断言「已请求打开微信」而非已打开页面；`noHandler` / `launchFailed` / `notInstalled` 走剪贴板降级（`noHandler` 无论开关与否自动复制一次）；复制内容恒为 `sanitizedUrl`。
+- 所有调用方必须提供「复制链接」兜底（`copyTextWithFeedback`）；充值类失败自动复制并反馈剪贴板错误。
 
 ## Shortcut (`.../shortcut`)
 

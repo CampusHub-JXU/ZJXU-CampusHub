@@ -25,7 +25,7 @@
 
 > 每条＝是什么 + 硬不变量 + 指针；完整叙述见指针文档。
 
-- **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`，`0.12.1+57`。
+- **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3 (SDK ^3.13.0) + Material 3 + `go_router` + `dio`，`0.12.2+58`。
 - **工具链**：Flutter `3.47.2` / Dart `3.13.2` / Java `17`；本机（`LAPTOP-9GGN3PJU`，Lenovo Legion 83LV）Flutter `F:\Coding\vibecoding\flutter`、Android SDK `C:\Users\FHfanshu\AppData\Local\Android\sdk`；旧机 `DESKTOP-3090` 为 `D:\flutter`、`D:\Android\Sdk`；`android/local.properties` 必须指向本机实际路径。
 - **模拟器**：仓库根 `pwsh -File .\tools\emulator_zh.ps1` 后 `flutter run`（本机 `Pixel_9`；`-EmulatorName` 指定、`-ColdBoot` 解假死）。坑：Quick Boot 恢复陈旧时钟且 `auto_time` 关，`*.zjxu.edu.cn` 证书读作「尚未生效」致 CAS/教务 TLS 全断，脚本已按宿主校准。
 - **校园网**：能取 CAS/正方验证码 ≠ 服务可用；CAS/教务、校园卡、电费、后台同步须**逐目标确认连通性**，不得据此推断整体可用。
@@ -50,7 +50,7 @@
 - **epay100**：`epay100_gateway.dart`（隐藏 WebView RPC，电费 / 付款码 / 校园卡）；会话绑账号 + epoch，登出 / 换号即销毁并定向清 token（**不清全局 Cookie**），旧 epoch 迟到结果拒绝，**禁止原生 dio 直连**。
 - **缓存**：`lib/core/cache/` 只缓存归类幂等资源，**认证交换与 mutation 永不缓存**；私有缓存（成绩 / 考试 15 分钟、校园卡 5 分钟）固定 key + owner + `sessionRevision`；`CampusRefreshCoordinator` 仅前台，busy / 瞬时失败不撤销身份、未知响应不覆盖旧数据。
 - **自动登录**：前后台均可（4 / 6 位验证码，每张验证码只 OCR 一次；OCR 未识别或验证码被服务端明确拒绝时**最多换一张新验证码重试一次**，密码/网络/协议错误不重试；明确身份错误 3 次暂停）。**后台允许**（用户已授权，勿再当「后台不登录」约束），但必须经 `background_session_gate.dart` 申领、前台心跳让位、owner/epoch 归属、`automaticEligibility` 裁决、不清全局 Cookie；通知恢复、桌面组件、第二课堂后台统一经 `lib/core/auth/background_auth_run.dart`（`BackgroundAuthRun`：申领 + 让位 + 预算 100s + 8s 硬兜底 + epoch 钉住 + release），电费后台只读不申领；跨 isolate `PersistCookieJar` 竞争**未消除，不得宣称安全**。
-- **课表**：`ScheduleService` 仅主课表 POST 用 guard；缓存须已验证正方 owner，迟到结果不得覆盖新会话；只读 POST 有界再查询未做幂等性设备验证。
+- **课表**：`ScheduleService` 仅主课表 POST 用 guard；缓存须已验证正方 owner，迟到结果不得覆盖新会话；只读 POST 有界再查询未做幂等性设备验证。特定日期编辑 UI：长按本周课程块进编辑模式（共享 ticker 抖动 / `AppMotion.reduced` 改描边高亮；非本周灰块不参与），拖拽改期 + `schedule_course_edit_sheet` + 快捷回退统一经 `buildCourseEditOverride` 写 `ScheduleDateOverride`；坑与测试要点见 `@docs/agents/features.md` §3。
 - **日历同步**：`lib/core/calendar/`，**默认关闭仅前台**；归属标记只含随机 opaqueId；提醒默认 20 分钟（`CalendarReminderSettings`）；清理只删三元组命中自有事件，**绝不 `clearAll`**、绝不按标题匹配；设备 provider gate 未完成，**不得宣称已上线**。
 - **日历遗留清理 (#48)**：只读 `listOwnedEventCalendars` / `scanOwnedEvents` + 控制层 `scanLegacyOwnedEvents` / `cleanupLegacyOwnedEvents` + drain 钩子；关闭开关改为**扫描 → 预览 → 确认**，只删核验过的 `(calendarId, opaqueId, eventId)`；`isDeletable == (writable == true)`；删不掉的只给手动指引，**不承诺** App 内可删。
 - **集成测试（破坏性）**：`flutter test integration_test/...` 与 `flutter drive` 默认**卸载并清空数据**，`--no-uninstall` 不可靠；只在**专用可丢弃 AVD** 跑，绝不在保数据设备跑；手动验收前 `flutter build apk --debug --target lib/main.dart`，用 `adb install -r -t`，**不要** `flutter run`。

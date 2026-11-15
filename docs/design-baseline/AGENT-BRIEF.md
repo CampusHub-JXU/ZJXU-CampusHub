@@ -41,7 +41,7 @@ JXU-CampusHub 是嘉兴大学的校园 App（Flutter，Android，385×837 dp 手
    - 等宽数字（`Inter tabular-nums`）：`numReadout 68/700` · `numStat 46/700` · `numValue 24/700` + 显式单位 `numUnit 14/500 | 12/500`。
    - **仅放行 5 类白名单 Override**：`O1` 课表网格微字阶（`11/600` 课名、`9.5/500` 教室、`12/700` 节次、`9.5/400` 时刻）· `O2` 长文阅读（`17/400/1.75`）· `O3` 双/三列紧凑读数（`20/700`）· `O4` 首页 Hero 课名按字数自适应（`34 / 28 / 22`）· `O5` 导航与分段控件锁缩放（`13.5/600`）。禁止白名单外自造字号。
 6. **色彩语义与预算**：`brand #8B1A2D`（深色 `#E06C7E`，单屏最多 3 处强调）· `success` · `warning` · `danger` · `neutral`，课表使用双态 WCAG AA 8 色无障碍色板。
-7. **圆角 7 档对齐 Flutter `AppRadius`**：`6` tag · `9` 课表块 · `10` 输入/步进 · `11` 分段控件 · `12` 图标底 · `16` 内容卡片/列表组 · `22` 浮动 Dock · `28` 底部弹层 · `999` 胶囊。
+7. **圆角 7 档对齐 Flutter `AppRadius`**：`6` tag · `9` 课表块 · `13` 输入/步进 · `14` 分段控件 · `14` 图标底 · `20` 内容卡片/列表组 · `26` 浮动 Dock · `30` 底部弹层 · `999` 胶囊。
 8. **列表单槽尾部规范**：`leading(可选 36dp 图标底) + title(+可选旁置 InfoPopover) + subtitle? + 单一 trailing`（跳转 `value? + chevron` / 开关 `switch` / 步进或下拉控件 / 只读状态签，绝不叠加）。
 9. **六态反馈状态机**：严格区分 `Loading` 骨架、`Empty`（服务端确认 0 条）、`FetchFailed`（首拉失败带重试按钮，**严禁冒充空态**）、`StaleCacheBanner`（断网保留旧数据横幅）、`AuthRequired`（原生重验卡）与 `EnvironmentNotice`。
 
