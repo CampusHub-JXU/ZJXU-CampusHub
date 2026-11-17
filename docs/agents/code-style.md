@@ -41,7 +41,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - For async UI work, check `mounted` before `setState` after `await`.
 - Keep loading/error/content branch patterns used by existing pages.
 - Register new pages in `lib/app/routes.dart` and navigate by route name. Pushed top-level routes must use the `_appRoute` helper (explicit `MaterialPage`); go_router 18 mis-detects the app type under `MaterialApp.router`, so a plain `builder:` route is wrapped in `NoTransitionPage` and loses the global page transition (instant cut). Shell branch roots keep plain `builder:`; `RouteActionTarget`'s `extra` is passed through by `AppActionDispatcher` / the cold-start shortcut branch.
-- Dropdown selectors: use only `AppDropdown` (`lib/shared/widgets/app_dropdown.dart`; pass `label` for form fields). Never `DropdownButton` / `DropdownButtonFormField` / `DropdownMenu` / `CupertinoPicker` sheets — `test/structure/dropdown_unification_test.dart` fails on them.
+- Dropdown selectors: use only `AppDropdown` (`lib/shared/widgets/app_dropdown.dart`; pass `label` for form fields). Never `DropdownButton` / `DropdownButtonFormField` / `DropdownMenu` / `CupertinoPicker` sheets.
 
 ### Layering（分层）
 - 依赖方向 `app → features → core/shared`：`core/` 与 `shared/` **不得** import `app/` 或 `features/`；同级 feature 之间不得互相 import。`test/structure/import_layering_test.dart` 强制执行；已知 P2 跨 feature 债务（home 聚合枢纽等）棘轮在其 `_allowedFeatureEdges` 白名单里——边消失就删条目，**绝不新增**。

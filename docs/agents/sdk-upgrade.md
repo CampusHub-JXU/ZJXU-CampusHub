@@ -8,7 +8,7 @@
 
 1. CI pin：`.github/workflows/ci.yml` 的 `FLUTTER_VERSION` 与 `.github/workflows/release-to-public-github.yml` 的 `flutter-version`，两处必须始终一致。
 2. Dart 约束：`pubspec.yaml` 的 `environment.sdk`。
-3. 本地 SDK：`flutter --version` + `where.exe flutter`；当前开发机预期使用 `D:\flutter`，不要误用其他机器遗留的 Flutter 安装。
+3. 本地 SDK：`flutter --version` + `where.exe flutter`；当前开发机预期使用 `F:\Coding\vibecoding\flutter`，不要误用其他机器遗留的 Flutter 安装。
 4. 全仓库旧版本字符串扫描：`grep -rnI -E "<旧版本号>" --exclude-dir=build --exclude-dir=.dart_tool --exclude-dir=.gradle --exclude-dir=android/.gradle-user-home --exclude-dir=preview .`，重点覆盖 `.github/`、`README.md`、`AGENTS.md`、`docs/`、`pubspec.yaml`。注意区分「现时陈述」（必须更新）与「带日期的历史快照」（保留，别自相矛盾——2026-08-30 那次就漏了设计文档第 36 行，被 reviewer 抓出）。
 
 ## 1. 确定目标版本
