@@ -22,7 +22,7 @@
 - 登录与教务包含 CAS、正方、WebVPN、Cookie/Session；修改相关功能时再加载认证文档，复用既有分层与路径。
 - Android 有原生平台通道、离线 OCR、系统日历、通知、桌面组件和 APK 更新。只改目标功能，勿顺便重写其它子系统。
 - 开发机、SDK 路径、Android SDK、AVD 名称和可用设备以当前环境实际检测为准，历史路径仅作参考。
-- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat` 与 `system_settings` 通道已迁移为 JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`）；其余 Platform Channel 按收益逐个评估迁移，不一刀切保留也不一次全迁。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
+- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat`、`system_settings`、`download`、`app_icon`、`widget`（前台）已迁为 `AndroidJniBridge` + JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`，单测走 Gateway 注入）；其余含双向推送或重型异步的通道（`shortcut`、`deeplink`、`calendar_sync`、`app_update` 及后台插件）按收益评估保留/延后。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
 
 ## 三、按需加载索引
 

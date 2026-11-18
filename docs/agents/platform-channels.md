@@ -4,20 +4,12 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建通道（9 个）**：`wechat` / `shortcut` / `deeplink` / `widget` / `download` / `system_settings` / `calendar_sync` / `app_update` / `app_icon`，Kotlin 侧在
-  `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt` 的
-  `configureFlutterEngine` 中注册。实现已从 `MainActivity` 拆分到
-  `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/`（PRD §9）：
-  `MainActivity` 只构造并注册 handler，协议常量与 intent 解析在 `PlatformSupport.kt`，
-  具体实现在 `wechat/`、`shortcut/`、`download/`、`widget/`、`deeplink/`、
-  `system_settings/`、`calendar/`、`update/`、`app_icon/` 子包。
-  新增这类通道时把实现放进对应子包并在 `MainActivity` 注册，不要回填到 `MainActivity`。
-- **本地插件通道（`.../captcha_ocr`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`，
+- **App 内建原生能力（4 个仍走 MethodChannel + 5 个已迁为 JNIgen 直调）**：
+  - **已迁为 JNIgen 直调（5 个）**：`wechat` / `system_settings` / `download` / `app_icon` / `widget`（前台）。已彻底移除 `MethodChannel` 胶水与 `MainActivity` 注册，Android 运行时统一通过 `lib/core/platform/android_jni_bridge.dart`（`AndroidJniBridge.withActivity`）直接调用 `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/` 下对应 `@Keep` 服务类（绑定生成在 `lib/core/platform/android_platform_bindings.dart`）；单测通过各自 `Gateway` 接口（`setGatewayForTesting`）注入 Fake 替身，非 Android 直接降级返回。Kotlin 侧签名变更后先编译 `:app:compileDebugKotlin`，再执行 `dart run tool/generate_jni_bindings.dart`。
+  - **仍走 MethodChannel（4 个）**：`shortcut` / `deeplink` / `calendar_sync` / `app_update`，在 `MainActivity.kt` 的 `configureFlutterEngine` 中注册（含反向 `invokeMethod` 回调或 `BackgroundTaskQueue` 异步权限/下载状态机）。
+- **本地插件通道（`.../captcha_ocr`、`.../widget_store`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`、`packages/campus_widget_store`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
-  主引擎和 WorkManager 创建的后台引擎。它**不**在 `MainActivity` 注册；因此「所有通道都在
-  `MainActivity` 注册」的说法不再成立。`calendar_sync` 也**不**在后台引擎注册（仅前台）。
-
-- **JNIgen 直连 Kotlin 试点（Flutter 3.50，`system_settings` 与 `wechat`）**：`SystemSettingsLauncher` 与 `WechatLauncher` 在 Android 运行时优先通过 `package:jni` / `package:jni_flutter`（`androidActivity` + `lib/core/platform/android_platform_bindings.dart`）直接调用 `SystemSettingsChannelHandler`（`open` / `readStatusSnapshot`）与 `WeChatChannelHandler`（`openUrlInWeChatJni` / `openWeChatAppJni`），非 Android / 单测环境回退 `MethodChannel` 以保留现有 mock 测试。Kotlin 侧相关类与方法标注 `@Keep` 并由 `android/app/proguard-rules.pro` 保护；修改这些 Kotlin 签名后先编译 `:app:compileDebugKotlin`，再执行 `dart run tool/generate_jni_bindings.dart` 重新生成绑定。
+  主引擎和 WorkManager 创建的后台引擎。它们**不**在 `MainActivity` 注册。`calendar_sync` 与 `app_update` 仅前台主引擎注册。
 
 Dart 侧必须把 `MissingPluginException`
 （非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。统一降级封装见 `lib/core/platform/safe_invoke.dart`（`safeInvoke`，新通道调用优先复用；不适用于需抛类型化异常的 calendar_sync 与带超时 / 隐私日志的 captcha_ocr）；冷启动动作（快捷方式 / 深链）挂起至导航就绪用 `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`）。
@@ -72,20 +64,25 @@ Dart 侧必须把 `MissingPluginException`
 - 配置页 `CampusWidgetConfigActivity`（一卡通 / 电费 / 通知开关，按 appWidgetId 存 `campus_widget_config`）**只挂在大组件**，`widgetFeatures="reconfigurable|configuration_optional"`：一键添加不强制弹配置页，事后可在桌面重新配置（`reconfigurable` 为 API 28+，`configuration_optional` 为 API 31+；API 31 以下每次添加大组件都会先弹配置页）。小 / 中 XML 不再带 `android:configure`；旧中组件实例的已存开关键无副作用，随 `onDeleted` 清理。
 - 数据链：`CampusSnapshot` → `WidgetProjection`（`lib/features/home/widget/campus_widget_projection.dart`，含 `todayTitle`）→ `CampusWidgetBridge.pushSnapshot` → 原生 `CampusWidgetStore`（`campus_widget` prefs）→ `CampusWidgetRenderer`（RemoteViews）。`refreshAll` 逐个刷新三个 provider 的全部实例。投影**不含任何凭据**（Cookie / Token / 密码）。数据仍**只由 App 前台推送**（无后台 WorkManager 刷新），但快照是 v2（`docs/desktop-widget-v2.md` §2：7 天带绝对起止时间的课程 + 考试 / 资产 / 通知 / `theme` 强调色），原生按设备时钟自行判定进行中 / 下一节 / 跨天，并用 `CampusWidgetScheduler` 在下一个课程边界 / 考试边界 / 午夜排一次性闹钟（可精确则精确，否则 `setAndAllowWhileIdle`；上课期间另排 10 分钟非唤醒 `RTC` 刷进度条）→ 不导出的 `CampusWidgetRefreshReceiver` 重渲（也处理 `TIME_SET` / `TIMEZONE_CHANGED` / `DATE_CHANGED` / `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`）。行数按 `getAppWidgetOptions` 实际高度决定；强调色跟随 App 主题色（快照 `theme`，API 34+ 用 `setColorInt` 双值随桌面深浅色切换，以下渲染时按当时模式取色）。资产 / 通知超过 24h 显示「N 小时前」，课程不再整体标「过期」。纯时间逻辑测试：`python tools/widget_native_tests/run.py`。
 - 刷新由 `CampusWidgetSync`（800ms debounce）统一触发（缓存恢复 / 前台 / 课表 / 成绩考试 / 校园卡 / 电费 / 通知）：课表 / 成绩 / 考试 / 校园卡 / 电费写入点经 `CampusDataChangeBus` ping，另监听通知未读 / 学期 / 个性化。
-- 固定：`CampusWidgetBridge.instance.requestPin(CampusWidgetSize)`，通道参数 `{'size': 'small'|'medium'|'large'}`（未知值回 `invalid_args`），原生返回 `requested` / `unsupported` / `rejected` / `error`，Dart 映射为 `CampusWidgetPinResult`（通道缺失 → `unsupported`；`PlatformException` / 未知异常 / 未知返回值（含旧版 bool）→ `error`）。`unsupported` = API < 26 或 launcher 不支持 `requestPinAppWidget`；`rejected` = launcher 拒绝请求（`requestPinAppWidget` 返回 false；若同时 app-op `10017` 被拒仅多记一条诊断日志），设置页提示通用文案并可跳 `shortcut.openShortcutPermissionSettings`；`error` = 原生异常。**组件固定的 app-op `10017` 预检是 advisory：不再在调用 `requestPinAppWidget` 前拦截；HyperOS 是否以该权限限制组件固定未经验证**。MIUI 探测与权限设置页跳转与快捷方式共用 `platform/PinRequestSupport.kt`（`MiuiShortcutPermission` / `PinRequestResult`）。`requestPinAppWidget` 带成功回调 PendingIntent（不可变广播 → `CampusWidgetPinReceiver`，仅记日志并 `refreshAll`）。
-- 状态：`CampusWidgetBridge.instance.getStatus()` → `CampusWidgetStatus`，通道方法 `getStatus` 返回 `{pinSupported: bool, installed: {small: int, medium: int, large: int}, lastSnapshotAtMs: int?}`（`lastSnapshotAtMs` 读 `campus_widget` prefs 的 `generated_at`，从未收到快照为 null）；通道缺失 / 异常 → `CampusWidgetStatus.unknown`（设置页此时不显示「未放置」）。
+- 固定：`CampusWidgetBridge.instance.requestPin(CampusWidgetSize)`，经 JNIgen 直调 `WidgetChannelHandler.requestPin(size)`（`size` 为 `'small'|'medium'|'large'`，未知值回 `error`），原生返回 `requested` / `unsupported` / `rejected` / `error`，Dart 映射为 `CampusWidgetPinResult`（非 Android / 不可用 → `unsupported`；原生异常 / 未知返回值 → `error`）。`unsupported` = API < 26 或 launcher 不支持 `requestPinAppWidget`；`rejected` = launcher 拒绝请求（`requestPinAppWidget` 返回 false；若同时 app-op `10017` 被拒仅多记一条诊断日志），设置页提示通用文案并可跳 `shortcut.openShortcutPermissionSettings`；`error` = 原生异常。**组件固定的 app-op `10017` 预检是 advisory：不再在调用 `requestPinAppWidget` 前拦截；HyperOS 是否以该权限限制组件固定未经验证**。MIUI 探测与权限设置页跳转与快捷方式共用 `platform/PinRequestSupport.kt`（`MiuiShortcutPermission` / `PinRequestResult`）。`requestPinAppWidget` 带成功回调 PendingIntent（不可变广播 → `CampusWidgetPinReceiver`，仅记日志并 `refreshAll`）。
+- 状态：`CampusWidgetBridge.instance.getStatus()` → `CampusWidgetStatus`，经 JNIgen 直调 `WidgetChannelHandler.readStatusSnapshot()` 返回 `WidgetStatusJniSnapshot`（`pinSupported` / `smallCount` / `mediumCount` / `largeCount` / `lastSnapshotAtMs`，`lastSnapshotAtMs` 读 `campus_widget` prefs 的 `generated_at`，0 映射为 `null`）；非 Android / 异常 → `CampusWidgetStatus.unknown`（设置页此时不显示「未放置」）。
 - **旧实例兼容**：此前可缩放的 `CampusWidgetProvider` 已放置实例升级后一律渲染固定 4×2 布局，会按其当前占用的格子原样显示，格子更小时可能被裁切；用户可移除后重新添加。
 - **落点不可控**：`requested` 只表示请求已交给 launcher，**不代表用户已确认，也不保证放在当前桌面页的空位**。落在哪一页 / 哪个格子完全由 launcher 决定；固定的目标格数（2×2 / 4×2 / 4×4）只是让多数 launcher（含 MIUI/HyperOS）有机会直接放进当前页的空闲位置，页面已满时通常会新开一页——这一行为**未在小米 HyperOS 真机验证**。手动路径始终可用：长按桌面 → 小组件 → 嘉兴大学。
 - 交互统一走 `jxucampushub://action/<action-id>` PendingIntent（`schedule.today` / `campus-card.open` / `electricity.open` / `exam.open` / `notice.inbox`），不再新增独立入口。
 
-## Download (`.../download`)
+## Download（JNIgen 直调 `DownloadChannelHandler`）
 
-- `SystemDownloader.enqueue({url, fileName, mimeType, userAgent, referer})` 返回是否成功入队。
+- `SystemDownloader.enqueue({url, fileName, mimeType, userAgent, referer})` 经 `DownloadGateway` / JNIgen 直调 `DownloadChannelHandler.enqueueDownload`，返回是否成功入队。
 - 系统下载进程不共享 WebView CookieJar：Dart 侧先用 `CookieManager.getCookies(url:)` 取 Cookie，拼成 `name=value; ` 作为 `Cookie` 请求头；`referer` 传当前 WebView 页面 URL。
 - 文件名在原生侧清洗 `[\\/:*?"<>|]` → `_`，空则回退 `attachment`；通知可见并在完成时提醒。
 - 目标目录：API ≥ 29 用公共 `Downloads/`；API 24–28 退回应用外部私有目录，避免申请 `WRITE_EXTERNAL_STORAGE`。
 - 仅支持 GET 类附件下载；POST / blob 生成的下载无法复现，明确不支持。
 - 日志只记录脱敏 URL，不记录 Cookie。
+
+## App Icon（JNIgen 直调 `AppIconChannelHandler`）
+
+- `AppIconSwitcher` 经 `AppIconGateway` / JNIgen 直调 `AppIconChannelHandler.setIconAlias` / `getIconAlias`。
+- 白名单内的 `<activity-alias>` 切换只通过 `companion object` 的 `@Volatile pendingAlias` 排队，并立即同步 `TaskDescription`（多任务卡片图标）；真正的组件启停延迟到 `MainActivity.onStop` 调用 `appIconHandler.onActivityStopped()` 时执行，避免前台禁用当前 launcher 组件导致 HyperOS 直接把任务退回桌面。
 
 ## System Settings (`.../system_settings`)
 
