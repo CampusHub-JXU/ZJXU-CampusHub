@@ -202,7 +202,7 @@
 *   **高噪音日志默认关闭**：WebView 生命周期、控制台日志与网络详细日志属于按需排障信号，应通过设置页或 `LogConfig` 显式开启。
 *   **故障优先而非流水账**：`info` 记录关键状态变化，`warn` 记录回退/可恢复异常，`error` 记录真实失败；避免保留“正在请求/正在刷新”类步骤日志。
 *   **本地运行优先过滤平台噪声**：Android 真机调试时优先使用 `tools/flutter_run_clean.ps1`，避免 MIUIInput、AccessibilityBridge 等系统日志淹没应用日志；需要只看应用日志时使用 `-OnlyAppLogs`。
-*   **当前开发机基线**：Flutter 3.47.2 / Dart 3.13.2 / Java 17，SDK 目录预期为 `F:\Coding\vibecoding\flutter`，Android SDK 预期为 `C:\Users\FHfanshu\AppData\Local\Android\sdk`；模拟器统一先运行 `pwsh -File .\tools\emulator_zh.ps1`（脚本会校准 Quick Boot 恢复的陈旧 guest 时钟）。本次已在本机模拟器实测可连校园网并取到 CAS 与正方验证码，「不具备校园网条件」的旧结论已作废；但受保护业务流程仍须逐目标确认连通性，端到端验收建议在校园网或 VPN 机器完成。
+*   **当前开发机基线**：Flutter 3.50.0 / Dart 3.14.0 / Java 17，SDK 目录预期为 `F:\Coding\vibecoding\flutter`，Android SDK 预期为 `C:\Users\FHfanshu\AppData\Local\Android\sdk`；模拟器统一先运行 `pwsh -File .\tools\emulator_zh.ps1`（脚本会校准 Quick Boot 恢复的陈旧 guest 时钟）。本次已在本机模拟器实测可连校园网并取到 CAS 与正方验证码，「不具备校园网条件」的旧结论已作废；但受保护业务流程仍须逐目标确认连通性，端到端验收建议在校园网或 VPN 机器完成。
 *   **排障系统纳入协作基线**：结构性问题统一通过 `tools/test_diagnostics.py` 暴露，报告输出到 `build/test_diagnostics/`；新增路由、功能入口、网络调用、日志或大文件拆分时，需运行诊断或本地 CI 快速路径。
 *   **CI 结果要可读**：GitHub Actions 应保留 `test-diagnostics` artifact，并把 Markdown 摘要写入 Step Summary，减少人工下载日志排查成本。
 *   **测试重置要可复用**：新增缓存或单例状态时，应为测试提供 `debugReset()` 或等价钩子，并统一纳入 `test/helpers/test_setup.dart`。

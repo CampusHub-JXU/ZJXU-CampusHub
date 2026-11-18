@@ -22,7 +22,15 @@ Agent 应当主动完成一个短循环：
 - 若有 DTD，可通过发现运行中的应用、连接目标 App 的方式继续已有 Debug Session。无法发现 DTD 时，检查 CLI/IDE Debug 会话来源，不要假称工具已经连接。
 - 日常 UI 任务可使用模拟器或真机的 `.dev` 开发包，与 production 正式包隔离。使用 `flutter run -d <serial> --debug -t lib/main.dart` 建立可复用的 Debug Session；已有会话直接连接，Agent 持续管理该进程。
 - 已存在 Debug App 时优先复用。包名以当前 Gradle 配置为准，确认目标为 `.dev`，不要无故停止会话。
-- Flutter 3.47.2 基线可先使用已有 Dart MCP 能力；Flutter 3.50 升级和原生互操作迁移是独立任务，不作为启用 Hot Reload 的前置条件。
+- 仓库当前基线已升级至 Flutter 3.50.0，可直接使用 Dart MCP 能力；原生互操作迁移是独立任务，不作为启用 Hot Reload 的前置条件。
+
+## 开发机（desktop-3090）与 APK 真机测试机
+
+- 在 3090 上用 OpenChamber 打开 `master` 的仓库目录，并让 OpenCode 后端也运行在 3090 上。项目配置 [`.opencode/opencode.json`](../../.opencode/opencode.json) 通过 OpenCode V2 的 `mcp.servers` 启动 `dart-flutter-mcp`。从宿主终端检查 `flutter --version`（Flutter 3.50.0 / Dart 3.14.0）、`cmd.exe /d /c dart --version` 和 `adb version`；SDK 的 `bin` 和 Android SDK 的 `platform-tools` 要在后端进程的 PATH 中，不能只在临时终端中可用。
+- 在项目目录运行 `opencode mcp list`，确认 `dart-flutter-mcp` 为 connected；再从 OpenChamber 会话确认能调用 MCP 工具。项目配置不需要 MCP 密钥，也不迁移宿主的模型凭据、代理配置或会话数据。
+- 用 `adb devices -l` 和 `flutter devices` 找到开发设备。优先连接现有 Debug App；没有会话时用 `flutter run -d <serial> --debug -t lib/main.dart`。DTD 无法发现时，可用 MCP 的 `vm_service.connect` 连接该次运行输出的 VM Service URI。以运行时查询、Hot Reload 和实际 ADB 操作/截图确认闭环，不把 MCP connected 当作已连到 App。
+- 原开发机只做 APK 真机测试：从 3090 或 CI 获取对应提交的 APK，通过 USB ADB 检查目标设备、有需要时执行 `adb -s <serial> install -r <apk>`，再验证关键交互；不在该机日常改代码、启动模拟器、构建或运行 Flutter/MCP 调试。签名不匹配时不要为了安装而卸载或清空真机数据，先读 [设备数据注意事项](device-data-disclaimer.md)。
+- 不把机器专属路径、DTD / VM Service URI、设备 serial 写进版本控制；模拟器 GPU 模式也不是项目配置，不因换机而预设 Impeller 会选择 Vulkan 或 OpenGLES。
 
 ## 主动 Hot Reload 规则
 

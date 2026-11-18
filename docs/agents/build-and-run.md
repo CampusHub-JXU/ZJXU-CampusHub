@@ -22,8 +22,8 @@ flutter pub get
 
 ### Current Windows Development Machine (PC id `LAPTOP-9GGN3PJU`, Lenovo Legion 83LV)
 
-- Flutter `3.47.2` at `F:\Coding\vibecoding\flutter`
-- Dart `3.13.2` (bundled with that Flutter SDK)
+- Flutter `3.50.0` at `F:\Coding\vibecoding\flutter`
+- Dart `3.14.0` (bundled with that Flutter SDK)
 - Android SDK at `C:\Users\FHfanshu\AppData\Local\Android\sdk`
 - Current AVD: `Pixel_9`
 - Java `17`

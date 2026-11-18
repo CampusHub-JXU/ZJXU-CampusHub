@@ -15,14 +15,14 @@
 
 ## 二、工程速记
 
-- App：嘉兴大学 CampusHub。Flutter 3.47.2 / Dart 3.13.2，Material 3，go_router，dio；版本号以 pubspec.yaml 为准。
+- App：嘉兴大学 CampusHub。Flutter 3.50.0 / Dart 3.14.0，Material 3，go_router，dio；版本号以 pubspec.yaml 为准。
 - 默认目标是维护现有 Flutter 主线，Kotlin/CMP v0.2 属单独分支；未明确要求时不要启动框架迁移。
 - 结构：lib/app、lib/features、lib/core、lib/shared。保留 feature-first、StatefulWidget + setState；先复用现有 helpers 与组件。不要主动引入 Provider / Bloc / Riverpod。
 - 路由从 lib/app/routes.dart 注册；顶层页面走已有 _appRoute 和命名路由。页面 UI 使用 lib/app/theme.dart、现有 AppFeedback、AppDropdown 与共享设计组件。
 - 登录与教务包含 CAS、正方、WebVPN、Cookie/Session；修改相关功能时再加载认证文档，复用既有分层与路径。
 - Android 有原生平台通道、离线 OCR、系统日历、通知、桌面组件和 APK 更新。只改目标功能，勿顺便重写其它子系统。
 - 开发机、SDK 路径、Android SDK、AVD 名称和可用设备以当前环境实际检测为准，历史路径仅作参考。
-- Flutter 3.50 的 JNIgen（Kotlin/Java）与 FFIgen（Objective-C）已稳定，但本仓库当前仍在 3.47.2。不得借本次 Agent 指令迁移删除已有 Platform Channel。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
+- Flutter 3.50 的 JNIgen（Kotlin/Java）与 FFIgen（Objective-C）已稳定，不得借本次升级或 Agent 指令迁移删除已有 Platform Channel。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
 
 ## 三、按需加载索引
 

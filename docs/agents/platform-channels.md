@@ -17,6 +17,8 @@
   主引擎和 WorkManager 创建的后台引擎。它**不**在 `MainActivity` 注册；因此「所有通道都在
   `MainActivity` 注册」的说法不再成立。`calendar_sync` 也**不**在后台引擎注册（仅前台）。
 
+- **JNIgen 直连 Kotlin 试点（Flutter 3.50，`system_settings` 与 `wechat`）**：`SystemSettingsLauncher` 与 `WechatLauncher` 在 Android 运行时优先通过 `package:jni` / `package:jni_flutter`（`androidActivity` + `lib/core/platform/android_platform_bindings.dart`）直接调用 `SystemSettingsChannelHandler`（`open` / `readStatusSnapshot`）与 `WeChatChannelHandler`（`openUrlInWeChatJni` / `openWeChatAppJni`），非 Android / 单测环境回退 `MethodChannel` 以保留现有 mock 测试。Kotlin 侧相关类与方法标注 `@Keep` 并由 `android/app/proguard-rules.pro` 保护；修改这些 Kotlin 签名后先编译 `:app:compileDebugKotlin`，再执行 `dart run tool/generate_jni_bindings.dart` 重新生成绑定。
+
 Dart 侧必须把 `MissingPluginException`
 （非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。统一降级封装见 `lib/core/platform/safe_invoke.dart`（`safeInvoke`，新通道调用优先复用；不适用于需抛类型化异常的 calendar_sync 与带超时 / 隐私日志的 captcha_ocr）；冷启动动作（快捷方式 / 深链）挂起至导航就绪用 `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`）。
 
