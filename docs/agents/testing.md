@@ -24,8 +24,7 @@
 - 体测成绩测试（`test/features/physical_test/`）覆盖 parser / model / service / page，HTML fixtures 为脱敏真实抓包（菜单身份、当前成绩、历年列表、历年明细）；必须断言身份只从菜单读取且空值/字面或 base64 `null` 拒绝、历年明细链接白名单（跨 host / 改 method / 身份不符一律拒绝）、CAS bounce 有界重试一次且不 `markLoggedOut`、同会话缓存与 `forceRefresh`、登出/换号后迟到结果被拒绝、WebVPN 按 `jkjy` host 映射重建 URL。验证范围为浏览器抓包 + 离线测试，不代表设备端到端验收已通过。
 - 课表系统日历同步测试：`test/core/calendar/`（facade / DTO / ledger / 控制状态机）、`test/app/calendar_event_projector_test.dart`（投影 fail-closed、20 周展开与 businessKey 稳定性）、`test/app/calendar_sync_coordinator_test.dart`（前台协调器：默认关闭零 native 写、未确认学期 / owner 不符 / 过期快照不写、仅真正换号（已验证学号不同）才暂停、登出 / 过期 / 无 owner 只进入派生等待态不暂停、旧版落盘 `paused` 同号恢复、pending 崩溃恢复、**只删当前学期陈旧项且历史学期保留**、inactive 不写）、`test/features/settings/calendar_sync_settings_test.dart`（Android 默认关闭零原生、iOS 不展示分组、未登录 / 权限拒绝安全失败、目标日历选择、paused 重开、扫描 → 预览 → 确认全流程、清理取消只 `dismiss` 不删）、`test/features/settings/calendar_legacy_cleanup_ui_test.dart`（Issue #48：只对 `writable == true` 给删除按钮、只读 / 未知归属不给删除、不完整扫描 `complete=false` 或残留 > 0 文案为「清理未完成」而非「0 残留」、扫描过期提示重新扫描、无原始 id / opaqueId 泄漏、扫描态可重扫、只读 / 未知归属显示手动处理指引且同步保持关闭不能开启、系统返回关闭预览不删除、360 宽 / 2 倍字号 / 深色下正文整体滚动不 `RenderFlex` 溢出）。离线单测不代表设备 provider 端到端验收通过。
 - v0.9.2 新增 / 调整的离线测试：`test/core/auth/zhengfang_auth_challenge_test.dart`（登录后校验 GET：被打回 → `sessionNotRetained` 且不提交；5xx / 404 / 网络失败 → 「登录结果无法确认」、失败关闭；校验期间取消 / 会话 epoch 变化 → 静默过期、不提交；自动路径下 `sessionNotRetained` 为瞬时失败、不计入身份错误）、`test/core/network/webview_direct_route_test.dart`（引用计数租约、释放幂等、平台不支持 / 抛异常 / 超时降级、`acquireIfDartDirect` 判定）、`test/core/system_surface/campus_widget_bridge_test.dart`（`requestPin(size)` 结果码映射）、`test/features/settings/desktop_background_page_test.dart`（三行固定入口）、`test/features/my/my_page_test.dart`（副标题无身份数字、小屏大字号不溢出）。原生三尺寸桌面组件、`ProxyController` 覆盖与登录校验均**未做设备验证**。
-- 设备集成测试纪律（破坏性）：`flutter test integration_test/<file>_test.dart` 默认在结束时**卸载被测应用**（test finalizer 的 `uninstall` flag 默认 true；Flutter 3.47.2 源码：`packages/flutter_tools/lib/src/commands/test.dart` + `lib/src/test/integration_test_device.dart`），该包私有数据随之清空。`--no-uninstall` **只是必要条件**：它只阻止 test finalizer，不覆盖安装失败回退——`lib/src/android/android_device.dart` 的 `installApp()` 在 `adb install -t -r` 失败且旧包存在时会先卸载再重装（签名不匹配等场景）。`flutter drive` 默认也停止并卸载应用（`lib/src/drive/drive_service.dart` 的 `stop()`；`--keep-app-running` 可避开该清理路径，但属工具版本行为，使用前须核对源码）。因此设备集成测试只在**专用、可丢弃的 AVD** 上运行，绝不在需要保数据的设备上跑；`.dev` 与 release 并存**不构成** `.dev` 数据保护：`.dev` 私有数据已被一次默认集成测试运行清空，同签名重装只会得到全新安装，不能恢复旧私有状态。
-- `--no-uninstall` 还可能把**测试入口 APK 留在设备上**：实测 `.dev` 包启动后停在黑屏/加载态，直接读 Dart VM `getIsolate` 得到 `rootLib = flutter_test_listener/listener.dart` 且无 `lib/main.dart`，即该包只能跑测试监听器、无法渲染正常 UI。集成测试运行还会覆盖 `build/app/outputs/flutter-apk/app-debug.apk`，该产物可能已是测试入口而非 App。手动验收前必须显式重建正常入口包（`flutter build apk --debug --target lib/main.dart`），先在**专用可丢弃 AVD** 上验证启动正常，再装到目标设备；修复保数据设备时不要用 `flutter run`（其安装失败回退可能先卸载、清空数据），改用 `adb -s <device> install -r -t`（签名一致时失败即停、无回退；`-t` 为 test 包安装许可）。
+- 设备集成测试与普通 Debug 迭代采用不同运行方式；只有运行 `integration_test` / `flutter drive` 时，才查阅 [device-data-disclaimer.md](device-data-disclaimer.md) 的测试包卸载及入口影响。旧 production 数据丢失源于当时开发包与正式包未分离，现已由 `.dev` 分包解决。
 - 课表日历设备 fixture：`integration_test/calendar_sync_provider_test.dart`（经用户确认保留）是**合成 provider 契约自检**，不是真实账号/真实课表的端到端验收；它不在 `flutter test` 套件内、只在设备上运行。它只走真实 `MethodChannelCalendarSyncChannel`，仅允许 `.dev` 包，要求 host 预先临时授予 `READ_CALENDAR`/`WRITE_CALENDAR`（不自动申请、不登录、未授权直接失败）；事件标题/地点为合成占位 + `Random.secure` 随机 opaqueId，清理只按 `(calendarId, opaqueId, eventId)` 精确删除，绝不删日历行或他人事件。其通过只代表 provider 契约在合成数据上成立，不代表真实账号/课表业务验收或设备 / OEM 日历可见性验收通过。
 - 共享测试替身：InAppWebView 平台 fake 在 `test/helpers/fake_inappwebview.dart`（`FakeInAppWebViewPlatform`，`FakeCookieManagerMode` 三档 unsupported / acceptOnly / inMemory 刻意保持三档，因为「不提供」与「只接受写入」会让生产代码读 Cookie 时走不同分支，严格同步路径对异常 fail closed）；新 WebView 测试复用它，不要在各测试文件里重复手写 fake。课表日历 `calendar_sync` 方法的合成 handler 在 `test/helpers/fake_calendar_sync_native.dart`（`FakeCalendarSyncNative`：内存 provider + 合成 calendarId / opaqueId，覆盖写入方法与 Issue #48 只读发现；设置页关闭流程 / 遗留清理 UI 测试复用），同样不要在各测试文件重复手写 fake——它是**合成数据** handler，不代表真实 provider / 账号端到端。**手动 gate（Issue #48）**：只读 / 归属未知日历上的遗留**本应用删不掉**，App 内保持同步关闭、只给手动处理指引（系统日历 / 恢复可写权限 / 选择可写日历），需用户手动处理后**重新扫描**确认；绝不强制 OFF、绝不按标题 / 相似度删除。发布 workflow 的静态守卫是 `tools/check_release_workflow.py`（`ci.yml` 的 `workflow-smoke` 与 `tools/ci_test.ps1` 共同调用，改 `.github/workflows/release-to-public-github.yml` 后须能通过）。
 - 动效类断言必须同时覆盖 **push 与 pop 两个方向**：`CurvedAnimation` 的 `reverseCurve` 缺失（默认复用正向曲线）在 push 方向完全看不出来，只有返回时才会退化成「先慢后快」。`test/core/theme/app_page_transitions_test.dart` 是这类回归的模板。
@@ -33,21 +32,17 @@
 
 - 性能诊断（Issue #49，离线帧时仪器化）测试：`test/core/perf/` 下 `frame_timing_stats_test.dart`（分位数定义 / 极值 / 空集 / 预算回退）、`frame_timing_collector_test.dart`（显式开始 / 上限 / 时长 / 后台停止 / 迟到批次与 epoch / 不请求帧 / 开关守卫，含源码守卫）、`frame_timing_report_test.dart`（JSON/CSV 白名单 / 隐私 / 转义 / 有界轮转 / 无网络）；`test/features/settings/performance_diagnostics_page_test.dart`（交互 / 离开页面继续采集 / ≤1Hz 节流 / 复制与导出 / 采集中禁用导出且停止后导出的是当前运行 / 失败提示 / 360dp + 2× 字号）、`test/features/settings/about_diagnostic_entry_test.dart`（入口与编译期开关一致）、`test/app/performance_diagnostics_route_test.dart`（路由注册 + 默认 fail closed）。入口 / 页面「已启用」分支需以 `flutter test --dart-define=JXU_PERF_DIAGNOSTICS=true` 复跑一次（默认运行断言入口不存在，启用运行断言入口存在）。帧时测试替身放在 `test/helpers/perf_frame_timing_support.dart`（`test/` 下非测试 Dart 只能放 `test/helpers/`，由 `test_diagnostics.py` 的 `test_file_naming` 强制）。
 
-## 模拟器验收（分级）
+## 运行时 UI 验证与发布级验收
 
-验证按改动风险分级（与根 `AGENTS.md`「验证策略」一致），模拟器实跑不是每次改动的强制项：
+日常 Flutter UI 开发优先执行 [agentic-flutter.md](agentic-flutter.md) 的 Debug Session → Hot Reload → Phone Use → 截图/日志闭环，**不要**每个 UI 改动都 build APK、安装与跑全套 CI。
 
-- **日常 UI / 纯 Dart 迭代**：允许低成本反馈——`flutter analyze`、离线单测 / widget 测试、视觉预览渲染（`tools/render_previews.ps1`）；未在模拟器实跑须**如实标注「模拟器未验证」**，不得宣称完成度更高。
-- **高风险 / 发版场景必须做**：认证 / CAS、Cookie 与账号隔离、支付 / WebView、缓存持久化、后台任务、更新安装链路、日历 / 原生通道、Android 系统交互（安装器 / FileProvider / 通知 / 日历 Provider / WorkManager / 运行时权限 / 下载），以及宣布完成或发版前的用户可见大改。纯 Dart 内部逻辑且已有离线测试覆盖的可免，但汇报要说明理由。
-- **AVD 分工**：本机日常开发 AVD 为 `Pixel_9`（可保数据）；破坏性集成测试与验收实走用专用可丢弃 AVD，统一经 `pwsh -File .\tools\emulator_zh.ps1 -EmulatorName jxu_test` 启动（脚本会校准时区与时钟）。**绝不在保数据设备跑 `integration_test` / `flutter drive`。**
-- **怎么做**：
-  1. `pwsh -File .\tools\emulator_zh.ps1 -EmulatorName jxu_test`。
-  2. 构建正常入口包：`flutter build apk --debug --target lib/main.dart`（看性能用 `--profile --target-platform android-x64`）。
-  3. 保数据安装：`adb -s emulator-5554 install -r -t build/app/outputs/flutter-apk/<apk>`；不要 `flutter run`。
-  4. 用 `adb shell input` / `am start` 操作到改动路径，`adb exec-out screencap -p` 截图、`adb logcat` 与应用日志（`run-as edu.zjxu.jxucampushub.dev` 读 `app_flutter/logs/`）核对结果；性能问题用 VM Timeline（`docs/emulator-performance-workflow.md`），不要用 `dumpsys gfxinfo`（不统计 Flutter 帧）。
-- **怎么汇报**：写明走了哪几步、看到了什么（截图 / 日志要点）；高风险 / 发版场景下模拟器没起就先启动（步骤 1），**没验证过不得宣称验证通过或发版**。「真机未验证」只用来描述模拟器覆盖不到的差异：ARM ABI / 签名与 release 包、真实 GPU / 120 Hz / 功耗发热、OEM ROM 行为（如 MIUI 未知来源拦截）。
-- **应用内更新链路**：用 `pwsh -File .\tools\update_e2e\run_e2e.ps1`（构建两个同 debug 签名的包、起 debug 专用本地测试源，走真实 DownloadManager → FileProvider → 系统安装器 → 覆盖安装，并断言 versionCode 变化；只做覆盖安装、不卸载），说明见 `tools/update_e2e/README.md`。
-- **反例**：v0.11.0–v0.11.1 应用内更新的 FileProvider 白名单写成 `Downloads/updates/`，而 `Environment.DIRECTORY_DOWNLOADS` 是 `Download`，安装器从未拉起、UI 还静默停在「可安装」。在 x86_64 模拟器上点一次「安装更新」就能复现，但两次发版都只写了「真机未验证」。
+- **开发阶段**：在模拟器或真机的独立 `.dev` 包上使用 `flutter run` Debug 持续迭代；Widget Preview 用于局部视觉验证，真实 App 路径用 Phone Use/ADB 操作，记下实际观察结果。
+- **原生代码、Android 系统交互和正式发布**：需要验证正常入口 APK、对应原生行为和必要的设备路径。发行链路仍使用 build-and-run.md 的签名、更新安装、R8 检查和相关 E2E。
+- **有数据的设备**：普通 `.dev` Debug 会话可以继续运行和热重载。只在执行可能卸载测试包的 `integration_test` / `flutter drive` 或操作正式包时，才参考 [device-data-disclaimer.md](device-data-disclaimer.md)；设备 serial 按实际查询。
+- **报告**：说明本次改动实际在何种设备上执行了什么操作和观察到什么。如果环境无法验证，明确列出限制；只在已经具备真实设备证据时声称完成设备验收。
+- **数据及高风险业务边界**：集中见 [device-data-disclaimer.md](device-data-disclaimer.md)，不扩散到日常 UI 任务。
+
+应用内更新链路仍可用 pwsh -File .\\tools\\update_e2e\\run_e2e.ps1 进行专项目标测试；只有改动涉及更新流程时才运行。
 
 ## 相关文档
 

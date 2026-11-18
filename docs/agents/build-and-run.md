@@ -1,5 +1,7 @@
 # Build / Lint / Test Commands
 
+> **开发模式**：日常 Dart / UI 任务依 [agentic-flutter.md](agentic-flutter.md) 维持 `.dev` Debug Session、Hot Reload 和 Phone Use，模拟器或真机均可。历史的 production 混装签名事故已因 `.dev` 分包解决；集成测试卸载风险仅在对应测试时参考 [device-data-disclaimer.md](device-data-disclaimer.md)。
+
 模拟器性能采集另见 [emulator-performance-workflow.md](../emulator-performance-workflow.md)：真正冷启动首三秒与「我的→设置」固定 push/pop 窗口，使用 VM Timeline；保留数据的模拟器只用 `adb install -r -t` 安装正常 profile 入口，禁止集成测试卸载回退。
 
 > 本文自仓库根目录 AGENTS.md 拆分（渐进式加载，2026-08-29）。同步约束见 AGENTS.md 的「AGENTS.md 维护约束」。
@@ -50,7 +52,10 @@ VPN 机器复核；离线 UI 与单测始终可在本机运行。
 > 手动恢复见下方「Android Emulator Setup」。
 
 ### Run
-Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH 顺序寻找 SDK（本机 `android/local.properties` 指向 `F:\Coding\vibecoding\flutter`）；不要直接执行这个内部辅助脚本。
+
+日常开发在模拟器或真机上的独立 `.dev` 包运行 Flutter Debug 并保留会话，使用 MCP Hot Reload 与 Phone Use 自行检查界面，参见 [agentic-flutter.md](agentic-flutter.md)。旧版未分包造成的 production 签名冲突已经解决，不因此禁止正常 `flutter run`。
+
+Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`、`android/local.properties`、PATH、旧机兜底 `D:\flutter` 顺序寻找 SDK（本机 `android/local.properties` 指向 `F:\Coding\vibecoding\flutter`）；不要直接执行这个内部辅助脚本。
 
 ```bash
 flutter run
@@ -148,39 +153,11 @@ python tools/test_affected.py --base origin/main # 整个分支相对 main 的�
 ```
 全量 `flutter test` 用默认并发即可（`test/flutter_test_config.dart` 按进程隔离临时目录），不要再加 `--concurrency=1`：串行时每个文件的编译与运行都排队，是「改代码 1 分钟、跑测试半小时」的主要来源。
 
-### Device Integration Tests (destructive: dedicated disposable AVD only)
+### Device Integration Tests
 
-`flutter test integration_test/<file>_test.dart -d <device>` uninstalls the tested app when the run
-finishes: the integration-test finalizer defaults to `--uninstall` (Flutter 3.47.2 source:
-`flutter_tools` `lib/src/commands/test.dart` + `lib/src/test/integration_test_device.dart`), which
-clears that package's private data. `--no-uninstall` only disables that finalizer and does **not**
-cover the install-failure fallback, where `lib/src/android/android_device.dart` `installApp()`
-uninstalls an existing package before reinstalling it (e.g. signature mismatch). `flutter drive`
-also stops and uninstalls the app by default (`lib/src/drive/drive_service.dart` `stop()`;
-`--keep-app-running` avoids that cleanup path, but verify the tool source before relying on it).
+集成测试可能替换或卸载 `.dev` 测试包，与日常 `flutter run --debug` 热重载是两个不同工作流。只有需要执行 `integration_test` / `flutter drive` 时才查看 [device-data-disclaimer.md](device-data-disclaimer.md)。不要因历史 production 签名事故禁用普通开发会话；该事故已由 `.dev` 分包解决。
 
-- Run device integration tests only on a dedicated, disposable AVD; never on a device whose app data
-  must be preserved (including a local dev AVD such as `Pixel_9` if it carries debug data).
-- Do not assume `.dev` vs release separation protects `.dev` data: debug/profile share the same
-  `.dev` package, and its private data was already cleared once by a default integration-test run.
-  Reinstalling the same-signature build yields a fresh install and cannot restore the old private
-  state.
-- `--no-uninstall` can also leave the **test-entrypoint APK installed** over the `.dev` package, which
-  then launches to a persistent black/loading screen: a direct Dart VM `getIsolate` read showed
-  `rootLib = flutter_test_listener/listener.dart` with no `lib/main.dart`, so the installed package can
-  only run the test listener and cannot render normal UI. An integration-test run also overwrites
-  `build/app/outputs/flutter-apk/app-debug.apk`, so that artifact may be the test entrypoint rather than
-  the app. Before manual app testing, rebuild the normal entrypoint explicitly
-  (`flutter build apk --debug --target lib/main.dart`), smoke-test it on a dedicated disposable AVD,
-  and only then install it on a data-preserving device with `adb -s <device> install -r -t`
-  (matching signer; on failure it stops without the uninstall fallback; `-t` grants the test-package
-  install permission).
-  Do not use `flutter run` to repair such a device — its install path can fall back to
-  uninstall/reinstall and clear private data.
-- `integration_test/calendar_sync_provider_test.dart` is a synthetic provider contract self-check
-  (`.dev` only, synthetic course title/location + random opaqueId, cleanup by
-  `(calendarId, opaqueId, eventId)`), not a real-account/real-schedule E2E; see
-  `docs/agents/testing.md` for the full discipline.
+`integration_test/calendar_sync_provider_test.dart` 是合成数据的 provider 测试，不代表真实账号/日历端到端验证，详细用例见 `docs/agents/testing.md`。
 
 ### Visual Preview Rendering
 ```powershell

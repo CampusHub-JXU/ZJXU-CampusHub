@@ -1,60 +1,62 @@
-# AGENTS.md
+# CampusHub · AGENTS.md
 
-> **渐进式加载**：本文件只保留「常驻快照 + 行为契约」；领域细节见 `docs/agents/`，按表按需加载，**不要**全文通读。拆分文档与本文件同属一个维护单元（见文末）。
-> **通用规则**（沟通、删除安全、代理设置等）见 `C:\Users\FHfanshu\.config\opencode\AGENTS.md`，不再重复。
+> 仓库：FHfanshu/JXU-CampusHub。开发代理的默认目标是快速实现并在运行中的 App 上验证修改。文档按任务加载，避免把历史案例、全量测试规则注入每一次开发。
 
-## 拆分文档索引
+## 一、首选 Agentic Flutter 开发流程
 
-| 任务场景 | 按需加载 |
+**阅读并执行：@docs/agents/agentic-flutter.md。**
+
+- 对 lib/ 中的实际 Dart 代码改动，连接已有 Flutter Debug App，及时使用 Dart MCP 的 Hot Reload，再自行操作设备、看截图与运行时错误。不要等用户提醒。
+- 日常 UI 迭代在现有模拟器或真机的 **.dev 开发包**中维持 Debug Session；正式包与开发包已分包。小范围修改、局部验证、重复迭代，不要每轮 build APK、adb install 或全量测试。
+- 修改 main/initState 初始化需要 Hot Restart；修改 Kotlin/Java、Manifest、Gradle、原生资源等需要 Full Restart/重建。用实际工具反馈决定下一步，不靠猜测。
+- Phone Use / ADB / Widget Inspector：主动操作到目标页，点击、滚动、截图、检查交互。Agent 应优先自己完成调试。没有工具时说明实际缺口，不得声称已验收。
+- 不滥用 reviewer 子代理、格式化全仓、全量 analyze / test、coverage 或重复 CI；只为本次改动选择所需验证。发布与升级另走完整检查。
+- 不为低概率假设追加无关防御代码、适配层、回退逻辑或冗余测试。已有真实缺陷和业务需求优先。
+
+## 二、工程速记
+
+- App：嘉兴大学 CampusHub。Flutter 3.47.2 / Dart 3.13.2，Material 3，go_router，dio；版本号以 pubspec.yaml 为准。
+- 默认目标是维护现有 Flutter 主线，Kotlin/CMP v0.2 属单独分支；未明确要求时不要启动框架迁移。
+- 结构：lib/app、lib/features、lib/core、lib/shared。保留 feature-first、StatefulWidget + setState；先复用现有 helpers 与组件。不要主动引入 Provider / Bloc / Riverpod。
+- 路由从 lib/app/routes.dart 注册；顶层页面走已有 _appRoute 和命名路由。页面 UI 使用 lib/app/theme.dart、现有 AppFeedback、AppDropdown 与共享设计组件。
+- 登录与教务包含 CAS、正方、WebVPN、Cookie/Session；修改相关功能时再加载认证文档，复用既有分层与路径。
+- Android 有原生平台通道、离线 OCR、系统日历、通知、桌面组件和 APK 更新。只改目标功能，勿顺便重写其它子系统。
+- 开发机、SDK 路径、Android SDK、AVD 名称和可用设备以当前环境实际检测为准，历史路径仅作参考。
+- Flutter 3.50 的 JNIgen（Kotlin/Java）与 FFIgen（Objective-C）已稳定，但本仓库当前仍在 3.47.2。不得借本次 Agent 指令迁移删除已有 Platform Channel。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
+
+## 三、按需加载索引
+
+| 任务 | 文档 |
 |---|---|
-| 找文件 / 加依赖 / 仓库结构 | `@docs/agents/project-structure.md` |
-| 构建 / 测试 / 打包 / 模拟器 | `@docs/agents/build-and-run.md` |
-| 写改 Dart（风格 / 命名 / Widget） | `@docs/agents/code-style.md` |
-| 原生平台通道（微信 / 快捷方式 / 下载 / OCR） | `@docs/agents/platform-channels.md` |
-| 网络 / 登录 / Cookie / 教务接口 | `@docs/agents/networking-auth-security.md` |
-| 功能契约（设计系统 / 缓存 / 课表 / 日历 / 电费 / 通知 / helper） | `@docs/agents/features.md` |
-| 逆向教务 / 抓包 / 新接口 | `@docs/agents/reverse-engineering.md` |
-| 日志 / 错误处理 / 常见坑 | `@docs/agents/logging-errors.md` |
-| 测试 / CI / 排障规则 | `@docs/agents/testing.md` |
-| SDK / 工具链基线 / 依赖大版本 | `@docs/agents/sdk-upgrade.md` |
-| 性能诊断仪器化 | `docs/performance-diagnostics.md` |
-| 模拟器冷启动 / Timeline 对比 | `docs/emulator-performance-workflow.md` |
-| APK 双源分发 / 发布 | `docs/r2-apk-distribution.md`、`docs/in-app-update.md` §6 |
+| **Hot Reload、Phone Use、运行时调试、快速验证** | @docs/agents/agentic-flutter.md |
+| 历史签名事故、集成测试数据影响及敏感操作免责声明 | @docs/agents/device-data-disclaimer.md |
+| 仓库结构、模块与依赖 | @docs/agents/project-structure.md |
+| 构建、运行、模拟器、发行 APK | @docs/agents/build-and-run.md |
+| Dart 风格、Widgets、架构 | @docs/agents/code-style.md |
+| Native / Kotlin / OCR / 平台通道 | @docs/agents/platform-channels.md |
+| 网络、教务认证、Cookie、会话 | @docs/agents/networking-auth-security.md |
+| 功能契约、缓存、课表、设计组件 | @docs/agents/features.md |
+| 教务逆向与抓包 | @docs/agents/reverse-engineering.md |
+| 日志与故障 | @docs/agents/logging-errors.md |
+| 测试、CI、结构检查、发布级设备验收 | @docs/agents/testing.md |
+| Flutter / Dart / Gradle 升级 | @docs/agents/sdk-upgrade.md |
+| UI 设计系统 | docs/design-guidelines.md |
+| 性能诊断 | docs/performance-diagnostics.md |
+| APK 分发 | docs/r2-apk-distribution.md、docs/in-app-update.md |
 
-## Project Snapshot
+其它历史技术细节见 docs/archive/agents-before-agentic-workflow-2026-11-18.md。历史快照仅在需要追查对应老问题时阅读，不是所有任务的常驻指令。
 
-> 只保留踩了会立刻坏的架构与安全红线；实现细节、调参、历史事故全部留在 `docs/agents/*` 按需查阅。
+## 四、最小工作契约
 
-- **App**：JXU-CampusHub（嘉兴大学），Flutter + Dart 3（SDK `^3.13.0`）+ Material 3 + `go_router` + `dio`，`0.12.2+58`。
-- **工具链**：Flutter `3.47.2` / Dart `3.13.2` / Java `17`；本机 `LAPTOP-9GGN3PJU`：Flutter `F:\Coding\vibecoding\flutter`、Android SDK `C:\Users\FHfanshu\AppData\Local\Android\sdk`；`android/local.properties` 必须指向本机实际路径。
-- **Android 工具链**：Gradle `9.3.1` / AGP `9.1.0` / Kotlin `2.4.0`（`settings.gradle.kts` 固定、插件 lockstep），minSdk `24`；debug/profile 用 `.dev` 后缀。
-- **架构分层**：`lib/features/` feature-first；仅 `StatefulWidget` + `setState`，**禁止** Provider/Bloc/Riverpod。依赖方向 `app → features → core/shared`：`core/`、`shared/` 不得 import `app/`/`features/`，同级 feature 不得互 import；`import_layering_test.dart` 的 `_allowedFeatureEdges` 只许减不许增。
-- **路由**：顶层 push MUST 在 `lib/app/routes.dart` 用 `_appRoute`（显式 `MaterialPage`）；裸 `builder:` 在 go_router 18 下丢失转场（shell 分支根除外）。
-- **认证隔离**：CAS 走 `CasAuthBroker`（资源 URL 用 `getResource`，**不能传 `ensure`**）；教务走 `ZhengfangAuth`；epay100 只走 `epay100_gateway.dart`（**禁原生 dio 直连**，绑账号 + epoch，登出 / 换号即毁）。**never mutate `ZhengfangAuth.mode`、never `markLoggedOut`、never 清全局 CAS CookieJar**——选路 / bounce 失败只重试，不撤销会话。
-- **后台自动登录**：后台允许（用户已授权），但必须统一经 `lib/core/auth/background_auth_run.dart`（`BackgroundAuthRun`：申领 + 让位 + 预算 + epoch 钉住 + release）；跨 isolate `PersistCookieJar` 竞争**未消除，不得宣称安全**。
-- **日历同步**：默认关闭、仅前台；清理只删 `(calendarId, opaqueId, eventId)` 三元组核验过的自有事件，**绝不 `clearAll`**、绝不按标题匹配；设备 provider 端到端未验收。
-- **应用内更新**：只做完整 APK（包名 / 签名 / versionCode 校验 + 窄 FileProvider），**绝不静默安装**、不接增量热更新；FileProvider `Downloads` vs `Download` 写错则安装器从不拉起。契约 `docs/in-app-update-state-machine.md`。
-- **验证码 OCR**：ddddocr `common_old_alnum.ort` + 精简 ONNX Runtime `1.30.0` 本地 Maven AAR（**只能加载 `.ort`**）；**release 必须保留 R8 keep 规则**，删除或放松即 SIGABRT。
-- **流体壁纸**：实例共用一份静态时钟，**不得改回 `Ticker`**。
-- **AI 导出**：只依赖 core/shared、只输出 Markdown、**导出页永不自动登录**；账号切换 / 登出立即清空。
-- **集成测试（破坏性）**：`flutter test integration_test/...` 与 `flutter drive` 默认卸载并清空数据，`--no-uninstall` 不可靠；只在**专用可丢弃 AVD** 跑；保数据设备用 `adb install -r -t` 装正常入口包，**不要** `flutter run`。
+1. 先读本次要改的代码与相关一份文档，确认真实问题和验收目标。
+2. 最小差异实现；避免超出任务的架构优化、依赖升级与抽象。
+3. 对改动文件格式化，用 MCP diagnostics / 局部 analyze 查语法问题；必要时跑相关测试。
+4. UI 改动执行运行时闭环：Hot Reload → Phone Use → 截图/日志 → 修复；重要变化复核返回、滚动、键盘或弹层。
+5. 修改原生逻辑、发布、全局架构或 SDK 才按 build-and-run.md / testing.md / sdk-upgrade.md 提升验证强度。
+6. 结束时报告修改内容、实际运行时验证和剩余缺口。未经操作不得把“已验证”写成完成。
 
-## 验证策略（分级）
+## 五、协作与文档维护
 
-- **日常迭代**：增量编译、`flutter analyze`、运行时反馈；必要时 `python tools/test_affected.py`（import 图触达改动）或 `python tools/test_diagnostics.py`（结构性改动）。**不强制**全量 `flutter test`、APK 构建或每次 UI 修改后的模拟器端到端验收。
-- **高风险逻辑变更**（认证 / CAS、Cookie 与账号隔离、支付 / WebView、缓存持久化、后台任务、更新安装、日历 / 原生通道）：跑针对该行为的回归测试，并在相关环境（模拟器 / 真机 / 校园网）实际验证。
-- **CI / 发版**：完整构建、全量测试与设备验收门禁（`.\tools\ci_test.ps1` / GitHub Actions）；流程见 `docs/agents/build-and-run.md`。
-- **诚实汇报**：准确报告验证范围与未验证事项；不把「未跑全量测试」视为失败，也**不得**把未运行的场景宣称为已验证。
-
-## Subagent orchestration
-
-Non-trivial 任务以编排为主：≥2 条独立工作流即并行派发，优先 3–6 个聚焦 subagent，不同 agent 拥有不同文件 / 模块（可能重叠用 worktree 隔离）。每个任务必须含目标、文件范围、约束与架构上下文、交付物、验收标准、禁改边界。编排者用昂贵前沿模型时 subagent 必须显式用较小模型。实质变更后派独立 reviewer/tester 验证，修复后再宣布完成。
-
-## AGENTS.md 维护约束
-
-仅在模块 / 依赖 / 认证与授权 / 平台通道 / CI 与测试入口 / `docs/agents/` 拆分结构等**架构级大改**时同步更新本文件（索引、快照、约束）；纯功能细节改动不必逐处同步。对应的 `docs/agents/*.md` 与 `docs/design-guidelines.md` 属同一维护单元，随变更范围更新。
-
-## 验证状态
-
-- **已验收**：更新安装链路 / FileProvider（`jxu_test` A/B）、R2 服务端、离线 OCR（CAS 100% / 正方 99.5%）。
-- **未验收（不得宣称完成）**：真机 / OEM（MIUI）/ arm64、通知中转、权限拒授、真实联网下载、日历 provider、教务 / 通知 / 学业进度 / AI 导出 / 体测 / 教务 H5、OCR 真机与在线登录、真机 120 Hz、桌面组件过期重登、跨 isolate CookieJar 竞争。
+- 独立模块可并行派发 subagent；简单任务直接处理。并行编辑同一文件前协调所有权，避免相互覆盖。
+- 新增架构或工具链长期约定才更新 AGENTS.md；普通功能变化写到相应文档或代码。不要因为修改一句规范而要求同步重写整套 docs。
+- 安全与真实设备数据的历史事件不作为常驻开发程序。确实要操作相关设备时再读 @docs/agents/device-data-disclaimer.md。
