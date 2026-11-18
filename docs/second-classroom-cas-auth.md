@@ -38,8 +38,8 @@
 | `SecondClassroomAuth` 状态 | `authenticated` / `needsLogin` / `identityMismatch` / `failed` / `unavailable`；网络异常保留 Cookie |
 | `lib/features/second_classroom/second_classroom_service.dart` | 默认使用 `DioClient.instance.unifiedAuthDio`；`fetchActivityDetail(..., authenticated:)` 传递认证态 |
 | `lib/features/second_classroom/second_classroom_model.dart` | `SecondClassroomRegistrationState` 三态；`registrationStatusLabel` 取 `hdbm.shzt.label` |
-| `lib/features/second_classroom/second_classroom_page.dart` | 登录入口复用 `showUnifiedAuthLoginModal`；`needsLogin` 显示登录条；微信跳转保留为降级 |
-| 报名 | **只读**。没有实现自动报名；真实报名仍需用户在微信中确认/提交 |
+| `lib/features/second_classroom/second_classroom_page.dart` | 登录入口复用 `showUnifiedAuthLoginModal`；`needsLogin` 显示登录条；微信跳转保留为降级；AppBar「关键词订阅」入口到 `second_classroom_rules_page.dart` |
+| `lib/features/second_classroom/second_classroom_enroll_gateway.dart` | 自动报名（2026-11-18 起实装）：`POST /dekt/mobile/bm?hdId=N` 空 body、SESSION 鉴权、不依赖微信；prefs 开关 `second_classroom_auto_enroll` 默认关；pending/done/failed 三态 + `detail.sfbm` 二次核验；`sfthdmb=true` 需填表不自动提交；`qxbm`/`qxdwbm`/`dwbm` 为禁止自动触发的黑名单 |
 
 ## 4. 验证命令
 
@@ -55,7 +55,7 @@ App 端到端（2026-11-09，`jxu_test`）：CAS 已登录时进入第二课堂�
 ## 5. 未验证 / 边界
 
 - App 端到端（登录弹窗 → CAS → `/dekt/` ticket → 详情 `sfbm`）需在 `jxu_test` 模拟器实走；诊断脚本已验证协议，但脚本不等于 App。
-- 未实现真实报名提交；没有验证 `mobile/bm` 等写接口。
+- `mobile/bm` 写接口已由 2026-11-18 探测 + 真实 SESSION 实测确认：参数 `hdId` 在 query、空 body、服务端自带时间窗/重复报名校验（已报名活动实测返回 `报名已结束，无法提交报名`）。表单活动（`extend.sfthdmb=true`）需 `hdmb/getByHdid` 取题 + `hdmb/save` 提交，未接入自动化。`hdmb/save` 匿名也返回「提交成功」——鉴权薄弱，接入方必须自行确保会话有效。**未验证**：已登录下对「报名中」活动的真实提交（只对已截止活动验证过拒绝路径）、满员/学院限制的报错形态。
 - `mobile/wdhd` 只作为列表报名状态的候选数据源，尚未接入 UI。
 - 统一认证 jar 与后台 WorkManager 跨 isolate 竞争仍未消除；后台只读复用，不登录、不宣称安全。
 - 第二课堂 `SESSION` 无 `Secure` 标记；App 只通过 HTTPS 访问，不降级 HTTP。
