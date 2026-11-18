@@ -179,6 +179,71 @@ data[L1_area_id]=3            # 按接口逐级追加
   （清缓存），门户未绑定抛 `EpayBindingRequiredException`（保留缓存），其它
   网关/网络失败保留缓存。账单页仍走 `prepareStatusPage` 的移动大厅链路。
 
+## 一卡通账单端点（2026-11-19 实机打通，service 已接、页面挂起）
+
+**结论**：卡内真实消费不在 epay100 RPC，在 mobilehall 的 **FineReport 决策
+报表**（`ykt.frm`）。校外经 `webvpn.zjxu.edu.cn` wengine 代理，在已就绪的
+报表页面上下文内 fetch 可取（dio 直连不行，见下）。
+
+### 数据源对照
+
+| 渠道 | 数据 | 结论 |
+|---|---|---|
+| `app.portal.getBillList`（epay100 RPC） | 渠道充值流水：`pre_title=余额充值`、`real_fee_pay=-120`、`pay_name=建行支付` | **不是卡内消费**，勿当账单用 |
+| `app.yktservice.getBill`（epay100 RPC） | 传 startDate/endDate 返回「虚拟卡交易流水禁止查看」 | 不可用于消费流水 |
+| FineReport `ykt.frm`（mobilehall） | 日/周/月消费、近五次消费明细（日期/地点/金额）、三餐占比 | **真实消费数据源** |
+
+### FineReport 取数调用链（实机确认）
+
+1. `prepareStatusPage()` 拿 CAS/WebVPN 就绪的报表页 URL，`HeadlessInAppWebView`
+   打开。
+2. 在页面上下文 fetch（`fetch`/`XHR` 均可，**必须带 `sessionID`**，取自
+   `document.cookie`）：
+
+   ```
+   POST {proxyBase}/webroot/decision/view/form
+     body: op=fr_form&cmd=load_content_mobile&toVanCharts=true
+           &dynamicHyperlink=true&pageIndex=1&sessionID=<cookie 里的 sessionID>
+           &fine_api_v_json=3&features_accept=progress-bar-cell-json
+           &widgetNames=["REPORT0"]&widgetName=REPORT0&arrayJson=false
+   ```
+3. 图表数据再走两步：`POST .../view/form?__chartsourcename__=CHART0&op=fr_form
+   &cmd=form_getsource...`（body `__parameters__=%7B%7D`）拿到带 sessionID 的
+   `?op=chart&cmd=writer_out_html...` URL，再 GET 该 URL 取 `chartAttr.series[]`。
+
+| widget | 内容 |
+|---|---|
+| `ZTXF1/2/3/4` | 今日消费 / 卡内余额 / 本周消费 / 本月消费 |
+| `REPORT0` | 近期消费（近五次）：`消费日期｜消费地点｜消费金额` |
+| `CHART0` | 三餐消费（近七日）饼图：`早餐/中餐/晚餐` |
+| `CHART1` | 消费统计（近七日）：金额 column + 次数 line |
+
+实证样本（2026-11-19）：`{"x":"晚餐","y":"64.5"}`；REPORT0 行
+`{"row":2,"cells":[{"col":1,"text":"2026-11-16"},{"col":2,"text":"梅园餐厅二楼"},{"col":3,"text":"11"}]}`。
+
+### 试错记录（不要再踩）
+
+| 尝试 | 结果 |
+|---|---|
+| dio 直连经 WebVPN 代理 GET 表单页 | HTTP 200 但返回 wengine「cookie 检查」HTML（len≈11142），后续全是 3584 字节 wengine 页 |
+| 页面上下文 fetch/XHR **不带** sessionID | 200 但返回 `Dec-Session_Timeout` 错误页（2687 字节） |
+| 同上 + `vpn-12-o2-...` wengine 标记 | 无差别，仍超时 |
+| 同上 + body 带 `sessionID`（`document.cookie`） | **成功**（fetch 与 XHR 均可，wengine 标记不需要） |
+
+### 数据语义与坑
+
+- 金额是正数支出；「近七日」= 最近**七个有消费的日期**（非最近七个自然日，
+  实测标签 05-27…11-16）；服务端餐次 `中餐` 归一为 `午餐`。
+- `sessionID` 只在页面 cookie 里，必须每会话现取；widget 名来自报表模板，
+  学校改模板需同步。
+- App 实现：`campus_card_bill_gateway.dart`（隐藏 WebView + 页面上下文批量
+  取数）+ `campus_card_consumption.dart`（模型 + 纯函数解析，HTML 错误页抛
+  `CampusCardBillException`）+ `CampusCardService.fetchConsumption`。
+- **页面侧挂起（v0.12.3）**：`campus_card_page.dart` 的「最近账单」内嵌区块
+  已移除（原展示 getBillList 充值流水，语义错误）；原生账单页待恢复，组装时
+  用 `fetchConsumption`，H5 入口保留在动作格「账单」。旧 `fetchBillPreview`/
+  `fetchBillList`/`CampusCardBillEntry` 留待恢复时清理。
+
 ## 错误码（C900901 vs C900903，2026-09 实机）
 
 | code | 官网行为（PayCode JS） | App 处理 | 不是什么 |
