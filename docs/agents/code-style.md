@@ -13,7 +13,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - Prefer relative imports for local files (matches existing codebase).
 
 ### Formatting and File Design
-- Run `dart format .` after edits.
+- Run `dart format <changed-files>` after edits; avoid repository-wide formatting for small tasks.
 - Use trailing commas to keep formatter output stable.
 - Keep files focused (one major widget/service/model per file).
 - **Single file must not exceed 1000 lines.** If a file grows past ~800 lines, proactively extract widgets, helpers, or sub-services into separate files.
@@ -49,6 +49,7 @@ Follow Dart/Flutter defaults first, then these project conventions.
 - 共享 helper 先复用（`lib/core/academic/`、`lib/core/async/`、`lib/core/platform/safe_invoke.dart`、`lib/core/storage/atomic_json_file.dart`、`lib/core/network/cancel_token_x.dart`、`lib/core/network/webview_direct_route.dart` 等），清单见 `@docs/agents/features.md` §10。
 
 ### Flutter agent plugins
+- For UI/Dart edits, follow `@docs/agents/agentic-flutter.md`: connect a persistent Debug Session, proactively Hot Reload, and use Phone Use/ADB to verify the actual page. Keep full build, global analyze and exhaustive tests for matching task scopes, not every UI tweak.
 - Prefer `flutter-add-widget-test`, `flutter-add-widget-preview`, `flutter-fix-layout-issues`, and `flutter-build-responsive-layout` from `flutter/agent-plugins`. Use the Dart/Flutter MCP server (`dart mcp-server`) when available for live diagnostics. Do not apply the repository setup skills blindly: routing is already centralized with `go_router`, networking uses `dio`, and the feature-first architecture/state/auth rules in AGENTS.md are authoritative. `flutter-use-http-package`, broad architecture rewrites, and localization setup require an explicit task.
 
 ## 相关文档
