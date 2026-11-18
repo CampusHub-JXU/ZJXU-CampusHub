@@ -58,13 +58,14 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 1. `flutter pub outdated` 盘点 → `flutter pub upgrade` 刷新约束内版本 → `flutter analyze` + `flutter test` 全量回归。
 2. 大版本（major）升级单独立项，不与 SDK 升级混在一个 changeset。
 3. 历史包袱快照（2026-08-30，go_router 已升 18）：约束内依赖已全部刷新。大版本待单独立项：`flutter_local_notifications` 18→22、`flutter_secure_storage` 9→11（注意存量凭据数据迁移）、`file_picker` 10→12、`mobile_scanner` 6→7、`connectivity_plus` 6→7、`package_info_plus` 8→10、`pointycastle` 3→4（教务加密在用，风险最高，动前必须验证登录加解密）。`flutter_inappwebview` 6.1.5 已是发布最新版（跟进 Flutter stable 慢，但无更新版本可升）。
-4. `material_ui` / `cupertino_ui` 是 3.47 起的可选解耦包，迁移放实验分支（路线见 `docs/JXU-CampusHub-home-redesign-apple-flavored.md`），不要直接全量替换 `package:flutter/material.dart`。
+4. `material_ui` / `cupertino_ui` 是 3.47 起的可选解耦包；3.50 起 `package:flutter/material.dart` 被官方标 deprecated。**本仓库已全量迁移 `lib/`+`test/` → `package:material_ui`（2026-11-18，含 `MaterialUiCompatibilityBridge` 包根层兼容桥接，见 `lib/app/app.dart`）**，新代码直接 `import 'package:material_ui/material_ui.dart'`，不要再 import `package:flutter/material.dart`。
 
 ## 7. Android 工具链策略
 
 - 默认只升 Flutter；Android 工具链（Gradle / AGP / Kotlin）单独立项，三者必须一起动，目标取当前 Flutter 模板组合（`packages/flutter_tools/lib/src/android/gradle_utils.dart` 的 `templateDefaultGradleVersion` / `templateAndroidGradlePluginVersion` / `templateKotlinGradlePluginVersion`），告警/报错阈值在 `gradle/src/main/kotlin/DependencyVersionChecker.kt`。
-- 当前基线：Gradle `9.3.1` / AGP `9.1.0` / Kotlin `2.4.0`（2026-09-30 迁移）。改动点：`android/gradle/wrapper/gradle-wrapper.properties`、`android/settings.gradle.kts`、`packages/campus_captcha_ocr/android/build.gradle`（lockstep）。
-- 仍是 **AGP 9 + KGP 兼容路线**，不是 built-in Kotlin：`android/gradle.properties` 保留 `android.builtInKotlin=false` / `android.newDsl=false`（与 Flutter 3.47.2 模板一致）。App 与本地 OCR 插件已去掉显式 `kotlin-android`（由 Flutter Gradle 插件代为 apply），`kotlinOptions` 改为 `kotlin { compilerOptions { jvmTarget } }`。
+- 当前基线：Gradle `9.5.0` / AGP `9.3.1` / Kotlin `2.4.20`（2026-11-18 随 Flutter 3.50 模板升级）。改动点：`android/gradle/wrapper/gradle-wrapper.properties`、`android/settings.gradle.kts`、`packages/campus_captcha_ocr/android/build.gradle`、`packages/campus_widget_store/android/build.gradle`（lockstep）。
+- 仍是 **AGP 9 + KGP 兼容路线**，不是 built-in Kotlin：`android/gradle.properties` 保留 `android.builtInKotlin=false` / `android.newDsl=false`。App 与本地插件已去掉显式 `kotlin-android`（由 Flutter Gradle 插件代为 apply），`kotlinOptions` 改为 `kotlin { compilerOptions { jvmTarget } }`。
+- **AGP 9.3 坑（2026-11-18 实踩）**：`applicationIdSuffix` 写在 app 的 DSL build type 上，会被 Flutter `PluginHandler.copyAppBuildTypesToPlugin` 的 `initWith` 复制到所有库插件模块，AGP 9.3 起在库模块上直接报 `Library projects cannot set applicationIdSuffix`（`:connectivity_plus` 等 pub-cache 插件先炸）。生效解法（远端 `android/build.gradle.kts`）：`pluginManager.withPlugin("com.android.library")` 给每个库模块**预创建 `profile` buildType**（`initWith(getByName("debug"))`），Flutter 只复制不存在的类型，故跳过——app 的 `applicationIdSuffix = ".dev"` 写法保持不动，库模块上也不会出现该属性。
 - 为未迁移的第三方插件保留的**临时兼容**（对应插件升级后移除）：
   1. `android.r8.proguardAndroidTxt.disallowed=false`：`flutter_inappwebview_android` 1.1.3（最新稳定版）仍用 `getDefaultProguardFile('proguard-android.txt')`，AGP 9 默认直接报错。
   2. `kotlin.incremental=false`：pub cache（C:）与构建目录（D:）跨 Windows 盘符时 Kotlin 增量缓存报 `this and base files have different roots`，KGP 2.4 下从「自动回退」变成构建失败。
@@ -76,6 +77,8 @@ pwsh tools/ci_test.ps1 -WithCoverage -BuildApkSmoke
 
 | 日期 | 变更 | 备注 |
 |---|---|---|
+| 2026-11-18 | Gradle 9.3.1 → 9.5.0，AGP 9.1.0 → 9.3.1，Kotlin 2.4.0 → 2.4.20 | Flutter 3.50 强制要求（AGP error 下限 9.1.1、Gradle 告警下限 9.5.0、KGP 告警 2.4.20），模板组合即目标值；**AGP 9.3 把 `applicationIdSuffix` 设为库模块 buildType 上的硬错误**，解法 = 库模块预建 `profile` buildType 阻断 Flutter initWith 复制（§7 坑条）；`campus_widget_store` buildscript classpath 补齐 lockstep；debug/profile APK 冒烟通过，`.dev` 包名经 aapt 验证 |
+| 2026-11-18 | Flutter 3.47.2 → 3.50.0，Dart ^3.13.0 → ^3.14.0（DESKTOP-3090 本机 `D:\flutter`） | 传统 symbol 审计零命中；3.50 起 `package:flutter/material.dart` 被标 deprecated（迁移到 `package:material_ui`，Flutter 通过传递依赖拉入 `material_ui 1.11.1`），**另一台机器已完成全量迁移（lib+test 零残留，`MaterialUiCompatibilityBridge` 兼容桥接）**，`analysis_options.yaml` 曾短暂屏蔽 `deprecated_member_use`、迁移落地后移除；`pub get` 零冲突（vm_service 15.3.0 pin 与 material_color_utilities ^0.13.0 均未触发）；compileSdk/targetSdk 仍 36、NDK 仍 28.2.13676358、minSdk 仍 24；CI pin ci.yml + release workflow 同步；全量 flutter test 3321 全过 |
 | 2026-08-30 | Flutter 3.41.6 → 3.47.2，Dart ^3.11.0 → ^3.13.0（本地实际从 3.44.4 起） | breaking changes 零源码命中；`dart fix` 仅 1 处 `prefer_initializing_formals`；CI 十步全绿；AGP 8.11.1 / Gradle 8.14 / Kotlin 2.2.20 未动 |
 | 2026-08-30 | 约束内依赖刷新 47 项（dio 5.11.0 等） | dio 5.11 新增 `DioExceptionType.transformTimeout`，修复 `network_error_toast.dart` switch 穷尽性（归入 network 类）；analyze 零问题、463 测试全过 |
 | 2026-09-30 | Gradle 8.14 → 9.3.1，AGP 8.11.1 → 9.1.0，Kotlin 2.2.20 → 2.4.0 | 消除 Flutter 3.47.2 的三条「support will soon be dropped」告警；保留 KGP 兼容路线与三处第三方插件临时兼容（§7）；验证见当次提交说明 |

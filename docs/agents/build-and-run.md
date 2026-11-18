@@ -20,13 +20,18 @@ Run commands at repo root: `<repository-root>`
 flutter pub get
 ```
 
-### Current Windows Development Machine (PC id `LAPTOP-9GGN3PJU`, Lenovo Legion 83LV)
+### Current Windows Development Machine (PC id `DESKTOP-3090`)
 
-- Flutter `3.50.0` at `F:\Coding\vibecoding\flutter`
+- Flutter `3.50.0` at `D:\flutter`
 - Dart `3.14.0` (bundled with that Flutter SDK)
-- Android SDK at `C:\Users\FHfanshu\AppData\Local\Android\sdk`
-- Current AVD: `Pixel_9`
+- Android SDK at `D:\Android\Sdk`
 - Java `17`
+- AVD 名称以 `flutter emulators` / `avdmanager list avd` 实际检测为准
+
+另一台开发机是 `LAPTOP-9GGN3PJU` (Lenovo Legion 83LV)：Flutter `F:\Coding\vibecoding\flutter`、
+Android SDK `C:\Users\FHfanshu\AppData\Local\Android\sdk`、AVD `Pixel_9`。
+工具链版本随仓库 pin（`.github/workflows/ci.yml` 的 `FLUTTER_VERSION`），
+各机 SDK 路径按本机实际填写 `android/local.properties`。
 
 `android/local.properties` is machine-local. On a new computer, update its
 `flutter.sdk` and `sdk.dir` values instead of copying these paths blindly. If
@@ -86,7 +91,7 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 
 ### Release Automation Workflow (agent-driven)
 
-**自托管发版 runner**：**默认走托管 `ubuntu-latest`**；仅当 GitHub Actions 分钟数耗尽时，把仓库变量 `RELEASE_SELF_HOSTED` 置 `true`，release workflow 改跑本机 WSL 发行版 `jxu-runner`（runner 名称 `jxu-laptop-wsl`、标签 `jxu-release`，由 systemd 服务 + Windows 计划任务保活，网络走 NAT + `winhost` 宿主网关代理），跑完置回 `false`。机器依赖、重建与排障步骤见 `docs/local-github-runner.md`。
+**自托管发版 runner（2026-11-09 在 Laptop 上重建并跑通 dry-run；重建步骤见 `docs/local-github-runner.md`）**：**默认走托管 `ubuntu-latest`**，本机 runner 只作 Actions 分钟数耗尽后的 fallback——那时把仓库变量 `RELEASE_SELF_HOSTED` 置 `true`，release workflow 改跑 WSL 发行版 `jxu-runner`（`C:\WSL\jxu-runner`，root，runner 在 `/opt/actions-runner`，名称 `jxu-laptop-wsl`、标签 `jxu-release`；旧机为 `D:\WSL\jxu-runner` / `jxu-wsl`），跑完置回 `false`。机器依赖：apt 的 git / jq / zip / unzip / openjdk-17、gh、pwsh、AWS CLI v2、`/opt/android-sdk`（cmdline-tools + build-tools 36）；`/opt/actions-runner/.env` 提供 `ANDROID_SDK_ROOT` 与代理，`/root/.gradle/gradle.properties` 配 Gradle 代理。网络：本机 mirrored 模式起不来（`0x8007054f`，非管理员 + Tailscale/TUN），实际用 NAT + 宿主网关代理——`/usr/local/bin/jxu-net.sh` 开机把网关写入 `/etc/hosts` 的 `winhost` 并生成 `winhost:7890` 代理变量，`.env` 与 Gradle 都用 `winhost`（NAT 直连 GitHub 只有十几 KB/s）。WSL 在最后一个客户端断开后会回收发行版，故用 systemd 服务 `jxu-actions-runner.service`（`/etc/wsl.conf` 的 `[boot] systemd=true`，`ExecStartPre` 重跑 `jxu-net.sh`）加 Windows 计划任务 `JXU Actions Runner`（`wsl -d jxu-runner -u root -- bash -c "systemctl start jxu-actions-runner; exec sleep infinity"`）保活；只有临时调试才前台 `./run.sh`。job 结束时 `Remove decoded keystore` 步骤删除解出的签名文件。另需 runner 本机配置（不进仓库）：root 的 `git config --global safe.directory '*'`（否则 Flutter SDK 目录属主不同，`flutter pub get` 报 dubious ownership）；`/root/.gradle/init.d/mirror.gradle` 把 Google / Maven Central / Gradle 插件门户换成阿里云镜像并在 `gradle.properties` 用 `nonProxyHosts` 直连 `*.aliyun.com`（经代理并发下载时 TLS 握手常被中断，Gradle 不重试这类错误）。PWA 步骤的 `npm ci` 走代理会 `ECONNRESET`，runner 的 `/root/.npmrc` 固定 `registry=https://registry.npmmirror.com/` + `fetch-retries=6`、60s 超时、`maxsockets=4`（只在本机，不进仓库）。自托管时 `setup-java` / `flutter-action` / `setup-node` 的缓存关闭，避免收尾把 Flutter SDK 上传到 GitHub 缓存（家宽上行要十几分钟）。
 
 完整发版闭环（代理可自动执行的顺序，2026-09-08 沉淀）：
 
@@ -119,7 +124,7 @@ Push-Location packages\campus_captcha_ocr\android; .\gradlew assembleDebug; Pop-
 ```
 
 `android/build.gradle` 的 AGP/Kotlin classpath 与根工程 `android/settings.gradle.kts`
-保持 **lockstep**（当前 AGP `9.1.0` / Kotlin `2.4.0`，Gradle wrapper `9.3.1`），升级需同步。插件不再显式
+保持 **lockstep**（当前 AGP `9.3.1` / Kotlin `2.4.20`，Gradle wrapper `9.5.0`），升级需同步。插件不再显式
 apply `kotlin-android`：AGP 9 下由宿主 App 的 Flutter Gradle 插件代为 apply（`android.builtInKotlin=false`）。minSdk 基线为 `24`：
 Flutter 3.47.2 的 `FlutterExtension.minSdkVersion = 24`，App 用 `flutter.minSdkVersion`，插件显式
 `minSdk = 24`。不要假定 manifest 合并会静默抬高 minSdk——依赖要求高于 `24` 时通常在构建期
