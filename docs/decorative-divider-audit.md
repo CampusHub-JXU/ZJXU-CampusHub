@@ -40,7 +40,7 @@
 | `features/home/function_zone/function_zone_section.dart:351-354` `BorderSide(primary, width:1.4)` | 功能区搜索卡聚焦描边（#43） | 焦点语义 |
 | `shared/widgets/login_shell.dart:63-94` `BorderSide` / `OutlineInputBorder` | 登录输入框边界、聚焦 / 错误描边 | 输入 / 焦点 / 错误语义 |
 | `shared/widgets/login_parts.dart:133-135` `RoundedRectangleBorder` + `BorderSide` | 验证码等输入容器轮廓 | 输入容器轮廓 |
-| `shared/widgets/app_filter_chips.dart:59-60` `BorderSide(outlineVariant)` + `StadiumBorder` | 未选中筛选 chip 轮廓 | 弱容器轮廓 |
+| `shared/widgets/app_filter_chips.dart` `RoundedRectangleBorder(AppRadius.chipBorder)` | 筛选 chip 圆角容器（填充态，无描边） | 容器形状 |
 | `shared/widgets/app_tile_surface.dart:70-72` `BorderSide` | 亚克力磁贴亮边（配方一部分） | 材质配方 |
 | `shared/widgets/glass_container.dart:112-114` `BorderSide` | 玻璃容器描边（配方一部分） | 材质配方 |
 | `shared/widgets/app_app_bar.dart:175` `Border(bottom: BorderSide(width:0.8))` | 顶栏玻璃条的容器下边界 | 容器自身极弱轮廓 |

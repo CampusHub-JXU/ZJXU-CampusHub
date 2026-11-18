@@ -237,7 +237,7 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 
 规则（补充设计规范 §4.6「短选项集用分段 / chip，不用下拉」）：
 
-- **最常用的那一个维度**用一行横向 `ChoiceChip` 平铺，做法与成绩页学期 chip 相同：选中用 `secondaryContainer`，不显示对勾，stadium 形状。
+- **最常用的那一个维度**用一行横向 `ChoiceChip` 平铺，做法与成绩页学期 chip 相同：选中用 `secondaryContainer`、不显示对勾、`AppRadius.chipBorder` 圆角矩形 + 未选中 `surfaceContainerHighest` 填充（不再用 stadium 胶囊 + 细描边，与 `SegmentedButton` 同族）。
 - **排序**不算筛选，放在列表上方那一行的右侧，用一个轻量的「文字 + ▾」按钮，点开是菜单。
 - **其余维度**收进一个「筛选」按钮，点开用 `AppFeedback.sheet`（亚克力底部弹层）。弹层里每个维度一个 `PlainSectionHeader`，下面是可换行的 chip（`Wrap`）。选项多（例如学院）时也用换行 chip，不用下拉。弹层底部放「重置」和「完成」。
 - 有生效中的筛选时，按钮文字写成「筛选 · 2」并改用主色，让用户知道列表被过滤了。
