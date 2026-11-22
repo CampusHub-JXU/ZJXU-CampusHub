@@ -156,3 +156,16 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
 - `test/features/settings/about_diagnostic_entry_test.dart` — 入口开关一致性。
 - `test/app/performance_diagnostics_route_test.dart` — 路由注册 + 默认 fail closed。
 - `test/preview/performance_diagnostics_preview_test.dart` — 预览渲染（默认 skip）。
+
+## 11. 2026-11 滚动与高刷优化
+
+针对用户反馈「滑动卡顿 / 疑似锁 60Hz」，落地以下静态/原生优化（真机帧时对比待安装 `.dev` 包后实测）：
+
+- **高刷新率请求**：`MainActivity.kt` 新增 `requestHighRefreshRate()`（`onCreate` / `onResume` 调用，API ≥ 23），按当前分辨率选取最高 `refreshRate` 的 `Display.Mode` 写入 `window.attributes.preferredDisplayModeId`，解决部分 LTPO / HyperOS 设备默认锁定 60Hz 的问题。
+- **去除无效/高开销滚动模糊（保留 Dock 液态玻璃）**：
+  - `AppTileSurface` 新增 `blurred` 参数（默认 `true`）；首页功能区位于纯色纸面之上，`FunctionZoneSection` 全部磁贴（含搜索条）传入 `blurred: false`，跳过 `BackdropFilter.grouped`。
+  - `my_page.dart` 移除外层整页 `IntrinsicHeight`（改 `CustomScrollView` + `SliverFillRemaining(hasScrollBody: false)` 消除每帧内在尺寸测量），并关闭 `_MyAccountTile` / `_MyTile` 的 `liquid: true`（避免滚动时逐帧重建 fragment shader 与 `markNeedsPaint`）。
+- **长列表惰性化与无谓重建消除**：
+  - 通知中心校园公告 tab（`notification_center_page.dart`）由 `ListView(children:)` + 整组 `NoticeGroupSection` 改为 `CustomScrollView` + `SliverList.builder`。
+  - 第二课堂活动列表（`second_classroom_page.dart`）由 `ListView(children:)` 改为 `ListView.builder`。
+  - 设置页（`settings_page.dart`）将 `PackageInfo.fromPlatform()` 提取为 `static final` 缓存，避免每次 `build` 重复触发平台通道。

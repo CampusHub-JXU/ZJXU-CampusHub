@@ -3,7 +3,7 @@
 ## 1. 核心定位与设计原则
 本应用定位于**“校园服务与个人效率型工具”**。视觉语言一句话：**Apple 的外壳 + 瑞士式的内容；装饰只留在外壳和 Tab 页，不进入内容**——外壳像 iOS，内容像一张排好版的数据海报。三层各管各的：
 
-*   **外壳层（导航、列表骨架、弹层）= Apple HIG**：亚克力悬浮 dock / 顶栏 / 弹层、squircle 连续圆角、无分隔线的分组卡片列表、浅色模式零投影。
+*   **外壳层（导航、列表骨架、弹层）= Apple HIG**：贴底通栏液态玻璃底栏 / 磨砂顶栏 / 弹层、squircle 连续圆角、无分隔线的分组卡片列表、浅色模式零投影。
 *   **内容层（数据怎么排）= 瑞士国际主义排版（Swiss / International Typographic Style）**：靠字号与字重建立层级，数字是主角，左对齐，少套卡，颜色只作功能性强调。具体规则见 1.1，所有数据页、列表页、详情页都按它排。
 *   **氛围层（壁纸、shader、环境光晕）= 只在 A 型 Tab 页（首页、我的）**：不进入二级页与数据页的内容区；内容层**不使用循环装饰动效**（点阵、矩阵、流光、呼吸），只允许一次性入场 / 过渡与刷新中的小转圈，且全部尊重 `MediaQuery.disableAnimationsOf`。氛围层的流体 Shader（`lib/core/theme/widgets/home_fluid_background.dart`）是 Apple 动态壁纸式的低频液态渐变，默认开启、不依赖壁纸（未设壁纸按主题色配色）、帧率与速度可在个性化中调（耗电标注）；页面转场、后台、被遮挡与系统「移除动画」时让路，主页与「我的」共用同一份时钟，切 tab 不跳相位。
 *   **MD3 是工程底座，不是视觉语言**：页面结构、导航逻辑、状态反馈、触达区域、控件与 ColorScheme 语义色角色沿用 MD3；观感按上面三层取舍，不追 MD3 默认样式（如彩色容器底、大面积 tonal 卡）。
@@ -84,16 +84,17 @@
 ## 4. 核心组件约束 (Components)
 
 ### 4.1 底部导航 (NavigationBar)
-*   **结构**：悬浮胶囊玻璃底栏（`GlassNavBar`），`extendBody: true` 让内容滚过底栏之下，借助磨砂材质保持层次；这是整屏最强的玻璃表达。
-*   **液态玻璃（Dock 与「我的」入口卡）**：`GlassTier.nav` 与 `GlassContainer(liquid: true)` 在 Impeller 支持时叠加 `shaders/liquid_glass.frag` 折射（`lib/core/theme/glass_refraction.dart`，`ImageFilter.shader`）——经 `LiquidGlassBoundsTracker` 传入控件屏幕物理坐标 `u_bounds`，对非 bounded 模糊背景做 `refraction(blur(source))`，只在轮廓内侧 `28dp` 边带内弯折**已模糊**的背景（中心位移为 0、不掰弯 Dock 内容），最大位移 `18dp`、严格夹在控件内部纹理的纵向镜面折叠 `14dp`、沿位移向量的微弱 RGB 色散 `0.8dp`（无内侧泛白高光带）；轮廓高光与挖空外投影由 `_NavLiquidEdgePainter` / `_NavOuterShadowPainter` 绘制。生效时模糊系数收至 `0.15`（σ≈2.82）、填充浅色 `0.18–0.26` / 深色 `0.10–0.18`、白描边收轻（`scale: 0.35`）。无用户开关；shader 未就绪 / 后端不支持时自动静默退回纯磨砂（系数 `1.0` 即 σ≈18.8、填充 `0.18–0.26`、描边 `scale: 1.0`）。首页功能区密集磁贴仍用 `AppTileSurface` 纯亚克力，不做逐卡折射。
-*   **交互**：选中态为品牌色胶囊指示器，标签文字与图标状态遵循 MD3 语义；顶栏（`AppAppBar`）同步使用 nav 档磨砂，滚动内容在其下呈毛玻璃效果。
+*   **结构**：贴底通栏液态玻璃底栏（`GlassNavBar`，`BorderRadius.zero`、主体高 58 + 底部安全区延伸），`extendBody: true` 让内容滚过底栏之下，借助磨砂材质保持层次；这是整屏唯一的玻璃表达。底栏不做悬浮岛、不做圆角药丸。
+*   **液态玻璃（Dock 与「我的」入口卡）**：`GlassTier.nav` 与 `GlassContainer(liquid: true)` 在 Impeller 支持时叠加 `shaders/liquid_glass.frag` 折射（`lib/core/theme/glass_refraction.dart`，`ImageFilter.shader`）——经 `LiquidGlassBoundsTracker` 传入控件屏幕物理坐标 `u_bounds`，对非 bounded 模糊背景做 `refraction(blur(source))`，只在轮廓内侧 `16dp` 边带内弯折**已模糊**的背景（中心位移为 0、不掰弯 Dock 内容），最大位移 `8dp`、纵向镜面折叠 `5dp`、RGB 色散 `0.35dp`（参数已整体收敛，折射只做轻微真实感）；贴底通栏不绘四边高光框与外扩悬浮影，仅 `_NavTopDividerPainter` 画 `0.75dp` 顶缘细分割线。生效时模糊系数 `0.35`（σ≈6.58，滚过的列表文字保持可读）、填充浅色 `0.30–0.40` / 深色 `0.22–0.32`。无用户开关；shader 未就绪 / 后端不支持时自动静默退回纯磨砂（系数 `1.0` 即 σ≈18.8）。首页功能区密集磁贴仍用 `AppTileSurface` 纯亚克力，不做逐卡折射。
+*   **交互**：选中态为顶部居中 `20×2dp` 品牌色短指示线 + 实体图标 + 字重提升（w600/w700），配合 `HitTestBehavior.opaque` 整格可点与轻按微缩反馈；顶栏（`AppAppBar`）同步使用 nav 档磨砂，滚动内容在其下呈毛玻璃效果。
 
 ### 4.2 卡片与容器 (Cards)
-*   **形态**：内容面（AppCard、品牌卡 cardAlt、功能区/服务瓦片、输入框、事件横幅）统一使用**单一圆角 16**（连续曲率 squircle，`AppRadius.card`，见 `app_design_tokens.dart`）；历史上 card=22 / cardAlt=18 / tile=16 / input=14 多档并存已收敛。悬浮面保留独立档：dock=20、sheet/dialog=26、overlay=28，与内容面构成「内容一档 + 悬浮三档」的同心圆角体系。
+*   **形态**：圆角已整体收敛为克制几何阶梯（`AppRadius`，见 `app_design_tokens.dart`）——tag=6、cell=6、control=8、segment=10、badge=10、card=12、sheet=20、dock=0；内容面（AppCard、品牌卡、功能区/服务瓦片、输入框、事件横幅）走 card=12 连续曲率 squircle，悬浮面仅 sheet/dialog=20。历史多档并存已收敛，**禁止回加大圆角或 stadium 胶囊**。
 *   **卡面质感配方（Apple 平色系）**：标准卡面（`AppCard`、功能区 `AppTileSurface`）统一走 `lib/shared/widgets/app_surface_style.dart`，深度感只来自「平色 + 细线 + 柔影」三要素，**不做任何方向性受光渐变（受光环/sheen 已移除）**——①平色填充：深色 `surfaceContainerLow`、浅色 `surfaceContainerLowest`，`AppTileSurface` 在亚克力下替换为同色半透明磨砂 tint（`frostedFillColor`：叠乳白雾后半透明；`AppCard` 始终实底）；②均匀 hairline 描边：1px 统一细线，参数与 GlassContainer 边框同源（深色 white 0.10/玻璃 0.14，浅色 outlineVariant 0.55/玻璃 0.70）；③落底投影：**仅深色模式保留单层环境影，浅色模式零投影**——白卡与中性灰 scaffold 的色调对比 + hairline 描边完成分层，弱投影在浅底上只会糊成脏灰雾（#E1E2E4 观感），禁止回加。装饰单层直接作用于卡面（描边走 shape 的 side，无 ring/fill 双层内缩）；`AppCard` 与平色形态零 BackdropFilter，亚克力形态的 `AppTileSurface` 另有真实模糊 + 颗粒（见第 2 节，描边改为 `frostedBorderColor` 白亮边）；全局亚克力开关关闭走实色降级、投影保留。（`AppCard` 的玻璃 tint 分支与 `backgroundBuilder` 自定义背景已移除。）
 *   **排版基准（Apple 字阶）**：全局 `textTheme` 见 `AppThemeBuilder._appleTextTheme`——展示档（headline/titleLarge）重字重 + 收紧字距（w600/w700，letterSpacing -0.2~-0.5），正文/标签档保持舒适行高；功能瓦片标题 small 15 / wide·large 16 w600（Apple semibold），统计副文案 13：实时数据（绩点/倒计时/余额/电费）用 `onSurface` w600 强调，无数据回退的描述保持常规 `onSurfaceVariant` 灰。
 *   **表面阶梯中性化**：中性种子（品牌红/石墨）下深浅两模式的 surface 阶梯均取中性色（`AppThemeBuilder` 内写死）——浅色卡面纯白 + 中性灰描边、scaffold 中性冷灰，禁止种子色粉调（#FEF8F7 底、#E2DDDC 粉灰线）渗入背景/卡面/描边；品牌色只出现在 primary/强调场景。
-*   **深色徽标**：`AppIconBadge` 在深色模式下把饱和 accent 图标色向白提亮 15%，避免暗底上沉成泥色。
+*   **硬质磁贴描边（`AppHardTileShell` / `appHardTileDecoration`）**：首页「功能」磁贴网格与「今日」区卡片（含空态卡 `AppRadius.tile`）在浅色模式下采用柔和轮廓外框，增强与 `#F3F4F6` 浅灰底的区分度——浅色模式为实色 `surfaceContainerLowest` 衬底 + `0.8dp` 柔和中性细线（`appHardTileBorderColor`，取 `cs.onSurface.withValues(alpha: 0.11)`，与课表网格线 `matrixLine` 同色系）+ 极克制落底影（`blurRadius: 3, offset: (0, 1)`，alpha `0.04`）；深色模式直接透传子组件，维持现有平色/半透行为。helper 接受 `radius` 参数（默认 `AppRadius.control` 8dp），各调用方保留各自圆角档（如「今日」区卡片 `AppRadius.card` / `AppRadius.tile` 12dp，功能区磁贴 `AppRadius.control` 8dp）。
+*   **磁贴与全局裸色图标（`AppIconBadge`）**：全局 `AppIconBadge` 不再绘制淡色圆角方块底座，仅作为统一取色（普通装饰图标走主题主色、状态语义色显式传 `semantic`、深色模式下向白提亮 15%）与三档尺寸对齐的裸图标容器（small：24dp 盒 / 22dp 图标；medium：28dp 盒 / 24dp 图标；large：32dp 盒 / 28dp 图标）；首页功能区磁贴亦直接使用主题主色裸图标，避免与外框形成「框套框」。
 *   **内容**：卡片内部的排版需遵循网格对齐，留白充足。
 
 ### 4.3 图标与文案 (Iconography & Typography)
@@ -123,12 +124,13 @@
 
 ### 4.6 页面内控件选型 (In-page Controls)
 *   **次要动作收进 ⋮**：AppBar 右侧至多一个直达图标 + 一个 `PopupMenuButton`（tooltip「更多操作」）；低频动作（添加到桌面、导出、手动刷新的备份入口）进 ⋮，不在页面主体放按钮。
-*   **短选项集用分段 / chip，不用下拉**：2–3 个互斥选项用 `SegmentedButton`（填充方式、已显示/待确认）；数量不定的可横滑选项（学期）用 `ChoiceChip` 横向行（选中 `secondaryContainer`，末项「全部」）；`AppDropdown` 只留给长列表或表单。`AppFilterChips` 与 `SegmentedButton` 属于同一「圆角矩形选择控件」族：chip 取 `AppRadius.chipBorder`（= control 13）、未选中 `surfaceContainerHighest` 填充、无描边，不再是 stadium 胶囊 + 细描边——胶囊与分段并存时用户会以为是两套不同职责的控件。`SegmentedButton` 的**外观已由主题统一**（`ThemeData.segmentedButtonTheme`，见 `docs/segmented-control-style.md`）：圆角 11、无显眼外框与段间分隔线、轨道 + 亮滑块（浅色轨道 `surfaceContainerHighest`、滑块 `surfaceContainerLowest`；深色轨道 `surfaceContainerHigh`、滑块为最高面阶叠 16% `onSurface`）、字色 `onSurfaceVariant` → `onSurface`、视觉高度 40 且命中区 ≥48——**新页面不要再逐处写 `ButtonStyle` 或退回 MD3 默认 stadium 胶囊**，也不要改回 `secondaryContainer` 大色块与描边分隔线。
+*   **短选项集用分段 / 筛选栏，不用下拉**：2–3 个互斥选项用 `SegmentedButton`；数量不定的可横滑筛选（学期、活动状态）用 `AppFilterChips`；`AppDropdown` 只留给长列表或表单。`AppFilterChips` 两种形态：横向模式为**极简文字下划线栏**（选中 `onSurface` w600 + 底部居中 `20×2dp` `primary` 短线，未选中 `onSurfaceVariant` w500，无灰底块），`wrap` 弹层模式为 **8dp 圆角轻描边小块**（未选中透明底 + `outlineVariant` 描边，选中 `secondaryContainer`）；`Semantics(selected: …)` 保留可断言选中态。`SegmentedButton` 的**外观已由主题统一**（`ThemeData.segmentedButtonTheme`，见 `docs/segmented-control-style.md`）：`AppRadius.segment`=10、无显眼外框与段间分隔线、轨道 + 亮滑块（浅色轨道 `surfaceContainerHighest`、滑块 `surfaceContainerLowest`；深色轨道 `surfaceContainerHigh`、滑块为最高面阶叠 16% `onSurface`）、字色 `onSurfaceVariant` → `onSurface`、视觉高度 40 且命中区 ≥48——**新页面不要再逐处写 `ButtonStyle` 或退回 MD3 默认 stadium 胶囊**，也不要改回 `secondaryContainer` 大色块与描边分隔线。
 *   **下拉选择只有一种实现**：全 App 的下拉选择一律用 `AppDropdown`（筛选条直接用；表单里传 `label`，得到「标题在上、撑满宽度」的字段；`onChanged: null` 或无选项即禁用态）。禁止 `DropdownButton` / `DropdownButtonFormField` / `DropdownMenu` 与 `CupertinoPicker` 底部滚轮（`test/structure/dropdown_unification_test.dart` 守卫）。AppBar 里的 `PopupMenuButton` 是动作菜单，材质由主题 `popupMenuTheme` 与 `AppDropdown` 弹层统一（surfaceContainerHigh + 输入框圆角 + 0.3 描边），不要逐处覆盖。
 *   **列表用单列行**：成绩、提醒等条目用单列行（左标题+元信息、右关键值右对齐 tabular），不用 2 列小卡网格——窄屏与大字号下网格最先溢出。
 *   **数字即主角，卡片少套**：概览类统计（GPA、余额、电量）用大号 tabular 数字 + 次级标签直接放在页面上，不再为每组统计单独套卡（单值详情页的完整骨架见 4.7）；分布用一条堆叠条 + 图例，不用可折叠统计卡。
 *   **原文/细节默认折叠**：通知原文、解析明细等长文本默认「查看原文」折叠，列表层只放结构化结论（原 → 改 两行对照、删除线表示作废值）。
 *   **状态色只取主题**：已完成/正常用 `secondaryContainer`，待确认/提醒用 `tertiaryContainer`，异常用 `error` / `errorContainer`；**禁止 `Color(0x…)` 硬编码绿/橙等语义色**（深色模式与动态色下会失配）。
+*   **模式条与状态提示条（克制秩序感）**：页面顶部、表头下方或列表上方的编辑模式条、选择条与常规提示条，不套外层留白 + 圆角盒 + 主色半透明底 + 主色边框的彩色提示盒，也**不使用 `FilledButton.tonal` 药丸胶囊**抢主体视觉；统一采用**全宽中性底面**（如 `surfaces.card` / `surfaceContainerLowest`）配 `0.7dp` 细底边线（`surfaces.matrixLine` / `outlineVariant` 浅色细线）自然衔接邻接区域。品牌色只克制落点在极小状态指示符（如 `6dp` 圆点）与右侧紧凑 `TextButton`（主色、`w600`、最小热区 `48×36`）上，提示说明文案保持高可读的次要墨色（`surfaces.ink2` / `onSurfaceVariant`），确保浅色、深色、纯黑与任意自定义主题色下均不突兀（参考实现：`lib/features/schedule/schedule_page.dart` 的 `_buildEditModeBar`）。高危/异常告警横幅（如低电量、认证失效、网络阻断）可保留 `error` 语义强调，但仍避免浮夸重框。
 
 ### 4.7 单值详情页 (Single-value Detail Pages)
 校园卡、寝室电费这类「一个主数值 + 少量动作」的详情页共用同一骨架，由 `lib/shared/widgets/detail_readout.dart` 提供（`DetailReadout` + `DetailLevelBar` + `DetailActionGrid`），不要每页自写一套卡片。逐页落地见 `docs/page-redesign-async-plan.md` §9。

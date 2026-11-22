@@ -49,6 +49,7 @@ Dart 侧必须把 `MissingPluginException`
 - `CampusDeepLinkService.instance.initialize(navigationReady:, dispatch:)`；`consumeInitialDeepLink` 处理冷启动，`onDeepLinkAction` 处理 `onNewIntent`。
 - 外部 Deep Link 只允许已注册 Action 及其明确允许的参数：先经 `CampusDeepLink.parse` 白名单校验，未注册一律丢弃并记日志；禁止直接携带任意 URL / Route / Intent / Android Component。
 - 分发经 `AppActionDispatcher.dispatch(actionId)` → `CampusActionRegistry`：`RouteActionTarget` 用 `appRouter.pushNamed(routeName, extra: target.extra)`（快捷方式冷启动挂起分支同样透传 extra），其余交 `CampusActionExecutor`。
+- **Flutter 深链接拦截（2026-11 修复）**：`flutter_deeplinking_enabled=false` 的 meta-data 只挂在 `.MainActivity` 上，但 launcher 入口是 `activity-alias`（LauncherCeladon…Theme7Auto 约 28 个），**alias 不继承 meta-data**，Flutter 3.x 又默认 `shouldHandleDeeplinking()=true`——于是经 alias 启动的 `jxucampushub://...` Intent 被 Flutter 框架直接交给 go_router，报 `GoException: no routes for location`（桌面小组件点击事故的根因）。修复 = `MainActivity.kt` 覆写 `shouldHandleDeeplinking()` 返回 false（对全部 alias 生效），manifest meta-data 保留。**新增 launcher alias 不需要补 meta-data。**
 
 ## Widget (`.../widget`)
 
