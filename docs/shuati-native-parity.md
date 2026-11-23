@@ -36,8 +36,8 @@ PWA 路由（`HashRouter`）：`/` 首页、`/banks` 题库、`/import` 导入�
 | 设置页：恢复备份 | 接受 `.zip,.json`，确认后**覆盖全部数据** | 导入 **完成**（`BackupImportMode.replaceAll` 等价；默认改为幂等 `merge`）；UI **阶段 2**；旧 WebView 自动读取 **阶段 3** |
 | 设置页：清空数据 | 两次确认后清空全部表 | **完成**（`BankRepository.clearAll`）；UI **阶段 2** |
 | 设置页：主题 / 配色 | `theme` ∈ light/dark/system、`color_palette` ∈ 6 色（均在 **localStorage**，不在 IndexedDB） | **范围外**：原生沿用 CampusHub 主题（Issue 明确「禁止又做独立的 React 视觉子系统」） |
-| 设置页：AI 配置 / 模型拉取 | endpoint / apiKey / model 存 IndexedDB `settings`（`ai_*`）与 localStorage | **范围外（AI）**：不移植、**永不导入 / 保存**（§9.4） |
-| AI 解析 / AI 提示 / AI 导题 | `aiService.ts`（OpenAI 兼容端点流式调用）、`aiExplanations` 缓存 | **范围外（AI）**。已有缓存行作**不透明文本**保存并可回导出（§9.3） |
+| 设置页：AI 配置 / 模型拉取 | endpoint / apiKey / model 存 IndexedDB `settings`（`ai_*`）与 localStorage | **复用 App 全局 AI 配置**（`LlmConfigController` / `/settings/ai`）；PWA `ai_*` 凭据仍**永不导入 / 保存**（§9.4） |
+| AI 解析 / AI 提示 / AI 导题 | `aiService.ts`（OpenAI 兼容端点流式调用）、`aiExplanations` 缓存 | **完成（#117）**：`ShuatiAiService`（`shuati_ai_service.dart`）+ `CoreAiShuatiRunner`（非流式 `LlmClient`）；做题页 / 错题详情展示缓存解析、重新生成与「追问 AI」（全局 `AiChatSheet`）；导入页两步预览 + AI 补全缺答案。缓存行仍按不透明文本导出（§9.3） |
 | 收藏 | 题卡星标；`toggleFavorite` | **完成**（`toggleFavorite`）；UI **阶段 2** |
 | 选项解析浮层 | 已提交且立即展示答案时点选项显示 `optionExplanations[key]` | 数据 **完成**（导入 / 存储 / 导出）；UI **阶段 2** |
 | PWA 更新提示 / 离线条 / 版本检查 | Service Worker 更新、`navigator.onLine` 提示、GitHub tags 版本检查 | **范围外**（原生 App 不需要） |
@@ -223,10 +223,17 @@ ZIP = 仅含 `backup.json` 的 deflate(9) 压缩包。V1 无 `aiExplanations/set
 
 ### 9.3 AI 解析行
 
-用户决定 AI 功能不做。`aiExplanations` 是模型生成的**文本缓存**（不含端点 / 密钥），可以无损地作为不透明行保存
-（`ai_explanations` 表）并回导出，以便与 PWA 往返；原生本阶段**不读取、不展示、不生成**。
+`aiExplanations` 是模型生成的**文本缓存**（不含端点 / 密钥），可以无损地作为不透明行保存
+（`ai_explanations` 表）并回导出，以便与 PWA 往返。
+
+**#117 起原生可生成 / 读取**：`ShuatiAiService.getOrGenerateExplanation` 先查缓存（`getCached` 取同题最新行），
+未命中或「重新生成」（`forceRefresh`）时调 LLM 写入 `upsertForQuestion`——同一 `question_id` 只保留最新一行；
+有 `optionExplanations` 时整段存 JSON，纯文本旧行向后兼容（`AiExplanation.fromStorage`）。
 
 ### 9.4 AI 凭据与设置
+
+**#117 起 AI 凭据走 App 全局 `LlmConfigController` / `LlmConfigRepository`（secure storage + `settings`/配置仓库），
+不再写入刷题 `settings` 表**；下文 PWA `ai_*` 的拒入 / 拒出规则保持不变。
 
 `ShuatiBackupSchema.isAiOrSecretSettingKey`：`ai_` / `ai-` / `ai.` 前缀（不区分大小写），或含
 `apikey` / `api_key` / `api-key` / `secret` / `token` / `password` 的 key——**比 PWA 更严**（PWA 只丢 `ai_` 前缀）。
@@ -313,7 +320,7 @@ PWA 的顺序练习 / 随机 / 考试题单来自 `db.questions.where('bankId').
 | 3 | 旧 WebView IndexedDB / localStorage 的显式、可验证、可重试迁移（需用户确认；确认前不得删旧数据） | 未开始；本阶段只提供备份导入这条通路 |
 | 4 | 验收 shortcut / deep link / 返回行为 / Release CI 后移除 `ShuatiWebViewPage`、`assets/shuatipwa`、同步脚本与发行 PWA 步骤，并改 `tools/check_release_workflow.py` | 未开始；**本 PR 一个都没碰** |
 
-不做：AI 解析 / AI 导题 / AI 配置；PWA 主题与配色；PWA 更新 / 离线提示；`.xls`；断点续练的备份还原（V3 不含）。
+不做：PWA 主题与配色；PWA 更新 / 离线提示；`.xls`；断点续练的备份还原（V3 不含）；PWA 独立 AI 配置存储（原生复用全局 AI 配置，#117 已实现 AI 解析 / 追问 / 导入补全）。
 
 ## 14. 测试与验证
 
