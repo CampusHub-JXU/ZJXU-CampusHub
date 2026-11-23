@@ -65,6 +65,21 @@ Windows Flutter 包装脚本共用 `tools/flutter_env.ps1`，按 `FLUTTER_ROOT`�
 ```bash
 flutter run
 ```
+
+> **Launcher alias 与 `flutter run` 冲突（2026-11-23）**：动态换桌面图标靠 enable/disable
+> `<activity-alias>`（`AppIconChannelHandler.kt`），用户选过非默认图标后 manifest 里的
+> `LauncherCeladon` 会被禁用，`flutter run` 的 `am start` 固定指向 `LauncherCeladon`，
+> 报 `Error: Activity class {...LauncherCeladon} does not exist`（APK 已安装但起不来）。
+> 不改实现，开发时用 attach 流程——脚本 `tools/dev_attach.ps1`（pwsh）会
+> `resolve-activity` 找到设备当前启用的 alias → `force-stop` + `am start` 带 debug
+> extras 冷启动（直接 start 只 bring-to-front，旧进程没有 VM Service，attach 会干等）→
+> `flutter attach`；Dart MCP 的 DTD / Hot Reload 正常可用。
+> ```powershell
+> pwsh tools/dev_attach.ps1                  # 唯一设备
+> pwsh tools/dev_attach.ps1 -Device <serial>
+> ```
+> 注意 debug 会话中手动切换图标后 alias 生效集会变，重跑脚本即可，不必装回默认图标。
+
 For local Android debugging with less platform log noise:
 ```powershell
 .\tools\flutter_run_clean.ps1
