@@ -145,7 +145,19 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+        run: >-
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm64,android-arm
+          --obfuscate --split-debug-info="${RUNNER_TEMP}/dart-symbols"
+
+      # Keep matching symbols in the private source repository only.
+      - name: Archive Dart release symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-symbols-${{ env.RELEASE_TAG }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dart-symbols/*.symbols
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Verify release APK signatures
         shell: bash
