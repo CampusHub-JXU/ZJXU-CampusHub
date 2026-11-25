@@ -175,7 +175,7 @@ lib/
       changxing_cas_login.dart            # CAS SSO 登录：选路、取 tokenId、换 JWT、登录总预算/取消
       changxing_sso_urls.dart             # SSO 重定向 URL 规范化与统一认证登录页判定
       changxing_submit_requests.dart      # 请假/离校/返校/超时提交体构造与时间格式化
-      changxing_jiada_exceptions.dart     # 异常类型与 ChangxingSubmitRequest
+      (异常类型与 ChangxingSubmitRequest 已迁至 lib/core/changxing/changxing_exceptions.dart)
     dorm_electricity/
       dorm_electricity_background.dart
     exam/

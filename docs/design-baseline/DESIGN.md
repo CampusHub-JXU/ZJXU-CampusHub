@@ -140,7 +140,7 @@ Outside the base scale, **only** these five structural overrides are permitted. 
 - **Icon Badge (`ib`)**: `36 × 36 dp` (`12dp` radius, `20dp` stroke icon `1.8px`). Default list rows use `--surface-low` + `--ink-2`; only primary category anchors use `--brand-tint` + `--brand` or functional tints.
 - **SegmentedControl**: Height `38dp` (touch target `48dp`), track `--surface-low`, radius `11dp`, active thumb `--surface-lowest` with subtle shadow (`0 1px 3px rgba(0,0,0,0.08)`), label `13.5sp / 600`, zero segment dividers.
 - **Freshness & Cache Stamp**: Inline row or card header pill (`更新于 3 分钟前` · `缓存` warning dot when offline/stale), replacing developer jargon like `5 分钟内有效`.
-- **Second Classroom Status Card**: Strictly read-only 3-state representation driven by `sfbm`/`hdbm` (`已报名` `--success`, `未报名 · 报名中` `--brand`, `未报名 · 已截止` `--neutral`) + secondary hint `报名请前往微信第二课堂` when needed. **Never render an in-app "立即报名" button.**
+- **Second Classroom Status & Enrollment**: 3-state representation driven by `sfbm`/`hdbm` (`已报名` `--success`, `未报名 · 报名中` `--brand`, `未报名 · 已截止` `--neutral`), paired with a native `我的二课` tab (`mobile/my` + `mobile/wdhd`), in-app manual enrollment (`mobile/bm`) / cancellation (`mobile/qxbm`), and authenticated WebView fallback for form-based activities and PC web portal (`/dekt/`).
 - **Six-State Feedback Machine**:
   1. `Loading`: Shimmer-free `SkeletonBox` matching target card geometry (`--surface-low` pulse `0.55–0.90`).
   2. `Empty`: Calm icon (`44dp` circle) + factual conclusion (`暂无校园公告`) + optional subtle pull hint—**only** when server confirmed `0` items.

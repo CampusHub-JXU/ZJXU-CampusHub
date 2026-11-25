@@ -56,6 +56,6 @@ App 端到端（2026-11-09，`jxu_test`）：CAS 已登录时进入第二课堂�
 
 - App 端到端（登录弹窗 → CAS → `/dekt/` ticket → 详情 `sfbm`）需在 `jxu_test` 模拟器实走；诊断脚本已验证协议，但脚本不等于 App。
 - `mobile/bm` 写接口已由 2026-11-18 探测 + 真实 SESSION 实测确认：参数 `hdId` 在 query、空 body、服务端自带时间窗/重复报名校验（已报名活动实测返回 `报名已结束，无法提交报名`）。表单活动（`extend.sfthdmb=true`）需 `hdmb/getByHdid` 取题 + `hdmb/save` 提交，未接入自动化。`hdmb/save` 匿名也返回「提交成功」——鉴权薄弱，接入方必须自行确保会话有效。**未验证**：已登录下对「报名中」活动的真实提交（只对已截止活动验证过拒绝路径）、满员/学院限制的报错形态。
-- `mobile/wdhd` 只作为列表报名状态的候选数据源，尚未接入 UI。
+- `mobile/wdhd` 已接入「我的二课」UI 与列表报名徽标（徽标以 `wdhd` 为准，不用 `search.sfbm`）；分页按 `page/limit` 逐页拉取，安全上限 20 页，分页元信息缺失时按单页处理。
 - 统一认证 jar 与后台 WorkManager 跨 isolate 竞争仍未消除；后台只读复用，不登录、不宣称安全。
 - 第二课堂 `SESSION` 无 `Secure` 标记；App 只通过 HTTPS 访问，不降级 HTTP。

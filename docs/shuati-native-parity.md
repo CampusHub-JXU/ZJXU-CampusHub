@@ -1,6 +1,6 @@
 # 刷题助手原生化 — 功能对照表与第一阶段契约（Issue #61）
 
-> 状态：**第一阶段（领域 + 持久化 + 导入 / 备份）与第二阶段完整原生 UI（阶段 2b + `/shuati-practice` 入口切换）已实现并有离线测试**。保留 `ShuatiWebViewPage` 作为 `/shuati-legacy` 旧版过渡入口供用户导出旧数据，未改动 `assets/shuatipwa` 与发行流水线。设备端到端验收与旧 WebView IndexedDB 自动读取均**未做**。
+> 状态：**第一阶段（领域 + 持久化 + 导入 / 备份）、第二阶段完整原生 UI（阶段 2b + `/shuati-practice` 入口切换）与第三阶段旧 WebView 数据自动迁移均已实现并有离线测试**。保留 `ShuatiWebViewPage` 作为 `/shuati-legacy` 旧版手动兜底入口，未改动 `assets/shuatipwa` 与发行流水线。**设备端到端验收（含自动迁移的真机验证）仍未做**。
 
 ## 0. 证据来源与方法
 
@@ -33,7 +33,7 @@ PWA 路由（`HashRouter`）：`/` 首页、`/banks` 题库、`/import` 导入�
 | 错题本页 | 永久错题（最近答错在前）+ 搜索（题干/选项/答案/标签）+ 重做 + 错误次数 / 最近时间 | **完成**（`searchWrongQuestions`）；UI **阶段 2** |
 | 导入页 | 选文件 / 拖拽；可选题库名；成功摘要（题数 / 跳过 / 冲突 / 同源更新）；失败分类提示 | 导入服务 + 类型化报告 **完成**；UI **阶段 2** |
 | 设置页：备份导出 | 「下载全部数据为 ZIP」`刷题助手备份_YYYY-MM-DD.zip` | **完成**（`ShuatiBackupExporter.exportZip`）；UI / 文件保存 **阶段 2** |
-| 设置页：恢复备份 | 接受 `.zip,.json`，确认后**覆盖全部数据** | 导入 **完成**（`BackupImportMode.replaceAll` 等价；默认改为幂等 `merge`）；UI **阶段 2**；旧 WebView 自动读取 **阶段 3** |
+| 设置页：恢复备份 | 接受 `.zip,.json`，确认后**覆盖全部数据** | 导入 **完成**（`BackupImportMode.replaceAll` 等价；默认改为幂等 `merge`）；UI **完成**；旧 WebView 自动读取 **完成**（阶段 3，见 §17） |
 | 设置页：清空数据 | 两次确认后清空全部表 | **完成**（`BankRepository.clearAll`）；UI **阶段 2** |
 | 设置页：主题 / 配色 | `theme` ∈ light/dark/system、`color_palette` ∈ 6 色（均在 **localStorage**，不在 IndexedDB） | **范围外**：原生沿用 CampusHub 主题（Issue 明确「禁止又做独立的 React 视觉子系统」） |
 | 设置页：AI 配置 / 模型拉取 | endpoint / apiKey / model 存 IndexedDB `settings`（`ai_*`）与 localStorage | **复用 App 全局 AI 配置**（`LlmConfigController` / `/settings/ai`）；PWA `ai_*` 凭据仍**永不导入 / 保存**（§9.4） |
@@ -160,7 +160,7 @@ PWA 路由（`HashRouter`）：`/` 首页、`/banks` 题库、`/import` 导入�
   顺序取回仍存在的题，位置钳在 `[0, len-1]`；题全没了则回退正常加载。
 - **localStorage 兜底**：`practice-progress-${bankId}-sequential` = `{currentIndex, results}`，
   仅顺序模式；`results` 只保留非负整数键且值为 correct/wrong，`currentIndex` 取整 ≥ 0；
-  原生**不再写**，只保留 `parseSavedProgress` 供阶段 3 迁移读取旧 key。
+  原生**不再写**；`parseSavedProgress` 已在阶段 3 迁移中用于读取旧 key（§17）。
 - **PWA V3 备份不含 `practiceSessions`**，所以备份路径迁移不会还原断点（只能按记录推断「第一道未答」）。
 
 ## 8. 错题、收藏、统计
@@ -242,6 +242,9 @@ ZIP = 仅含 `backup.json` 的 deflate(9) 压缩包。V1 无 `aiExplanations/set
 
 ## 10. 存储：IndexedDB `ShuaTiDB` v6 → SQLite（`shuati.db`，`PRAGMA user_version = 1`）
 
+> 注意：v6 是**上游源码**的版本；随 App 打包的 PWA 产物（v0.2.5）schema 只到 **v5**，没有 `wrongQuestions`
+> 表（见 §17.1）。下表按上游 v6 记录以便对照，迁移按运行时实际枚举到的 store 读取。
+
 | PWA 表（索引） | SQLite 表 | 说明 |
 |---|---|---|
 | `banks` (`id, name, createdAt, updatedAt, sourceFileName`) | `banks` | `updated_at`、`source_file_name` 索引 |
@@ -291,8 +294,10 @@ Linux CI **未验证**）。
    对象 / 数组标量元素丢弃。
 5. **无答案的题仍导入**（PWA 同样）：练习页无法作答（`Question.isPracticeReady == false`），报告里计数并告警。
 6. **编码**：PWA 只有 UTF-8；原生额外支持 UTF-16 BOM 与 GBK 兜底（Excel 另存 CSV 的常见情形），并在报告里标记。
-7. **V1/V2 备份没有 `wrongQuestions`**：PWA v6 升级会由 records 回填，**原生不推导**（导入只写备份里有的）。
-   需要时可用 `getCurrentWrongQuestionIds` + 阶段 3 迁移逻辑补，待产品决定。
+7. **V1/V2 备份没有 `wrongQuestions`**：PWA v6 升级会由 records 回填；文件备份导入路径**原生不推导**（导入只写备份里有的）。
+   **但旧 WebView 自动迁移会推导**（见 §17）：随 App 打包的 PWA 产物（v0.2.5）的 IndexedDB schema 只到 v5、
+   **没有 `wrongQuestions` 表**，其「错题本」页本身就是由记录实时推导的，所以迁移按「每题最新有效作答为 wrong」
+   生成永久错题条目，与用户最后在旧版里看到的错题本一致。
 8. **题目 id 全库唯一**：见 §4；备份中同 id 属于不同题库时换新 id 并重映射。
 9. **全部重复不建空题库**：见 §4。
 10. **`Isolate.run` 而非 `runIsolated`**：任务书里提到的 `lib/core/async/run_isolated.dart` 是「异常隔离」，
@@ -317,7 +322,7 @@ PWA 的顺序练习 / 随机 / 考试题单来自 `db.questions.where('bankId').
 |---|---|---|
 | 1（本 PR） | 特性对照、领域层、SQLite、文件导入、备份导入 / 导出、测试 | **完成**（离线） |
 | 2 | 原生 UI（首页统计 / 继续上次 / 搜索重命名 / 练习五模式与参数 / 收藏 / 答题卡 / 自动前进 / 错题详情与重做 / 导入快捷开练 / 备份合并与覆盖 / `/shuati-legacy` 旧版入口），沿用 CampusHub 设计系统并切换 `/shuati-practice` | **完成**（离线 widget 测试；设备端验收未做） |
-| 3 | 旧 WebView IndexedDB / localStorage 的显式、可验证、可重试迁移（需用户确认；确认前不得删旧数据） | 未开始；本阶段只提供备份导入这条通路 |
+| 3 | 旧 WebView IndexedDB / localStorage 的显式、可验证、可重试迁移（需用户确认；确认前不得删旧数据） | **完成**（离线；实现见 §17）：自动探测 + 设置页手动「从旧版自动迁移」，均为只读、幂等合并、不删旧数据；**真机 E2E 未验收** |
 | 4 | 验收 shortcut / deep link / 返回行为 / Release CI 后移除 `ShuatiWebViewPage`、`assets/shuatipwa`、同步脚本与发行 PWA 步骤，并改 `tools/check_release_workflow.py` | 未开始；**本 PR 一个都没碰** |
 
 不做：PWA 主题与配色；PWA 更新 / 离线提示；`.xls`；断点续练的备份还原（V3 不含）；PWA 独立 AI 配置存储（原生复用全局 AI 配置，#117 已实现 AI 解析 / 追问 / 导入补全）。
@@ -351,28 +356,68 @@ PWA 的顺序练习 / 随机 / 考试题单来自 `db.questions.where('bankId').
 | 导入备份 | `ShuatiBackupImporter(store).importBytes(bytes, mode:)` → `ShuatiBackupImportReport`（失败抛 `ShuatiBackupFailure`）；也可 `prepareBackup` + `importPrepared` 喂入阶段 3 的旧 WebView 导出 |
 | 导出备份 | `ShuatiBackupExporter(store).exportZip()` / `exportJson()` / `exportBankQuestionsJson(bankId)` |
 
-## 16. 第二阶段界面骨架（未切换入口）
+## 16. 第二阶段界面（已完成，本节为历史记录）
 
-用户决定第二阶段先只做骨架，完整界面之后再做。因此：
+> **本节描述的是阶段 2 初期的「骨架」状态，已全部过期**：完整原生 UI（阶段 2b）已实现——
+> `/shuati-practice` 入口**已切换**到原生首页（`ShuatiNativeHomePage`），`shuati-native*` 独立路由已移除，
+> 旧 WebView 仅保留在 `/shuati-legacy` 作为手动兜底入口。首页概览 / 继续上次 / 题库搜索 / 重命名 / 题型过滤 /
+> 考试与随机抽题数 / 断点续练 / 自动前进 / 答题卡 / 收藏 / 选项解析 / 备份覆盖模式等曾经的待办均已实现并有离线
+> widget 测试（`test/features/shuati/ui/`）。**设备端验收仍未做**。
+> 保留下文仅供追溯骨架阶段的取舍。
 
-- **入口没有切换**：`/shuati-practice`、`shuati.open`、feature catalog、Android 快捷方式 / deep link 全部仍指向
-  `ShuatiWebViewPage`（`test/features/shuati/ui/shuati_route_test.dart` 守护）。骨架只挂在独立路由
-  `/shuati-native`（首页）、`/shuati-native/import`、`/shuati-native/settings`、`/shuati-native/wrong/:bankId`、
-  `/shuati-native/practice/:bankId/:mode`（路由名 `shuati-native*`），`lib/` 里除 `routes.dart` 与
-  `features/shuati/ui/` 外没有任何引用。
-- **已接线（真实读写阶段一的 `ShuatiStore`）**：首页题库列表（计数 / 已练 / 正确率 / 进度，`computeBankStats`）与
-  模式入口（顺序 / 随机 / 错题 / 收藏 / 考试 + 错题本）、删除题库（`AppFeedback.confirm` 破坏性确认）；
-  导入页（`ShuatiImportService` → 类型化报告：新增 / 重复 / 冲突 / 无效及原因 / 告警）；练习页（一次一题，
-  `submitAnswer` / `selfGrade` / `PracticeNavigator` / `computeStats`，记录经 `savePracticeAnswer` 事务落库，
-  提交后展示判分与解析，结束页显示正确率）；错题本页（搜索、显式移出、重做入口）；设置页（备份导出到文件 /
-  分享 ZIP、恢复备份〔合并模式〕并显示报告、两次确认的清空数据）。文件选择 / 保存 / 分享经 `ShuatiFileIo`
-  可注入点（`file_picker` / `share_plus`，均为既有依赖，**没有新增原生依赖**）。
-- **骨架没做（全部仍是阶段 2 UI 的待办）**：重命名题库与题库搜索；首页总体进度 / 近 7 天统计 / 「继续上次」；
-  练习模式面板里的题型过滤、考试题数 / 随机抽题数选择（骨架只按默认参数全题库进入）；按题 id 续练与会话
-  恢复入口（只会写 `last` 会话，不会读）；自动前进（650 ms）；答题卡 / 题目总览；收藏切换；选项解析；填空 /
-  简答以外的完整题卡视觉（骨架用 ColorScheme 的 primary / error / secondary 容器色显示选项状态）；大题库的
-  分页 / 懒加载（首页与错题本列表用 `ListView.builder`，练习页按需取题但一次性载入整库）；导入进度（只有不确定
-  进度条）；备份「覆盖全部数据」模式；断点续练的备份还原；动效与降低动画适配；设备端验收。
-- **测试**：`test/features/shuati/ui/` 下的冒烟测试（每页能构建、导入报告显示、练习页提交 / 下一题、错题本移出、
-  设置页恢复备份报告）+ 路由守护测试。不是页面行为的完整覆盖，**也未在设备 / 模拟器上运行过**。
-- **错题移出是原生新增**：PWA UI 没有移除入口（§8），骨架提供显式「移出错题本」；答对仍不会自动移出。
+用户决定第二阶段先只做骨架，完整界面之后再做（**此决定已被阶段 2b 取代**）：
+
+- ~~**入口没有切换**~~（2b 已切换）：当时 `/shuati-practice` 等全部仍指向 `ShuatiWebViewPage`，骨架挂在
+  `/shuati-native*` 独立路由。现况：`/shuati-practice` → `ShuatiNativeHomePage`，`/shuati-legacy` → `ShuatiWebViewPage`。
+- **错题移出是原生新增**：PWA UI 没有移除入口（§8），原生提供显式「移出错题本」；答对仍不会自动移出。
+
+## 17. 第三阶段：旧 WebView 数据自动迁移（已实现，设备验收未做）
+
+### 17.1 数据源（以对打包产物 `assets/shuatipwa/assets/index-*.js` 的精确核实为准）
+
+- **IndexedDB**：库名 `ShuaTiDB`（Dexie；内部版本号 = 声明版本 × 10）。打包产物（v0.2.5）schema 只到 **v5**，
+  实际存在的 ObjectStore：`banks` / `questions` / `records` / `favorites` / `aiExplanations` / `practiceSessions` /
+  `settings`——**没有 `wrongQuestions` 表**（§10 表格里的 v6 是上游后续版本；迁移代码按运行时实际枚举的 store
+  读取，若将来出现 `wrongQuestions` 表会原样透传而不推导）。该行结构即 §10 的 PWA 列。
+  `practiceSessions` 行：`{id, bankId, mode, typeFilter?, currentIndex, questionIds, updatedAt}`，
+  `id` 为 `${bankId}:${mode}:${typeFilter|all}` 或全局 `last`；考试模式从不写。
+- **localStorage**：`practice-progress-${bankId}-sequential`（JSON `{currentIndex, results}`，bankId 本身
+  可含连字符，解析从尾部剥 `-sequential`）；`theme` / `color_palette` 属主题偏好，**不迁移**（范围外，§1）。
+  打包版 PWA 在恢复记录后就会删掉该 key，因此它只是旧版本残留兜底。
+- **AI 凭据**：`settings` 表里的 `ai_endpoint` / `ai_apiKey` / `ai_model` 与文件备份同一条管线清洗，
+  **永不落库**（§9.4）。
+
+### 17.2 实现（`lib/features/shuati/migration/`）
+
+- `shuati_legacy_extractor.dart`：`HeadlessInAppWebView` 加载与 `ShuatiAssetService` 完全同源、同拦截器的
+  不可见页面（`https://shuati.local.app/shuatipwa/`），`callAsyncJavaScript` 执行只读导出脚本：
+  先用 `indexedDB.databases()` 探测 `ShuaTiDB` 是否存在（不存在直接返回空，**不会创建空库**），
+  `open` 不带版本号且 `onupgradeneeded` 立即 abort 作为老 WebView 的双保险；然后枚举 store 名逐表 `getAll()`，
+  再收集 `practice-progress-*` localStorage。整个过程**只读**，绝不删除或改写旧数据。
+- `legacy_payload.dart`（纯 Dart，离线可测）：行结构校验 → `questions` 按 `bankId` 归桶 → 产出 V3 形态备份 JSON；
+  无 `wrongQuestions` 表时按「每题最新有效作答为 wrong」推导错题条目（`firstWrongAt` / `wrongCount` 统计全部
+  wrong 记录，`lastWrongAt` / `lastRecordId` 取最新 wrong 记录）；`practiceSessions` 校验后进入会话写入计划，
+  localStorage 进度仅对**没有 IndexedDB 顺序会话**的题库补合成（题单取题库顺序，`parseSavedProgress` 解析）。
+- `shuati_legacy_migration_service.dart`：备份 JSON 走与文件备份**完全相同**的 `prepareBackup` + 幂等 merge
+  导入管线（因此重复执行行数不变）；会话在导入成功后以 `INSERT OR IGNORE` 写入（本地已有断点优先，不被旧数据
+  覆盖）。完成 / 空数据写入 `SharedPreferences` `shuati_legacy_migration_completed`；失败不写标记、
+  `shuati_legacy_migration_failures` 计数 +1，连续 3 次失败后自动路径停试（手动入口不受影响），成功清零。
+
+### 17.3 触发路径
+
+- **自动**：原生首页每次加载时检查——未完成标记 + 失败未达上限 + **原生库为空**（题库 / 题目 / 记录三表全空）
+  才执行；迁移出实际内容时 toast 提示题库数 / 题目数并刷新列表。用户一旦在原生里有过任何数据就不再自动跑。
+- **手动**：设置页「从旧版自动迁移」——确认对话框（明示只读、幂等、不删旧数据）后强制执行，合并到现有数据，
+  完成后展示与备份恢复相同的逐项报告（标题「迁移结果」）。
+- **兜底保留**：`/shuati-legacy` 旧 WebView 入口仍在（设置页「打开旧版刷题助手（手动导出）」），
+  自动迁移失败或用户想手动导出 ZIP 时可用。
+- 测试注入：`ShuatiServices.legacyMigrationFactory`（`debugUse` 默认置 `null` 禁用自动迁移）。
+
+### 17.4 诚实边界
+
+- **未在真机 / 模拟器上验收**：headless WebView 在 Android 的创建、同源 IndexedDB 可见性、`callAsyncJavaScript`
+  的 Promise 桥接、老设备无 `indexedDB.databases()` 的回退路径都没有真机验证——这是阶段 3 剩余的最大风险，
+  也是自动迁移失败时保留 `/shuati-legacy` 手动兜底的原因。
+- V3 备份本就不含 `practiceSessions`，迁移把会话**直接写库**而不经过备份 JSON（schema 不认识该集合）。
+- `exam` 会话 PWA 本就不保存；`random` 会话虽会被迁移，但原生 `?resume=1` 对 random 从不续练（与 PWA 一致）。
+- localStorage 进度只有顺序模式且只有 `currentIndex` / 对错结果，题单按题库当前顺序重建，与 PWA 语义一致。
