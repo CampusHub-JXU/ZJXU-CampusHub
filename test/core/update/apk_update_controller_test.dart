@@ -112,7 +112,7 @@ AppRelease _release({
     version: version,
     changelog: '',
     downloadUrl:
-        'https://edgeone.gh-proxy.org/https://github.com/FHfanshu/'
+        'https://edgeone.gh-proxy.org/https://github.com/CampusHub-JXU/'
         'ZJXU-CampusHub/releases/download/v0.2.7/JXU-CampusHub-v0.2.7-arm64-v8a.apk',
     releaseUrl:
         'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/tag/v0.2.7',
