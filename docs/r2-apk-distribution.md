@@ -139,7 +139,7 @@ secret 值做日志脱敏，但这不是安全边界，不要在别处回显。
 按影响面由小到大，任选其一或组合：
 
 1. **让 App 不再认为 R2 可用**：在公开 Release 上删除 `r2-mirror.json` 资产
-   （`gh release delete-asset <tag> r2-mirror.json --repo FHfanshu/ZJXU-CampusHub --yes`）。
+   （`gh release delete-asset <tag> r2-mirror.json --repo CampusHub-JXU/ZJXU-CampusHub --yes`）。
    这是 App 侧开关，不影响 GitHub 源。
 2. **停止后续镜像**：清空任一必需 secret（如 `R2_BUCKET`）。下次发布 R2 步骤只会 `skipped`，
    并撤回该 tag 上的旧标记。

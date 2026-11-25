@@ -18,7 +18,7 @@ APP_GRADLE = ROOT / "android" / "app" / "build.gradle.kts"
 
 # (pattern, failure message) - every pattern must match the workflow.
 REQUIRED = [
-    (r"PUBLIC_GH_REPO:\s*ZJXU-CampusHub", "Release workflow does not target FHfanshu/ZJXU-CampusHub"),
+    (r"PUBLIC_GH_REPO:\s*ZJXU-CampusHub", "Release workflow does not target CampusHub-JXU/ZJXU-CampusHub"),
     (r"PUBLIC_TARGET_BRANCH:\s*main", "Release workflow does not target the public main branch"),
     (r"gh release upload", "Release workflow does not upload an APK to a GitHub release"),
     (r"Release tag must match vX\.Y\.Z", "Release workflow does not validate the release tag format"),

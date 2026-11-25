@@ -12,7 +12,7 @@
 ## 1. 范围与不做的事
 
 - **只做完整 APK 更新**：正式签名、按 ABI 构建、经公开分发仓库
-  `FHfanshu/ZJXU-CampusHub` Releases 分发。
+  `CampusHub-JXU/ZJXU-CampusHub` Releases 分发。
 - **不做增量热更新**：Shorebird Code Push 未接入（未授权 appId / token /
   provisioning），评估见 [`shorebird-compatibility-assessment.md`](shorebird-compatibility-assessment.md)。
   UI **不得**伪造 patch 进度或「3 秒完成」。
@@ -57,7 +57,7 @@
 
 1. **URL 双重校验**：Dart `ApkUpdateUrlPolicy` 与原生
    `AppUpdateContract.parseCanonicalAssetUrl` 都只接受三种固定形态（Issue #102）：
-   GitHub 规范 `https://github.com/FHfanshu/ZJXU-CampusHub/releases/download/<tag>/<apk>`；
+   GitHub 规范 `https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/<tag>/<apk>`；
    EdgeOne 镜像 = 精确前缀 `https://edgeone.gh-proxy.org/` + 上一形态（内层须小写
    字面 `https://github.com/` 开头）；R2 `https://download.fhfanshu.xyz/<tag>/<apk>`
    （恰好两段）。其余一律 fail closed。以下规则对三种形态同样适用：

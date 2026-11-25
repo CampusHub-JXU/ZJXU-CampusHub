@@ -31,7 +31,7 @@ jobs:
     env:
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
-      PUBLIC_GH_OWNER: FHfanshu
+      PUBLIC_GH_OWNER: CampusHub-JXU
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}

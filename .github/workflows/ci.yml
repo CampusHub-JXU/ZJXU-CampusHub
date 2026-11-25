@@ -60,7 +60,7 @@ jobs:
       SHUATI_PWA_REPO_TOKEN: ${{ secrets.SHUATI_PWA_REPO_TOKEN }}
 
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 2
@@ -217,7 +217,7 @@ jobs:
         shard: [1, 2]
 
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Set up Flutter
@@ -289,7 +289,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Set up Java
