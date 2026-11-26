@@ -281,30 +281,36 @@ jobs:
             compare_url=""
           fi
 
-          changelog="$(git log --no-merges --pretty='- %s' "${range}" -- . ':(exclude)docs/audit-log.md' ':(exclude)AGENTS.md' || true)"
-          if [ -z "${changelog}" ]; then
-            changelog='- 本版本暂无可归档的提交记录'
-          fi
+          release_notes_file="docs/releases/${release_tag}.md"
+          if [ -s "${release_notes_file}" ]; then
+            cp "${release_notes_file}" RELEASE_BODY.md
+            echo "Using release notes from ${release_notes_file}"
+          else
+            changelog="$(git log --no-merges --pretty='- %s' "${range}" -- . ':(exclude)docs/audit-log.md' ':(exclude)AGENTS.md' || true)"
+            if [ -z "${changelog}" ]; then
+              changelog='- 本版本暂无可归档的提交记录'
+            fi
 
-          # 过滤纯 chore/ci/style 提交（含 chore(scope) 带作用域的写法），
-          # 保留用户可见变更
-          filtered_changelog="$(echo "${changelog}" | grep -vE '^- (chore|ci|style)(\(|:)' || true)"
-          if [ -z "${filtered_changelog}" ]; then
-            filtered_changelog="${changelog}"
-          fi
+            # 过滤纯 chore/ci/style 提交（含 chore(scope) 带作用域的写法），
+            # 保留用户可见变更
+            filtered_changelog="$(echo "${changelog}" | grep -vE '^- (chore|ci|style)(\(|:)' || true)"
+            if [ -z "${filtered_changelog}" ]; then
+              filtered_changelog="${changelog}"
+            fi
 
-          {
-            echo "## 更新日志"
-            echo
-            echo "版本 \`${release_tag}\`，构建于 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST。"
-            echo
-            echo "### 变更内容"
-            echo "${filtered_changelog}"
-            echo
-            echo "### 安装说明"
-            echo "- 下载对应架构的官方 APK，直接覆盖安装即可，应用数据会保留"
-            echo "- 请勿先卸载旧版；如系统拒绝覆盖安装，请停止安装并反馈版本与机型"
-          } > RELEASE_BODY.md
+            {
+              echo "## 更新日志"
+              echo
+              echo "版本 \`${release_tag}\`，构建于 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST。"
+              echo
+              echo "### 变更内容"
+              echo "${filtered_changelog}"
+              echo
+              echo "### 安装说明"
+              echo "- 下载对应架构的官方 APK，直接覆盖安装即可，应用数据会保留"
+              echo "- 请勿先卸载旧版；如系统拒绝覆盖安装，请停止安装并反馈版本与机型"
+            } > RELEASE_BODY.md
+          fi
 
           {
             echo "RELEASE_TAG=${release_tag}"
