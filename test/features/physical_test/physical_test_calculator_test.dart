@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_calculator.dart';
+import 'package:jxu_campus_hub/features/physical_test/physical_test_input.dart';
 
 PhysicalTestCalculation _calculate({
   PhysicalTestGrade grade = PhysicalTestGrade.freshman,
@@ -144,4 +145,34 @@ void main() {
     expect(result.items.map((item) => item.score), everyElement(100));
     expect(result.totalScore, 100);
   });
+
+  test(
+    'female 800m parses m.ss as minutes and rejects implausible seconds',
+    () {
+      expect(
+        parsePhysicalTestEndurance('3.56', PhysicalTestGender.female),
+        236.0,
+      );
+      expect(
+        parsePhysicalTestEndurance('4:10', PhysicalTestGender.female),
+        250.0,
+      );
+      expect(
+        parsePhysicalTestEndurance('273', PhysicalTestGender.female),
+        273.0,
+      );
+      expect(
+        parsePhysicalTestEndurance('4', PhysicalTestGender.female),
+        isNull,
+      );
+      expect(
+        parsePhysicalTestEndurance('10', PhysicalTestGender.female),
+        isNull,
+      );
+      expect(
+        parsePhysicalTestEndurance('3.80', PhysicalTestGender.female),
+        isNull,
+      );
+    },
+  );
 }

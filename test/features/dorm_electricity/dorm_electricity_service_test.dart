@@ -816,4 +816,71 @@ void main() {
     expect(prefs.getString('dorm_epay_area_id'), '3');
     expect(prefs.getString('dorm_epay_room_id'), '10720');
   });
+
+  test('切换寝室后旧寝室的在途电费请求绝不污染新寝室缓存', () async {
+    final prefs = await SharedPreferences.getInstance();
+    loginAs('A');
+    await DormElectricityService.instance.saveRoomConfig(_configA);
+
+    final roomAStarted = Completer<void>();
+    final roomAGate = Completer<void>();
+    DormElectricityService.instance.gateway = _ConfigurableBalanceGateway((
+      data,
+    ) async {
+      if (data['L4_room_id'] == _configA.roomId) {
+        roomAStarted.complete();
+        await roomAGate.future;
+        return jsonEncode({
+          'code': '200',
+          'msg': 'SUC0000',
+          'data': {
+            'balance_list': [
+              {'id': _configA.roomId, 'balance': '12.34'},
+            ],
+          },
+        });
+      }
+      return jsonEncode({
+        'code': '200',
+        'msg': 'SUC0000',
+        'data': {
+          'balance_list': [
+            {'id': _configB.roomId, 'balance': '88.88'},
+          ],
+        },
+      });
+    });
+
+    final oldFetch = DormElectricityService.instance.fetchElectricity(
+      forceRefresh: true,
+    );
+    await roomAStarted.future;
+
+    await DormElectricityService.instance.saveRoomConfig(_configB);
+    final newBalance = await DormElectricityService.instance.fetchElectricity(
+      forceRefresh: true,
+    );
+    expect(newBalance, 88.88);
+
+    roomAGate.complete();
+    expect(await oldFetch, isNull);
+    expect(DormElectricityService.instance.cachedElectricity, 88.88);
+    expect(prefs.getDouble('dorm_cached_electricity'), 88.88);
+  });
+}
+
+class _ConfigurableBalanceGateway implements Epay100Gateway {
+  _ConfigurableBalanceGateway(this._handler);
+
+  final Future<String> Function(Map<String, String> data) _handler;
+
+  @override
+  Future<String> call(String method, Map<String, String> data) =>
+      _handler(data);
+
+  @override
+  void debugReset() {}
+
+  @override
+  Future<void> invalidate() async {}
 }

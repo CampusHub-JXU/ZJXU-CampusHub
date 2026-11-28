@@ -110,22 +110,26 @@ class SecondClassroomSubscriptionService {
     }
   }
 
-  Future<void> addRuleSubscription(String input) async {
+  Future<SecondClassroomRuleSubscription?> addRuleSubscription(
+    String input,
+  ) async {
     final keywords = secondClassroomKeywords(input);
-    if (keywords.isEmpty) return;
+    if (keywords.isEmpty) return null;
     final rules = await loadRuleSubscriptions();
     final key = keywords.map(normalizeSecondClassroomTag).join(' ');
-    if (rules.any(
-      (rule) => rule.keywords.map(normalizeSecondClassroomTag).join(' ') == key,
-    )) {
-      return;
+    for (final existing in rules) {
+      if (existing.keywords.map(normalizeSecondClassroomTag).join(' ') == key) {
+        return null;
+      }
     }
-    rules.add(
-      SecondClassroomRuleSubscription(
-        keywords: keywords,
-        createdAt: _nowProvider(),
+    final now = _nowProvider();
+    final created = SecondClassroomRuleSubscription(
+      keywords: keywords,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        now.millisecondsSinceEpoch,
       ),
     );
+    rules.add(created);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _rulesKey,
@@ -141,6 +145,7 @@ class SecondClassroomSubscriptionService {
       ),
     );
     _invalidateAutomaticCheck();
+    return created;
   }
 
   Future<void> removeRuleSubscription(
@@ -149,7 +154,8 @@ class SecondClassroomSubscriptionService {
     final rules = await loadRuleSubscriptions();
     rules.removeWhere(
       (item) =>
-          item.createdAt == rule.createdAt &&
+          item.createdAt.millisecondsSinceEpoch ==
+              rule.createdAt.millisecondsSinceEpoch &&
           item.keywords.join('\u0000') == rule.keywords.join('\u0000'),
     );
     final prefs = await SharedPreferences.getInstance();

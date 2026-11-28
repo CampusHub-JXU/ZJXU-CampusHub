@@ -300,4 +300,55 @@ void main() {
       isNull,
     );
   });
+
+  test('fetchAllBorrows 分页拉取直至末页', () async {
+    final adapter = MockHttpClientAdapter();
+    adapter.register('GET', '/user/borrows/history', (options) async {
+      final page = options.queryParameters['page'] as int;
+      if (page == 1) {
+        return ResponseBody.fromString(
+          jsonEncode(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{'bookName': '第一本'},
+            ],
+            'page': 1,
+            'pageSize': 1,
+            'nextUrl': '/user/borrows/history?page=2',
+          }),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>['application/json'],
+          },
+        );
+      }
+      return ResponseBody.fromString(
+        jsonEncode(<String, Object?>{
+          'items': <Object?>[
+            <String, Object?>{'bookName': '第二本'},
+          ],
+          'page': 2,
+          'pageSize': 10,
+          'nextUrl': '',
+        }),
+        200,
+        headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>['application/json'],
+        },
+      );
+    });
+    DioClient.instance.dio.httpClientAdapter = adapter;
+
+    final result = await LibraryService.instance.fetchAllBorrows(
+      accessToken: 'token-abc',
+      history: true,
+      pageSize: 1,
+    );
+
+    expect(adapter.requestLog, <String>[
+      'GET /user/borrows/history',
+      'GET /user/borrows/history',
+    ]);
+    expect(result.items.map((e) => e.bookName), <String>['第一本', '第二本']);
+    expect(result.hasMore, isFalse);
+  });
 }

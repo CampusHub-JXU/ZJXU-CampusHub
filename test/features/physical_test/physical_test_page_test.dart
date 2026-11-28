@@ -949,4 +949,36 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'refresh failure keeps existing scores visible instead of replacing with error view',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PhysicalTestPage(
+            snapshotFetcher: () async {
+              calls++;
+              if (calls == 1) {
+                return _snapshotWithRecords();
+              }
+              throw StateError('network boom');
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('50 米跑'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('刷新'));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.byType(AppErrorView), findsNothing);
+      expect(find.text('50 米跑'), findsOneWidget);
+      expect(find.textContaining('更新 · 刷新失败'), findsOneWidget);
+      expect(find.text('体测成绩刷新失败，已保留上次数据'), findsOneWidget);
+    },
+  );
 }

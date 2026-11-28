@@ -21,7 +21,10 @@ enum SecondClassroomEnrollResult {
 }
 
 class SecondClassroomEnrollGateway {
-  SecondClassroomEnrollGateway();
+  SecondClassroomEnrollGateway({this._sessionEnsurer});
+
+  final Future<SecondClassroomAuthState> Function({bool force})?
+  _sessionEnsurer;
   static final instance = SecondClassroomEnrollGateway();
   static const autoEnrollKey = 'second_classroom_auto_enroll';
   static const _prefix = 'second_classroom_enroll_v1_';
@@ -46,7 +49,9 @@ class SecondClassroomEnrollGateway {
       return SecondClassroomEnrollResult.needsLogin;
     }
     final revision = auth.sessionRevision;
-    if (await SecondClassroomAuth.instance.ensureSession(force: true) !=
+    final ensureSession =
+        _sessionEnsurer ?? SecondClassroomAuth.instance.ensureSession;
+    if (await ensureSession(force: true) !=
             SecondClassroomAuthState.authenticated ||
         auth.verifiedAccount != account ||
         auth.sessionRevision != revision) {
@@ -67,8 +72,24 @@ class SecondClassroomEnrollGateway {
     }
     if (record?['state'] == 'done') return SecondClassroomEnrollResult.done;
     if (record?['state'] == 'failed') {
-      lastFailureReason = record?['reason'] as String?;
-      return SecondClassroomEnrollResult.failed;
+      final reason = record?['reason']?.toString();
+      final isTerminal =
+          record?['terminal'] == true ||
+          (reason != null &&
+              (reason.contains('已结束') ||
+                  reason.contains('已截止') ||
+                  reason.contains('已开始')));
+      if (isTerminal) {
+        lastFailureReason = reason;
+        return SecondClassroomEnrollResult.failed;
+      }
+      final at = DateTime.tryParse(record?['at']?.toString() ?? '');
+      if (reason != '登录失效' &&
+          at != null &&
+          DateTime.now().difference(at) < const Duration(minutes: 15)) {
+        lastFailureReason = reason;
+        return SecondClassroomEnrollResult.failed;
+      }
     }
     if (record?['state'] == 'pending') {
       final at = DateTime.tryParse(record?['at']?.toString() ?? '');
@@ -135,7 +156,6 @@ class SecondClassroomEnrollGateway {
         if (recovered != SecondClassroomAuthState.authenticated ||
             auth.verifiedAccount != account ||
             auth.sessionRevision != revision) {
-          await _save(prefs, key, 'failed', reason: '登录失效');
           return SecondClassroomEnrollResult.needsLogin;
         }
         response = await post();
@@ -144,7 +164,6 @@ class SecondClassroomEnrollGateway {
         if (payload is Map &&
             payload['code'] == -1 &&
             (message.contains('登录成功') || message.contains('查验'))) {
-          await _save(prefs, key, 'failed', reason: '登录失效');
           return SecondClassroomEnrollResult.needsLogin;
         }
       }
@@ -154,7 +173,7 @@ class SecondClassroomEnrollGateway {
               message.contains('已截止') ||
               message.contains('已开始'))) {
         lastFailureReason = message;
-        await _save(prefs, key, 'failed', reason: message);
+        await _save(prefs, key, 'failed', reason: message, terminal: true);
         return SecondClassroomEnrollResult.failed;
       }
       final success =
@@ -181,7 +200,13 @@ class SecondClassroomEnrollGateway {
       }
       if (success) return SecondClassroomEnrollResult.pending;
       lastFailureReason = '报名接口返回失败';
-      await _save(prefs, key, 'failed', reason: success ? '核验未报名' : '报名接口返回失败');
+      await _save(
+        prefs,
+        key,
+        'failed',
+        reason: success ? '核验未报名' : '报名接口返回失败',
+        terminal: false,
+      );
       return SecondClassroomEnrollResult.failed;
     } catch (_) {
       AppLogger.instance.storage(LogLevel.warn, '第二课堂报名或核验暂不可用');
@@ -194,6 +219,7 @@ class SecondClassroomEnrollGateway {
     String key,
     String state, {
     String? reason,
+    bool? terminal,
   }) async {
     await prefs.setString(
       key,
@@ -201,6 +227,7 @@ class SecondClassroomEnrollGateway {
         'state': state,
         'at': DateTime.now().toIso8601String(),
         'reason': ?reason,
+        'terminal': ?terminal,
       }),
     );
   }

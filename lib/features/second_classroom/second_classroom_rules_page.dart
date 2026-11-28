@@ -72,18 +72,17 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
       return;
     }
 
-    await _service.addRuleSubscription(_inputController.text);
+    final created = await _service.addRuleSubscription(_inputController.text);
     _inputController.clear();
     if (!mounted) return;
-    setState(() {
-      _rules = [
-        ...?_rules,
-        SecondClassroomRuleSubscription(
-          keywords: keywords,
-          createdAt: DateTime.now(),
-        ),
-      ];
-    });
+    if (created != null) {
+      setState(() {
+        _rules = [...?_rules, created];
+      });
+    } else {
+      await _load();
+      if (!mounted) return;
+    }
     AppFeedback.toast(context, '已添加，命中活动名将提醒');
   }
 

@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
+import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
@@ -106,6 +107,7 @@ void main() {
   tearDown(() {
     debugMaintenanceNowOverride = null;
     LibraryPage.debugPrepareEntryOverride = null;
+    CasRoutedAccess.debugGatewayEnsurer = null;
     CasAuthBroker.debugGetResourceOverride = null;
     UnifiedAuthService.instance.debugSyncCookiesToWebViewForUrlOverride = null;
     UnifiedAuthService.instance.debugReset();
@@ -469,6 +471,7 @@ void main() {
         _,
       ) async => true;
       ConnectModeResolver.instance.webVpnReachabilityChecker = () async => true;
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
     });
 
     tearDown(() async {

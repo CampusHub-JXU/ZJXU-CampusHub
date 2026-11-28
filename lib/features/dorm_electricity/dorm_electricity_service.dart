@@ -100,6 +100,7 @@ class DormElectricityService {
   Future<double?>? _fetchElectricityFuture;
   String? _fetchElectricityOwner;
   int? _fetchElectricityRevision;
+  int _roomConfigGeneration = 0;
   final Map<String, CachedResource<String>> _catalogResources =
       <String, CachedResource<String>>{};
 
@@ -534,6 +535,10 @@ class DormElectricityService {
       // owner 标记最后落：只有全部键写入成功后才可被采纳；身份在落盘后
       // 变化时立即撤回标记（回滚），绝不让新身份采纳旧身份的半写入配置。
       await write(roomOwnerKey, () => prefs.setString(roomOwnerKey, owner));
+      _roomConfigGeneration++;
+      _fetchElectricityFuture = null;
+      _fetchElectricityOwner = null;
+      _fetchElectricityRevision = null;
       _clearMemoryCache();
       _cacheRestored = false;
       _lastError = null;
@@ -584,6 +589,10 @@ class DormElectricityService {
       cleared = true;
     });
     if (!cleared || _currentOwner != owner) return;
+    _roomConfigGeneration++;
+    _fetchElectricityFuture = null;
+    _fetchElectricityOwner = null;
+    _fetchElectricityRevision = null;
     _clearMemoryCache();
     _cacheRestored = false;
     _lastError = null;
@@ -875,12 +884,16 @@ class DormElectricityService {
     required String owner,
     required int revision,
   }) async {
+    final roomConfigGen = _roomConfigGeneration;
+    bool isRequestCurrent() =>
+        _isCurrentIdentity(owner, revision) &&
+        _roomConfigGeneration == roomConfigGen;
     try {
       await restoreCache();
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
 
       final config = await loadRoomConfig();
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
       if (config == null) {
         _lastError = null;
         _requiresAuthentication = false;
@@ -895,7 +908,7 @@ class DormElectricityService {
         'L3_floor_id': config.floorId,
         'L4_room_id': config.roomId,
       });
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
       final data = _decodeDataMap(body, '余额');
       final list = (data['balance_list'] as List<dynamic>? ?? const []);
       String? balanceText;
@@ -907,19 +920,23 @@ class DormElectricityService {
       }
       final value = balanceText == null ? null : double.tryParse(balanceText);
       if (value == null) {
-        if (!_isCurrentIdentity(owner, revision)) return null;
+        if (!isRequestCurrent()) return null;
         _lastError = '数据解析失败';
         return cachedElectricity;
       }
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
       final canRecordUsage = usageGeneration == _cacheGeneration;
       final measuredAt = DateTime.now();
       _cachedElectricity = value;
       _lastUpdated = measuredAt;
       _cachedOwner = owner;
       final resultGeneration = ++_cacheGeneration;
-      await _persistCache(owner: owner, revision: revision);
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      await _persistCache(
+        owner: owner,
+        revision: revision,
+        roomConfigGeneration: roomConfigGen,
+      );
+      if (!isRequestCurrent()) return null;
       // A room/cache change during RPC or persistence invalidates this sample.
       if (canRecordUsage && resultGeneration == _cacheGeneration) {
         _usageObservation = (
@@ -937,13 +954,13 @@ class DormElectricityService {
       AppLogger.instance.network(LogLevel.info, '电费解析成功: $value 度');
       return value;
     } on EpaySessionUnavailableException catch (e) {
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
       AppLogger.instance.network(LogLevel.warn, '电费会话不可用: ${e.message}');
       _lastError = e.message;
       _requiresAuthentication = true;
       return cachedElectricity;
     } on EpayGatewayException catch (e) {
-      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (!isRequestCurrent()) return null;
       AppLogger.instance.network(LogLevel.warn, '电费网关请求失败: ${e.message}');
       _lastError = e.message;
       _requiresAuthentication = false;
@@ -1068,6 +1085,7 @@ class DormElectricityService {
   Future<void> _persistCache({
     required String owner,
     required int revision,
+    required int roomConfigGeneration,
   }) async {
     // 多键写入排在同一串行队列上：绝不与 B 的显式保存交错，留下
     // 「B 的 owner 标记 + A 的余额 / 时间戳」的混合状态。
@@ -1075,6 +1093,7 @@ class DormElectricityService {
       final prefs = await _ensurePrefs();
       bool stillOwned() =>
           _isCurrentIdentity(owner, revision) &&
+          _roomConfigGeneration == roomConfigGeneration &&
           _cachedOwner == owner &&
           prefs.getString(roomOwnerKey) == owner;
       final value = _cachedElectricity;
@@ -1133,6 +1152,7 @@ class DormElectricityService {
     _fetchElectricityFuture = null;
     _fetchElectricityOwner = null;
     _fetchElectricityRevision = null;
+    _roomConfigGeneration = 0;
     _catalogResources.clear();
     debugBeforeCacheAdopt = null;
     debugBeforeRoomConfigExpose = null;

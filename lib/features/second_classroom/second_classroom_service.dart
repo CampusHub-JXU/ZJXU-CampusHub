@@ -54,8 +54,9 @@ class SecondClassroomService {
   }
 
   Future<SecondClassroomActivityPage> fetchAllActivities(
-    SecondClassroomActivityQuery query,
-  ) async {
+    SecondClassroomActivityQuery query, {
+    int maxPages = 20,
+  }) async {
     final pageSize = query.limit <= 0 ? 20 : query.limit;
     final firstPage = await searchActivities(
       query.copyWith(page: 1, limit: pageSize),
@@ -66,7 +67,8 @@ class SecondClassroomService {
     }
 
     final totalPages = firstPage.totalPages <= 0 ? 1 : firstPage.totalPages;
-    for (var pageIndex = 2; pageIndex <= totalPages; pageIndex += 1) {
+    final lastPage = totalPages < maxPages ? totalPages : maxPages;
+    for (var pageIndex = 2; pageIndex <= lastPage; pageIndex += 1) {
       final page = await searchActivities(
         query.copyWith(page: pageIndex, limit: pageSize),
       );
@@ -77,7 +79,7 @@ class SecondClassroomService {
 
     return SecondClassroomActivityPage(
       items: activitiesById.values.toList(growable: false),
-      pageIndex: totalPages,
+      pageIndex: lastPage,
       pageSize: pageSize,
       totalPages: totalPages,
       count: firstPage.count,

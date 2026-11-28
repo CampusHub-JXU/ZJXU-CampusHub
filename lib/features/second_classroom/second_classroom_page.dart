@@ -122,6 +122,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   List<SecondClassroomActivity> _activities = const [];
   Set<String> _subscribedKeys = const {};
   bool _loading = true;
+  bool _activitiesTruncated = false;
   bool _refreshing = false;
   bool _showingCache = false;
   bool _refreshFailed = false;
@@ -229,9 +230,18 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   }
 
   Future<void> _syncMyData({bool silent = false}) async {
-    if (_authState != SecondClassroomAuthState.authenticated) {
+    if (_authState != SecondClassroomAuthState.authenticated ||
+        (widget.authEnsurer == null &&
+            !SecondClassroomAuth.instance.isAuthenticated)) {
       final state = await _ensureSecondClassroomAuth(syncMyData: false);
-      if (state != SecondClassroomAuthState.authenticated) return;
+      if (state != SecondClassroomAuthState.authenticated) {
+        if (mounted && !silent) {
+          setState(() {
+            _myDataError = '第二课堂会话已过期，请登录后重试';
+          });
+        }
+        return;
+      }
     }
     // 静默刷新幂等但不可重入：报名/取消/下拉刷新会密集触发，重叠发起只会
     // 互相覆盖同一份数据。
@@ -377,6 +387,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         _catalog = catalog;
         _query = query;
         _activities = page.items;
+        _activitiesTruncated = page.hasMore;
         _subscribedKeys = subscribedKeys;
         _cacheUpdatedAt = DateTime.now();
         _showingCache = false;
@@ -407,6 +418,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
 
   void _applyCachedActivities(SecondClassroomActivityCacheSnapshot snapshot) {
     _activities = snapshot.activities;
+    _activitiesTruncated = false;
     _cacheUpdatedAt = snapshot.updatedAt;
     _showingCache = true;
   }
@@ -640,6 +652,14 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                   if (!confirmed || !sheetContext.mounted) return;
                   setSheetState(() => enrolling = true);
                   try {
+                    final authState = await _ensureSecondClassroomAuth(
+                      syncMyData: false,
+                    );
+                    if (!sheetContext.mounted) return;
+                    if (authState != SecondClassroomAuthState.authenticated) {
+                      _showSnackBar('请先登录统一认证');
+                      return;
+                    }
                     final recordId =
                         _myRecordsByActivityId[currentDetail.activity.id]
                             ?.recordId;
@@ -1096,7 +1116,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Center(
             child: Text(
-              '已加载全部活动',
+              _activitiesTruncated
+                  ? '已加载前 ${_activities.length} 条活动（可筛选缩小范围）'
+                  : '已加载全部活动',
               style: context.appText.meta.copyWith(color: cs.onSurfaceVariant),
             ),
           ),

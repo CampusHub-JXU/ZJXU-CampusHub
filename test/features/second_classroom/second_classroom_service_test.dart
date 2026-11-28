@@ -354,6 +354,37 @@ void main() {
     expect(records, hasLength(3));
   });
 
+  test(
+    'fetchAllActivities caps pagination at maxPages and flags hasMore',
+    () async {
+      final adapter = _FormPagingAdapter((data) {
+        final page = int.tryParse(data['page'] ?? '') ?? 1;
+        return {
+          'code': 0,
+          'pageIndex': page,
+          'pageSize': 1,
+          'totalPages': 50,
+          'count': 50,
+          'data': [
+            {'id': page, 'mc': '活动$page'},
+          ],
+        };
+      });
+      final service = SecondClassroomService(
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+
+      final result = await service.fetchAllActivities(
+        const SecondClassroomActivityQuery(limit: 1),
+        maxPages: 3,
+      );
+
+      expect(adapter.requests, hasLength(3));
+      expect(result.items, hasLength(3));
+      expect(result.hasMore, isTrue);
+    },
+  );
+
   test('fetchMyActivities does not paginate without metadata', () async {
     final adapter = _FormPagingAdapter((data) {
       return {

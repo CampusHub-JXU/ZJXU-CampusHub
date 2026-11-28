@@ -100,6 +100,55 @@ class LibraryService {
     }
   }
 
+  /// 分页拉取全部借阅记录（受 [maxPages] 上限保护，避免异常服务端响应无限循环）。
+  Future<LibraryBorrowPage> fetchAllBorrows({
+    required String accessToken,
+    bool history = false,
+    int pageSize = 100,
+    int maxPages = 20,
+  }) async {
+    final first = await fetchBorrows(
+      accessToken: accessToken,
+      history: history,
+      page: 1,
+      pageSize: pageSize,
+    );
+    final items = List<LibraryBorrowItem>.of(first.items);
+    var current = first;
+    var hasMore = _hasNextBorrowPage(current, requestedPageSize: pageSize);
+    for (var pageNumber = 2; hasMore && pageNumber <= maxPages; pageNumber++) {
+      final next = await fetchBorrows(
+        accessToken: accessToken,
+        history: history,
+        page: pageNumber,
+        pageSize: pageSize,
+      );
+      if (next.items.isEmpty) {
+        hasMore = false;
+        break;
+      }
+      items.addAll(next.items);
+      current = next;
+      hasMore = _hasNextBorrowPage(current, requestedPageSize: pageSize);
+    }
+    return LibraryBorrowPage(
+      items: List<LibraryBorrowItem>.unmodifiable(items),
+      page: current.page,
+      pageSize: current.pageSize,
+      nextUrl: current.nextUrl,
+      hasMore: hasMore,
+    );
+  }
+
+  static bool _hasNextBorrowPage(
+    LibraryBorrowPage page, {
+    required int requestedPageSize,
+  }) {
+    if (page.nextUrl.trim().isNotEmpty) return true;
+    final effectiveSize = page.pageSize > 0 ? page.pageSize : requestedPageSize;
+    return effectiveSize > 0 && page.items.length >= effectiveSize;
+  }
+
   /// 续借一本书（`POST /book/renew`，body 为扁平的 `{cid}`）。
   ///
   /// `cid` 取自借阅记录的 `renewID`；接口用 `Authorization: Bearer` 鉴权，

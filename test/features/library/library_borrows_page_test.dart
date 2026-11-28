@@ -269,4 +269,19 @@ void main() {
     expect(find.text('借阅记录加载失败'), findsNothing);
     expect(find.textContaining('刷新失败'), findsOneWidget);
   });
+
+  testWidgets('未登录统一认证时不触发隐藏 WebView 读取，立即显示未登录引导', (tester) async {
+    await UnifiedAuthService.instance.markLoggedOut();
+    var readerCalls = 0;
+    LibraryTokenReader.debugReadOverride = (url) async {
+      readerCalls++;
+      return 'should-not-be-read';
+    };
+
+    await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
+    await tester.pumpAndSettle();
+
+    expect(readerCalls, 0);
+    expect(find.text('未登录图书馆'), findsOneWidget);
+  });
 }

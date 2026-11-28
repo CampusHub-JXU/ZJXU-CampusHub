@@ -226,6 +226,23 @@ void main() {
     await service.checkRecruitingMatches(automatic: true);
     expect(source.calls, 2);
   });
+
+  test(
+    'addRuleSubscription returns canonical rule for immediate removal',
+    () async {
+      var now = DateTime.fromMillisecondsSinceEpoch(1700000000123);
+      final service = SecondClassroomSubscriptionService(
+        activityService: _CountingActivityService(),
+        nowProvider: () => now,
+        notifyRecruitingActivity: _ignoreNotification,
+      );
+      final created = await service.addRuleSubscription('经院 开跑');
+      expect(created, isNotNull);
+      now = now.add(const Duration(seconds: 5));
+      await service.removeRuleSubscription(created!);
+      expect(await service.loadRuleSubscriptions(), isEmpty);
+    },
+  );
 }
 
 Future<void> _ignoreNotification({
@@ -242,8 +259,9 @@ class _CountingActivityService extends SecondClassroomService {
 
   @override
   Future<SecondClassroomActivityPage> fetchAllActivities(
-    SecondClassroomActivityQuery query,
-  ) async {
+    SecondClassroomActivityQuery query, {
+    int maxPages = 20,
+  }) async {
     calls++;
     final activeGate = gate;
     if (activeGate != null) await activeGate.future;

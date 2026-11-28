@@ -141,4 +141,36 @@ void main() {
       throwsA(isA<LibrarySessionChangedException>()),
     );
   });
+
+  test('切号后必须清理旧账号 storage 才允许重新捕获绑定', () async {
+    LibrarySession.instance.debugMaxAttempts = 1;
+    LibrarySession.instance.debugTokenReadOverride = () async => '"token-a"';
+    await LibrarySession.instance.debugCapture();
+    expect(LibrarySession.instance.accessToken, 'token-a');
+
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: _accountB,
+    );
+    expect(LibrarySession.instance.needsWebStorageReset, isTrue);
+    expect(LibrarySession.instance.bindToken('token-a'), isFalse);
+
+    // 清理失败时拒绝绑定旧令牌。
+    LibrarySession.instance.debugStorageClearOverride = () async => -1;
+    await LibrarySession.instance.debugCapture();
+    expect(LibrarySession.instance.accessToken, isNull);
+    expect(LibrarySession.instance.needsWebStorageReset, isTrue);
+
+    // 清理成功（无残留键=0）后才允许绑定 B 的新令牌。
+    var clearCalled = 0;
+    LibrarySession.instance.debugStorageClearOverride = () async {
+      clearCalled++;
+      return 0;
+    };
+    LibrarySession.instance.debugTokenReadOverride = () async => '"token-b"';
+    await LibrarySession.instance.debugCapture();
+    expect(clearCalled, 1);
+    expect(LibrarySession.instance.needsWebStorageReset, isFalse);
+    expect(LibrarySession.instance.accessToken, 'token-b');
+  });
 }
