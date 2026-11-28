@@ -100,6 +100,9 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
 
   void markWebVpnLoggedOut() {
     _webVpnSessionActive = false;
+    ZhengfangAuth._gatewayRoutes.invalidateTarget(
+      Uri.parse(ZhengfangAuth.directAcademicServiceUrl),
+    );
   }
 
   /// 外部已确认教务会话有效时的标记；条件写入不再 fire-and-forget。
@@ -420,20 +423,23 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
 
   @visibleForTesting
   String extractLoginFailureMessage(String html) {
-    final tipMatch = RegExp(
-      r'''id=["']tips["'][^>]*>([\s\S]*?)</[^>]+>''',
-      caseSensitive: false,
-    ).firstMatch(html);
-    if (tipMatch != null) {
-      final message = decodeHtmlEntities(
-        (tipMatch.group(1) ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim(),
-      );
-      if (message.isNotEmpty) return message;
-    }
+    // 用 HTML 解析器提取 #tips：正确处理嵌套 <span>/<font>/<i> 标签
+    // （不会截断在第一个闭合标签）并自动解码 HTML 实体。
+    final tipsText = AuthFailureClassifier.normalizeLoginFailureText(
+      parse(html).querySelector('#tips')?.text,
+    );
+    if (tipsText.isNotEmpty) return tipsText;
 
-    if (html.contains('验证码')) return '验证码错误或已过期，请刷新后重试';
-    if (html.contains('用户名') || html.contains('密码')) return '用户名或密码错误';
-    return '登录失败，请检查用户名、密码和验证码';
+    // 裸 html.contains 兜底会把表单占位符（如「请输入验证码」）误判成
+    // 验证码错误；统一走分类器：脚本/表单控件不参与分类。
+    switch (AuthFailureClassifier.fromLoginHtml(html)) {
+      case AuthFailureKind.captchaRejected:
+        return '验证码错误或已过期，请刷新后重试';
+      case AuthFailureKind.invalidCredentials:
+        return '用户名或密码错误';
+      default:
+        return '登录失败，请检查用户名、密码和验证码';
+    }
   }
 
   @visibleForTesting

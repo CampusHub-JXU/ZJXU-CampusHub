@@ -311,6 +311,7 @@ Future<bool> showUnifiedAuthLoginModal(
 Future<bool> showAcademicSystemLoginModal(
   BuildContext context, {
   bool barrierDismissible = true,
+  bool forceWebVpn = false,
 }) async {
   final result = await showGeneralDialog<bool>(
     context: context,
@@ -330,6 +331,7 @@ Future<bool> showAcademicSystemLoginModal(
         child: LoginWidget(
           showHeader: false,
           padding: EdgeInsets.zero,
+          forceWebVpn: forceWebVpn,
           onLoginSuccess: () =>
               Navigator.of(dialogContext, rootNavigator: true).pop(true),
         ),

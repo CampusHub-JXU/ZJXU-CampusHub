@@ -97,9 +97,41 @@ void main() {
       expect(auth.extractLoginFailureMessage(html), '用户名或密码错误');
     });
 
-    test('returns captcha fallback when html mentions 验证码', () {
+    test('explicit captcha marker still maps to captcha fallback', () {
       const html = '<html><body>验证码输入错误</body></html>';
       expect(auth.extractLoginFailureMessage(html), '验证码错误或已过期，请刷新后重试');
+    });
+
+    test('login form placeholders do not count as captcha rejection', () {
+      const html =
+          '<html><body><form><input name="yzm" placeholder="请输入验证码" />'
+          '<label for="yzm">验证码</label></form></body></html>';
+      expect(auth.extractLoginFailureMessage(html), '登录失败，请检查用户名、密码和验证码');
+    });
+
+    test(
+      'script text mentioning captcha does not count as captcha rejection',
+      () {
+        const html =
+            '<html><body><script>var tip = "请输入验证码";</script>'
+            '<div>其他错误</div></body></html>';
+        expect(auth.extractLoginFailureMessage(html), '登录失败，请检查用户名、密码和验证码');
+      },
+    );
+
+    test('nested tags inside tips are extracted without truncation', () {
+      const html = '<p id="tips"><span class="glyphicon"></span>用户名或密码不正确</p>';
+      expect(auth.extractLoginFailureMessage(html), '用户名或密码不正确');
+    });
+
+    test('nested font and entity decoding inside tips', () {
+      const html = '<p id="tips"><font color="red"><i>验证码输入错误</i></font></p>';
+      expect(auth.extractLoginFailureMessage(html), '验证码输入错误');
+    });
+
+    test('nbsp entities inside tips are collapsed', () {
+      const html = '<p id="tips">用户名或密码&nbsp;&nbsp;不正确</p>';
+      expect(auth.extractLoginFailureMessage(html), '用户名或密码 不正确');
     });
 
     test('prefers tips content over generic captcha fallback', () {

@@ -129,6 +129,62 @@ class AppLogger {
   static final RegExp _verifyPattern = RegExp(r'verify=[^\s&;]+');
   static final RegExp _phonePattern = RegExp(r'1[3-9]\d{9}');
 
+  /// 已知会承载票据/凭据/会话标识的查询参数键（小写比较）。
+  ///
+  /// 只对这些键脱敏，不做全量 query 抹除：教务诊断参数（如 `jsdm=xs`、
+  /// `page=2`、`time=...`）保留可排障的业务上下文。
+  static const Set<String> _sensitiveQueryKeys = {
+    'ticket',
+    'st',
+    'token',
+    'tokenid',
+    'access_token',
+    'refresh_token',
+    'id_token',
+    'auth',
+    'code',
+    'state',
+    'cas_login',
+    'service',
+    'redirect',
+    'redirect_uri',
+    'next',
+    'target',
+    'url',
+    'mm',
+    'password',
+    'passwd',
+    'pwd',
+    'username',
+    'yhm',
+    'verify',
+    'yzm',
+    'captcha',
+    'csrftoken',
+    'jsessionid',
+    'session',
+    'sessionid',
+    'sid',
+    'wengine_vpn_ticket',
+    'sysdate',
+    'cookie',
+    'secret',
+    'sig',
+    'signature',
+    'key',
+  };
+
+  /// 匹配 `?key=value` / `&key=value` 形式的查询参数片段（值不含空白、`&`、`#`）。
+  static final RegExp _queryParameterPattern = RegExp(
+    r'([?&])([^=\s&#]+)=([^&#\s]*)',
+  );
+
+  static bool _isSensitiveQueryKey(String key) {
+    final lowerKey = key.toLowerCase();
+    if (lowerKey.startsWith('vpn-')) return true;
+    return _sensitiveQueryKeys.contains(lowerKey);
+  }
+
   final ListQueue<LogEntry> _buffer = ListQueue<LogEntry>(_bufferCapacity);
 
   /// 认证诊断轨迹容量：release 包也记录，只在内存（进程被杀即丢），不落盘。
@@ -572,6 +628,13 @@ class AppLogger {
     result = result.replaceAll(_mmPattern, 'mm=[REDACTED]');
     result = result.replaceAll(_phonePattern, '[REDACTED]');
     result = result.replaceAll(_studentIdPattern, '[REDACTED]');
+    // 仅对敏感查询键脱敏（CAS/WebVPN 票据、凭据、会话标识等），
+    // 保留 jsdm/page/time 等无害诊断参数的业务上下文。
+    result = result.replaceAllMapped(_queryParameterPattern, (match) {
+      final key = match.group(2)!;
+      if (!_isSensitiveQueryKey(key)) return match.group(0)!;
+      return '${match.group(1)}$key=[REDACTED]';
+    });
     return result;
   }
 

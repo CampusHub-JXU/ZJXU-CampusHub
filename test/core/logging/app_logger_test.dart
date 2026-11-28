@@ -40,6 +40,70 @@ void main() {
     expect(message, isNot(contains('zzz')));
   });
 
+  test('scrubs sensitive query keys but preserves diagnostic params', () {
+    const token = 'one-time-webvpn-token-4c3b2a1f';
+    AppLogger.instance.log(
+      LogLevel.info,
+      LogCategory.network,
+      '302 GET https://webvpn.zjxu.edu.cn/login?cas_login=true&ticket=ST-1-abc '
+      '→ /wengine-vpn-token-login?token=$token',
+      force: true,
+    );
+    AppLogger.instance.log(
+      LogLevel.info,
+      LogCategory.network,
+      'GET https://newca.zjxu.edu.cn/cas/login?service=https%3A%2F%2Fportal.example%2Fcallback',
+      force: true,
+    );
+    AppLogger.instance.log(
+      LogLevel.info,
+      LogCategory.network,
+      'GET https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html'
+      '?jsdm=xs&page=2&kkxq=2024-1&ticket=ST-9&tokenId=tok123'
+      '&wengine_vpn_ticket=vpn-secret',
+      force: true,
+    );
+
+    final text = AppLogger.instance.entries
+        .map((entry) => entry.message)
+        .join('\n');
+    // 敏感键脱敏
+    expect(text, contains('cas_login=[REDACTED]'));
+    expect(text, contains('ticket=[REDACTED]'));
+    expect(text, contains('token=[REDACTED]'));
+    expect(text, contains('service=[REDACTED]'));
+    expect(text, contains('tokenId=[REDACTED]'));
+    expect(text, contains('wengine_vpn_ticket=[REDACTED]'));
+    expect(text, isNot(contains(token)));
+    expect(text, isNot(contains('vpn-secret')));
+    expect(text, isNot(contains('tok123')));
+    // 无害诊断参数原样保留
+    expect(text, contains('jsdm=xs'));
+    expect(text, contains('page=2'));
+    expect(text, contains('kkxq=2024-1'));
+  });
+
+  test('scrubs additional sensitive keys case-insensitively', () {
+    AppLogger.instance.log(
+      LogLevel.info,
+      LogCategory.network,
+      'GET https://example.com/cb?CODE=abc123&State=st-9&access_token=atok'
+      '&sysDate=2024-01-01&vpn-extra=v1&sid=sess1&yhm=user1',
+      force: true,
+    );
+
+    final message = AppLogger.instance.entries.single.message;
+    expect(message, contains('CODE=[REDACTED]'));
+    expect(message, contains('State=[REDACTED]'));
+    expect(message, contains('access_token=[REDACTED]'));
+    expect(message, contains('sysDate=[REDACTED]'));
+    expect(message, contains('vpn-extra=[REDACTED]'));
+    expect(message, contains('sid=[REDACTED]'));
+    expect(message, contains('yhm=[REDACTED]'));
+    expect(message, isNot(contains('abc123')));
+    expect(message, isNot(contains('sess1')));
+  });
+
   test('formats entries with app prefix for filtering', () {
     AppLogger.instance.log(
       LogLevel.info,

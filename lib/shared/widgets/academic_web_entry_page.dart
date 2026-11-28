@@ -392,7 +392,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       final prompt = widget.academicLoginPrompt;
       loggedIn = prompt != null
           ? await prompt(context)
-          : await showAcademicSystemLoginModal(context);
+          : await showAcademicSystemLoginModal(
+              context,
+              forceWebVpn: forceWebVpn,
+            );
     } catch (error, stackTrace) {
       AppLogger.instance.webview(
         LogLevel.warn,

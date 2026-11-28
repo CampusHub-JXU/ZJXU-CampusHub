@@ -52,6 +52,146 @@ void main() {
     });
   });
 
+  group('upgradeTrustedAcademicHttpUri', () {
+    test(
+      'upgrades only the academic host and preserves query and fragment',
+      () {
+        final upgraded = upgradeTrustedAcademicHttpUri(
+          Uri.parse(
+            'http://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs&menu=score#term',
+          ),
+        );
+        expect(
+          upgraded.toString(),
+          'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs&menu=score#term',
+        );
+      },
+    );
+
+    test('preserves percent-encoded deep-link query without re-encoding', () {
+      final upgraded = upgradeTrustedAcademicHttpUri(
+        Uri.parse(
+          'http://jwzx.zjxu.edu.cn/jwglxt/entry?service=https%3A%2F%2Fmobilehall.zjxu.edu.cn%2Fhome%3Fx%3D1',
+        ),
+      );
+      expect(
+        upgraded.toString(),
+        'https://jwzx.zjxu.edu.cn/jwglxt/entry?service=https%3A%2F%2Fmobilehall.zjxu.edu.cn%2Fhome%3Fx%3D1',
+      );
+    });
+
+    test(
+      'rejects other hosts, paths, credentials, nonstandard ports and https',
+      () {
+        for (final raw in <String>[
+          'http://jwzx.zjxu.edu.cn.evil.test/jwglxt/index.html',
+          'http://jwzx.zjxu.edu.cn/other/page',
+          'http://user@jwzx.zjxu.edu.cn/jwglxt/page',
+          'http://jwzx.zjxu.edu.cn:8080/jwglxt/page',
+          'https://jwzx.zjxu.edu.cn/jwglxt/page',
+        ]) {
+          expect(
+            upgradeTrustedAcademicHttpUri(Uri.parse(raw)),
+            isNull,
+            reason: raw,
+          );
+        }
+      },
+    );
+  });
+
+  group('upgradeTrustedAcademicNavigationUri', () {
+    final academicUri = Uri.parse(
+      'http://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+    );
+
+    test('upgrades main-frame GET navigations', () {
+      final upgraded = upgradeTrustedAcademicNavigationUri(
+        academicUri,
+        method: 'GET',
+        isForMainFrame: true,
+      );
+      expect(upgraded, isNotNull);
+      expect(upgraded!.scheme, 'https');
+    });
+
+    test('upgrades when method and main-frame flag are unknown', () {
+      expect(upgradeTrustedAcademicNavigationUri(academicUri), isNotNull);
+      expect(
+        upgradeTrustedAcademicNavigationUri(
+          academicUri,
+          method: null,
+          isForMainFrame: null,
+        ),
+        isNotNull,
+      );
+    });
+
+    test('never rewrites POST form submissions', () {
+      expect(
+        upgradeTrustedAcademicNavigationUri(
+          academicUri,
+          method: 'POST',
+          isForMainFrame: true,
+        ),
+        isNull,
+      );
+      expect(
+        upgradeTrustedAcademicNavigationUri(
+          academicUri,
+          method: 'post',
+          isForMainFrame: true,
+        ),
+        isNull,
+      );
+      expect(
+        upgradeTrustedAcademicNavigationUri(
+          academicUri,
+          method: ' PUT ',
+          isForMainFrame: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('never rewrites sub-frame navigations', () {
+      expect(
+        upgradeTrustedAcademicNavigationUri(
+          academicUri,
+          method: 'GET',
+          isForMainFrame: false,
+        ),
+        isNull,
+      );
+      expect(
+        upgradeTrustedAcademicNavigationUri(academicUri, isForMainFrame: false),
+        isNull,
+      );
+    });
+  });
+
+  group('urlLocationForLog', () {
+    test('omits userinfo, query values and fragment', () {
+      expect(
+        urlLocationForLog(
+          'https://user:pw@jwzx.zjxu.edu.cn/jwglxt/page?ticket=secret#token',
+        ),
+        'https://jwzx.zjxu.edu.cn/jwglxt/page',
+      );
+    });
+
+    test('keeps explicit nonstandard port', () {
+      expect(
+        urlLocationForLog('http://example.com:8080/a/b?x=1'),
+        'http://example.com:8080/a/b',
+      );
+    });
+
+    test('returns placeholder for invalid urls', () {
+      expect(urlLocationForLog('::::'), '[invalid-url]');
+    });
+  });
+
   group('isSensitiveAuthIntermediateUrl', () {
     test('detects CAS ST ticket and OAuth token intermediate URLs', () {
       expect(

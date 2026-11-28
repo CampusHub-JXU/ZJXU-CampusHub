@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
@@ -7,8 +10,10 @@ import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
+import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/test_setup.dart';
 
 void main() {
@@ -167,5 +172,111 @@ void main() {
         ),
       ),
     );
+  });
+
+  group('ensureGateway real CasAuthBroker flow', () {
+    const proxiedCasPath =
+        '/http/77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a/cas/login';
+    const rememberedBizPath =
+        '/http/77726476706e69737468656265737421fafc4b85692a62486b468ca88d1b203b/weixin/login.jsp?ticket=ST-stale';
+
+    setUp(() {
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => Directory.systemTemp.path,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    });
+
+    test('completes CAS exchange across /http/.../cas/login then stops before remembered business redirect', () async {
+      CasRoutedAccess.debugGatewayEnsurer = null;
+      await DioClient.instance.ensureInitialized();
+      final adapter = MockHttpClientAdapter();
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+      adapter.register('GET', '/login', (options) async {
+        final ticket = options.uri.queryParameters['ticket'];
+        if (ticket == null) {
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': [
+                '$proxiedCasPath?service=https%3A%2F%2Fwebvpn.zjxu.edu.cn%2Flogin%3Fcas_login%3Dtrue',
+              ],
+            },
+          );
+        }
+        expect(ticket, 'ST-gateway');
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'set-cookie': [
+              'wengine_vpn_ticketwebvpn_zjxu_edu_cn=vpn-ready; Path=/; HttpOnly',
+            ],
+            'location': [rememberedBizPath],
+          },
+        );
+      });
+      adapter.register('GET', '/cas/login', (options) async {
+        expect(options.uri.host, 'newca.zjxu.edu.cn');
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://webvpn.zjxu.edu.cn/login?cas_login=true&ticket=ST-gateway',
+            ],
+          },
+        );
+      });
+
+      await CasRoutedAccess.ensureGateway(null, null);
+
+      expect(adapter.requestLog, [
+        'GET /login',
+        'GET /cas/login',
+        'GET /login',
+      ]);
+      final cookies = await DioClient.instance.unifiedAuthCookieJar
+          .loadForRequest(Uri.parse('https://webvpn.zjxu.edu.cn/'));
+      expect(
+        cookies.any(
+          (c) =>
+              c.name == 'wengine_vpn_ticketwebvpn_zjxu_edu_cn' &&
+              c.value == 'vpn-ready',
+        ),
+        isTrue,
+      );
+    });
+
+    test('throws CasAuthExpiredException when newca CAS login form is returned', () async {
+      CasRoutedAccess.debugGatewayEnsurer = null;
+      await DioClient.instance.ensureInitialized();
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          '/login',
+          '',
+          statusCode: 302,
+          headers: {
+            'location': [
+              '$proxiedCasPath?service=https%3A%2F%2Fwebvpn.zjxu.edu.cn%2Flogin%3Fcas_login%3Dtrue',
+            ],
+          },
+        )
+        ..registerText('GET', '/cas/login', '<form id="fm1"></form>');
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+      await expectLater(
+        CasRoutedAccess.ensureGateway(null, null),
+        throwsA(isA<CasAuthExpiredException>()),
+      );
+      expect(adapter.requestLog, ['GET /login', 'GET /cas/login']);
+    });
   });
 }

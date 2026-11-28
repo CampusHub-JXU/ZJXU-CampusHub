@@ -21,7 +21,7 @@ import 'unified_auth_login_widget.dart';
 
 /// 教务系统（正方）官方找回密码页面（教务登录页「忘记密码？」直达地址）。
 const String kAcademicForgotPasswordUrl =
-    'http://jwzx.zjxu.edu.cn/jwglxt/pwdmgr/retake/index.zf';
+    'https://jwzx.zjxu.edu.cn/jwglxt/pwdmgr/retake/index.zf';
 
 typedef AcademicReachabilityChecker = Future<bool> Function();
 typedef AcademicGatewaySessionEnsurer = Future<bool?> Function();
@@ -72,6 +72,7 @@ class LoginWidget extends StatefulWidget {
     required this.onLoginSuccess,
     this.showHeader = true,
     this.padding = const EdgeInsets.all(24),
+    this.forceWebVpn = false,
     this.directReachabilityChecker,
     this.webVpnReachabilityChecker,
     this.gatewaySessionEnsurer,
@@ -93,6 +94,7 @@ class LoginWidget extends StatefulWidget {
   final VoidCallback onLoginSuccess;
   final bool showHeader;
   final EdgeInsetsGeometry padding;
+  final bool forceWebVpn;
   final AcademicReachabilityChecker? directReachabilityChecker;
   final AcademicReachabilityChecker? webVpnReachabilityChecker;
   final AcademicGatewaySessionEnsurer? gatewaySessionEnsurer;
@@ -146,6 +148,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   final GlobalKey _errorKey = GlobalKey();
   ZhengfangMode _mode = ZhengfangMode.direct;
   _AcademicLoginStage _stage = _AcademicLoginStage.detecting;
+  bool _skipUnifiedAuthPreflight = false;
 
   static const _proxyHint = '请求超时，请检查手机系统代理或 VPN 软件';
 
@@ -184,6 +187,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   Future<void> _detectLoginPath() async {
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
+    _skipUnifiedAuthPreflight = false;
     if (mounted) {
       setState(() {
         _stage = _AcademicLoginStage.detecting;
@@ -194,15 +198,17 @@ class _LoginWidgetState extends State<LoginWidget> {
     }
 
     try {
-      final directReachable =
-          await widget.directReachabilityChecker?.call() ??
-          await ZhengfangAuth.checkDirectReachable();
-      if (!mounted) return;
+      if (!widget.forceWebVpn) {
+        final directReachable =
+            await widget.directReachabilityChecker?.call() ??
+            await ZhengfangAuth.checkDirectReachable();
+        if (!mounted) return;
 
-      if (directReachable) {
-        _setMode(ZhengfangMode.direct);
-        await _enterAcademicStage();
-        return;
+        if (directReachable) {
+          _setMode(ZhengfangMode.direct);
+          await _enterAcademicStage();
+          return;
+        }
       }
 
       final webVpnReachable =
@@ -255,17 +261,24 @@ class _LoginWidgetState extends State<LoginWidget> {
   }
 
   Future<bool> _ensureGatewaySession() async {
-    final result =
-        await widget.gatewaySessionEnsurer?.call() ??
-        await ZhengfangAuth.instance.ensureWebVpnGatewaySession(
+    final ensurer = widget.gatewaySessionEnsurer;
+    if (ensurer != null) {
+      return await ensurer() == true;
+    }
+    // LoginWidget 已显式选中 WebVPN 路径时必须强制走 WebVPN 网关建会，
+    // 不能让 RouteGate 静默退回 direct 导致无网关 Cookie 循环跳回 /login。
+    final result = await ZhengfangAuth.instance
+        .ensureWebVpnGatewaySessionResult(
           syncWebViewCookies: false,
+          forceWebVpn: true,
         );
-    return result == true;
+    return result.ready == true;
   }
 
   Future<void> _handleUnifiedAuthSuccess() async {
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
+    _skipUnifiedAuthPreflight = false;
     if (!mounted) return;
     setState(() {
       _stage = _AcademicLoginStage.preparingAcademic;
@@ -407,6 +420,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       if (_mode == ZhengfangMode.webVpn &&
           (error.message.contains('已过期') || error.message.contains('认证'))) {
         ZhengfangAuth.instance.markWebVpnLoggedOut();
+        _skipUnifiedAuthPreflight = true;
         setState(() {
           _stage = _AcademicLoginStage.unifiedAuth;
           _captchaBytes = null;
@@ -753,7 +767,9 @@ class _LoginWidgetState extends State<LoginWidget> {
             serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
             title: '登录一卡通',
             description: '先完成统一认证，再登录教务系统',
-            sessionPreflight: _ensureGatewaySession,
+            sessionPreflight: _skipUnifiedAuthPreflight
+                ? () async => false
+                : _ensureGatewaySession,
             showHeader: false,
             padding: EdgeInsets.zero,
             onLoginSuccess: _handleUnifiedAuthSuccess,

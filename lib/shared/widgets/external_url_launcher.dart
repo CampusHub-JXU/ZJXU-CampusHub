@@ -93,6 +93,58 @@ String scrubSensitiveUrl(String rawUrl) {
   return sanitizedUri.toString();
 }
 
+/// Upgrades only the legacy HTTP academic-system host to its HTTPS equivalent.
+/// Query and fragment are retained because the academic portal uses them for
+/// legitimate deep links. The returned URI is for navigation, not logging.
+Uri? upgradeTrustedAcademicHttpUri(Uri uri) {
+  if (uri.scheme.toLowerCase() != 'http' ||
+      uri.host.toLowerCase() != 'jwzx.zjxu.edu.cn' ||
+      uri.userInfo.isNotEmpty ||
+      (uri.hasPort && uri.port != 80) ||
+      !(uri.path == '/jwglxt' || uri.path.startsWith('/jwglxt/'))) {
+    return null;
+  }
+  return Uri(
+    scheme: 'https',
+    host: uri.host,
+    path: uri.path,
+    query: uri.hasQuery ? uri.query : null,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  );
+}
+
+/// 仅当这是一次「主框架 GET 导航」时才尝试教务 HTTP→HTTPS 升级。
+///
+/// `loadUrl` 重写只能重发 GET 请求：若改写 POST 表单提交会丢失请求体，
+/// 把用户登录/提交表单变成损坏的 GET；子框架（iframe）资源也不应由主框架
+/// 导航重写接管。`method` 为 null 时按 GET 处理（平台未提供方法信息）。
+Uri? upgradeTrustedAcademicNavigationUri(
+  Uri uri, {
+  String? method,
+  bool? isForMainFrame,
+}) {
+  if (isForMainFrame == false) return null;
+  final trimmedMethod = method?.trim();
+  if (trimmedMethod != null &&
+      trimmedMethod.isNotEmpty &&
+      trimmedMethod.toUpperCase() != 'GET') {
+    return null;
+  }
+  return upgradeTrustedAcademicHttpUri(uri);
+}
+
+/// Stable location for logs without userinfo, query values, or fragments.
+String urlLocationForLog(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null) return '[invalid-url]';
+  return Uri(
+    scheme: uri.scheme,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+    path: uri.path,
+  ).toString();
+}
+
 /// 判定是否处于统一认证/教务认证的敏感中间过渡状态。
 ///
 /// 避免将带有一次性 CAS Service Ticket、OAuth access_token 等敏感参数的过渡链接

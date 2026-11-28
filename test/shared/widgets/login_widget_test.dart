@@ -1113,4 +1113,87 @@ void main() {
       expect(launchedMode, LaunchMode.externalApplication);
     },
   );
+
+  testWidgets(
+    'webvpn expired captcha bounce skips unified-auth sessionPreflight to avoid looping',
+    (tester) async {
+      var gatewayChecks = 0;
+      var challengeLoads = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () {},
+                directReachabilityChecker: () async => false,
+                webVpnReachabilityChecker: () async => true,
+                gatewaySessionEnsurer: () async {
+                  gatewayChecks += 1;
+                  return true;
+                },
+                challengeLoader: ({cancelToken}) async {
+                  challengeLoads += 1;
+                  throw CaptchaException('WebVPN 认证已过期，请重新登录');
+                },
+                credentialLoader: () async => null,
+                modeSetter: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(challengeLoads, 1);
+      expect(gatewayChecks, 1);
+      expect(find.text('第 1 步：一卡通认证'), findsOneWidget);
+      expect(find.text('一卡通认证已过期，请重新认证'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'forceWebVpn skips direct reachability check and selects webvpn mode',
+    (tester) async {
+      var directChecks = 0;
+      var webVpnChecks = 0;
+      var gatewayChecks = 0;
+      ZhengfangMode? selectedMode;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () {},
+                forceWebVpn: true,
+                directReachabilityChecker: () async {
+                  directChecks += 1;
+                  return true;
+                },
+                webVpnReachabilityChecker: () async {
+                  webVpnChecks += 1;
+                  return true;
+                },
+                gatewaySessionEnsurer: () async {
+                  gatewayChecks += 1;
+                  return true;
+                },
+                challengeLoader: ({cancelToken}) async =>
+                    challenge('challenge-forced-webvpn'),
+                credentialLoader: () async => null,
+                modeSetter: (mode) => selectedMode = mode,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(directChecks, 0);
+      expect(webVpnChecks, 1);
+      expect(gatewayChecks, 1);
+      expect(selectedMode, ZhengfangMode.webVpn);
+    },
+  );
 }

@@ -6,6 +6,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import '../crypto/auth_crypto.dart';
 import '../logging/app_logger.dart';
@@ -786,25 +787,21 @@ class UnifiedAuthService extends ChangeNotifier {
 
   @visibleForTesting
   String extractLoginFailureMessage(String html) {
-    final match = RegExp(
-      r'''id=["']msg["'][^>]*>([\s\S]*?)</[^>]+>''',
-      caseSensitive: false,
-    ).firstMatch(html);
-    final message = _decodeHtmlEntities(
-      (match?.group(1) ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim(),
+    // 用 HTML 解析器提取 #msg：正确处理嵌套标签并自动解码实体。
+    final msgText = AuthFailureClassifier.normalizeLoginFailureText(
+      html_parser.parse(html).querySelector('#msg')?.text,
     );
-    if (message.isNotEmpty) return message;
+    if (msgText.isNotEmpty) return msgText;
 
-    if (html.contains('用户名或密码错误') || html.contains('密码错误')) {
-      return '一卡通账号或密码错误，请检查后重试';
+    // 裸 html.contains 兜底会把脚本/表单占位符误判成错误文案；统一走分类器。
+    switch (AuthFailureClassifier.fromLoginHtml(html)) {
+      case AuthFailureKind.invalidCredentials:
+        return '一卡通账号或密码错误，请检查后重试';
+      case AuthFailureKind.captchaRejected:
+        return '验证码错误或已过期，请刷新后重试';
+      default:
+        return '统一认证登录失败，请检查账号、密码和验证码';
     }
-    if (html.contains('验证码错误') ||
-        html.contains('验证码已失效') ||
-        html.contains('验证码不正确')) {
-      return '验证码错误或已过期，请刷新后重试';
-    }
-
-    return '统一认证登录失败，请检查账号、密码和验证码';
   }
 
   String _extractHiddenField(String html, String fieldName) {
@@ -821,17 +818,6 @@ class UnifiedAuthService extends ChangeNotifier {
       caseSensitive: false,
     );
     return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
-  }
-
-  String _decodeHtmlEntities(String value) {
-    return value
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&amp;', '&')
-        .trim();
   }
 
   bool _isValidImage(Uint8List data) {

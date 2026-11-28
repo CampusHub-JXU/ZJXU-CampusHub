@@ -661,7 +661,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
         prepareWebVpn: (token, deadline) async {
           if (!identityCurrent()) throw const CasAuthExpiredException();
           if (updateMode) {
-            await _prepareWebVpnGateway(token, identityCurrent);
+            await _prepareWebVpnGateway(token, deadline, identityCurrent);
           } else {
             if (!unified.isLoggedIn) throw const CasAuthExpiredException();
             await CasRoutedAccess.ensureGateway(token, deadline);
@@ -701,58 +701,21 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
 
   Future<void> _prepareWebVpnGateway(
     CancelToken token,
+    DateTime deadline,
     bool Function() identityCurrent,
   ) async {
-    try {
-      final active = await UnifiedAuthService.instance.validateSession(
-        serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
-        syncWebViewCookies: false,
-      );
-      token.throwIfCancelled();
-      if (!identityCurrent()) throw const CasAuthExpiredException();
-      if (active == false) throw const CasAuthExpiredException();
-      if (active == null) {
-        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
-      }
-
-      final response = await _sendWithProxyFallback<String>(
-        label: 'WebVPN 网关会话校验',
-        mode: ZhengfangMode.webVpn,
-        cancelToken: token,
-        request: (dio, token) => dio.get<String>(
-          ZhengfangAuth.webVpnGatewayLoginUrl,
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.plain,
-            followRedirects: true,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': '${ZhengfangAuth._webVpnBase}/'},
-          ),
-        ),
-      );
-
-      final html = response.data ?? '';
-      final realUrl = response.realUri.toString();
-      if (response.statusCode == null || response.statusCode! >= 400) {
-        AppLogger.instance.auth(
-          LogLevel.warn,
-          'WebVPN 网关响应异常 status=${response.statusCode} '
-          'at ${response.realUri.host}${_locationPathForLog(realUrl)}',
-        );
-        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
-      }
-      if (_looksLikeWebVpnAuthResponse(realUrl, html)) {
-        AppLogger.instance.auth(LogLevel.warn, 'WebVPN 网关会话恢复后仍命中登录页');
-        throw const CasAuthExpiredException();
-      }
-    } on DioException catch (e) {
-      if (CancelToken.isCancel(e)) rethrow;
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        'WebVPN 网关会话校验失败（网络异常）: ${e.type} at ${e.requestOptions.uri.host}',
-      );
+    final active = await UnifiedAuthService.instance.validateSession(
+      serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
+      syncWebViewCookies: false,
+    );
+    token.throwIfCancelled();
+    if (!identityCurrent()) throw const CasAuthExpiredException();
+    if (active == false) throw const CasAuthExpiredException();
+    if (active == null) {
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     }
+
+    await CasRoutedAccess.ensureGateway(token, deadline);
   }
 
   /// 仅当会话 revision 仍是发起探测时的值时清除 WebVPN 标记，避免旧失效
@@ -761,9 +724,4 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
     if (_sessionRevision != revisionAtStart) return;
     markWebVpnLoggedOut();
   }
-
-  /// WebVPN 网关会话是否仍落在登录页：网关 / 统一认证 / 教务登录 URL、统一认证
-  /// 登录页正文，或网关门户页（`/`、`/m/portal`、`/login`）。
-  bool _looksLikeWebVpnAuthResponse(String url, String html) =>
-      isWebVpnGatewayLoginBounce(url, html) || isWebVpnPortalUrl(url);
 }

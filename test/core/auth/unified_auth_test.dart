@@ -174,6 +174,71 @@ void main() {
         '验证码错误或已过期，请刷新后重试',
       );
     });
+
+    test('nested tags inside msg are extracted without truncation', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<div id="msg"><span>账号或密码不正确</span></div>',
+        ),
+        '账号或密码不正确',
+      );
+    });
+
+    test('msg content takes priority over generic fallback', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<div id="msg">用户名或密码不正确</div>',
+        ),
+        '用户名或密码不正确',
+      );
+    });
+
+    test('form placeholders do not count as captcha or credential failure', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<html><body><form>'
+          '<input name="captcha" placeholder="请输入验证码" />'
+          '<label>用户名或密码错误时无法登录</label>'
+          '</form></body></html>',
+        ),
+        '统一认证登录失败，请检查账号、密码和验证码',
+      );
+    });
+
+    test('script text mentioning markers does not count', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<html><body><script>'
+          'var errorTip = "用户名或密码错误";'
+          '</script><div>其他错误</div></body></html>',
+        ),
+        '统一认证登录失败，请检查账号、密码和验证码',
+      );
+    });
+
+    test('recognizes 验证码输入错误 as captcha rejection', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<span>验证码输入错误</span>',
+        ),
+        '验证码错误或已过期，请刷新后重试',
+      );
+    });
+
+    test('recognizes 不正确 credential markers', () {
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<span>用户名或密码不正确</span>',
+        ),
+        '一卡通账号或密码错误，请检查后重试',
+      );
+      expect(
+        UnifiedAuthService.instance.extractLoginFailureMessage(
+          '<span>账号或密码不正确</span>',
+        ),
+        '一卡通账号或密码错误，请检查后重试',
+      );
+    });
   });
 
   group('UnifiedAuthService session short-circuit', () {
