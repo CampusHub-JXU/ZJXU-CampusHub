@@ -311,12 +311,34 @@ internal fun runManagerTests(root: File) {
     }
     case("foreignTrackedRow_cancelRefuses_andBadParamsNoMutation") {
         val c = context(); val m = newManager(c); m.startDownload(sampleParams()); val before = task(c)
-        c.downloads.rows[before.downloadId] = DownloadManager.Row(before.downloadId, before.url, "file:///public/app.apk")
+        c.downloads.rows[before.downloadId] = DownloadManager.Row(
+            before.downloadId,
+            before.url,
+            "file:///public/app.apk",
+            hint = File(c.root, "updates/" + before.managedFileName).toURI().toString().replaceFirst("file:/", "file:///"),
+        )
         check(m.cancelActive()["retired"] == false && c.downloads.rows.size == 1)
         val after = task(c)
         check(runCatching { m.startDownload(sampleParams().copy(releaseTag = "other")) }.exceptionOrNull() is AppUpdateException)
         check(runCatching { m.switchSource("failed", 0) }.exceptionOrNull() is AppUpdateException)
         check(task(c) == after)
+    }
+    case("failedDownloadWithNullLocalUri_usesHintToSwitchAndCancel") {
+        val c = context(); val m = newManager(c); m.startDownload(sampleParams()); val old = task(c)
+        c.downloads.rows[old.downloadId]!!.apply {
+            local = null
+            status = DownloadManager.STATUS_FAILED
+            reason = DownloadManager.ERROR_UNHANDLED_HTTP_CODE
+        }
+        val switched = m.queryActive()!!
+        check(switched["source"] == "edgeone" && switched["phase"] == "downloading")
+        check(c.downloads.enqueues == 2 && c.downloads.rows.size == 1)
+        c.downloads.rows.values.single().apply {
+            local = null
+            status = DownloadManager.STATUS_FAILED
+            reason = DownloadManager.ERROR_UNHANDLED_HTTP_CODE
+        }
+        check(m.cancelActive()["retired"] == true && c.downloads.rows.isEmpty())
     }
     println("AppUpdate Manager/Receiver: " + cases + " scenarios passed")
 }

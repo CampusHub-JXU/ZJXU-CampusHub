@@ -467,6 +467,9 @@ class _ShuatiNativePracticePageState extends State<ShuatiNativePracticePage> {
       return const AppEmptyView(title: '没有可练习的题目', icon: Icons.inbox_outlined);
     }
     final total = session.questions.length;
+    final unreadyCount = session.questions
+        .where((q) => !q.isPracticeReady)
+        .length;
     final stats = computeStats(_results, total);
     if (_finished) return _buildFinished(context, stats, total);
     final navigator = PracticeNavigator(
@@ -475,10 +478,10 @@ class _ShuatiNativePracticePageState extends State<ShuatiNativePracticePage> {
       results: _results,
       randomCount: widget.randomCount,
     );
-    final showFinish = navigator.showFinish(stats);
+    final showFinish = navigator.showFinish(stats, unreadyCount: unreadyCount);
     return Column(
       children: [
-        LinearProgressIndicator(value: stats.answered / total),
+        LinearProgressIndicator(value: (stats.answered + unreadyCount) / total),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(

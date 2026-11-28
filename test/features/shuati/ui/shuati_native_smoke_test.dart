@@ -598,4 +598,110 @@ void main() {
     final banks = (await tester.runAsync(store.banks.getAllBanks))!;
     expect(banks.map((b) => b.id), containsAll(['local-bank', 'legacy-bank']));
   });
+
+  testWidgets('exam mode finishes when only unready questions remain', (
+    tester,
+  ) async {
+    final store = await setUpStore(tester, io);
+    await tester.runAsync(
+      () => seedBank(store, 'b1', [
+        question('q1', 'b1', answer: const ['A']),
+        question('q2', 'b1', text: 'Unready question', answer: const []),
+      ]),
+    );
+    await pump(
+      tester,
+      const ShuatiNativePracticePage(bankId: 'b1', mode: PracticeMode.exam),
+    );
+
+    if (find.text('这道题的数据不完整，暂时无法作答。').evaluate().isNotEmpty) {
+      await tester.tap(find.text('下一题'));
+      await settle(tester);
+    }
+
+    expect(find.text('Question q1'), findsOneWidget);
+    await tester.tap(find.text('Alpha'));
+    await tester.pump();
+    await tester.tap(find.text('提交答案'));
+    await settle(tester);
+
+    expect(find.text('结束'), findsOneWidget);
+    await tester.tap(find.text('结束'));
+    await tester.pump();
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('共 2 题 · 正确 1 · 错误 0'), findsOneWidget);
+  });
+
+  testWidgets(
+    'import wizard clears bank name on restart and clears stale failure on commit retry',
+    (tester) async {
+      final baseStore = await setUpStore(tester, io);
+      final flakyStore = _FailOnceCommitStore(baseStore.executor);
+      ShuatiServices.instance.debugUse(flakyStore, io: io);
+
+      Uint8List jsonBytes(String q) => Uint8List.fromList(
+        utf8.encode(
+          jsonEncode([
+            {
+              'question': q,
+              'options': {'A': '1', 'B': '2'},
+              'answer': 'B',
+            },
+          ]),
+        ),
+      );
+
+      io.next = PickedShuatiFile('first.json', jsonBytes('First question?'));
+      await pump(tester, const ShuatiNativeImportPage());
+      await tester.tap(find.text('选择文件'));
+      await settle(tester);
+
+      // First commit fails -> shows failure; retrying succeeds and clears failure.
+      await tester.tap(find.text('确认导入'));
+      await settle(tester);
+      expect(find.text('导入失败，请重试'), findsOneWidget);
+
+      await tester.tap(find.text('确认导入'));
+      await settle(tester);
+      expect(find.text('导入失败，请重试'), findsNothing);
+      expect(find.text('新增题目'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'first',
+      );
+
+      // Restart clears the bank name controller so next file fills its own name.
+      await tester.tap(find.text('再导入一份'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        isEmpty,
+      );
+
+      io.next = PickedShuatiFile('second.json', jsonBytes('Second question?'));
+      await tester.tap(find.text('选择文件'));
+      await settle(tester);
+      await tester.tap(find.text('确认导入'));
+      await settle(tester);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'second',
+      );
+    },
+  );
+}
+
+class _FailOnceCommitStore extends ShuatiStore {
+  _FailOnceCommitStore(super.executor);
+
+  bool _failedOnce = false;
+
+  @override
+  Future<T> runInTransaction<T>(Future<T> Function(ShuatiStore tx) action) {
+    if (!_failedOnce) {
+      _failedOnce = true;
+      return Future<T>.error(StateError('simulated commit error'));
+    }
+    return super.runInTransaction(action);
+  }
 }

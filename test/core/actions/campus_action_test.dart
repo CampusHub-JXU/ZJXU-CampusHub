@@ -64,13 +64,21 @@ void main() {
       );
     });
 
-    test('兼容旧 shortcut 链接', () {
+    test('兼容旧 shortcut 链接与 action host 下的旧 ID', () {
       expect(
         CampusDeepLink.parse('jxucampushub://shortcut/campus-card-payment'),
         CampusActionIds.campusCardPayment,
       );
       expect(
         CampusDeepLink.parse('jxucampushub://shortcut/shuati-practice'),
+        CampusActionIds.shuatiOpen,
+      );
+      expect(
+        CampusDeepLink.parse('jxucampushub://action/campus-card-payment'),
+        CampusActionIds.campusCardPayment,
+      );
+      expect(
+        CampusDeepLink.parse('jxucampushub://action/shuati-practice'),
         CampusActionIds.shuatiOpen,
       );
     });

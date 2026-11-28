@@ -63,8 +63,12 @@ internal object CampusWidgetTimeLogic {
 
     class MediumPlan(val kind: MediumKind, val today: Day?)
 
-    /** 课程列表里的一项：日期小标题或一节课（二选一）。 */
-    class FlowItem(val labelDate: LocalDate?, val course: Course?)
+    /** 课程列表里的一项：日期小标题或一节课（二选一）。[inlineDayLabel] 为 true 时把日期前缀并入课程时间列。 */
+    class FlowItem(
+        val labelDate: LocalDate?,
+        val course: Course?,
+        val inlineDayLabel: Boolean = false,
+    )
 
     // ------------------------------------------------------------------ hero
 
@@ -160,6 +164,17 @@ internal object CampusWidgetTimeLogic {
         }
         while (fitted.isNotEmpty() && fitted.last().course == null) fitted.removeAt(fitted.size - 1)
         return fitted
+    }
+
+    /**
+     * 中组件适配：优先常规 [fit]；若因「日期标题 + 首节课」略超默认高度预算（如 110dp 下
+     * `54dp < 26 + 30`）导致结果为空，改为在首节未来课行内联日期前缀，避免正文空白。
+     */
+    fun fitMedium(items: List<FlowItem>, budgetDp: Int, maxSlots: Int): List<FlowItem> {
+        val fitted = fit(items, budgetDp, maxSlots)
+        if (fitted.isNotEmpty() || maxSlots <= 0 || budgetDp < COURSE_ROW_DP) return fitted
+        val firstCourse = items.firstOrNull { it.course != null }?.course ?: return emptyList()
+        return listOf(FlowItem(null, firstCourse, inlineDayLabel = true))
     }
 
     /** 「周一 10/19」「明天 10/17」。 */

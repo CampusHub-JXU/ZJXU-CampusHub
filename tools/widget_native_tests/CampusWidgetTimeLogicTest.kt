@@ -118,6 +118,12 @@ fun main() {
     // budget ends right after a label -> trailing label dropped
     eq(CampusWidgetTimeLogic.fit(items, 60 + 26, 10).size, 2, "orphan label dropped")
     eq(CampusWidgetTimeLogic.fit(items, 60 + 26 + 30, 10).size, 4, "label + row fit")
+    // 4x2 默认 110dp 高度（可用正文 54dp）且当天课程已结束时，内联首节未来课日期而非返回空列表。
+    val overItems = CampusWidgetTimeLogic.flow(week, dt("2026-10-16", "16:00"), null, null)
+    val mediumTight = CampusWidgetTimeLogic.fitMedium(overItems, 54, 4)
+    eq(mediumTight.size, 1, "fitMedium keeps first future course under 54dp budget")
+    check(mediumTight.single().inlineDayLabel, "fitMedium marks inlineDayLabel")
+    eq(mediumTight.single().course?.name, "高等数学", "fitMedium picks next upcoming course")
     eq(CampusWidgetTimeLogic.fit(emptyList(), 100, 10).size, 0, "empty")
     eq(CampusWidgetTimeLogic.dateLabel(today0, LocalDate.parse("2026-10-19")), "周一 10/19", "dateLabel")
     eq(CampusWidgetTimeLogic.dateLabel(today0, LocalDate.parse("2026-10-17")), "明天 10/17", "dateLabel tomorrow")

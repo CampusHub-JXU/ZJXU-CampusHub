@@ -28,8 +28,9 @@ class MainActivity : FlutterActivity() {
         appUpdateManager = AppUpdateManager.get(applicationContext)
         super.onCreate(savedInstanceState)
         requestHighRefreshRate()
-        shortcutHandler.captureInitialIntent(intent)
-        deepLinkHandler.captureInitialIntent(intent)
+        if (!deepLinkHandler.captureInitialIntent(intent)) {
+            shortcutHandler.captureInitialIntent(intent)
+        }
         shortcutHandler.cleanupLegacyPaymentShortcut()
     }
 

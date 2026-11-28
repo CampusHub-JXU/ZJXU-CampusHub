@@ -24,6 +24,7 @@ internal object AppUpdateOwnership {
         val id: Long,
         val url: String?,
         val localUri: String?,
+        val hint: String? = null,
     )
 
     /** 归属扫描结果（可执行、可断言）。 */
@@ -45,8 +46,9 @@ internal object AppUpdateOwnership {
     }
 
     /**
-     * 判定单行是否属于本受管请求：URL 精确相等，且本地目标 URI 解析出的规范路径
-     * 与「受管目录 + 记录的受管文件名」的规范路径**完全一致**。
+     * 判定单行是否属于本受管请求：URL 精确相等，且本地目标 URI（失败或尚未落盘
+     * 时回退请求保存的 `hint` 目标 URI）解析出的规范路径与「受管目录 + 记录的
+     * 受管文件名」完全一致。若 `localUri` 非空且指向他处，绝不回退 `hint`。
      */
     fun matches(
         row: DmRow,
@@ -56,7 +58,8 @@ internal object AppUpdateOwnership {
     ): Boolean {
         if (row.url != expectedUrl) return false
         val expected = canonicalManagedPath(managedDirPath, managedFileName) ?: return false
-        val actual = resolveFileSchemeLocalPath(row.localUri)?.let { canonicalPath(it) }
+        val targetUri = if (!row.localUri.isNullOrEmpty()) row.localUri else row.hint
+        val actual = resolveFileSchemeLocalPath(targetUri)?.let { canonicalPath(it) }
             ?: return false
         return actual == expected
     }

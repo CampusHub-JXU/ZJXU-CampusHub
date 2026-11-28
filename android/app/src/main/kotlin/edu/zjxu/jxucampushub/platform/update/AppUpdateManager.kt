@@ -32,6 +32,7 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
     companion object {
         private const val TAG = "AppUpdate"
         private const val MAX_SCAN_ROWS = 500
+        private const val COLUMN_HINT = "hint"
         @Volatile private var instance: AppUpdateManager? = null
         fun get(context: Context): AppUpdateManager = instance ?: synchronized(this) {
             instance ?: AppUpdateManager(context.applicationContext).also { instance = it }
@@ -483,8 +484,15 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                 val local = cursor.getString(
                     cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI),
                 )
+                val hintColumn = cursor.getColumnIndex(COLUMN_HINT)
+                val hint = if (hintColumn >= 0) cursor.getString(hintColumn) else null
                 val owned = AppUpdateOwnership.matches(
-                    row = AppUpdateOwnership.DmRow(id = id, url = url, localUri = local),
+                    row = AppUpdateOwnership.DmRow(
+                        id = id,
+                        url = url,
+                        localUri = local,
+                        hint = hint,
+                    ),
                     expectedUrl = record.url,
                     managedDirPath = managedDirPath(),
                     managedFileName = record.managedFileName,
@@ -511,6 +519,7 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                 val idColumn = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
                 val uriColumn = cursor.getColumnIndex(DownloadManager.COLUMN_URI)
                 val localColumn = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                val hintColumn = cursor.getColumnIndex(COLUMN_HINT)
                 if (idColumn < 0 || uriColumn < 0 || localColumn < 0) {
                     return AppUpdateOwnership.Scan.Unavailable
                 }
@@ -528,6 +537,7 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                             id = cursor.getLong(idColumn),
                             url = cursor.getString(uriColumn),
                             localUri = cursor.getString(localColumn),
+                            hint = if (hintColumn >= 0) cursor.getString(hintColumn) else null,
                         ),
                     )
                 }

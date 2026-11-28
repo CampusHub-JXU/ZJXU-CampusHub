@@ -34,8 +34,8 @@ import kotlin.math.roundToInt
 class ShortcutChannelHandler(private val activity: Activity) {
     companion object {
         private const val CHANNEL = "edu.zjxu.jxucampushub/shortcut"
-        private const val CAMPUS_CARD_PAYMENT_ACTION = "campus-card-payment"
-        private const val SHUATI_ACTION = "shuati-practice"
+        private const val CAMPUS_CARD_PAYMENT_ACTION = "campus-card.payment"
+        private const val SHUATI_ACTION = "shuati.open"
         private const val CAMPUS_CARD_PAYMENT_PINNED_SHORTCUT_ID = "campus_card_payment_pinned_v2"
         private const val SHUATI_PINNED_SHORTCUT_ID = "shuati_practice_pinned"
         private const val LEGACY_CAMPUS_CARD_PAYMENT_SHORTCUT_ID = "campus_card_payment_pinned"

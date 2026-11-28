@@ -458,6 +458,27 @@ void main() {
       );
       expect(seq.showFinish(computeStats(done([0]), 1)), isFalse);
     });
+
+    test('考试与随机抽题遇到缺答案等不可作答题时，答完所有可作答题即可「结束」', () {
+      final exam = PracticeNavigator(
+        mode: PracticeMode.exam,
+        total: 3,
+        results: done([0, 1]),
+      );
+      final stats = computeStats(done([0, 1]), 3);
+      expect(exam.showFinish(stats), isFalse);
+      expect(exam.showFinish(stats, unreadyCount: 1), isTrue);
+
+      final random = PracticeNavigator(
+        mode: PracticeMode.random,
+        total: 3,
+        results: done([0]),
+        randomCount: 3,
+      );
+      final partialStats = computeStats(done([0]), 3);
+      expect(random.showFinish(partialStats, unreadyCount: 1), isFalse);
+      expect(random.showFinish(stats, unreadyCount: 1), isTrue);
+    });
   });
 
   group('会话 id 与续练 (practiceSessionStore.test.ts)', () {

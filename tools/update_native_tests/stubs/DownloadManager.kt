@@ -41,8 +41,8 @@ class DownloadManager {
         fun setAllowedOverMetered(v: Boolean) {}
         fun setAllowedOverRoaming(v: Boolean) {}
     }
-    data class Row(val id: Long, val url: String, val local: String,
-        var status: Int = STATUS_PENDING, var reason: Int = 0)
+    data class Row(val id: Long, val url: String, var local: String?,
+        var status: Int = STATUS_PENDING, var reason: Int = 0, val hint: String? = null)
     val rows = linkedMapOf<Long, Row>()
     var enqueues = 0
     var throwQuery = false
@@ -53,7 +53,7 @@ class DownloadManager {
     fun enqueue(request: Request): Long {
         check(!throwEnqueue)
         val id = (++enqueues).toLong()
-        rows[id] = Row(id, request.uri.toString(), request.destination)
+        rows[id] = Row(id, request.uri.toString(), request.destination, hint = request.destination)
         afterEnqueue?.invoke()
         return id
     }
@@ -66,14 +66,19 @@ class DownloadManager {
     class Cursor(private val rows: List<Row>) : Closeable {
         private var index = -1
         private val columns = listOf(COLUMN_ID, COLUMN_URI, COLUMN_LOCAL_URI, COLUMN_STATUS,
-            COLUMN_BYTES_DOWNLOADED_SO_FAR, COLUMN_TOTAL_SIZE_BYTES, COLUMN_REASON)
+            COLUMN_BYTES_DOWNLOADED_SO_FAR, COLUMN_TOTAL_SIZE_BYTES, COLUMN_REASON, "hint")
         fun moveToFirst(): Boolean { index = 0; return rows.isNotEmpty() }
         fun moveToNext(): Boolean { index++; return index < rows.size }
         fun getColumnIndex(name: String) = columns.indexOf(name)
         fun getColumnIndexOrThrow(name: String) = getColumnIndex(name).also { check(it >= 0) }
         fun getLong(column: Int): Long = if (column == 0) rows[index].id else 0L
         fun getInt(column: Int) = if (column == 3) rows[index].status else rows[index].reason
-        fun getString(column: Int): String = if (column == 1) rows[index].url else rows[index].local
+        fun getString(column: Int): String? = when (column) {
+            1 -> rows[index].url
+            2 -> rows[index].local
+            7 -> rows[index].hint
+            else -> null
+        }
         override fun close() {}
     }
 }
