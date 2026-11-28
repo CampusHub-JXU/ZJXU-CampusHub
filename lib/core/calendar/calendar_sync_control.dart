@@ -1357,19 +1357,37 @@ class CalendarSyncControl extends ChangeNotifier {
           aborted: true,
         );
       }
-      if (found.isEmpty) continue;
 
       final eventIds = <String, int>{
         for (final event in found) event.opaqueId: event.eventId,
       };
-      try {
-        reconciled += await _ledger.recordRecoveredIds(
-          ownerKey: batch.ownerKey,
-          generation: batch.generation,
-          eventIds: eventIds,
-        );
-      } on CalendarSyncException catch (error) {
-        failureKind ??= error.kind;
+      if (eventIds.isNotEmpty) {
+        try {
+          reconciled += await _ledger.recordRecoveredIds(
+            ownerKey: batch.ownerKey,
+            generation: batch.generation,
+            eventIds: eventIds,
+          );
+        } on CalendarSyncException catch (error) {
+          failureKind ??= error.kind;
+          continue;
+        }
+      }
+
+      final missingOpaqueIds = <String>[
+        for (final id in pendingOpaqueIds)
+          if (!eventIds.containsKey(id)) id,
+      ];
+      if (missingOpaqueIds.isNotEmpty && _isCurrent(generation)) {
+        try {
+          await _ledger.removeEntries(
+            ownerKey: batch.ownerKey,
+            generation: batch.generation,
+            opaqueIds: missingOpaqueIds,
+          );
+        } on CalendarSyncException catch (error) {
+          failureKind ??= error.kind;
+        }
       }
     }
 

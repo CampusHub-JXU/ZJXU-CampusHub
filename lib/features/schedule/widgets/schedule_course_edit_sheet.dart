@@ -26,6 +26,7 @@ class ScheduleCourseEditSheet extends StatefulWidget {
     required this.existingOverride,
     required this.onSave,
     this.onRevert,
+    this.weekStartDate,
   });
 
   /// 本次课当前展示的周次（拖拽 / 编辑都发生在同一周视图内）。
@@ -42,6 +43,9 @@ class ScheduleCourseEditSheet extends StatefulWidget {
 
   /// 快捷回退：非空（仅 [existingOverride] 存在时给出）时展示回退按钮。
   final Future<bool> Function(ScheduleDateOverride override)? onRevert;
+
+  /// 展示周对应的周一日期；缺省按当前学期开学日推算。
+  final DateTime? weekStartDate;
 
   @override
   State<ScheduleCourseEditSheet> createState() =>
@@ -89,6 +93,7 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
       targetEndLesson: _endLesson,
       targetClassroom: _classroomController.text,
       targetTeacherName: _teacherController.text,
+      weekStartDate: widget.weekStartDate,
     );
     final ok = await widget.onSave(override);
     if (!mounted) return;
@@ -145,7 +150,9 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
     final textTheme = Theme.of(context).textTheme;
     final surfaces = context.appSurfaces;
     final existing = _existing;
-    final weekStart = SemesterCalendar.instance.weekStartFor(widget.week);
+    final weekStart =
+        widget.weekStartDate ??
+        SemesterCalendar.instance.weekStartFor(widget.week);
     final currentDate = weekStart.add(
       Duration(days: widget.course.weekday - 1),
     );

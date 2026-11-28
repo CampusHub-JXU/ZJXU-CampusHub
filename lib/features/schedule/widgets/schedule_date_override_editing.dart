@@ -21,9 +21,11 @@ ScheduleDateOverride buildCourseEditOverride({
   required String targetClassroom,
   required String targetTeacherName,
   ScheduleTermContext? termContext,
+  DateTime? weekStartDate,
   DateTime? updatedAt,
 }) {
-  final weekStart = SemesterCalendar.instance.weekStartFor(week);
+  final weekStart =
+      weekStartDate ?? SemesterCalendar.instance.weekStartFor(week);
   final sourceDate = weekStart.add(Duration(days: course.weekday - 1));
   final targetDate = weekStart.add(Duration(days: targetWeekday - 1));
   final now = updatedAt ?? DateTime.now();

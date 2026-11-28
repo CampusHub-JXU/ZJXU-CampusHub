@@ -1216,5 +1216,35 @@ void main() {
       expect(batch.entries[opaqueId(1)]?.eventId, 101);
       expect(batch.entries[opaqueId(2)]?.isPending, isTrue);
     });
+
+    test('reconcilePending and disableAndCleanup clear pending entries absent from provider', () async {
+      final env = build();
+      await env.control.enable(ownerKey: 'A', calendarId: 7);
+      await env.ledger.beginPendingBatch(
+        ownerKey: 'A',
+        calendarId: 7,
+        plans: <CalendarSyncEventPlan>[plan(1)],
+        generation: 'gen-missing',
+      );
+      env.channel.onQuery = ({required calendarId, opaqueIds}) async =>
+          const <CalendarSyncOwnedEvent>[];
+
+      final reconcile = await env.control.reconcilePending();
+      expect(reconcile.pendingRemaining, 0);
+      expect(reconcile.failureKind, isNull);
+      expect((await env.ledger.reload()).isEmpty, isTrue);
+
+      await env.ledger.beginPendingBatch(
+        ownerKey: 'A',
+        calendarId: 7,
+        plans: <CalendarSyncEventPlan>[plan(2)],
+        generation: 'gen-missing-2',
+      );
+      final cleanup = await env.control.disableAndCleanup();
+      expect(cleanup.isComplete, isTrue);
+      expect(cleanup.residualCount, 0);
+      expect(env.control.state, CalendarSyncControlState.off);
+      expect((await env.ledger.reload()).isEmpty, isTrue);
+    });
   });
 }

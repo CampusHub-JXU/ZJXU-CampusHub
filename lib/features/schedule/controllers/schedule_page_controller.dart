@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
+import '../../../core/semester/current_term_resolver.dart';
 import '../../../core/semester/semester_calendar.dart';
 import '../../../core/academic/effective_week_courses.dart';
 import '../../../core/academic/schedule_cache_snapshot.dart';
@@ -121,9 +122,23 @@ class SchedulePageController extends ChangeNotifier {
   /// 今天是否已超出本学期教学周范围。
   bool get isAfterSemesterEnd => SemesterCalendar.instance.isAfterSemesterEnd();
 
-  /// 是否存在"本周"：未开学或学期已结束时不存在本周，
-  /// 课表不应把假期里的今天映射到教学周上。
-  bool get hasCurrentWeek => !isBeforeSemesterStart && !isAfterSemesterEnd;
+  ScheduleTermContext get realCurrentTermContext =>
+      CurrentTermResolver.instance.knownCurrentTerm ??
+      _service.getCurrentTermContext();
+
+  bool get isViewingCurrentTerm => activeTermContext == realCurrentTermContext;
+
+  /// 是否存在"本周"：非当前学期、未开学或学期已结束时不存在本周，
+  /// 课表不应把假期里的今天或其它学期的今天映射到教学周上。
+  bool get hasCurrentWeek =>
+      isViewingCurrentTerm && !isBeforeSemesterStart && !isAfterSemesterEnd;
+
+  DateTime weekStartFor(int week) => SemesterCalendar.instance.weekStartForTerm(
+    week,
+    termContext: activeTermContext,
+    currentTermContext: realCurrentTermContext,
+  );
+
   ScheduleTermContext get activeTermContext =>
       _termContext.copyWith(term: _term);
 

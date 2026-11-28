@@ -1029,5 +1029,27 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'switchTerm disables hasCurrentWeek and uses target term weekStartFor',
+      () {
+        final current = ScheduleTermContext.current();
+        final other = current.copyWith(term: current.term == 3 ? 12 : 3);
+        ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+        final controller = controllerWith(emptyResult);
+
+        expect(controller.isViewingCurrentTerm, isTrue);
+        controller.switchTerm(other.term);
+        expect(controller.isViewingCurrentTerm, isFalse);
+        expect(controller.hasCurrentWeek, isFalse);
+        final expectedMonth = other.term == 3 ? 8 : 3;
+        final expectedYear = other.term == 3
+            ? other.academicYear
+            : other.academicYear + 1;
+        final weekOne = controller.weekStartFor(1);
+        expect(weekOne.year, expectedYear);
+        expect(weekOne.month, anyOf(expectedMonth, 9));
+      },
+    );
   });
 }

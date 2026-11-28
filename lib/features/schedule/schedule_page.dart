@@ -147,6 +147,7 @@ class _SchedulePageState extends State<SchedulePage>
         week: week,
         course: course,
         existingOverride: _controller.findOverrideForCourse(week, course),
+        weekStartDate: _controller.weekStartFor(week),
         onSave: _controller.saveDateOverride,
         onRevert: (override) => _revertDateOverride(override),
       ),
@@ -182,6 +183,7 @@ class _SchedulePageState extends State<SchedulePage>
       targetTeacherName: existing?.targetTeacherName.isNotEmpty ?? false
           ? existing!.targetTeacherName
           : course.teacherName,
+      weekStartDate: _controller.weekStartFor(week),
     );
     final ok = await _controller.saveDateOverride(override);
     if (!mounted) return ok;
@@ -387,6 +389,7 @@ class _SchedulePageState extends State<SchedulePage>
 
   /// 假期/开学前的状态提示，非教学周时说明真实的日期状态。
   String? get _termStatusMessage {
+    if (!_controller.isViewingCurrentTerm) return null;
     if (_controller.isBeforeSemesterStart) {
       final start = SemesterCalendar.instance.semesterStartDate.value;
       final weekOne = SemesterCalendar.instance.weekOneStartDate;
@@ -423,6 +426,7 @@ class _SchedulePageState extends State<SchedulePage>
             actualCurrentWeek: _controller.hasCurrentWeek
                 ? _controller.currentWeek
                 : null,
+            weekStartDate: _controller.weekStartFor(week),
             isEditing: _isEditing,
             editReduced: editReduced,
             wiggleListenable: _isEditing && !editReduced

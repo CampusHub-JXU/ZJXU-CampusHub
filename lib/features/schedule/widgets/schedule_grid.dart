@@ -20,6 +20,7 @@ class ScheduleGrid extends StatefulWidget {
     super.key,
     required this.weekViewModel,
     required this.actualCurrentWeek,
+    this.weekStartDate,
     this.isEditing = false,
     this.editReduced = false,
     this.wiggleListenable,
@@ -32,8 +33,11 @@ class ScheduleGrid extends StatefulWidget {
 
   final ScheduleWeekViewModel weekViewModel;
 
-  /// 真实当前周；null 表示当前不存在"本周"（未开学或学期已结束）。
+  /// 真实当前周；null 表示当前不存在"本周"（未开学、学期已结束或非当前学期）。
   final int? actualCurrentWeek;
+
+  /// 当前展示周的周一日期；缺省按当前学期开学日推算。
+  final DateTime? weekStartDate;
 
   /// 页面级编辑模式：本周有效课程抖动 / 高亮，且接受长按拖拽改期。
   final bool isEditing;
@@ -259,6 +263,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 dayColumnWidth: dayColumnWidth,
                 currentWeek: widget.currentWeek,
                 isCurrentWeek: editableWeek,
+                weekStartDate: widget.weekStartDate,
               ),
               Expanded(
                 child: SingleChildScrollView(

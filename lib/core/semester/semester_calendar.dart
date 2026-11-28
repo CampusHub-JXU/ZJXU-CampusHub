@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'schedule_term_context.dart';
+
 class SemesterCalendar {
   SemesterCalendar._();
 
@@ -54,6 +56,31 @@ class SemesterCalendar {
   /// 第 [week] 教学周的周一日期。
   DateTime weekStartFor(int week) =>
       weekOneStartDate.add(Duration(days: (week - 1) * 7));
+
+  /// 第 [week] 教学周在 [termContext] 下的周一日期：当 [termContext] 与当前学期
+  /// [currentTermContext] 一致时复用用户配置的开学日，否则按目标学期的默认开学日推算。
+  DateTime weekStartForTerm(
+    int week, {
+    ScheduleTermContext? termContext,
+    ScheduleTermContext? currentTermContext,
+  }) {
+    if (termContext == null ||
+        currentTermContext == null ||
+        termContext == currentTermContext) {
+      return weekStartFor(week);
+    }
+    final defaultStart = termContext.term == 3
+        ? DateTime(termContext.academicYear, 9, 1)
+        : DateTime(
+            termContext.academicYear + 1,
+            _defaultStartMonth,
+            _defaultStartDay,
+          );
+    final weekOne = defaultStart.subtract(
+      Duration(days: defaultStart.weekday - 1),
+    );
+    return weekOne.add(Duration(days: (week - 1) * 7));
+  }
 
   int weekForDate(DateTime date) {
     final day = _normalize(date);

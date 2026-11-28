@@ -71,8 +71,11 @@ class ScheduleDateOverride {
   bool matchesSource(int week, CourseEntry course) {
     if (week != sourceWeek || !course.isInWeek(week)) return false;
     if (course.weekday != sourceWeekday) return false;
-    if (course.startLesson != sourceStartLesson ||
-        course.endLesson != sourceEndLesson) {
+    if (sourceStartLesson <= 0 || sourceEndLesson < sourceStartLesson) {
+      return false;
+    }
+    if (course.startLesson < sourceStartLesson ||
+        course.endLesson > sourceEndLesson) {
       return false;
     }
     return matchesCourseName(course.courseName, sourceCourseName);

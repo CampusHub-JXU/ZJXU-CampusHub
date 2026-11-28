@@ -350,5 +350,65 @@ void main() {
         expect(effective.single.weekday, 3);
       },
     );
+
+    test(
+      'override created for a merged adjacent course removes all raw segments',
+      () {
+        const seg1 = CourseEntry(
+          courseName: '大学物理',
+          teacherName: '王老师',
+          weekday: 1,
+          startLesson: 1,
+          endLesson: 2,
+          weekRange: '1-18周',
+          classroom: 'A101',
+          campus: '梁林校区',
+          typeSymbol: '◆',
+        );
+        const seg2 = CourseEntry(
+          courseName: '大学物理',
+          teacherName: '王老师',
+          weekday: 1,
+          startLesson: 3,
+          endLesson: 4,
+          weekRange: '1-18周',
+          classroom: 'A101',
+          campus: '梁林校区',
+          typeSymbol: '◆',
+        );
+        final mergedOverride = ScheduleDateOverride(
+          id: 'merged-o1',
+          termContext: termContext,
+          sourceDate: '2026-04-06',
+          sourceWeek: 5,
+          sourceWeekday: 1,
+          sourceStartLesson: 1,
+          sourceEndLesson: 4,
+          sourceCourseName: '大学物理',
+          sourceTeacherName: '王老师',
+          sourceClassroom: 'A101',
+          targetDate: '2026-04-08',
+          targetWeek: 5,
+          targetWeekday: 3,
+          targetStartLesson: 5,
+          targetEndLesson: 8,
+          targetClassroom: 'C303',
+          targetTeacherName: '王老师',
+          updatedAt: DateTime(2026, 4, 1, 12, 0),
+        );
+
+        final effective = buildEffectiveWeekCourses(
+          courses: const [seg1, seg2],
+          week: 5,
+          dateOverrides: [mergedOverride],
+          termContext: termContext,
+        );
+
+        expect(effective, hasLength(1));
+        expect(effective.single.weekday, 3);
+        expect(effective.single.startLesson, 5);
+        expect(effective.single.endLesson, 8);
+      },
+    );
   });
 }

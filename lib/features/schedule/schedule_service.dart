@@ -222,6 +222,21 @@ class ScheduleService {
     if (!autoResolveTerm ||
         result.requiresLogin ||
         (result.snapshot?.hasData ?? false)) {
+      if (autoResolveTerm &&
+          !result.requiresLogin &&
+          (result.snapshot?.hasData ?? false) &&
+          context != getCurrentTermContext()) {
+        return ScheduleLoadResult(
+          snapshot: result.snapshot,
+          message: result.message,
+          requiresLogin: result.requiresLogin,
+          usedCache: result.usedCache,
+          didRefresh: result.didRefresh,
+          effectiveTermContext: context,
+          automaticLoginPaused: result.automaticLoginPaused,
+          settledRevision: result.settledRevision,
+        );
+      }
       return result;
     }
     if (!_isIdentityCurrent(owner, settledRevision)) {
@@ -420,10 +435,11 @@ class ScheduleService {
         snapshot,
         owner: owner,
         revision: revision,
+        preserveLocalDateOverrides: true,
       );
-      if (!persisted) return _identityChangedResult();
+      if (persisted == null) return _identityChangedResult();
       return ScheduleLoadResult(
-        snapshot: _snapshotForDisplay(snapshot),
+        snapshot: _snapshotForDisplay(persisted),
         message: labs == null ? _labRefreshWarning : null,
         didRefresh: true,
         settledRevision: revision,
@@ -1096,8 +1112,10 @@ class ScheduleService {
         nextSnapshot,
         owner: owner,
         revision: expectedRevision,
+        preserveLocalDateOverrides: true,
       );
-      if (!persisted) return _identityChangedResult();
+      if (persisted == null) return _identityChangedResult();
+      nextSnapshot = persisted;
     }
 
     final visibleNextSnapshot = _snapshotForDisplay(nextSnapshot);
@@ -1257,16 +1275,18 @@ class ScheduleService {
   ///
   /// 边界：仅保证**同 isolate** 的写入顺序；持久层是单个字符串，不保证跨
   /// isolate 原子写，也不宣称跨 isolate 即时一致。
-  Future<bool> _persistSnapshot(
+  Future<ScheduleCacheSnapshot?> _persistSnapshot(
     ScheduleCacheSnapshot snapshot, {
     required String owner,
     required int revision,
+    bool preserveLocalDateOverrides = false,
   }) {
     final task = _persistWriteChain.then(
       (_) => _persistSnapshotSerialized(
         snapshot,
         owner: owner,
         revision: revision,
+        preserveLocalDateOverrides: preserveLocalDateOverrides,
       ),
     );
     // 链本身必须始终以成功收尾：单次写入失败（含异常）不得永久阻塞后续写入，
@@ -1275,17 +1295,18 @@ class ScheduleService {
     return task;
   }
 
-  Future<bool> _persistSnapshotSerialized(
+  Future<ScheduleCacheSnapshot?> _persistSnapshotSerialized(
     ScheduleCacheSnapshot snapshot, {
     required String owner,
     required int revision,
+    bool preserveLocalDateOverrides = false,
   }) async {
     if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
+      return null;
     }
     await _ensureRestored();
     if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
+      return null;
     }
     final cacheKey = _cacheKeyFor(snapshot.studentId, snapshot.termContext);
     final previous = _snapshots[cacheKey];
@@ -1297,7 +1318,15 @@ class ScheduleService {
       }
     }
 
-    _snapshots[cacheKey] = snapshot;
+    final effectiveSnapshot =
+        preserveLocalDateOverrides &&
+            previous != null &&
+            previous.studentId == snapshot.studentId &&
+            previous.termContext == snapshot.termContext
+        ? snapshot.copyWith(dateOverrides: previous.dateOverrides)
+        : snapshot;
+
+    _snapshots[cacheKey] = effectiveSnapshot;
     // 在当前临界区内基于最新 map 重新编码，绝不复用临界区外的陈旧 encoded。
     final encoded = jsonEncode(
       _snapshots.map((key, value) => MapEntry(key, value.toJson())),
@@ -1305,7 +1334,7 @@ class ScheduleService {
     if (!_isIdentityCurrent(owner, revision)) {
       // 身份在提交边界已变化：回滚本次内存写入并拒绝提交。
       rollbackMemoryWrite();
-      return false;
+      return null;
     }
     final write = debugBeforePersistWrite;
     if (write != null) {
@@ -1313,15 +1342,15 @@ class ScheduleService {
       // 阻塞期间身份可能已变化：实际落盘前再复核一次，绝不把旧 map 写入。
       if (!_isIdentityCurrent(owner, revision)) {
         rollbackMemoryWrite();
-        return false;
+        return null;
       }
     }
     await _prefs?.setString(_cacheStorageKey, encoded);
     // await 之后复核：期间切号 / 同账号重登 / 登出则拒绝返回旧可见状态。
     if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
+      return null;
     }
-    return true;
+    return effectiveSnapshot;
   }
 
   /// 当前已登录教务身份（active + 非空账号）；未登录 / 空白账号返回 null。
@@ -1387,15 +1416,19 @@ class ScheduleService {
               override.termContext == snapshot.termContext,
         )
         .toList();
+    final clearUpdatedAt =
+        scopedRules.isEmpty &&
+        (snapshot.changeRules.isNotEmpty ||
+            (snapshot.courses.isEmpty && snapshot.dateOverrides.isEmpty));
     if (scopedRules.length == snapshot.changeRules.length &&
         scopedOverrides.length == snapshot.dateOverrides.length &&
-        (scopedRules.isNotEmpty || snapshot.changeRulesUpdatedAt == null)) {
+        !clearUpdatedAt) {
       return snapshot;
     }
     return snapshot.copyWith(
       changeRules: scopedRules,
       dateOverrides: scopedOverrides,
-      clearChangeRulesUpdatedAt: scopedRules.isEmpty,
+      clearChangeRulesUpdatedAt: clearUpdatedAt,
     );
   }
 }
