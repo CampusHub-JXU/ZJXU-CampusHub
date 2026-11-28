@@ -9,6 +9,7 @@ import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
+import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
@@ -1147,6 +1148,27 @@ void main() {
       expect(envelope.active, isTrue, reason: '并发同账号重登的新会话不得被撤销');
       expect(envelope.account, 'A');
       expect(envelope.epoch, newer!.epoch);
+    });
+
+    test('acquireRoute 遇 WebVPN 网关失败且自动登录 notEligible：抛 AcademicAuthExpiredException', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+      addTearDown(UnifiedAuthService.instance.debugReset);
+      ConnectModeResolver.instance.directVerdictChecker = (_) async =>
+          RouteVerdict.webVpnRedirected;
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
+        throw const CasAuthExpiredException();
+      };
+      addTearDown(() => CasRoutedAccess.debugGatewayEnsurer = null);
+      AcademicAuthGuard.debugAutomaticLoginOverride = (
+        domain, {
+        String? expectedAccount,
+      }) async => AutomaticLoginOutcome.notEligible;
+
+      await expectLater(
+        AcademicAuthGuard.acquireRoute(),
+        throwsA(isA<AcademicAuthExpiredException>()),
+      );
     });
   });
 }

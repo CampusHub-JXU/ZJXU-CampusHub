@@ -259,6 +259,7 @@ Future<bool> showUnifiedAuthLoginModal(
   String description = '登录后可进入一卡通、服务大厅等服务',
   String serviceUrl = UnifiedAuthService.defaultServiceUrl,
   LoginSessionPreflight? sessionPreflight,
+  bool forceReauth = false,
   bool barrierDismissible = true,
 }) async {
   final result = await showGeneralDialog<bool>(
@@ -281,6 +282,7 @@ Future<bool> showUnifiedAuthLoginModal(
           title: title,
           description: description,
           sessionPreflight: sessionPreflight,
+          forceReauth: forceReauth,
           showHeader: false,
           padding: EdgeInsets.zero,
           onLoginSuccess: () =>

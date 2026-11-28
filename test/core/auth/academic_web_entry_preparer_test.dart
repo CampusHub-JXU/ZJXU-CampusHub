@@ -624,8 +624,9 @@ void main() {
       expect(guardAfterChange, isFalse);
     });
 
-    test('总预算到期真实取消传输，而不是只丢弃 Future', () async {
+    test('总预算到期真实取消传输并返回可重试不可用，不取消调用方令牌', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      final callerToken = CancelToken();
       CancelToken? captured;
       final preparer = _preparer(
         academicSessionProber: (_, _, token) async {
@@ -636,14 +637,13 @@ void main() {
       );
 
       final result = await preparer.prepare(
+        cancelToken: callerToken,
         totalBudget: const Duration(milliseconds: 50),
       );
 
-      expect(result, isA<AcademicWebEntryStale>());
-      expect(
-        (result as AcademicWebEntryStale).reason,
-        AcademicWebEntryStaleReason.cancelled,
-      );
+      expect(result, isA<AcademicWebEntryUnavailable>());
+      expect((result as AcademicWebEntryUnavailable).message, contains('超时'));
+      expect(callerToken.isCancelled, isFalse);
       expect(captured, isNotNull);
       expect(captured!.isCancelled, isTrue);
     });
@@ -1107,6 +1107,29 @@ void main() {
       ).prepare();
 
       expect(result, isNot(isA<AcademicWebEntryReady>()));
+      expect(result, isA<AcademicWebEntryUnavailable>());
+    });
+
+    test('内部预算超时不污染外部 CancelToken：返回 Unavailable 而非 Cancelled', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+      final externalToken = CancelToken();
+
+      final result =
+          await AcademicWebEntryPreparer(
+            modeResolver: (_) async => ZhengfangMode.direct,
+            academicSessionProber: (_, _, token) async {
+              await token.whenCancel;
+              return AcademicEntrySessionStatus.unknown;
+            },
+            cookieSyncer: (_, _) async {},
+            headerBuilder: (_, _) async => {},
+          ).prepare(
+            cancelToken: externalToken,
+            totalBudget: const Duration(milliseconds: 20),
+          );
+
+      expect(externalToken.isCancelled, isFalse);
       expect(result, isA<AcademicWebEntryUnavailable>());
     });
   });

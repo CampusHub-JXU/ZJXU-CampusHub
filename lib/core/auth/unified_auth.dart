@@ -215,8 +215,10 @@ class UnifiedAuthService extends ChangeNotifier {
 
   Future<bool> prepareLogin({
     String serviceUrl = defaultServiceUrl,
+    bool forceReauth = false,
     CancelToken? cancelToken,
   }) async {
+    if (forceReauth) return false;
     if (!isLoggedIn) {
       await restoreSession(syncWebViewCookies: false);
     }
@@ -260,31 +262,66 @@ class UnifiedAuthService extends ChangeNotifier {
     });
   }
 
-  /// 登出清理失败不影响调用方的失效结论。
-  Future<void> _markLoggedOutBestEffort() async {
-    try {
-      await markLoggedOut();
-    } catch (error, stackTrace) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '统一认证登出清理失败（不影响失效判定）',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
   Future<bool?> _validateSessionInner({required String serviceUrl}) async {
     final revisionAtStart = _sessionRevision;
+    final accountAtStart = verifiedAccount;
+    Future<int> captureEpochAtStart() async {
+      if (accountAtStart == null) return -1;
+      try {
+        final env = await AuthSessionPersistence.instance.read(
+          CredentialSessionDomain.unified,
+        );
+        return env.active && env.account == accountAtStart ? env.epoch : -1;
+      } catch (_) {
+        return -1;
+      }
+    }
+
+    final epochFuture = captureEpochAtStart();
+
+    Future<bool> finishExpiredSession(int epochAtStart) async {
+      if (revisionAtStart != _sessionRevision ||
+          verifiedAccount != accountAtStart) {
+        return false;
+      }
+      if (epochAtStart < 0 || accountAtStart == null) {
+        clearSessionIfCurrent(
+          revision: revisionAtStart,
+          account: accountAtStart,
+        );
+        return true;
+      }
+      return revokeExpiredSessionIfCurrent(
+        revision: revisionAtStart,
+        account: accountAtStart,
+        expectedEpoch: epochAtStart,
+      );
+    }
+
     try {
       final validator = debugSessionValidator;
       if (validator != null) {
         final result = await validator(serviceUrl);
-        if (revisionAtStart != _sessionRevision) return null;
+        if (revisionAtStart != _sessionRevision ||
+            verifiedAccount != accountAtStart) {
+          return null;
+        }
         if (result == false) {
-          await _markLoggedOutBestEffort();
+          final epochAtStart = await epochFuture;
+          if (revisionAtStart != _sessionRevision ||
+              verifiedAccount != accountAtStart) {
+            return null;
+          }
+          final settled = await finishExpiredSession(epochAtStart);
+          return settled ? false : null;
         }
         return result;
+      }
+
+      final epochAtStart = await epochFuture;
+      if (revisionAtStart != _sessionRevision ||
+          verifiedAccount != accountAtStart) {
+        return null;
       }
 
       await DioClient.instance.ensureInitialized();
@@ -325,9 +362,13 @@ class UnifiedAuthService extends ChangeNotifier {
                   _resolveUri(loginUri, location).toString(),
                 ));
         if (!explicitlyExpired) return null;
-        if (revisionAtStart != _sessionRevision) return null;
+        if (revisionAtStart != _sessionRevision ||
+            verifiedAccount != accountAtStart) {
+          return null;
+        }
+        final settled = await finishExpiredSession(epochAtStart);
+        if (!settled) return null;
         AppLogger.instance.auth(LogLevel.warn, '统一认证会话已失效，标记登出');
-        await _markLoggedOutBestEffort();
         return false;
       }
 
@@ -502,6 +543,76 @@ class UnifiedAuthService extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// 条件撤销：仅当持久 envelope 仍**精确等于** [account]+[expectedEpoch]
+  /// 时才置 inactive 并推进 epoch，防止前台迟到测活误杀后台刚恢复的新会话。
+  Future<bool> revokeSessionIfCurrent({
+    required int revision,
+    required String account,
+    required int expectedEpoch,
+  }) async {
+    final expected = account.trim();
+    if (expected.isEmpty || expectedEpoch < 0) return false;
+    if (_sessionRevision != revision) return false;
+    if ((currentAccount?.trim() ?? '') != expected) return false;
+
+    bool revoked;
+    try {
+      revoked = await AuthSessionPersistence.instance.revokeIfCurrent(
+        CredentialSessionDomain.unified,
+        account: expected,
+        epoch: expectedEpoch,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证会话条件撤销失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+    if (revoked &&
+        _sessionRevision == revision &&
+        (currentAccount?.trim() ?? '') == expected) {
+      _clearSessionInMemory();
+    }
+    return revoked;
+  }
+
+  Future<bool> revokeExpiredSessionIfCurrent({
+    required int revision,
+    String? account,
+    required int expectedEpoch,
+  }) async {
+    final owner = account?.trim() ?? '';
+    if (owner.isEmpty || expectedEpoch < 0) {
+      clearSessionIfCurrent(revision: revision, account: account);
+      return false;
+    }
+    return revokeSessionIfCurrent(
+      revision: revision,
+      account: owner,
+      expectedEpoch: expectedEpoch,
+    );
+  }
+
+  void clearSessionIfCurrent({required int revision, String? account}) {
+    if (_sessionRevision != revision) return;
+    if (account != null && (currentAccount?.trim() ?? '') != account.trim()) {
+      return;
+    }
+    _clearSessionInMemory();
+  }
+
+  void _clearSessionInMemory() {
+    if (!_sessionActive && currentAccount == null) return;
+    _touchSessionRevision();
+    _sessionActive = false;
+    currentAccount = null;
+    _captchaChallenges.invalidate();
+    notifyListeners();
   }
 
   Future<void> markLoggedOut() async {

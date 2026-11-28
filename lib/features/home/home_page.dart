@@ -108,6 +108,10 @@ class _HomePageState extends State<HomePage> {
   /// （后者 `sessionRevision` 可能不增），结果一律不得写回展示。
   int _authGeneration = 0;
 
+  /// 统一认证资产行（校园卡余额 / 宿舍电费）世代：仅在统一认证变化并调用
+  /// `_resetAssetLifecycle` 时递增，避免教务认证变化导致在途计数泄漏。
+  int _assetGeneration = 0;
+
   /// 教务处通知载荷：Hero 角标、校园公告区块共用（后台 isolate 写盘后
   /// 由 store.reload 经此 ValueNotifier 回流刷新）。
   NoticeInboxHead _noticeHead = NoticeInboxHead.empty;
@@ -265,9 +269,10 @@ class _HomePageState extends State<HomePage> {
   void _onUnifiedAuthChanged() {
     if (!mounted) return;
     _authGeneration++;
+    _assetGeneration++;
     _resetAssetLifecycle();
     _reAdoptPrivateProjection();
-    _scheduleAssetRefreshAfterLogin(_authGeneration);
+    _scheduleAssetRefreshAfterLogin(_assetGeneration);
   }
 
   /// 登录 / 换号 / 同号重登后补一次资产行刷新。
@@ -278,14 +283,14 @@ class _HomePageState extends State<HomePage> {
   /// 「获取失败」可重试态。因此已登录且 bootstrap 就绪时由本页自己排一次，
   /// 与其它刷新路径一样等页面转场落定再开始；等待期间若世代再次推进
   /// （又一次身份变化）则放弃，由新的那次负责。登出不排（资产行为「待登录」）。
-  void _scheduleAssetRefreshAfterLogin(int generation) {
+  void _scheduleAssetRefreshAfterLogin(int assetGeneration) {
     if (!_hasHydratedBootstrapState ||
         !_snapshotCoordinator.isUnifiedLoggedIn) {
       return;
     }
     unawaited(() async {
       await PageTransitionActivity.instance.whenIdle();
-      if (!mounted || generation != _authGeneration) return;
+      if (!mounted || assetGeneration != _assetGeneration) return;
       await Future.wait<void>([
         _refreshCampusCardBalance(),
         _refreshDormElectricity(),
@@ -448,6 +453,7 @@ class _HomePageState extends State<HomePage> {
     // 已有请求在途（含「获取失败」被连点重试）：不并发再发一条。
     if (_campusCardInFlight > 0) return;
     final authGuard = _authGeneration;
+    final assetGuard = _assetGeneration;
     if (_snapshotCoordinator.cachedCampusCardBalanceText() != null) {
       // 已有新鲜缓存：直接展示，不发网络。
       if (!mounted || authGuard != _authGeneration) return;
@@ -467,7 +473,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || authGuard != _authGeneration) return;
       NetworkErrorToast.show(context, e);
     } finally {
-      if (mounted && authGuard == _authGeneration) {
+      if (mounted && assetGuard == _assetGeneration) {
         setState(_endCampusCardFetch);
       }
     }
@@ -485,6 +491,7 @@ class _HomePageState extends State<HomePage> {
     // 已有请求在途（含「获取失败」被连点重试）：不并发再发一条。
     if (_electricityInFlight > 0) return;
     final authGuard = _authGeneration;
+    final assetGuard = _assetGeneration;
     if (!_snapshotCoordinator.isUnifiedLoggedIn) {
       // 无统一认证身份：不发请求，资产行由身份派生为「待登录」。
       if (!mounted) return;
@@ -514,7 +521,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || authGuard != _authGeneration) return;
       NetworkErrorToast.show(context, e);
     } finally {
-      if (mounted && authGuard == _authGeneration) {
+      if (mounted && assetGuard == _assetGeneration) {
         setState(_endElectricityFetch);
       }
     }

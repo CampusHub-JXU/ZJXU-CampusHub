@@ -73,6 +73,10 @@ void main() {
 
   setUp(() async {
     PageTransitionActivity.instance.debugReset();
+    FlutterSecureStorage.setMockInitialValues({});
+    AuthSessionPersistence.instance
+      ..debugReset()
+      ..debugDisableFileLock = true;
     SharedPreferences.setMockInitialValues({});
     // 流体 Shader 默认开且不依赖壁纸：持续动画会让 pumpAndSettle 永不收敛。
     PersonalizationController.instance.shaderEnabled.value = false;

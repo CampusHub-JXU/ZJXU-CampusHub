@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -996,6 +997,36 @@ void main() {
         expectedAccount: 'A',
         expectedLoggedIn: true,
       );
+    });
+
+    test('validateSession 失败期间同账号重登：不撤销新持久会话', () async {
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+      final initial = await AuthSessionPersistence.instance.commit(
+        CredentialSessionDomain.unified,
+        account: 'A',
+        expectedEpoch: 0,
+      );
+      expect(initial, isNotNull);
+
+      final gate = Completer<bool?>();
+      UnifiedAuthService.instance.debugSessionValidator = (_) => gate.future;
+      final pending = UnifiedAuthService.instance.validateSession();
+      await Future<void>.delayed(Duration.zero);
+
+      final relogin = await AuthSessionPersistence.instance.commit(
+        CredentialSessionDomain.unified,
+        account: 'A',
+        expectedEpoch: initial!.epoch,
+      );
+      expect(relogin, isNotNull);
+
+      gate.complete(false);
+      expect(await pending, isNull);
+      final envelope = await CredentialStore.instance.readSessionEnvelope(
+        CredentialSessionDomain.unified,
+      );
+      expect(envelope.active, isTrue);
+      expect(envelope.epoch, relogin!.epoch);
     });
   });
 }

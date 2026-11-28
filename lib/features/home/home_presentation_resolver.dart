@@ -76,7 +76,8 @@ HomePresentation resolveHomePresentation(
   final today = DateTime(now.year, now.month, now.day);
   final normalizedSemesterStart = _normalizeDate(snapshot.semesterStartDate);
   final weekOneStart = _weekOneStartDate(normalizedSemesterStart);
-  final scanningToday = !today.isBefore(normalizedSemesterStart);
+  final scanningToday =
+      !today.isBefore(normalizedSemesterStart) && !snapshot.isAfterSemesterEnd;
   final scanStart = scanningToday ? today : normalizedSemesterStart;
   final hasCourseData = snapshot.courseLoggedIn && snapshot.hasScheduleCache;
 
@@ -347,7 +348,9 @@ _NextCourseState _resolveNextCourseState({
   required bool scanningToday,
   required DateTime scanStart,
 }) {
-  if (!snapshot.hasScheduleCache) return const _NextCourseState();
+  if (!snapshot.hasScheduleCache || snapshot.isAfterSemesterEnd) {
+    return const _NextCourseState();
+  }
   final nextLessonToday = _nextStartLesson(now);
 
   for (int offset = 0; offset < 14; offset++) {
@@ -676,7 +679,9 @@ List<CourseEntry> _dayCourses(
   DateTime weekOneStart,
 ) {
   if (chinaPublicHolidayOn(date) != null) return const [];
-  final week = _weekForDate(date, weekOneStart);
+  final diff = _normalizeDate(date).difference(weekOneStart).inDays;
+  final week = (diff ~/ 7) + 1;
+  if (week < 1 || week > 20) return const [];
   return _effectiveWeekCourses(
       snapshot,
       week,

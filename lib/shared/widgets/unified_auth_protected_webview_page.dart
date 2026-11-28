@@ -186,6 +186,7 @@ class UnifiedAuthProtectedWebViewPageState
       serviceUrl: widget.warmUpAsResource
           ? UnifiedAuthService.defaultServiceUrl
           : widget.serviceUrl,
+      forceReauth: force,
     );
     _loginPromptInFlight = false;
     if (!mounted || !loggedIn) return;
@@ -350,7 +351,7 @@ class UnifiedAuthProtectedWebViewPageState
         _authResolved = true;
       });
     } catch (error, stackTrace) {
-      if (token.isCancelled || generation != _resourceWarmUpGeneration) {
+      if (!mounted || generation != _resourceWarmUpGeneration) {
         return;
       }
       AppLogger.instance.webview(

@@ -112,16 +112,15 @@ class AcademicAuthGuard {
           throw const AcademicAuthRecoveryPendingException();
         }
         if (gateway.ready == true && auth.mode == ZhengfangMode.webVpn) return;
-        if (gateway.ready == true &&
-            await auth.validateSession(
-                  mode: ZhengfangMode.webVpn,
-                  revokeOnInvalid: false,
-                  caller: 'academic_route',
-                  cancelToken: token,
-                ) ==
-                true) {
-          return;
-        }
+        final sessionValid = gateway.ready == true
+            ? await auth.validateSession(
+                mode: ZhengfangMode.webVpn,
+                revokeOnInvalid: false,
+                caller: 'academic_route',
+                cancelToken: token,
+              )
+            : null;
+        if (sessionValid == true) return;
         token.throwIfCancelled();
         if (!recoverSession ||
             owner == null ||
@@ -142,6 +141,10 @@ class AcademicAuthGuard {
             auth.mode != ZhengfangMode.webVpn) {
           if (recovery.outcome == AutomaticLoginOutcome.manualRequired) {
             throw const AcademicAuthManualLoginRequiredException();
+          }
+          if (recovery.outcome == AutomaticLoginOutcome.notEligible &&
+              (gateway.ready == false || sessionValid == false)) {
+            throw const AcademicAuthExpiredException();
           }
           throw const AcademicAuthRecoveryPendingException();
         }
@@ -287,7 +290,8 @@ class AcademicAuthGuard {
         first = false;
         if (auth.verifiedStudentId != owner ||
             auth.sessionRevision != revision ||
-            !_routeSessionIsCurrent(route)) {
+            !_routeSessionIsCurrent(route) ||
+            auth.hasUnownedRouteSession(route.mode)) {
           throw authExpiredException;
         }
         try {

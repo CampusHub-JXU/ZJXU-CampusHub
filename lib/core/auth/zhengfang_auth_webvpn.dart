@@ -508,7 +508,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
     CancelToken? cancelToken,
   }) async {
     final effectiveMode = mode ?? _mode;
-    if (!_sessionActive) return false;
+    if (!_sessionActive || hasUnownedRouteSession(effectiveMode)) return false;
 
     // 绑定发起时的 owner + revision + 持久 epoch：探测期间切号/同账号重登后，
     // 本次失效响应属于旧 owner，必须 fail closed，绝不登出新会话。

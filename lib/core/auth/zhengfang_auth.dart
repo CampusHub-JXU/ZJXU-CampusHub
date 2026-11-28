@@ -343,6 +343,8 @@ class ZhengfangAuth extends ChangeNotifier {
   bool _sessionActive = false;
   bool _webVpnSessionActive = false;
   String? currentStudentId;
+  final Map<ZhengfangMode, String> _routeOwners = {};
+  final Set<ZhengfangMode> _staleRouteModes = {};
 
   /// 身份修订号：login/logout/切账号/恢复时递增，供调用方丢弃过期结果。
   int _sessionRevision = 0;

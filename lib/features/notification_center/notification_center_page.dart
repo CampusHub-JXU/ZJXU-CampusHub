@@ -351,6 +351,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       context,
       title: '登录统一认证',
       description: '登录后可同步教务处通知公告',
+      forceReauth: true,
     );
     if (!ok || !mounted) return;
     _resetOlder();
@@ -650,6 +651,7 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
       context,
       title: '登录统一认证',
       description: '登录后可查看实践通知',
+      forceReauth: true,
     );
     if (ok && mounted) {
       await _load();

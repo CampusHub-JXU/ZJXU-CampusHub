@@ -1492,4 +1492,32 @@ void main() {
       );
     },
   );
+
+  testWidgets('forceReauth ignores active session and stays on login form', (
+    tester,
+  ) async {
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: '2024001',
+    );
+    addTearDown(UnifiedAuthService.instance.debugReset);
+    var loginSucceeded = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UnifiedAuthLoginWidget(
+            onLoginSuccess: () => loginSucceeded = true,
+            forceReauth: true,
+            loadSavedCredentials: () async => ('', ''),
+            captchaLoader: () async => tinyPng(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(loginSucceeded, isFalse);
+    expect(find.text('登录'), findsOneWidget);
+  });
 }

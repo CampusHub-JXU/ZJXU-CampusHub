@@ -756,11 +756,35 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         }
         // 成功提交了一次新会话：同账号重登也必须推进 sessionRevision，
         // 使旧 guard/旧提交的迟到结果失效，绝不允许旧响应进入新会话。
+        final previousOwner = currentStudentId?.trim();
         _applySessionIdentity(
           active: true,
           studentId: username,
           forceRevision: true,
         );
+        // 切号后立即作废另一条线路的正方 Cookie，避免后续切回该线路时仍命中
+        // 上一个账号在服务端保持有效的门户会话。
+        final committedOwner = username.trim();
+        _routeOwners[mode] = committedOwner;
+        _staleRouteModes.remove(mode);
+        final otherMode = mode == ZhengfangMode.direct
+            ? ZhengfangMode.webVpn
+            : ZhengfangMode.direct;
+        final otherOwner = _routeOwners[otherMode];
+        final shouldClearOtherRoute =
+            (previousOwner != null &&
+                previousOwner.isNotEmpty &&
+                previousOwner != committedOwner) ||
+            otherOwner != committedOwner;
+        if (shouldClearOtherRoute) {
+          _routeOwners.remove(otherMode);
+          _staleRouteModes.add(otherMode);
+          final revisionAtSubmit = _sessionRevision;
+          final cleared = await _clearAcademicCookiesForMode(otherMode);
+          if (cleared && _sessionRevision == revisionAtSubmit) {
+            _staleRouteModes.remove(otherMode);
+          }
+        }
         // cookie 已提交到本事务模式对应的 jar：全局模式随之收敛，后续业务请求
         // 才会走这套会话。
         _adoptMode(mode);

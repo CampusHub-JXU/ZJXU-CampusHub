@@ -366,6 +366,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
               context,
               title: '登录统一认证',
               description: widget.loginDescription,
+              forceReauth: true,
             );
     } catch (error, stackTrace) {
       AppLogger.instance.webview(

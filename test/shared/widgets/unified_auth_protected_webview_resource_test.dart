@@ -382,4 +382,47 @@ void main() {
     expect(resourceCalls, 0);
     expect(find.byType(WebViewPage), findsOneWidget);
   });
+
+  testWidgets(
+    'resource budget timeout stops spinner and shows retryable error view',
+    (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2024001',
+      );
+      CasAuthBroker.debugGetResourceOverride =
+          (
+            url, {
+            dio,
+            needsLogin,
+            cancelToken,
+            Duration? timeout,
+            deadline,
+          }) async {
+            cancelToken?.cancel('resource budget exceeded');
+            throw DioException(
+              requestOptions: RequestOptions(path: url),
+              type: DioExceptionType.cancel,
+            );
+          };
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: UnifiedAuthProtectedWebViewPage(
+            title: '校务服务',
+            url: _resource,
+            serviceUrl: _resource,
+            warmUpAsResource: true,
+            autoPromptLogin: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.textContaining('暂时无法连接服务，请切换网络后重试'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+    },
+  );
 }

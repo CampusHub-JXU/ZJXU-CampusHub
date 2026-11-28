@@ -770,6 +770,7 @@ class _LoginWidgetState extends State<LoginWidget> {
             sessionPreflight: _skipUnifiedAuthPreflight
                 ? () async => false
                 : _ensureGatewaySession,
+            forceReauth: true,
             showHeader: false,
             padding: EdgeInsets.zero,
             onLoginSuccess: _handleUnifiedAuthSuccess,

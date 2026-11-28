@@ -11,8 +11,11 @@ part of 'unified_auth.dart';
 /// 无 id 的 `login` 只消费它所引用的当前 challenge，**绝不重新初始化上下文**。
 extension UnifiedAuthChallengeExtension on UnifiedAuthService {
   /// 准备一次验证码事务：隔离会话 → 登录表单 → 验证码图片 → arm。
+  /// [forceReauth] 为 true 时跳过本地已登录短路与现有 CAS Cookie 种子，
+  /// 确保即使本地仍标记已登录也能拿到真实登录表单并产出会话提交回执。
   Future<CaptchaChallenge> prepareCaptchaChallenge({
     String serviceUrl = UnifiedAuthService.defaultServiceUrl,
+    bool forceReauth = false,
     CancelToken? cancelToken,
   }) async {
     await DioClient.instance.ensureInitialized();
@@ -28,7 +31,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
     }
 
-    if (!isLoggedIn) {
+    if (!isLoggedIn && !forceReauth) {
       // 保持旧语义：无可信身份时先清 CAS host Cookie，避免孤儿身份被带入。
       await _clearCasOriginCookies();
       cancelToken.throwIfCancelled();
@@ -39,10 +42,12 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
 
     final session = await IsolatedAuthSession.create(
       sourceJar: _cookieJar,
-      seedUris: [
-        Uri.parse('${UnifiedAuthService._newcaOrigin}/cas/login'),
-        Uri.parse('${UnifiedAuthService._newcaOrigin}/'),
-      ],
+      seedUris: forceReauth
+          ? const []
+          : [
+              Uri.parse('${UnifiedAuthService._newcaOrigin}/cas/login'),
+              Uri.parse('${UnifiedAuthService._newcaOrigin}/'),
+            ],
       template: _dio,
       fallbackAdapter: debugProxyFallbackAdapter,
     );
@@ -51,6 +56,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       session,
       serviceUrl,
       expectedEpoch: expectedEpoch,
+      forceReauth: forceReauth,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -155,9 +161,10 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     IsolatedAuthSession session,
     String serviceUrl, {
     required int expectedEpoch,
+    bool forceReauth = false,
     CancelToken? cancelToken,
   }) async {
-    if (isLoggedIn) {
+    if (isLoggedIn && !forceReauth) {
       return _UnifiedAuthChallengeContext(
         serviceUrl: serviceUrl,
         lt: '',

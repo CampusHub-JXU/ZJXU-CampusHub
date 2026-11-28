@@ -225,7 +225,7 @@ class AcademicWebEntryPreparer {
       return const AcademicWebEntryDenied('非受信教务入口');
     }
 
-    final budget = _EntryBudget(cancelToken ?? CancelToken(), totalBudget);
+    final budget = _EntryBudget(cancelToken, totalBudget);
     try {
       return await _prepare(
         targetUrl: targetUrl,
@@ -272,10 +272,13 @@ class AcademicWebEntryPreparer {
           AcademicWebEntryStaleReason.identityChanged,
         );
       }
-      if (budget.exhausted) {
+      if (budget.externallyCancelled) {
         return const AcademicWebEntryStale(
           AcademicWebEntryStaleReason.cancelled,
         );
+      }
+      if (budget.timedOut) {
+        return const AcademicWebEntryUnavailable('教务入口准备超时，请重试');
       }
       return null;
     }
@@ -341,7 +344,8 @@ class AcademicWebEntryPreparer {
       }
       final routeGuard = afterAwait();
       if (routeGuard != null) return routeGuard;
-      if (!zhengfang.isLoggedIn) {
+      if (!zhengfang.isLoggedIn ||
+          zhengfang.hasUnownedRouteSession(selectedMode)) {
         return AcademicWebEntryNeedsAcademicLogin(
           fallbackMode: didFallback ? selectedMode : null,
         );
@@ -525,20 +529,37 @@ class AcademicWebEntryPreparer {
   }
 }
 
-/// 单次准备的总预算 + 取消令牌。预算到期会真实 cancel 底层传输。
+/// 单次准备的总预算 + 取消令牌。预算到期会真实 cancel 内部传输令牌，但绝不
+/// cancel 调用方令牌，使调用方能区分「主动取消」与「准备超时」。
 class _EntryBudget {
-  _EntryBudget(this.token, this.totalBudget) {
-    if (token.isCancelled) {
-      _taken = true;
-      return;
+  _EntryBudget(CancelToken? externalToken, this.totalBudget) {
+    if (externalToken != null) {
+      if (externalToken.isCancelled) {
+        _externallyCancelled = true;
+        _taken = true;
+        token.cancel('caller cancelled academic entry preparation');
+        return;
+      }
+      unawaited(
+        externalToken.whenCancel.then((_) {
+          if (_disposed) return;
+          _externallyCancelled = true;
+          _taken = true;
+          if (!token.isCancelled) {
+            token.cancel('caller cancelled academic entry preparation');
+          }
+        }),
+      );
     }
     final remaining = deadline.difference(DateTime.now());
     if (remaining <= Duration.zero) {
+      _timedOut = true;
       _taken = true;
       token.cancel('academic entry budget exceeded');
       return;
     }
     _timer = Timer(remaining, () {
+      _timedOut = true;
       _taken = true;
       if (!token.isCancelled) {
         token.cancel('academic entry budget exceeded');
@@ -546,14 +567,21 @@ class _EntryBudget {
     });
   }
 
-  final CancelToken token;
+  final CancelToken token = CancelToken();
   final Duration totalBudget;
   final DateTime startedAt = DateTime.now();
   Timer? _timer;
   bool _taken = false;
+  bool _externallyCancelled = false;
+  bool _timedOut = false;
+  bool _disposed = false;
 
   /// 本次准备的总截止时间；贯穿所有网络跳转。
   DateTime get deadline => startedAt.add(totalBudget);
+
+  bool get externallyCancelled => _externallyCancelled;
+  bool get timedOut =>
+      _timedOut || (!_externallyCancelled && DateTime.now().isAfter(deadline));
 
   /// 是否已取消 / 超预算。
   bool get taken => _taken || token.isCancelled;
@@ -565,6 +593,7 @@ class _EntryBudget {
   }
 
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _timer = null;
   }

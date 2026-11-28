@@ -89,6 +89,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
       context,
       title: '登录统一认证',
       description: '登录后可查看实践通知',
+      forceReauth: true,
     );
     if (ok && mounted) {
       await _loadNotices();
