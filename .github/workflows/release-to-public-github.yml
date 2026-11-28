@@ -499,12 +499,25 @@ jobs:
             fi
 
             public_file="${work_dir}/${apk_name}"
-            if ! curl --fail --silent --show-error \
-              --proto '=https' --tlsv1.2 \
-              --retry 2 --retry-delay 3 --max-time 900 \
-              --output "${public_file}" \
-              "${base_url}/${object_key}"; then
-              fail "public download of ${apk_name} failed"
+            # Try direct connection first (avoids local proxy TLS/stall issues
+            # on self-hosted runners while remaining a no-op on hosted runners),
+            # then fall back to proxy if configured and direct fails.
+            curl_args=(
+              --fail --silent --show-error
+              --proto '=https' --tlsv1.2
+              --retry 3 --retry-delay 3 --retry-all-errors
+              --connect-timeout 30 --max-time 900
+              --output "${public_file}"
+            )
+            if ! curl --noproxy '*' "${curl_args[@]}" "${base_url}/${object_key}"; then
+              if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]; then
+                rm -f "${public_file}"
+                if ! curl "${curl_args[@]}" "${base_url}/${object_key}"; then
+                  fail "public download of ${apk_name} failed"
+                fi
+              else
+                fail "public download of ${apk_name} failed"
+              fi
             fi
             public_sha="$(sha256sum "${public_file}" | cut -d' ' -f1)"
             rm -f "${public_file}"
