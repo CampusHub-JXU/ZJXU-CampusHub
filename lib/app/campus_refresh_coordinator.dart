@@ -29,6 +29,9 @@ class CampusRefreshCoordinator {
 
   static final instance = CampusRefreshCoordinator();
 
+  // Independent from the grades cache TTL; preserve existing cadence.
+  static const scheduleRefreshWindow = Duration(minutes: 15);
+
   final Duration pollInterval;
   final Future<void> Function()? _refresh;
   final bool Function()? _ready;
@@ -131,7 +134,7 @@ class CampusRefreshCoordinator {
         (_scheduleRevision != auth.sessionRevision ||
             _lastScheduleAttempt == null ||
             now.difference(_lastScheduleAttempt!) >=
-                GradesService.refreshWindow);
+                scheduleRefreshWindow);
     await Future.wait([
       if (owner != null &&
           auth.isLoggedIn &&
