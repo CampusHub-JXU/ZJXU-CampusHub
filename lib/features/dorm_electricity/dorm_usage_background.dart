@@ -72,7 +72,7 @@ class DormUsageBackground {
 
   Future<void> _reconcileAuthChange() async {
     try {
-      await _cancelIfInactive(requireVerifiedAccount: true);
+      await _reconcileSchedule(requireVerifiedAccount: true);
     } catch (error, stackTrace) {
       AppLogger.instance.storage(
         LogLevel.warn,
@@ -100,64 +100,46 @@ class DormUsageBackground {
     await BackgroundTaskService.instance.cancelTask(dormUsageCollect);
   }
 
-  /// Remove stale periodic work after logout, room/epoch changes, or an upgrade
-  /// to a build where the background worker is disabled. Recheck the stored
-  /// intent before cancelling so a concurrent re-enable is restored.
-  Future<void> _cancelIfInactive({bool requireVerifiedAccount = false}) async {
+  /// Restore scheduling without treating a missing session as a user opt-out.
+  /// The verified room/owner is still required before any data can be read.
+  Future<void> ensureScheduled() async {
+    if (!available) return;
+    _watchAuthIdentity();
+    await _reconcileSchedule(requireVerifiedAccount: true);
+  }
+
+  Future<void> _reconcileSchedule({
+    bool requireVerifiedAccount = false,
+  }) async {
     if (!available) {
-      await _locked((file, _) async {
-        await AtomicJsonFile.write(file, <String, dynamic>{});
-      });
       await _cancelScheduledTask();
       return;
     }
-    final current = await _scope();
-    final currentKey =
-        current == null ||
-            (requireVerifiedAccount &&
-                UnifiedAuthService.instance.verifiedAccount != current.owner)
-        ? null
-        : _key(current);
-    final snapshot = await _locked(
-      (_, data) async => <Object?>[
-        data['scope'],
-        data['enabled'],
-        data['token'],
-      ],
-    );
-    bool activeForCurrent(List<Object?> values) =>
-        currentKey != null &&
-        values[0] == currentKey &&
-        values[1] == true &&
-        values[2] is int;
-    if (activeForCurrent(snapshot)) return;
-    final preserveCurrentDisabledState =
-        currentKey != null && snapshot[0] == currentKey && snapshot[1] != true;
-
-    final removed = await _locked((file, data) async {
-      if (data['scope'] != snapshot[0] ||
-          data['enabled'] != snapshot[1] ||
-          data['token'] != snapshot[2]) {
+    Future<bool> active() async {
+      final current = await _scope();
+      if (current == null ||
+          (requireVerifiedAccount &&
+              UnifiedAuthService.instance.verifiedAccount != current.owner)) {
         return false;
       }
-      if (!preserveCurrentDisabledState) {
-        await AtomicJsonFile.write(file, <String, dynamic>{});
-      }
-      return true;
-    });
-    if (!removed) return;
-    await _cancelScheduledTask();
+      return _locked(
+        (_, data) async =>
+            data['scope'] == _key(current) &&
+            data['enabled'] == true &&
+            data['token'] is int,
+      );
+    }
 
-    // If enable raced with cancelByUniqueName, restore its periodic request.
-    final afterCancel = await _scope();
-    if (afterCancel == null) return;
-    final stillEnabled = await _locked(
-      (_, data) async =>
-          data['scope'] == _key(afterCancel) &&
-          data['enabled'] == true &&
-          data['token'] is int,
-    );
-    if (stillEnabled) await _registerPeriodicTask();
+    if (await active()) {
+      // Only the foreground schedules work. A worker with a valid scope
+      // already has its periodic request.
+      if (requireVerifiedAccount) await _registerPeriodicTask();
+      return;
+    }
+    // Preserve opt-in and mailbox while authentication is unavailable.
+    await _cancelScheduledTask();
+    // A foreground login or re-enable may have raced cancellation.
+    if (await active()) await _registerPeriodicTask();
   }
 
   @visibleForTesting
@@ -194,12 +176,30 @@ class DormUsageBackground {
             raw is Map<String, dynamic> ? raw : <String, dynamic>{},
         onCorrupt: (_, _) => <String, dynamic>{},
       );
+      // V3 originally included the volatile authentication epoch in scope.
+      // Migrate in place under the same file lock, preserving owner and room.
+      final storedScope = data['scope'];
+      if (storedScope is String) {
+        Object? decoded;
+        try {
+          decoded = jsonDecode(storedScope);
+        } catch (_) {
+          // Unknown formats remain inaccessible.
+        }
+        if (decoded is List &&
+            decoded.length == 6 &&
+            decoded[1] is int &&
+            [decoded[0], ...decoded.skip(2)].every((v) => v is String)) {
+          data['scope'] = jsonEncode([decoded[0], ...decoded.skip(2)]);
+          await AtomicJsonFile.write(file, data);
+        }
+      }
       return action(file, data);
     });
   }
 
-  // Include durable auth epoch and all four room identifiers. Never persist
-  // passwords, cookies, tokens or raw responses in this file.
+  // Epoch is captured for in-flight authorization only. The persistent
+  // preference/mailbox key is stable across same-account reauthentication.
   Future<
     ({
       String owner,
@@ -246,7 +246,7 @@ class DormUsageBackground {
       String room,
     })
     s,
-  ) => jsonEncode([s.owner, s.epoch, s.area, s.building, s.floor, s.room]);
+  ) => jsonEncode([s.owner, s.area, s.building, s.floor, s.room]);
 
   // Called on explicit room replacement while foreground owns the config.
   // Disable old scope even if the user later switches back to the same room.
@@ -350,14 +350,15 @@ class DormUsageBackground {
         await _cancelScheduledTask();
       }
       return await enabled();
-    } catch (_) {
-      await _locked((file, d) async {
-        if (d['scope'] == key && d['token'] == token) {
-          d['enabled'] = false;
-          await AtomicJsonFile.write(file, d);
-        }
-      });
-      rethrow;
+    } catch (error, stackTrace) {
+      // A scheduler error is not a change in the persisted user intent.
+      AppLogger.instance.storage(
+        LogLevel.warn,
+        '后台用电采集调度失败，保留用户设置',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return await enabled();
     }
   }
 
@@ -425,17 +426,22 @@ class DormUsageBackground {
     return null;
   }
 
+  bool _skip(String reason) {
+    AppLogger.instance.network(LogLevel.warn, '寝室后台采样本轮跳过：$reason');
+    return true;
+  }
+
   Future<bool> run() async {
     BackgroundLoginClaim? claim;
     HeadlessEpay100Gateway? gateway;
     try {
       if (!available) {
-        await _cancelIfInactive();
+        await _reconcileSchedule();
         return true;
       }
       final s = await _scope();
       if (s == null) {
-        await _cancelIfInactive();
+        await _reconcileSchedule();
         return true;
       }
       final key = _key(s);
@@ -444,12 +450,12 @@ class DormUsageBackground {
             d['scope'] == key && d['enabled'] == true ? d['token'] : null,
       );
       if (token is! int) {
-        await _cancelIfInactive();
+        await _reconcileSchedule();
         return true;
       }
       final tryClaim = debugTryClaim ?? BackgroundSessionGate.instance.tryClaim;
       claim = await tryClaim();
-      if (claim == null) return true;
+      if (claim == null) return _skip('认证协调锁不可用');
       final activeClaim = claim;
       final stopAt = _now().add(const Duration(seconds: 75));
       final shouldYield =
@@ -479,13 +485,15 @@ class DormUsageBackground {
         await AtomicJsonFile.write(file, d);
         return true;
       });
-      if (!attempt || !await allowed()) return true;
+      if (!attempt || !await allowed()) return _skip('采样节流或会话变化');
       final auth = UnifiedAuthService.instance;
       await auth.restoreSession(
         syncWebViewCookies: false,
         clearIfInactive: true,
       );
-      if (auth.verifiedAccount != s.owner || !await allowed()) return true;
+      if (auth.verifiedAccount != s.owner || !await allowed()) {
+        return _skip('认证会话不可用');
+      }
       // Only this secondary isolate's gateway. Guard checkpoints are
       // cooperative, not a guarantee that an already issued network request cancels.
       final arguments = <String, String>{
@@ -505,9 +513,10 @@ class DormUsageBackground {
         body = await gateway.call('app.electric.getRoomBalance', arguments);
       }
       final value = parseBalance(body, s.room);
-      if (value == null || !await allowed()) return true;
+      if (value == null) return _skip('余额响应无有效读数');
+      if (!await allowed()) return _skip('提交前会话变化');
       final at = _now().millisecondsSinceEpoch;
-      await AuthSessionPersistence.instance.withCurrentSession<bool>(
+      final committed = await AuthSessionPersistence.instance.withCurrentSession<bool>(
         CredentialSessionDomain.unified,
         account: s.owner,
         expectedEpoch: s.epoch,
@@ -552,11 +561,12 @@ class DormUsageBackground {
           });
         },
       );
+      if (committed != true) return _skip('提交时配置或会话变化');
+      AppLogger.instance.network(LogLevel.info, '寝室后台采样成功');
       return true;
-    } catch (_) {
-      // No raw server response or account detail in logs; no immediate retry.
-      AppLogger.instance.network(LogLevel.warn, '寝室后台采样本轮跳过');
-      return true;
+    } catch (error) {
+      // Log the exception type only: messages may include private RPC data.
+      return _skip('执行异常：${error.runtimeType}');
     } finally {
       try {
         if (gateway != null) {
