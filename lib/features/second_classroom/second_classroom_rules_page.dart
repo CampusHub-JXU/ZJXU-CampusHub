@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -169,6 +170,12 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
                   },
                 ),
               ],
+            ),
+            ListTile(
+              title: const Text('持续后台报名'),
+              subtitle: const Text('授权后持续监测关键词活动，约每 25 秒尝试报名'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.pushNamed('second-classroom-continuous'),
             ),
           ],
         ),

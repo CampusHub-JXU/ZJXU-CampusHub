@@ -74,6 +74,10 @@ class SecondClassroomSubscriptionService {
   /// ScheduleService 快照读取。WorkManager isolate 需要在各自入口绑定。
   static SecondClassroomCourseLoader courseLoader = () async => const [];
 
+  /// Bound by the app composition layer. The continuous monitor owns enrollment
+  /// and quiet status while active; the ordinary notifier must not compete.
+  static bool Function() continuousMonitorActive = () => false;
+
   final SecondClassroomRecruitingNotifier _notifyRecruitingActivity;
   final SecondClassroomService _activityService;
   final DateTime Function() _nowProvider;
@@ -275,6 +279,13 @@ class SecondClassroomSubscriptionService {
   }
 
   Future<SecondClassroomMonitorResult> _checkRecruitingMatches() async {
+    if (continuousMonitorActive()) {
+      return const SecondClassroomMonitorResult(
+        subscriptionCount: 0,
+        checkedActivityCount: 0,
+        notificationCount: 0,
+      );
+    }
     final records = await _loadSubscriptionRecords();
     final rules = await loadRuleSubscriptions();
     if (records.isEmpty && rules.isEmpty) {
@@ -326,6 +337,7 @@ class SecondClassroomSubscriptionService {
     var notificationCount = 0;
     var changed = false;
     for (final entry in records.entries.toList()) {
+      if (continuousMonitorActive()) break;
       final match = recruitingByKey[entry.key];
       if (match == null) continue;
 
@@ -378,6 +390,7 @@ class SecondClassroomSubscriptionService {
     final seen = (prefs.getStringList(_ruleMatchesKey) ?? []).toSet();
     var count = 0;
     for (final activity in activities) {
+      if (continuousMonitorActive()) return count;
       if (activity.id <= 0 || !activity.isRecruitingAt(now)) continue;
       final matched = rules
           .where(
@@ -407,6 +420,7 @@ class SecondClassroomSubscriptionService {
         AppLogger.instance.storage(LogLevel.warn, '第二课堂课表冲突检查不可用');
       }
       var action = '点开查看详情';
+      if (continuousMonitorActive()) return count;
       if (await isAutoEnrollEnabled()) {
         final result = await SecondClassroomEnrollGateway.instance.submit(
           activity,
@@ -420,6 +434,8 @@ class SecondClassroomSubscriptionService {
                 '报名失败，请手动查看',
           SecondClassroomEnrollResult.pending => '报名结果待核验',
           SecondClassroomEnrollResult.unavailable => '报名暂不可用，请手动查看',
+          SecondClassroomEnrollResult.waiting => '尚未开放报名，等待下次检查',
+          SecondClassroomEnrollResult.retryLater => '接口繁忙，稍后重试',
         };
         if (result == SecondClassroomEnrollResult.needsLogin) {
           await AppNotificationService.instance.showAppNotification(
@@ -432,6 +448,7 @@ class SecondClassroomSubscriptionService {
         }
       }
       try {
+        if (continuousMonitorActive()) return count;
         await _notifyRecruitingActivity(
           id: secondClassroomRecruitingNotificationId(activity.id),
           title: '订阅活动开始招募',

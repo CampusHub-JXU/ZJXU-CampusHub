@@ -64,10 +64,12 @@ class SecondClassroomAuth {
     CookieJar? cookieJar,
     SecondClassroomAccountProvider? accountProvider,
     SecondClassroomCasLoggedInProvider? casLoggedInProvider,
+    DateTime Function()? nowProvider,
     bool bindAuthListener = true,
   }) : _injectedDio = dio,
        _injectedCookieJar = cookieJar,
        _accountProvider = accountProvider ?? _defaultAccountProvider,
+       _now = nowProvider ?? DateTime.now,
        _casLoggedInProvider =
            casLoggedInProvider ?? _defaultCasLoggedInProvider {
     _lastAccount = _accountProvider();
@@ -88,6 +90,7 @@ class SecondClassroomAuth {
   final CookieJar? _injectedCookieJar;
   final SecondClassroomAccountProvider _accountProvider;
   final SecondClassroomCasLoggedInProvider _casLoggedInProvider;
+  final DateTime Function() _now;
 
   bool _authenticated = false;
   String? _userId;
@@ -97,6 +100,12 @@ class SecondClassroomAuth {
   String? _lastAccount;
   bool _lastLoggedIn = false;
   Future<void>? _pendingClear;
+  Future<SecondClassroomAuthState>? _sessionRequest;
+  String? _requestAccount;
+  int? _requestRevision;
+  bool _requestLoggedIn = false;
+  bool _requestWebVpn = false;
+  bool _requestValidates = false;
 
   /// 最近一次已验证的第二课堂身份，绑定统一认证的账号和会话版本，有效期 2 分钟。
   bool get isAuthenticated {
@@ -110,7 +119,7 @@ class SecondClassroomAuth {
             _validatedRevision ==
                 UnifiedAuthService.instance.sessionRevision) &&
         validatedAt != null &&
-        DateTime.now().difference(validatedAt) < _validationFreshness;
+        _now().difference(validatedAt) < _validationFreshness;
   }
 
   /// 已验证的身份，用于检查请求归属，不展示或写日志。
@@ -130,6 +139,41 @@ class SecondClassroomAuth {
   Future<SecondClassroomAuthState> ensureSession({
     bool force = false,
     bool forceWebVpn = false,
+  }) async {
+    final active = _sessionRequest;
+    if (active != null) {
+      final compatible =
+          _requestAccount == _accountProvider()?.trim() &&
+          _requestLoggedIn == _casLoggedInProvider() &&
+          _requestRevision == UnifiedAuthService.instance.sessionRevision &&
+          (!force || _requestValidates) &&
+          (!forceWebVpn || _requestWebVpn);
+      final state = await active;
+      if (compatible) return state;
+      return ensureSession(force: force, forceWebVpn: forceWebVpn);
+    }
+    // Page refreshes, monitoring and enrollment share one cookie jar. Join an
+    // ongoing validation instead of resetting its identity halfway through.
+    _requestAccount = _accountProvider()?.trim();
+    _requestRevision = UnifiedAuthService.instance.sessionRevision;
+    _requestLoggedIn = _casLoggedInProvider();
+    _requestWebVpn = forceWebVpn;
+    _requestValidates =
+        force ||
+        !isAuthenticated ||
+        (forceWebVpn && _validatedRoute != SecondClassroomRoute.webVpn);
+    late final Future<SecondClassroomAuthState> request;
+    request = _ensureSession(force: force, forceWebVpn: forceWebVpn)
+        .whenComplete(() {
+          if (identical(_sessionRequest, request)) _sessionRequest = null;
+        });
+    _sessionRequest = request;
+    return request;
+  }
+
+  Future<SecondClassroomAuthState> _ensureSession({
+    required bool force,
+    required bool forceWebVpn,
   }) async {
     final pendingClear = _pendingClear;
     if (pendingClear != null) {
@@ -199,7 +243,7 @@ class SecondClassroomAuth {
             if (!isCurrent()) return SecondClassroomAuthState.unavailable;
             _authenticated = true;
             _userId = account;
-            _validatedAt = DateTime.now();
+            _validatedAt = _now();
             _validatedRoute = route;
             _validatedRevision = revision;
           }

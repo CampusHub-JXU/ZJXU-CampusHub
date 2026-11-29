@@ -18,24 +18,93 @@ enum SecondClassroomEnrollResult {
   needsLogin,
   needsForm,
   unavailable,
+  waiting,
+  retryLater,
 }
 
 class SecondClassroomEnrollGateway {
-  SecondClassroomEnrollGateway();
+  SecondClassroomEnrollGateway({
+    SecondClassroomAuth? session,
+    SecondClassroomService? activityService,
+    this._dio,
+  }) : _session = session ?? SecondClassroomAuth.instance,
+       _activities = activityService ?? SecondClassroomService.instance;
   static final instance = SecondClassroomEnrollGateway();
+  final SecondClassroomAuth _session;
+  final SecondClassroomService _activities;
+  final Dio? _dio;
   static const autoEnrollKey = 'second_classroom_auto_enroll';
   static const _prefix = 'second_classroom_enroll_v1_';
   String? lastFailureReason;
+  static final _inFlight = <String, Future<SecondClassroomEnrollResult>>{};
+
+  static bool isNotOpenResponse(String message) => [
+    '未到报名时间',
+    '未在报名时间',
+    '不在报名时间',
+    '不在活动报名时间',
+    '不在报名的时间',
+    '非报名时间',
+    '报名尚未开始',
+    '报名还未开始',
+    '报名未开始',
+    '尚未开放',
+    '未开放报名',
+    '预热中',
+  ].any(message.contains);
+
+  static bool _terminal(String message) =>
+      !isNotOpenResponse(message) &&
+      [
+        '已结束',
+        '已截止',
+        '已招满',
+        '已报满',
+        '人数已满',
+        '名额已满',
+        '不符合报名',
+        '不符合活动',
+        '无报名资格',
+      ].any(message.contains);
 
   Future<bool> isAutoEnrollEnabled() async =>
       (await SharedPreferences.getInstance()).getBool(autoEnrollKey) ?? false;
-
   Future<void> setAutoEnrollEnabled(bool enabled) async =>
       (await SharedPreferences.getInstance()).setBool(autoEnrollKey, enabled);
 
   Future<SecondClassroomEnrollResult> submit(
-    SecondClassroomActivity activity,
-  ) async {
+    SecondClassroomActivity activity, {
+    SecondClassroomActivityDetail? preparedDetail,
+    Future<bool> Function()? maySubmit,
+    CancelToken? cancelToken,
+  }) {
+    final auth = UnifiedAuthService.instance;
+    final flightKey =
+        '${auth.verifiedAccount}:${auth.sessionRevision}:${activity.id}';
+    final existing = _inFlight[flightKey];
+    if (existing != null) return existing;
+    late final Future<SecondClassroomEnrollResult> request;
+    request =
+        _submit(
+          activity,
+          preparedDetail: preparedDetail,
+          maySubmit: maySubmit,
+          cancelToken: cancelToken,
+        ).whenComplete(() {
+          if (identical(_inFlight[flightKey], request)) {
+            _inFlight.remove(flightKey);
+          }
+        });
+    _inFlight[flightKey] = request;
+    return request;
+  }
+
+  Future<SecondClassroomEnrollResult> _submit(
+    SecondClassroomActivity activity, {
+    SecondClassroomActivityDetail? preparedDetail,
+    Future<bool> Function()? maySubmit,
+    CancelToken? cancelToken,
+  }) async {
     final auth = UnifiedAuthService.instance;
     lastFailureReason = null;
     if (auth.verifiedAccount == null) {
@@ -46,18 +115,19 @@ class SecondClassroomEnrollGateway {
       return SecondClassroomEnrollResult.needsLogin;
     }
     final revision = auth.sessionRevision;
-    if (await SecondClassroomAuth.instance.ensureSession(force: true) !=
+    bool sameIdentity() =>
+        auth.verifiedAccount == account && auth.sessionRevision == revision;
+    if (await _session.ensureSession(force: preparedDetail == null) !=
             SecondClassroomAuthState.authenticated ||
-        auth.verifiedAccount != account ||
-        auth.sessionRevision != revision) {
+        !sameIdentity()) {
       return SecondClassroomEnrollResult.needsLogin;
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     final key =
         '$_prefix${base64Url.encode(utf8.encode(account))}_${activity.id}';
-    final stored = prefs.getString(key);
     Map<String, dynamic>? record;
+    final stored = prefs.getString(key);
     if (stored != null) {
       try {
         record = Map<String, dynamic>.from(jsonDecode(stored) as Map);
@@ -67,30 +137,42 @@ class SecondClassroomEnrollGateway {
     }
     if (record?['state'] == 'done') return SecondClassroomEnrollResult.done;
     if (record?['state'] == 'failed') {
-      lastFailureReason = record?['reason'] as String?;
-      return SecondClassroomEnrollResult.failed;
-    }
-    if (record?['state'] == 'pending') {
-      final at = DateTime.tryParse(record?['at']?.toString() ?? '');
-      if (at == null ||
-          DateTime.now().difference(at) < const Duration(minutes: 15)) {
-        return SecondClassroomEnrollResult.pending;
+      final reason = record?['reason']?.toString() ?? '';
+      // Migrate old cached early/auth failures; a preheat rejection is not final.
+      if (isNotOpenResponse(reason) ||
+          reason == '登录失效' ||
+          (preparedDetail != null && reason == '报名接口返回失败')) {
+        await prefs.remove(key);
+        record = null;
+      } else {
+        lastFailureReason = reason;
+        return SecondClassroomEnrollResult.failed;
       }
     }
+    var postStarted = false;
     try {
-      final detail = await SecondClassroomService.instance.fetchActivityDetail(
-        activity.id,
-        authenticated: true,
-      );
-      if (auth.verifiedAccount != account ||
-          auth.sessionRevision != revision ||
-          !SecondClassroomAuth.instance.isAuthenticated) {
+      final detail =
+          preparedDetail ??
+          await _activities.fetchActivityDetail(
+            activity.id,
+            authenticated: true,
+            cancelToken: cancelToken,
+          );
+      if (detail.activity.id != activity.id) {
+        return SecondClassroomEnrollResult.unavailable;
+      }
+      if (!sameIdentity() || !_session.isAuthenticated) {
         return SecondClassroomEnrollResult.needsLogin;
       }
       if (detail.registrationState ==
           SecondClassroomRegistrationState.registered) {
         await _save(prefs, key, 'done');
         return SecondClassroomEnrollResult.done;
+      }
+      // An uncertain POST is only verified, even after the historical 15 minute
+      // cache TTL. A late server commit must not cause a duplicate enrollment.
+      if (record?['state'] == 'pending') {
+        return SecondClassroomEnrollResult.pending;
       }
       if (detail.registrationState !=
               SecondClassroomRegistrationState.notRegistered ||
@@ -100,24 +182,31 @@ class SecondClassroomEnrollGateway {
       if (detail.requiresRegistrationForm!) {
         return SecondClassroomEnrollResult.needsForm;
       }
-      await _save(prefs, key, 'pending');
-      await DioClient.instance.ensureInitialized();
-      if (auth.verifiedAccount != account ||
-          auth.sessionRevision != revision ||
-          !SecondClassroomAuth.instance.isAuthenticated) {
-        return SecondClassroomEnrollResult.pending;
-      }
-      Future<Response<Object?>> post() {
-        final route = SecondClassroomAuth.instance.authenticatedRoute;
+      if (_dio == null) await DioClient.instance.ensureInitialized();
+      Future<Response<Object?>> post() async {
+        Future<bool> allowed() async =>
+            cancelToken?.isCancelled != true &&
+            sameIdentity() &&
+            _session.isAuthenticated &&
+            (maySubmit == null || await maySubmit()) &&
+            sameIdentity() &&
+            cancelToken?.isCancelled != true;
+        if (!await allowed()) throw StateError('报名已取消或身份已变化');
+        final route = _session.authenticatedRoute;
         if (route == null) throw StateError('第二课堂会话已失效');
+        await _save(prefs, key, 'pending');
+        if (!await allowed()) throw StateError('报名已取消或身份已变化');
         final uri = route.uriFor(
           SecondClassroomRoute.mobileUri('bm', {'hdId': '${activity.id}'}),
         );
-        return DioClient.instance.unifiedAuthDio.postUri<Object?>(
+        postStarted = true;
+        return (_dio ?? DioClient.instance.unifiedAuthDio).postUri<Object?>(
           uri,
+          cancelToken: cancelToken,
           options: Options(
             responseType: ResponseType.json,
             followRedirects: false,
+            validateStatus: (status) => status != null && status < 500,
             headers: route.xhrHeaders(uri),
           ),
         );
@@ -126,48 +215,56 @@ class SecondClassroomEnrollGateway {
       var response = await post();
       var payload = response.data;
       var message = payload is Map ? payload['msg']?.toString() ?? '' : '';
-      if (payload is Map &&
+      bool gatewayBounce() =>
+          payload is Map &&
           payload['code'] == -1 &&
-          (message.contains('登录成功') || message.contains('查验'))) {
-        final recovered = await SecondClassroomAuth.instance.ensureSession(
-          force: true,
-        );
-        if (recovered != SecondClassroomAuthState.authenticated ||
-            auth.verifiedAccount != account ||
-            auth.sessionRevision != revision) {
-          await _save(prefs, key, 'failed', reason: '登录失效');
+          (message.contains('登录成功') || message.contains('查验'));
+      if (gatewayBounce()) {
+        postStarted = false; // The gateway explicitly rejected the transaction.
+        await prefs.remove(key);
+        if (await _session.ensureSession(force: true) !=
+                SecondClassroomAuthState.authenticated ||
+            !sameIdentity()) {
           return SecondClassroomEnrollResult.needsLogin;
         }
         response = await post();
         payload = response.data;
         message = payload is Map ? payload['msg']?.toString() ?? '' : '';
-        if (payload is Map &&
-            payload['code'] == -1 &&
-            (message.contains('登录成功') || message.contains('查验'))) {
-          await _save(prefs, key, 'failed', reason: '登录失效');
+        if (gatewayBounce()) {
+          await prefs.remove(key);
           return SecondClassroomEnrollResult.needsLogin;
         }
       }
-      if (payload is Map &&
-          payload['code'] == -1 &&
-          (message.contains('已结束') ||
-              message.contains('已截止') ||
-              message.contains('已开始'))) {
+      if (response.statusCode == 429) {
+        await prefs.remove(key);
+        return SecondClassroomEnrollResult.retryLater;
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await prefs.remove(key);
+        return SecondClassroomEnrollResult.needsLogin;
+      }
+      final rejected =
+          payload is Map &&
+          (payload['success'] == false ||
+              (payload['code'] is num && payload['code'] != 0));
+      if (rejected && isNotOpenResponse(message)) {
+        await prefs.remove(key);
+        return SecondClassroomEnrollResult.waiting;
+      }
+      if (rejected && _terminal(message)) {
         lastFailureReason = message;
         await _save(prefs, key, 'failed', reason: message);
         return SecondClassroomEnrollResult.failed;
       }
       final success =
           payload is Map && payload['code'] == 0 && payload['success'] == true;
-      AppLogger.instance.storage(
-        LogLevel.info,
-        success ? '第二课堂报名请求已提交，等待核验' : '第二课堂报名请求未成功，等待核验',
+      AppLogger.instance.storage(LogLevel.info, '第二课堂报名请求已返回，等待核验');
+      final verified = await _activities.fetchActivityDetail(
+        activity.id,
+        authenticated: true,
+        cancelToken: cancelToken,
       );
-      final verified = await SecondClassroomService.instance
-          .fetchActivityDetail(activity.id, authenticated: true);
-      if (auth.verifiedAccount != account ||
-          auth.sessionRevision != revision ||
-          !SecondClassroomAuth.instance.isAuthenticated) {
+      if (!sameIdentity() || !_session.isAuthenticated) {
         return SecondClassroomEnrollResult.pending;
       }
       if (verified.registrationState ==
@@ -175,15 +272,23 @@ class SecondClassroomEnrollGateway {
         await _save(prefs, key, 'done');
         return SecondClassroomEnrollResult.done;
       }
-      if (verified.registrationState ==
-          SecondClassroomRegistrationState.unknown) {
+      if (success ||
+          !rejected ||
+          verified.registrationState ==
+              SecondClassroomRegistrationState.unknown) {
         return SecondClassroomEnrollResult.pending;
       }
-      if (success) return SecondClassroomEnrollResult.pending;
       lastFailureReason = '报名接口返回失败';
-      await _save(prefs, key, 'failed', reason: success ? '核验未报名' : '报名接口返回失败');
+      if (preparedDetail != null) {
+        await prefs.remove(key); // Explicit refusal + verified not registered.
+        return SecondClassroomEnrollResult.waiting;
+      }
+      await _save(prefs, key, 'failed', reason: lastFailureReason);
       return SecondClassroomEnrollResult.failed;
     } catch (_) {
+      if (!postStarted && record?['state'] != 'pending') {
+        await prefs.remove(key);
+      }
       AppLogger.instance.storage(LogLevel.warn, '第二课堂报名或核验暂不可用');
       return SecondClassroomEnrollResult.unavailable;
     }
@@ -194,14 +299,12 @@ class SecondClassroomEnrollGateway {
     String key,
     String state, {
     String? reason,
-  }) async {
-    await prefs.setString(
-      key,
-      jsonEncode({
-        'state': state,
-        'at': DateTime.now().toIso8601String(),
-        'reason': ?reason,
-      }),
-    );
-  }
+  }) async => prefs.setString(
+    key,
+    jsonEncode({
+      'state': state,
+      'at': DateTime.now().toIso8601String(),
+      'reason': ?reason,
+    }),
+  );
 }
