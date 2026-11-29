@@ -121,6 +121,10 @@ void main() {
       return '{"code":200,"data":{"balance_list":[{"id":"$room","balance":"409.38"}]}}';
     };
 
+    // A fresh login of the same account advances epoch before this worker.
+    // The v3 mailbox must migrate without losing the opt-in.
+    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+    expect(await background.enabled(), isTrue);
     expect(await background.run(), isTrue);
 
     expect(fetchCount, 1);
@@ -205,7 +209,7 @@ void main() {
     },
   );
 
-  test('logout clears the opt-in samples and cancels periodic work', () async {
+  test('logout pauses periodic work and retains opt-in for the same account', () async {
     final dir = await Directory.systemTemp.createTemp('dorm-usage-logout-');
     tempDirs.add(dir);
     final background = DormUsageBackground.instance
@@ -241,6 +245,13 @@ void main() {
     final raw = await File(
       '${dir.path}${Platform.pathSeparator}dorm_usage_background_v3.json',
     ).readAsString();
-    expect(jsonDecode(raw), isEmpty);
+    expect(jsonDecode(raw)['enabled'], isTrue);
+    expect(await background.enabled(), isFalse);
+
+    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+    auth.debugSetSession(active: true, account: 'account-A');
+    await background.ensureScheduled();
+    expect(await background.enabled(), isTrue);
+    expect(registered, greaterThanOrEqualTo(2));
   });
 }
