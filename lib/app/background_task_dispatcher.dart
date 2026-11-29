@@ -114,6 +114,7 @@ Future<bool> initializeAndScheduleBackgroundTasks({
 /// 其余 feature 的注册。
 Future<void> scheduleFeatureBackgroundTasks({
   Future<void> Function()? scheduleDormElectricity,
+  Future<void> Function()? scheduleDormUsage,
   Future<void> Function()? scheduleSecondClassroom,
   Future<void> Function()? scheduleNotice,
   Future<void> Function()? scheduleWidget,
@@ -122,6 +123,10 @@ Future<void> scheduleFeatureBackgroundTasks({
     '电费周期任务注册',
     scheduleDormElectricity ??
         DormElectricityBackground.instance.ensureScheduled,
+  );
+  await _runIsolated(
+    '寝室用电采集任务注册',
+    scheduleDormUsage ?? DormUsageBackground.instance.ensureScheduled,
   );
   await _runIsolated(
     '第二课堂周期任务注册',
