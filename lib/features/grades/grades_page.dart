@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/auth/academic_request_identity.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
@@ -203,16 +204,17 @@ class _GradesPageState extends State<GradesPage>
   }
 
   /// 只接纳「最新一代 + 身份仍与请求发起时一致」的请求结果。
-  bool _acceptFetchResult(int generation, String owner, int revision) {
-    if (!mounted || generation != _fetchGeneration) return false;
-    final auth = ZhengfangAuth.instance;
-    return _loggedIn &&
-        _identityOwner == owner &&
-        _identityRevision == revision &&
-        auth.isLoggedIn &&
-        auth.sessionRevision == revision &&
-        auth.verifiedStudentId == owner;
-  }
+  bool _acceptFetchResult(int generation, String owner, int revision) =>
+      acceptsAcademicPageResult(
+        mounted: mounted,
+        requestGeneration: generation,
+        currentGeneration: _fetchGeneration,
+        owner: owner,
+        revision: revision,
+        pageLoggedIn: _loggedIn,
+        pageOwner: _identityOwner,
+        pageRevision: _identityRevision,
+      );
 
   void _handleAuthChanged() {
     if (!mounted) return;
