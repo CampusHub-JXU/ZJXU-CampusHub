@@ -6,11 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../core/auth/zhengfang_auth.dart';
 import '../core/calendar/calendar_reminder_settings.dart';
-import '../core/calendar/calendar_sync_channel.dart';
-import '../core/calendar/calendar_sync_models.dart';
 import '../core/calendar/course_reminder_channel.dart';
-import '../core/logging/app_logger.dart';
-import '../core/notification/app_notification_service.dart';
+import '../core/calendar/course_reminder_control.dart';
 import '../core/semester/current_term_resolver.dart';
 import '../core/semester/semester_calendar.dart';
 import '../core/system_surface/campus_data_change_bus.dart';
@@ -19,15 +16,8 @@ import 'calendar_event_projector.dart';
 
 export '../core/calendar/course_reminder_channel.dart'
     show CourseReminderStatus;
-
-enum CourseReminderToggleResult {
-  updated,
-
-  /// Offer the existing legacy calendar cleanup entry when migration is blocked.
-  legacyCalendarBlocked,
-
-  failed,
-}
+export '../core/calendar/course_reminder_control.dart'
+    show CourseReminderToggleResult;
 
 String _digest(Object value) =>
     sha256.convert(utf8.encode(jsonEncode(value))).toString();
@@ -63,28 +53,34 @@ List<CourseReminderOccurrence> buildCourseReminderSnapshot({
 /// The foreground app publishes trusted local schedule snapshots to Android.
 /// Android owns the durable switch, alarms, and notification delivery.
 class CourseReminderCoordinator extends ChangeNotifier {
-  CourseReminderCoordinator._();
+  CourseReminderCoordinator._() {
+    _control.addListener(notifyListeners);
+  }
 
   static final instance = CourseReminderCoordinator._();
 
+  final _control = CourseReminderControl.instance;
   final _channel = const CourseReminderChannel();
-  final _calendarChannel = MethodChannelCalendarSyncChannel();
   final _settings = CalendarReminderSettings.instance;
   final _auth = ZhengfangAuth.instance;
-  Future<void> _queue = Future.value();
   bool _started = false;
   bool _identityReady = false;
   String? _lastOwner;
-  CourseReminderStatus _status = const CourseReminderStatus();
 
-  bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-  CourseReminderStatus get status => _status;
-  bool get enabled => _status.enabled;
+  bool get isSupported => _control.isSupported;
+  CourseReminderStatus get status => _control.status;
+  bool get enabled => _control.enabled;
 
   void start() {
     if (_started || !isSupported) return;
     _started = true;
+    _control.attachCoordinatorHooks(
+      onPublishRequested: _publish,
+      onResumedRebuild: () async {
+        await _publish();
+        _control.updateStatus(await _channel.rebuild());
+      },
+    );
     _auth.addListener(_onAuthChanged);
     _settings.addListener(_requestSync);
     CampusDataChangeBus.instance.revision.addListener(_requestSync);
@@ -101,41 +97,11 @@ class CourseReminderCoordinator extends ChangeNotifier {
 
   void onAppResumed() {
     if (!_started) return;
-    unawaited(
-      _enqueue(() async {
-        _updateStatus(await _channel.getStatus());
-        if (!enabled) return;
-        await _publish();
-        _updateStatus(await _channel.rebuild());
-      }),
-    );
+    unawaited(_control.onAppResumed());
   }
 
-  Future<CourseReminderToggleResult> setEnabled(bool value) async {
-    if (!isSupported) return CourseReminderToggleResult.failed;
-    var outcome = CourseReminderToggleResult.failed;
-    await _enqueue(() async {
-      if (value) {
-        if (!await _prepareCalendarExport()) {
-          outcome = CourseReminderToggleResult.legacyCalendarBlocked;
-          return;
-        }
-        await AppNotificationService.instance.requestPermission();
-      }
-      _updateStatus(await _channel.setEnabled(value));
-      if (value && enabled) await _publish();
-      outcome = CourseReminderToggleResult.updated;
-    });
-    return outcome;
-  }
-
-  Future<bool> _prepareCalendarExport() async {
-    try {
-      return await _calendarChannel.muteLegacyOwnedReminders();
-    } on CalendarSyncException {
-      return false;
-    }
-  }
+  Future<CourseReminderToggleResult> setEnabled(bool value) =>
+      _control.setEnabled(value);
 
   void _onAuthChanged() {
     final owner = _auth.verifiedStudentId;
@@ -148,9 +114,9 @@ class CourseReminderCoordinator extends ChangeNotifier {
           ? null
           : _digest(['course-reminder-owner-v1', owner]);
       unawaited(
-        _enqueue(() async {
+        _control.enqueue(() async {
           if (enabled) {
-            _updateStatus(await _channel.replaceSnapshot(scope: scope));
+            _control.updateStatus(await _channel.replaceSnapshot(scope: scope));
           }
         }),
       );
@@ -159,25 +125,14 @@ class CourseReminderCoordinator extends ChangeNotifier {
   }
 
   void _requestSync() {
-    if (enabled) unawaited(_enqueue(_publish));
-  }
-
-  Future<void> _enqueue(Future<void> Function() run) {
-    _queue = _queue.then((_) => run()).catchError((Object error) {
-      AppLogger.instance.log(
-        LogLevel.warn,
-        LogCategory.general,
-        '课前提醒调度失败（${error.runtimeType}）',
-      );
-    });
-    return _queue;
+    if (enabled) unawaited(_control.enqueue(_publish));
   }
 
   Future<void> _publish() async {
     if (!enabled || !_identityReady) return;
     final owner = _auth.verifiedStudentId;
     if (owner == null) {
-      _updateStatus(await _channel.replaceSnapshot(scope: null));
+      _control.updateStatus(await _channel.replaceSnapshot(scope: null));
       return;
     }
     final scope = _digest(['course-reminder-owner-v1', owner]);
@@ -210,19 +165,8 @@ class CourseReminderCoordinator extends ChangeNotifier {
         }
       }
     }
-    _updateStatus(
+    _control.updateStatus(
       await _channel.replaceSnapshot(scope: scope, occurrences: reminders),
     );
-  }
-
-  void _updateStatus(CourseReminderStatus next) {
-    final previous = _status;
-    _status = next;
-    if (previous.enabled != next.enabled ||
-        previous.notificationsAllowed != next.notificationsAllowed ||
-        previous.exactAlarmsAllowed != next.exactAlarmsAllowed ||
-        previous.scheduledCount != next.scheduledCount) {
-      notifyListeners();
-    }
   }
 }
