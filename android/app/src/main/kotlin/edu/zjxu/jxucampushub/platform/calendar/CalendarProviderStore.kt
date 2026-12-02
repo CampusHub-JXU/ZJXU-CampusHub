@@ -54,6 +54,13 @@ internal class CalendarProviderStore(
             "${CalendarContract.Calendars.ACCOUNT_NAME} = ? AND " +
             "${CalendarContract.Calendars.NAME} = ?"
 
+    private val activeEventSelection =
+        "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} = 0)"
+    private val ownedEventMarkerSelection =
+        "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND " +
+            "${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? AND $activeEventSelection"
+    private val ownedEventMarkerArgs = arrayOf(packageName, "${CalendarSyncContract.EVENT_URI_PREFIX}%")
+
     // ---------------------------------------------------------------- calendar
 
     /**
@@ -293,15 +300,6 @@ internal class CalendarProviderStore(
         val ownedCalendarIds = LinkedHashSet<Long>()
         var truncated = false
 
-        val eventSelection =
-            "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND " +
-                "${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? AND " +
-                "(${CalendarContract.Events.DELETED} IS NULL OR " +
-                "${CalendarContract.Events.DELETED} = 0)"
-        val eventArgs = arrayOf(
-            packageName,
-            "${CalendarSyncContract.EVENT_URI_PREFIX}%",
-        )
         val eventProjection = arrayOf(
             CalendarContract.Events.CALENDAR_ID,
             CalendarContract.Events.CUSTOM_APP_URI,
@@ -311,8 +309,8 @@ internal class CalendarProviderStore(
             resolver.query(
                 CalendarContract.Events.CONTENT_URI,
                 eventProjection,
-                eventSelection,
-                eventArgs,
+                ownedEventMarkerSelection,
+                ownedEventMarkerArgs,
                 null,
             ).use { cursor ->
                 if (cursor == null) {
@@ -408,17 +406,8 @@ internal class CalendarProviderStore(
             )
         }
 
-        val selection =
-            "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND " +
-                "${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? AND " +
-                "(${CalendarContract.Events.DELETED} IS NULL OR " +
-                "${CalendarContract.Events.DELETED} = 0)"
-        val args = arrayOf(
-            calendarId.toString(),
-            packageName,
-            "${CalendarSyncContract.EVENT_URI_PREFIX}%",
-        )
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND $ownedEventMarkerSelection"
+        val args = arrayOf(calendarId.toString(), *ownedEventMarkerArgs)
         val projection = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.CUSTOM_APP_URI,
@@ -485,6 +474,60 @@ internal class CalendarProviderStore(
         }
         return ownedEventScanResult(events, reason == null, reason)
     }
+
+    /** Verify all matching events before removing reminders, including events absent from the ledger. */
+    fun muteLegacyOwnedReminders(): Boolean {
+        val events = mutableListOf<OwnedEvent>()
+        val calendarIds = mutableSetOf<Long>()
+        val eventIds = mutableSetOf<Long>()
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.CALENDAR_ID,
+            CalendarContract.Events.CUSTOM_APP_URI,
+        )
+        resolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            projection,
+            ownedEventMarkerSelection,
+            ownedEventMarkerArgs,
+            null,
+        ).use { cursor ->
+            if (cursor == null) return false
+            while (cursor.moveToNext()) {
+                if (events.size >= CalendarSyncContract.MAX_SCAN_MARKER_ROWS) return false
+                val eventId = cursor.getLong(0)
+                val calendarId = cursor.getLong(1)
+                val opaqueId = CalendarSyncContract.opaqueIdFromUri(cursor.getString(2))
+                if (eventId <= 0L || calendarId <= 0L || opaqueId == null || !eventIds.add(eventId)) {
+                    return false
+                }
+                calendarIds += calendarId
+                if (calendarIds.size > CalendarSyncContract.MAX_OWNED_CALENDARS) return false
+                events += OwnedEvent(eventId, calendarId, opaqueId)
+            }
+        }
+        if (events.isEmpty()) return true
+        val metadata = queryCalendarMetadata(calendarIds)
+        if (calendarIds.any { metadata[it]?.writable != true }) return false
+
+        for (chunk in events.chunked(CalendarSyncContract.MAX_BATCH_EVENTS)) {
+            val operations = mutableListOf<ContentProviderOperation>()
+            for ((eventId, calendarId, opaqueId) in chunk) {
+                operations += ContentProviderOperation.newAssertQuery(CalendarContract.Events.CONTENT_URI)
+                    .withSelection(
+                        "$EVENT_OWNER_SELECTION AND $activeEventSelection",
+                        ownerArgs(eventId, calendarId, CalendarSyncContract.eventUri(opaqueId)),
+                    )
+                    .withExpectedCount(1)
+                    .build()
+                operations += reminderDeleteOperation(eventId)
+            }
+            applyBatch(operations)
+        }
+        return true
+    }
+
+    private data class OwnedEvent(val id: Long, val calendarId: Long, val opaqueId: String)
 
     private fun ownedEventScanResult(
         events: List<Map<String, Any?>>,
@@ -582,9 +625,11 @@ internal class CalendarProviderStore(
                     .withValues(values)
                     .build()
                 val eventOpIndex = operations.size - 1
-                operations += reminderInsertOperation(event.reminderMinutes)
-                    .withValueBackReference(CalendarContract.Reminders.EVENT_ID, eventOpIndex)
-                    .build()
+                event.reminderMinutes?.let { minutes ->
+                    operations += reminderInsertOperation(minutes)
+                        .withValueBackReference(CalendarContract.Reminders.EVENT_ID, eventOpIndex)
+                        .build()
+                }
                 planned += PlannedEvent(event, existingEventId = null, eventOpIndex = eventOpIndex)
             } else {
                 val (existingEventId, existingCalendarId) = existing
@@ -603,16 +648,12 @@ internal class CalendarProviderStore(
                     .build()
                 val eventOpIndex = operations.size - 1
                 // 2) 再删除该自有事件的全部旧提醒（按 EVENT_ID，不限定 METHOD，避免遗留重复）。
-                operations += ContentProviderOperation.newDelete(CalendarContract.Reminders.CONTENT_URI)
-                    .withSelection(
-                        "${CalendarContract.Reminders.EVENT_ID} = ?",
-                        arrayOf(existingEventId.toString()),
-                    )
-                    .build()
-                // 3) 最后插入新的提醒。
-                operations += reminderInsertOperation(event.reminderMinutes)
-                    .withValue(CalendarContract.Reminders.EVENT_ID, existingEventId)
-                    .build()
+                operations += reminderDeleteOperation(existingEventId)
+                event.reminderMinutes?.let { minutes ->
+                    operations += reminderInsertOperation(minutes)
+                        .withValue(CalendarContract.Reminders.EVENT_ID, existingEventId)
+                        .build()
+                }
                 planned += PlannedEvent(event, existingEventId, eventOpIndex)
             }
         }
@@ -730,6 +771,11 @@ internal class CalendarProviderStore(
         ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
             .withValue(CalendarContract.Reminders.MINUTES, minutes)
             .withValue(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+
+    private fun reminderDeleteOperation(eventId: Long): ContentProviderOperation =
+        ContentProviderOperation.newDelete(CalendarContract.Reminders.CONTENT_URI)
+            .withSelection("${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()))
+            .build()
 
     private fun ownerArgs(eventId: Long, calendarId: Long, uri: String): Array<String> =
         arrayOf(eventId.toString(), calendarId.toString(), packageName, uri)

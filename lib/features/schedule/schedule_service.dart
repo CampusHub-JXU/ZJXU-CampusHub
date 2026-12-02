@@ -1237,6 +1237,7 @@ class ScheduleService {
     if (!_isIdentityCurrent(owner, revision)) {
       return null;
     }
+    CampusDataChangeBus.instance.notifyChanged();
     return next;
   }
 
