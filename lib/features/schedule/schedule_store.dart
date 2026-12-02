@@ -213,7 +213,11 @@ class ScheduleStore {
     _restored = true;
   }
 
-  Future<void> debugClear() => _serialize(() async {
+  /// 测试专用清空：故意不走 [_serialize] 排队。`testWidgets` 每个用例一个
+  /// FakeAsync 区，前一个用例里启动的持久化续体注册在已回收的死区上永远
+  /// 不会 flush，若这里再排在 `_tail` 链后，下一个用例的 setUp 会无限挂起。
+  /// 清空语义本身与在途链互斥（全量重置），直接斩断旧链即可。
+  Future<void> debugClear() async {
     final prefs = await SharedPreferences.getInstance();
     for (final key in prefs.getKeys()) {
       if (key == _remoteKey || key.startsWith(_localPrefix)) {
@@ -224,5 +228,6 @@ class ScheduleStore {
     _legacy.clear();
     _local.clear();
     _restored = true;
-  });
+    _tail = Future<void>.value();
+  }
 }
