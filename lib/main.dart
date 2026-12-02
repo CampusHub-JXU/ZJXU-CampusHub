@@ -10,6 +10,7 @@ import 'app/background_task_dispatcher.dart';
 import 'app/calendar_sync_coordinator.dart';
 import 'app/campus_refresh_coordinator.dart';
 import 'app/campus_widget_background.dart';
+import 'app/course_reminder_coordinator.dart';
 import 'app/routes.dart';
 import 'core/academic/schedule_model.dart';
 import 'core/auth/auth_session_persistence.dart';
@@ -122,6 +123,7 @@ Future<void> _onAppResumed(int generation) async {
   if (generation != _lifecycleGeneration) return;
   CampusRefreshCoordinator.instance.setForeground(true);
   CalendarSyncCoordinator.instance.onAppResumed();
+  CourseReminderCoordinator.instance.onAppResumed();
   CampusWidgetSync.instance.requestSync();
 }
 
@@ -183,6 +185,7 @@ Future<void> main() async {
       // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
       await CalendarReminderSettings.instance.load();
       CalendarSyncCoordinator.instance.start();
+      CourseReminderCoordinator.instance.start();
       SecondClassroomSubscriptionService.courseLoader =
           _loadSecondClassroomCourses;
       CampusRefreshCoordinator.instance.start();

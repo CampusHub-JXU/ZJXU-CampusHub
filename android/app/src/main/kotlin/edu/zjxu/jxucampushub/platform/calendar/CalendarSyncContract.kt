@@ -136,7 +136,7 @@ internal data class CalendarEventInput(
     val location: String,
     val startMillis: Long,
     val endMillis: Long,
-    val reminderMinutes: Int,
+    val reminderMinutes: Int?,
     val timeZone: String,
 )
 
@@ -164,9 +164,11 @@ internal fun parseEventInput(raw: Map<*, *>): CalendarEventInput {
         throw CalendarSyncException(CalendarSyncErrors.INVALID_ARGS, "invalid event interval")
     }
 
-    val reminderMinutes = (raw["reminderMinutes"] as? Number)?.toInt()
-        ?: throw CalendarSyncException(CalendarSyncErrors.INVALID_ARGS, "invalid reminderMinutes")
-    if (reminderMinutes < 0 || reminderMinutes > CalendarSyncContract.MAX_REMINDER_MINUTES) {
+    val reminderValue = raw["reminderMinutes"]
+    val reminderMinutes = (reminderValue as? Number)?.toInt()
+    if (!raw.containsKey("reminderMinutes") || (reminderValue != null && reminderMinutes == null) ||
+        (reminderMinutes != null && reminderMinutes !in 0..CalendarSyncContract.MAX_REMINDER_MINUTES)
+    ) {
         throw CalendarSyncException(CalendarSyncErrors.INVALID_ARGS, "invalid reminderMinutes")
     }
 

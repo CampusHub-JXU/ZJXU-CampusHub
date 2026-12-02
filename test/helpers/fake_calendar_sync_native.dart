@@ -11,6 +11,7 @@ import 'package:jxu_campus_hub/core/calendar/calendar_sync_models.dart';
 class FakeCalendarSyncNative {
   bool permissions = true;
   bool grantOnRequest = true;
+  bool muteLegacyRemindersResult = true;
 
   final List<String> calls = <String>[];
   int checkCalls = 0;
@@ -20,6 +21,7 @@ class FakeCalendarSyncNative {
   int deleteCalls = 0;
   int listOwnedCalls = 0;
   int scanOwnedCalls = 0;
+  int muteLegacyCalls = 0;
 
   List<CalendarSyncWritableCalendar> calendars =
       const <CalendarSyncWritableCalendar>[];
@@ -79,6 +81,15 @@ class FakeCalendarSyncNative {
         ];
       case 'queryOwnedEvents':
         return <Object?>[];
+      case CalendarSyncProtocol.methodMuteLegacyOwnedReminders:
+        muteLegacyCalls++;
+        if (!permissions) {
+          throw PlatformException(
+            code: 'permission_denied',
+            message: '缺少日历读写权限',
+          );
+        }
+        return muteLegacyRemindersResult;
       case 'listOwnedEventCalendars':
         listOwnedCalls++;
         final gate = listOwnedGate;

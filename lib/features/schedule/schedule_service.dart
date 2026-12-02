@@ -774,13 +774,20 @@ class ScheduleService {
     final identity = currentScheduleIdentity();
     if (identity == null) return null;
     await _store.ensureRestored();
-    return _store.editOverrides(
+    // 拆分后持久化串行链由 ScheduleStore 持有；课程提醒协调器依赖变更总线
+    // 感知本地编辑，落盘成功后必须发布（等价于旧 _mutateSnapshotSerialized
+    // 末尾的 notifyChanged）。
+    final edited = await _store.editOverrides(
       owner: identity.owner,
       revision: identity.revision,
       term: term,
       edit: edit,
       beforeWrite: debugBeforePersistWrite,
     );
+    if (edited != null) {
+      CampusDataChangeBus.instance.notifyChanged();
+    }
+    return edited;
   }
 
   /// 身份 / 账号不一致时的统一结果：不展示任何历史快照、零副作用。

@@ -23,6 +23,7 @@ import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/exam/exam_service.dart';
 import '../features/grades/grades_service.dart';
 import '../features/schedule/schedule_service.dart';
+import 'course_reminder_coordinator.dart';
 
 enum AppBootstrapPhase { idle, warming, localStateReady, completed }
 
@@ -131,10 +132,10 @@ class AppBootstrapController {
     // 第一段：并行恢复两域认证身份（成绩 / 考试 / 校园卡缓存按账号隔离，
     // 必须先拿到明确身份）。长兴佳达 / 电费 / 课表恢复不依赖身份，与认证并行。
     await Future.wait<void>([
-      _runWarmUpStep(
-        warmUpStepZhengfangAuth,
-        () => ZhengfangAuth.instance.restoreSession(),
-      ),
+      _runWarmUpStep(warmUpStepZhengfangAuth, () async {
+        await ZhengfangAuth.instance.restoreSession();
+        CourseReminderCoordinator.instance.onIdentityRestored();
+      }),
       _runWarmUpStep(
         warmUpStepUnifiedAuth,
         () => UnifiedAuthService.instance.restoreSession(

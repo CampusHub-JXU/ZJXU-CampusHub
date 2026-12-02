@@ -108,6 +108,24 @@ void main() {
     });
   });
 
+  group('muteLegacyOwnedReminders', () {
+    test(
+      'leaves event selection to native and requires confirmation',
+      () async {
+        final channel = buildDiscoveryChannel();
+        setHandler((_) async => true);
+        expect(await channel.muteLegacyOwnedReminders(), isTrue);
+        expect(calls.single.method, 'muteLegacyOwnedReminders');
+        expect(calls.single.arguments, isNull);
+
+        setHandler((_) async => false);
+        expect(await channel.muteLegacyOwnedReminders(), isFalse);
+        setHandler((_) async => 'true');
+        expect(await channel.muteLegacyOwnedReminders(), isFalse);
+      },
+    );
+  });
+
   group('createOrGetLocalCalendar', () {
     test('parses the local calendar', () async {
       setHandler(
