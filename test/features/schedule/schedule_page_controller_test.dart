@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/features/schedule/controllers/schedule_page_contr
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_date_override.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
+import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 
@@ -1029,5 +1030,94 @@ void main() {
         isEmpty,
       );
     });
+  });
+
+  group('display preferences', () {
+    test('defaults to showing non-current-week courses', () {
+      final controller = controllerWith(emptyResult);
+      expect(controller.showNonCurrentWeekCourses, isTrue);
+    });
+
+    test(
+      'loads and persists showNonCurrentWeekCourses without mutating courses',
+      () async {
+        final termContext = ScheduleTermContext.current();
+        ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+        ScheduleService.instance.debugSetSnapshot(
+          ScheduleCacheSnapshot(
+            studentId: ownerA,
+            termContext: termContext,
+            courses: const [
+              CourseEntry(
+                courseName: '本周高等数学',
+                teacherName: '张老师',
+                weekday: 1,
+                startLesson: 1,
+                endLesson: 2,
+                weekRange: '1-18周',
+                classroom: 'A101',
+                campus: '梁林校区',
+                typeSymbol: '',
+              ),
+              CourseEntry(
+                courseName: '非本周大学物理',
+                teacherName: '李老师',
+                weekday: 2,
+                startLesson: 3,
+                endLesson: 4,
+                weekRange: '2周',
+                classroom: 'B202',
+                campus: '梁林校区',
+                typeSymbol: '',
+              ),
+            ],
+            scheduleUpdatedAt: DateTime.now(),
+            changeRulesUpdatedAt: DateTime.now(),
+          ),
+        );
+
+        await AppPreferencesStore.instance.saveShowNonCurrentWeekCourses(false);
+
+        final controller = controllerWith(emptyResult);
+        controller.restoreCachedSnapshot();
+        await controller.loadDisplayPreferences();
+
+        expect(controller.showNonCurrentWeekCourses, isFalse);
+        // 原始课表数据与周视图模型中的 otherWeekCourses 均保持完整，仅由视图层控制渲染。
+        expect(controller.courses, hasLength(2));
+        expect(
+          controller.weekViewModelFor(1).coursesForDay(2).otherWeekCourses,
+          hasLength(1),
+        );
+
+        await controller.setShowNonCurrentWeekCourses(true);
+        expect(controller.showNonCurrentWeekCourses, isTrue);
+        expect(
+          await AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+          isTrue,
+        );
+
+        await controller.setShowNonCurrentWeekCourses(false);
+        expect(controller.showNonCurrentWeekCourses, isFalse);
+        expect(
+          await AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'preserves showNonCurrentWeekCourses across account switches',
+      () async {
+        ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+        final controller = controllerWith(emptyResult);
+        await controller.setShowNonCurrentWeekCourses(false);
+
+        ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerB);
+        controller.updateLoggedIn(true, studentId: ownerB);
+
+        expect(controller.showNonCurrentWeekCourses, isFalse);
+      },
+    );
   });
 }

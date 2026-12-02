@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
+import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
@@ -542,6 +543,132 @@ void main() {
       expect(find.text('登录后查看课表'), findsOneWidget);
       expect(find.text('不该被采纳的课程'), findsNothing);
       expect(adapter.requestLog, isEmpty, reason: '身份不可验证时必须零请求');
+    },
+  );
+
+  testWidgets(
+    'more menu toggles non-current-week courses and persists the preference',
+    (tester) async {
+      final termContext = ScheduleTermContext.current();
+      ZhengfangAuth.instance.debugSetSession(
+        active: true,
+        studentId: '2025000001',
+      );
+      ScheduleService.instance.debugSetSnapshot(
+        ScheduleCacheSnapshot(
+          studentId: '2025000001',
+          termContext: termContext,
+          courses: const [
+            CourseEntry(
+              courseName: '本周离散数学',
+              teacherName: '王老师',
+              weekday: 1,
+              startLesson: 1,
+              endLesson: 2,
+              weekRange: '1-18周',
+              classroom: 'A101',
+              campus: '梁林校区',
+              typeSymbol: '',
+            ),
+            CourseEntry(
+              courseName: '非本周大学物理',
+              teacherName: '李老师',
+              weekday: 2,
+              startLesson: 1,
+              endLesson: 2,
+              weekRange: '2周',
+              classroom: 'B202',
+              campus: '梁林校区',
+              typeSymbol: '',
+            ),
+            CourseEntry(
+              courseName: '被本周覆盖的冲突课',
+              teacherName: '赵老师',
+              weekday: 1,
+              startLesson: 1,
+              endLesson: 2,
+              weekRange: '2周',
+              classroom: 'C303',
+              campus: '梁林校区',
+              typeSymbol: '',
+            ),
+          ],
+          scheduleUpdatedAt: DateTime.now(),
+          changeRulesUpdatedAt: DateTime.now(),
+        ),
+      );
+
+      await tester.pumpWidget(const MaterialApp(home: SchedulePage()));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // 默认开启：本周课优先渲染，空槽位的非本周课（≤3周）也展示；同槽位冲突的非本周课隐藏。
+      expect(find.text('本周离散数学'), findsOneWidget);
+      expect(find.text('非本周大学物理'), findsOneWidget);
+      expect(find.text('非本周'), findsOneWidget);
+      expect(find.text('被本周覆盖的冲突课'), findsNothing);
+
+      // 打开右上角更多菜单关闭「显示非本周课程」。
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('显示非本周课程'), findsOneWidget);
+
+      await tester.tap(find.text('显示非本周课程'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('本周离散数学'), findsOneWidget);
+      expect(find.text('非本周大学物理'), findsNothing);
+      expect(find.text('非本周'), findsNothing);
+      expect(
+        await tester.runAsync(
+          () => AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+        ),
+        isFalse,
+      );
+
+      // 原始课表数据未被篡改。
+      expect(
+        ScheduleService.instance
+            .preferredSnapshot(
+              studentId: '2025000001',
+              termContext: termContext,
+            )
+            ?.courses,
+        hasLength(3),
+      );
+
+      // 重新进入课表页时，应自动恢复隐藏非本周课程的持久化偏好。
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pumpWidget(const MaterialApp(home: SchedulePage()));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('本周离散数学'), findsOneWidget);
+      expect(find.text('非本周大学物理'), findsNothing);
+
+      // 再次通过菜单开启后恢复显示。
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('显示非本周课程'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('本周离散数学'), findsOneWidget);
+      expect(find.text('非本周大学物理'), findsOneWidget);
+      expect(
+        await tester.runAsync(
+          () => AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+        ),
+        isTrue,
+      );
     },
   );
 }
