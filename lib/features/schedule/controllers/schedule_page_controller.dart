@@ -359,7 +359,7 @@ class SchedulePageController extends ChangeNotifier {
 
   /// 本次请求发起后身份或手动切换的学期是否已经变化。
   bool _isCurrentView(int epoch, int termEpoch) =>
-      epoch == _identityEpoch && termEpoch == _viewTermEpoch;
+      !_disposed && epoch == _identityEpoch && termEpoch == _viewTermEpoch;
 
   /// 结果是否已经不属于当前视图：身份 revision 或手动学期已变化，
   /// 或返回的快照不是当前已验证 owner 的（含当前无身份）。
