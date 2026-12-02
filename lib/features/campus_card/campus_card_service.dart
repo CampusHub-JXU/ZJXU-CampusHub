@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/credential_store.dart';
@@ -175,6 +176,7 @@ class CampusCardService {
   int? _validEpoch;
 
   _BalanceInFlight? _inFlight;
+  final _balanceRetry = RefreshBackoff<void>();
   int _latestGeneration = 0;
 
   /// 身份上下文世代：统一认证通知 / 已观测 durable epoch 更换 / fail-closed
@@ -479,7 +481,10 @@ class CampusCardService {
     await _storage.delete(key: _legacyUpdatedAtKey);
   }
 
-  Future<double?> fetchBalance({bool forceRefresh = false}) async {
+  Future<double?> fetchBalance({
+    bool forceRefresh = false,
+    bool scheduled = false,
+  }) async {
     final owner = _currentAccount;
     // 没有明确 CAS owner：零请求、不读不写任何 owner 数据；失败状态由
     // [lastBalanceFailure] 按当前身份派生出 authRequired。
@@ -526,17 +531,35 @@ class CampusCardService {
     final existing = _inFlight;
     if (existing != null && _isRequestCurrent(existing.request)) {
       // 同一最新请求直接共享（账号 / revision / generation / 已观测 epoch
-      // 全部一致）；force 不被较旧的非 force 请求短路。
-      if (!forceRefresh || existing.request.force) return existing.future;
+      // 全部一致）。手动请求也可共享已经发网的周期刷新。
+      if (!forceRefresh ||
+          existing.request.force ||
+          existing.request.scheduled) {
+        return existing.future;
+      }
     }
 
+    final scope = (owner, guard.revision, guard.durableEpoch);
+    if (!forceRefresh && _balanceRetry.recentFailure(scope) != null) {
+      return null;
+    }
     final generation = ++_latestGeneration;
     final request = _BalanceRequest(
       guard: guard,
       generation: generation,
       force: forceRefresh,
+      scheduled: scheduled,
     );
-    final future = _fetchBalanceRemote(request);
+    final future = _fetchBalanceRemote(request).then((balance) {
+      if (_isRequestCurrent(request)) {
+        if (balance == null) {
+          _balanceRetry.failed(scope, null);
+        } else {
+          _balanceRetry.succeeded(scope);
+        }
+      }
+      return balance;
+    });
     final inFlight = _BalanceInFlight(request: request, future: future);
     _inFlight = inFlight;
     return future.whenComplete(() {
@@ -975,6 +998,7 @@ class CampusCardService {
     _validEpoch = null;
     _inFlight = null;
     _latestGeneration = 0;
+    _balanceRetry.clear();
     _identityEpoch = 0;
     _lastBalanceFailure = BalanceFailureKind.none;
     debugRestoreBarrier = null;
@@ -1006,11 +1030,13 @@ class _BalanceRequest {
     required this.guard,
     required this.generation,
     required this.force,
+    required this.scheduled,
   });
 
   final _BalanceGuard guard;
   final int generation;
   final bool force;
+  final bool scheduled;
 }
 
 class _BalanceInFlight {

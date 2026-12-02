@@ -208,10 +208,18 @@ void main() {
         ),
         NoticeSyncClaim.granted,
       );
-      // force 绕过节流。
+      // 最近一次自动尝试失败，旧成功时间已过期也必须退避。
       expect(
         await storeB.claimSync(
-          now: t0.add(const Duration(hours: 2, minutes: 31)),
+          now: t0.add(const Duration(hours: 4, minutes: 1)),
+          force: false,
+        ),
+        NoticeSyncClaim.blocked,
+      );
+      // 手动请求绕过冷却。
+      expect(
+        await storeB.claimSync(
+          now: t0.add(const Duration(hours: 4, minutes: 1)),
           force: true,
         ),
         NoticeSyncClaim.granted,

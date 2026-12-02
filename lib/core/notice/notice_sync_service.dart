@@ -91,15 +91,39 @@ class NoticeSyncService {
 
   DateTime _now() => (debugNow ?? DateTime.now)();
 
-  Future<NoticeSyncOutcome> sync({required NoticeSyncTrigger trigger}) async {
+  Future<NoticeSyncOutcome>? _inFlight;
+
+  Future<NoticeSyncOutcome> sync({required NoticeSyncTrigger trigger}) {
+    final pending = _inFlight;
+    if (pending != null) {
+      if (!_bypassesCooldown(trigger)) return pending;
+      // A joined automatic check may only have evaluated its eligibility.
+      return pending.then(
+        (result) => result.skipped ? sync(trigger: trigger) : result,
+      );
+    }
+    late final Future<NoticeSyncOutcome> request;
+    request = _sync(trigger).whenComplete(() {
+      if (identical(_inFlight, request)) _inFlight = null;
+    });
+    return _inFlight = request;
+  }
+
+  bool _bypassesCooldown(NoticeSyncTrigger trigger) =>
+      trigger == NoticeSyncTrigger.manualRefresh ||
+      trigger == NoticeSyncTrigger.afterLogin;
+
+  Future<NoticeSyncOutcome> _sync(NoticeSyncTrigger trigger) async {
+    if (trigger == NoticeSyncTrigger.background &&
+        await BackgroundSessionGate.instance.isForegroundActive()) {
+      return const NoticeSyncOutcome(skipped: true);
+    }
     final store = NoticeSyncStore.instance;
     final now = _now();
 
     final claim = await store.claimSync(
       now: now,
-      force:
-          trigger == NoticeSyncTrigger.manualRefresh ||
-          trigger == NoticeSyncTrigger.afterLogin,
+      force: _bypassesCooldown(trigger),
     );
     if (claim == NoticeSyncClaim.blocked) {
       return const NoticeSyncOutcome(skipped: true);

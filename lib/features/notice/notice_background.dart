@@ -36,8 +36,7 @@ class NoticeBackground {
           '播报=${outcome.notified}',
         );
       }
-      // 同步自身有 30 分钟退避（claim 判定），不依赖 WorkManager 重试。
-      return true;
+      return outcome.skipped || outcome.ok;
     } catch (error, stackTrace) {
       AppLogger.instance.network(
         LogLevel.warn,

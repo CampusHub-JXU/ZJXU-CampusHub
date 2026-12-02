@@ -82,6 +82,7 @@ void main() {
       addTearDown(coordinator.dispose);
       final first = coordinator.refreshNow();
       final joined = coordinator.refreshNow();
+      expect(joined, same(first));
       coordinator.requestRefresh();
       coordinator.requestRefresh();
       expect(calls, 1);
@@ -91,4 +92,27 @@ void main() {
       expect(calls, 2);
     },
   );
+
+  test('going inactive drops a queued follow-up until next resume', () async {
+    final gate = Completer<void>();
+    var calls = 0;
+    final coordinator = CampusRefreshCoordinator(
+      ready: () => true,
+      refresh: () async {
+        if (++calls == 1) await gate.future;
+      },
+    );
+    addTearDown(coordinator.dispose);
+
+    final first = coordinator.refreshNow();
+    coordinator.requestRefresh();
+    coordinator.setForeground(false);
+    gate.complete();
+    await first;
+    expect(calls, 1);
+
+    coordinator.setForeground(true);
+    await coordinator.refreshNow();
+    expect(calls, 2);
+  });
 }

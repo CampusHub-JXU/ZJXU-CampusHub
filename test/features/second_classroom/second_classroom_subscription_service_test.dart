@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/async/refresh_backoff.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
@@ -160,36 +161,43 @@ void main() {
     },
   );
 
-  test('automatic check singleflights and retries after failure', () async {
-    final source = _CountingActivityService();
-    var now = DateTime(2026, 6, 9, 12);
-    final service = SecondClassroomSubscriptionService(
-      activityService: source,
-      nowProvider: () => now,
-      notifyRecruitingActivity: _ignoreNotification,
-    );
-    await service.subscribe(_activity);
-    final gate = Completer<void>();
-    source.gate = gate;
+  test(
+    'automatic check singleflights and waits out failure cooldown',
+    () async {
+      final source = _CountingActivityService();
+      var now = DateTime(2026, 6, 9, 12);
+      final service = SecondClassroomSubscriptionService(
+        activityService: source,
+        nowProvider: () => now,
+        notifyRecruitingActivity: _ignoreNotification,
+      );
+      await service.subscribe(_activity);
+      final gate = Completer<void>();
+      source.gate = gate;
 
-    final first = service.checkRecruitingMatches(automatic: true);
-    final second = service.checkRecruitingMatches(automatic: true);
-    for (var i = 0; i < 20 && source.calls == 0; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    expect(source.calls, 1);
-    gate.complete();
-    await Future.wait([first, second]);
+      final first = service.checkRecruitingMatches(automatic: true);
+      final second = service.checkRecruitingMatches(automatic: true);
+      final manual = service.checkRecruitingMatches();
+      for (var i = 0; i < 20 && source.calls == 0; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(source.calls, 1);
+      gate.complete();
+      await Future.wait([first, second, manual]);
 
-    now = now.add(const Duration(minutes: 5));
-    source.failureCount = 1;
-    await expectLater(
-      service.checkRecruitingMatches(automatic: true),
-      throwsStateError,
-    );
-    await service.checkRecruitingMatches(automatic: true);
-    expect(source.calls, 3);
-  });
+      now = now.add(const Duration(minutes: 5));
+      source.failureCount = 1;
+      await expectLater(
+        service.checkRecruitingMatches(automatic: true),
+        throwsStateError,
+      );
+      await service.checkRecruitingMatches(automatic: true);
+      expect(source.calls, 2);
+      now = now.add(automaticRefreshCooldown);
+      await service.checkRecruitingMatches(automatic: true);
+      expect(source.calls, 3);
+    },
+  );
 
   test(
     'subscription mutation invalidates automatic success throttle',

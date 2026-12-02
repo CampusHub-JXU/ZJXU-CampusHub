@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/app/campus_background_maintenance.dart';
+import 'package:jxu_campus_hub/core/async/refresh_backoff.dart';
 
 void main() {
   late DateTime now;
@@ -110,8 +111,47 @@ void main() {
     expect(await maintenance.run(), isFalse);
     expect(calls, ['second', 'usage', 'electricity', 'notice', 'widget']);
     calls.clear();
+    expect(await maintenance.run(), isFalse);
+    expect(calls, isEmpty);
+    now = now.add(automaticRefreshCooldown);
     expect(await maintenance.run(), isTrue);
     expect(calls, ['second']);
+  });
+
+  test('host resume mid-wakeup leaves remaining network jobs due', () async {
+    maintenance = CampusBackgroundMaintenance(
+      now: () => now,
+      online: () async => true,
+      hostActive: () async => host,
+      secondClassroom: () async {
+        if (!calls.contains('second')) {
+          calls.add('second');
+          host = true;
+        }
+        return true;
+      },
+      usage: () async {
+        calls.add('usage');
+        return true;
+      },
+      electricity: () async {
+        calls.add('electricity');
+        return true;
+      },
+      notice: () async {
+        calls.add('notice');
+        return true;
+      },
+      widget: () async {
+        calls.add('widget');
+        return true;
+      },
+    );
+    expect(await maintenance.run(), isTrue);
+    expect(calls, ['second', 'electricity']);
+    host = false;
+    expect(await maintenance.run(), isTrue);
+    expect(calls, ['second', 'electricity', 'usage', 'notice', 'widget']);
   });
 
   test('slow siblings do not defer the following hourly wakeup', () async {

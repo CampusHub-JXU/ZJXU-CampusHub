@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/cache/cache_policy.dart';
 import '../../core/cache/cached_resource.dart';
@@ -98,6 +99,8 @@ class DormElectricityService {
   SharedPreferences? _prefs;
   bool _cacheRestored = false;
   Future<double?>? _fetchElectricityFuture;
+  final _electricityRetry = RefreshBackoff<void>();
+  int _roomRevision = 0;
   String? _fetchElectricityOwner;
   int? _fetchElectricityRevision;
   final Map<String, CachedResource<String>> _catalogResources =
@@ -534,6 +537,7 @@ class DormElectricityService {
       // owner 标记最后落：只有全部键写入成功后才可被采纳；身份在落盘后
       // 变化时立即撤回标记（回滚），绝不让新身份采纳旧身份的半写入配置。
       await write(roomOwnerKey, () => prefs.setString(roomOwnerKey, owner));
+      _roomRevision++;
       _clearMemoryCache();
       _cacheRestored = false;
       _lastError = null;
@@ -584,6 +588,7 @@ class DormElectricityService {
       cleared = true;
     });
     if (!cleared || _currentOwner != owner) return;
+    _roomRevision++;
     _clearMemoryCache();
     _cacheRestored = false;
     _lastError = null;
@@ -856,7 +861,22 @@ class DormElectricityService {
       return existing;
     }
 
-    final future = _fetchElectricityInner(owner: owner, revision: revision);
+    final scope = (owner, revision, _roomRevision);
+    if (!forceRefresh && _electricityRetry.recentFailure(scope) != null) {
+      return cachedElectricity;
+    }
+    final future = _fetchElectricityInner(owner: owner, revision: revision)
+        .then((value) {
+          if (_isCurrentIdentity(owner, revision) &&
+              scope.$3 == _roomRevision) {
+            if (_lastError != null) {
+              _electricityRetry.failed(scope, null);
+            } else {
+              _electricityRetry.succeeded(scope);
+            }
+          }
+          return value;
+        });
     _fetchElectricityFuture = future;
     _fetchElectricityOwner = owner;
     _fetchElectricityRevision = revision;
@@ -1127,6 +1147,8 @@ class DormElectricityService {
     _lastUpdated = null;
     _cachedOwner = null;
     _cacheGeneration = 0;
+    _roomRevision = 0;
+    _electricityRetry.clear();
     _lastAuthOwner = null;
     _lastError = null;
     _requiresAuthentication = false;

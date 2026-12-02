@@ -1,8 +1,10 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/async/refresh_backoff.dart';
 import '../core/auth/background_session_gate.dart';
 import '../core/logging/app_logger.dart';
+import '../core/notice/notice_sync_store.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_usage_background.dart';
 import '../features/notice/notice_background.dart';
@@ -25,8 +27,8 @@ class CampusBackgroundMaintenance {
   }) : _now = now ?? DateTime.now,
        _online =
            online ??
-           (() async => !(await Connectivity().checkConnectivity()).contains(
-             ConnectivityResult.none,
+           (() async => (await Connectivity().checkConnectivity()).any(
+             (state) => state != ConnectivityResult.none,
            )),
        _hostActive =
            hostActive ?? BackgroundSessionGate.instance.isForegroundActive,
@@ -70,29 +72,56 @@ class CampusBackgroundMaintenance {
     Future<void> due(
       String name,
       Duration interval,
-      Future<bool> Function() action,
-    ) async {
+      Future<bool> Function() action, {
+      bool network = false,
+      Duration cooldown = automaticRefreshCooldown,
+    }) async {
       final key = 'campus_maintenance_v1_$name';
-      final previous = prefs.getInt(key);
-      final now = startedAt;
-      if (previous != null &&
-          now >= previous &&
-          now - previous < interval.inMilliseconds) {
+      final failureKey = '${key}_failure';
+      bool recent(String key, Duration window) {
+        final previous = prefs.getInt(key);
+        return previous != null &&
+            startedAt >= previous &&
+            startedAt - previous < window.inMilliseconds;
+      }
+
+      if (recent(key, interval)) return;
+      if (network && await _hostActive()) return;
+      // Let WorkManager keep backing off the failed sibling. It may wake before
+      // the cooldown expires, but that wakeup cannot issue the request again.
+      if (recent(failureKey, cooldown)) {
+        ok = false;
         return;
       }
       try {
-        if (await action()) {
-          if (!await prefs.setInt(key, startedAt)) {
-            ok = false;
+        final succeeded = await action();
+        // A task that yielded to a newly active host has used neither its
+        // success interval nor its retry budget.
+        if (network && await _hostActive()) return;
+        if (succeeded) {
+          final recorded = await prefs.setInt(key, startedAt);
+          if (recorded && prefs.containsKey(failureKey)) {
+            await prefs.remove(failureKey);
           }
-        } else {
-          ok = false;
+          if (!recorded) ok = false;
+          return;
         }
       } catch (error, stackTrace) {
-        ok = false;
         AppLogger.instance.storage(
           LogLevel.warn,
           '校园后台维护失败: $name',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (network && await _hostActive()) return;
+      }
+      ok = false;
+      try {
+        await prefs.setInt(failureKey, _now().millisecondsSinceEpoch);
+      } catch (error, stackTrace) {
+        AppLogger.instance.storage(
+          LogLevel.warn,
+          '校园后台维护无法写入冷却时间: $name',
           error: error,
           stackTrace: stackTrace,
         );
@@ -106,13 +135,24 @@ class CampusBackgroundMaintenance {
     if (!hostActive && !online) ok = false;
     if (canUseNetwork) {
       // Enrollment has priority over the slower low-frequency refreshes.
-      await due('second_classroom', const Duration(hours: 1), _secondClassroom);
-      await due('usage', const Duration(hours: 1), _usage);
+      await due(
+        'second_classroom',
+        const Duration(hours: 1),
+        _secondClassroom,
+        network: true,
+      );
+      await due('usage', const Duration(hours: 1), _usage, network: true);
     }
     await due('electricity', const Duration(hours: 1), _electricity);
     if (canUseNetwork) {
-      await due('notice', const Duration(hours: 2), _notice);
-      await due('widget', const Duration(hours: 3), _widget);
+      await due(
+        'notice',
+        const Duration(hours: 2),
+        _notice,
+        network: true,
+        cooldown: NoticeSyncStore.automaticAttemptInterval,
+      );
+      await due('widget', const Duration(hours: 3), _widget, network: true);
     }
     return ok;
   }

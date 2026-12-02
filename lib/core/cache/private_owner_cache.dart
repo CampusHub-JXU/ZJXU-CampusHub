@@ -4,6 +4,7 @@ import '../auth/auth_session_persistence.dart';
 import '../auth/credential_store.dart';
 import '../auth/zhengfang_auth.dart';
 import '../system_surface/campus_data_change_bus.dart';
+import '../async/refresh_backoff.dart';
 import 'private_cache_store.dart';
 
 /// 一次 [PrivateOwnerCache.load] 抓取开始时固定的教务身份与持久纪元。
@@ -96,6 +97,7 @@ class PrivateOwnerCache<T extends Object> {
   int? _validEpoch;
 
   _InFlight<T>? _inFlight;
+  final _retry = RefreshBackoff<({Object error, StackTrace stack})>();
   int _latestGeneration = 0;
 
   /// 测试注入：restore 读取持久 epoch 之后、获取同域锁之前的屏障，
@@ -246,6 +248,7 @@ class PrivateOwnerCache<T extends Object> {
   Future<T> load({
     required String owner,
     required bool forceRefresh,
+    bool scheduled = false,
     required Object Function() authExpired,
     required Object Function() identityChanged,
     required Future<PrivateCacheFetched<T>> Function(PrivateCacheRun run) fetch,
@@ -277,23 +280,43 @@ class PrivateOwnerCache<T extends Object> {
         existing.generation == _latestGeneration &&
         existing.revision == guard.revision &&
         existing.owner == guard.owner) {
-      // 同一最新请求直接共享；force 不被较旧的非 force 请求短路。
-      if (!forceRefresh || existing.force) return existing.future;
+      // 周期刷新已经发网，可满足手动请求。交互式查询仍支持 force 覆盖。
+      if (!forceRefresh || existing.force || existing.scheduled) {
+        return existing.future;
+      }
     }
 
+    final scope = (owner, guard.revision, guard.durableEpoch);
+    final deferred = forceRefresh ? null : _retry.recentFailure(scope);
+    if (deferred != null) {
+      Error.throwWithStackTrace(deferred.failure.error, deferred.failure.stack);
+    }
     final generation = ++_latestGeneration;
-    final future = _run(
-      guard: guard,
-      generation: generation,
-      authExpired: authExpired,
-      identityChanged: identityChanged,
-      fetch: fetch,
-    );
+    final future =
+        _run(
+          guard: guard,
+          generation: generation,
+          authExpired: authExpired,
+          identityChanged: identityChanged,
+          fetch: fetch,
+        ).then(
+          (value) {
+            if (generation == _latestGeneration) _retry.succeeded(scope);
+            return value;
+          },
+          onError: (Object error, StackTrace stack) {
+            if (generation == _latestGeneration && _isGuardCurrent(guard)) {
+              _retry.failed(scope, (error: error, stack: stack));
+            }
+            Error.throwWithStackTrace(error, stack);
+          },
+        );
     final inFlight = _InFlight<T>(
       revision: guard.revision,
       owner: guard.owner,
       generation: generation,
       force: forceRefresh,
+      scheduled: scheduled,
       future: future,
     );
     _inFlight = inFlight;
@@ -379,6 +402,7 @@ class PrivateOwnerCache<T extends Object> {
     _validEpoch = null;
     _inFlight = null;
     _latestGeneration = 0;
+    _retry.clear();
     debugRestoreBarrier = null;
     _lastAuthIdentity = (
       ZhengfangAuth.instance.currentStudentId,
@@ -405,6 +429,7 @@ class _InFlight<T> {
     required this.owner,
     required this.generation,
     required this.force,
+    required this.scheduled,
     required this.future,
   });
 
@@ -412,5 +437,6 @@ class _InFlight<T> {
   final String owner;
   final int generation;
   final bool force;
+  final bool scheduled;
   final Future<T> future;
 }

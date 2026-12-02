@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
-import '../core/auth/academic_auth_guard.dart';
 import '../core/auth/auth_recovery_state_store.dart';
 import '../core/auth/automatic_login.dart';
 import '../core/auth/connect_mode_resolver.dart';
@@ -11,12 +10,16 @@ import '../core/auth/unified_auth.dart';
 import '../core/auth/zhengfang_auth.dart';
 import '../core/async/run_isolated.dart';
 import '../core/logging/app_logger.dart';
+import '../core/notice/notice_sync_service.dart';
 import '../features/campus_card/campus_card_service.dart';
+import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_electricity_service.dart';
 import '../features/exam/exam_service.dart';
 import '../features/grades/grades_service.dart';
 import '../features/schedule/schedule_service.dart';
+import '../features/second_classroom/second_classroom_background.dart';
 import 'app_bootstrap_controller.dart';
+import 'background_task_dispatcher.dart';
 
 /// 主引擎前台刷新入口。业务服务负责 owner/epoch 校验、去重、TTL 与成功落盘。
 /// 后台只暂停此调度，不注册 WorkManager，也不启动后台登录。
@@ -36,22 +39,21 @@ class CampusRefreshCoordinator {
   StreamSubscription<List<ConnectivityResult>>? _network;
   bool _started = false;
   bool _foreground = true;
+  bool _online = true;
   bool _queued = false;
   Future<void>? _running;
-  DateTime? _lastScheduleAttempt;
-  int? _scheduleRevision;
+  bool _lifecycleChecksPending = true;
 
   void start() {
     if (_started) return;
     _started = true;
-    AppBootstrapController.instance.phase.addListener(requestRefresh);
+    AppBootstrapController.instance.navigationReady.addListener(requestRefresh);
     ZhengfangAuth.instance.addListener(requestRefresh);
     UnifiedAuthService.instance.addListener(requestRefresh);
     _network = Connectivity().onConnectivityChanged.listen(
       (states) {
-        if (states.any((state) => state != ConnectivityResult.none)) {
-          requestRefresh();
-        }
+        _online = states.any((state) => state != ConnectivityResult.none);
+        if (_online) requestRefresh();
       },
       onError: (Object error) {
         AppLogger.instance.network(LogLevel.warn, '前台刷新网络监听失败', error: error);
@@ -73,7 +75,10 @@ class CampusRefreshCoordinator {
     _foreground = foreground;
     AutomaticLoginService.instance.setForeground(foreground);
     _startTimer();
-    if (foreground) requestRefresh();
+    if (foreground) {
+      _lifecycleChecksPending = true;
+      requestRefresh();
+    }
   }
 
   bool get _canRefresh =>
@@ -90,13 +95,13 @@ class CampusRefreshCoordinator {
     unawaited(refreshNow());
   }
 
+  /// Await the automatic round. Manual actions use the relevant service.
   Future<void> refreshNow() {
     if (!_canRefresh) return Future.value();
     final pending = _running;
     if (pending != null) return pending;
-    final future = _run();
-    _running = future;
-    return future.whenComplete(() {
+    late final Future<void> future;
+    future = _run().whenComplete(() {
       if (!identical(_running, future)) return;
       _running = null;
       if (_queued) {
@@ -104,88 +109,95 @@ class CampusRefreshCoordinator {
         requestRefresh();
       }
     });
+    return _running = future;
   }
 
   Future<void> _run() async {
     if (_refresh != null) return _refresh();
-    // 已保存的身份暂不可用时，按持久 opt-in / cooldown 恢复。显式登出不恢复。
+    final lifecycleChecks = _lifecycleChecksPending;
+    _lifecycleChecksPending = false;
+    final casReady = _online && !UnifiedAuthService.instance.isLoggedIn
+        ? _restoreSession('统一认证恢复', AuthRecoveryDomain.cas)
+        : Future<void>.value();
     await Future.wait([
-      if (!UnifiedAuthService.instance.isLoggedIn)
-        _isolate('统一认证恢复', () async {
-          await AutomaticLoginService.instance.attempt(AuthRecoveryDomain.cas);
+      if (_online) _runAcademicRefreshes(),
+      _isolate('校园卡刷新', () async {
+        await casReady;
+        if (_canUseNetwork &&
+            UnifiedAuthService.instance.isLoggedIn &&
+            CampusCardService.instance.isStale) {
+          await CampusCardService.instance.fetchBalance(scheduled: true);
+        }
+      }),
+      runForegroundBackgroundChecks(
+        reloadNoticeState: lifecycleChecks ? null : () async {},
+        runSecondClassroomMonitor: () async {
+          if (_canUseNetwork) {
+            await SecondClassroomBackground.instance.runMonitor();
+          }
+        },
+        syncNotice: () async {
+          if (!_canUseNetwork) return;
+          await NoticeSyncService.instance.sync(
+            trigger: NoticeSyncTrigger.foregroundAuto,
+          );
+        },
+        checkDormElectricity: () async {
+          await casReady;
+          if (!_canRefresh || !UnifiedAuthService.instance.isLoggedIn) return;
+          final service = DormElectricityService.instance;
+          if (!await service.hasRoomConfig() || !_canRefresh) return;
+          final wasFresh = service.hasFreshCache;
+          if (_canUseNetwork) await service.fetchElectricity();
+          if (_canRefresh &&
+              (lifecycleChecks || !wasFresh && service.hasFreshCache)) {
+            await DormElectricityBackground.instance.foregroundCheck(
+              refreshBalance: false,
+            );
+          }
+        },
+      ),
+    ]);
+  }
+
+  bool get _canUseNetwork => _canRefresh && _online;
+
+  Future<void> _runAcademicRefreshes() async {
+    final auth = ZhengfangAuth.instance;
+    if (!auth.isLoggedIn) {
+      await _restoreSession('教务恢复', AuthRecoveryDomain.academic);
+    }
+    final owner = auth.verifiedStudentId;
+    if (!_canUseNetwork || owner == null) return;
+    await Future.wait([
+      _isolate('课表刷新', () async {
+        await ScheduleService.instance.refreshCurrentSchedule();
+      }),
+      if (GradesService.instance.isStale)
+        _isolate('成绩刷新', () async {
+          await GradesService.instance.fetchGrades(owner, scheduled: true);
         }),
-      if (!ZhengfangAuth.instance.isLoggedIn)
-        _isolate('教务恢复', () async {
-          await AutomaticLoginService.instance.attempt(
-            AuthRecoveryDomain.academic,
+      if (ExamService.instance.isStale)
+        _isolate('考试刷新', () async {
+          await ExamService.instance.fetchExams(
+            studentId: owner,
+            scheduled: true,
           );
         }),
     ]);
-    if (!_canRefresh) return;
-    final auth = ZhengfangAuth.instance;
-    final owner = auth.currentStudentId;
-    final now = DateTime.now();
-    final scheduleDue =
-        owner != null &&
-        auth.isLoggedIn &&
-        (_scheduleRevision != auth.sessionRevision ||
-            _lastScheduleAttempt == null ||
-            now.difference(_lastScheduleAttempt!) >=
-                GradesService.refreshWindow);
-    await Future.wait([
-      if (owner != null &&
-          auth.isLoggedIn &&
-          (scheduleDue ||
-              auth.mode == ZhengfangMode.webVpn ||
-              GradesService.instance.isStale ||
-              ExamService.instance.isStale))
-        _isolate('教务选路', () async {
-          await AcademicAuthGuard.acquireRoute();
-          if (!_canRefresh || auth.verifiedStudentId != owner) return;
-          await Future.wait([
-            if (GradesService.instance.isStale)
-              _isolate('成绩刷新', () async {
-                await GradesService.instance.fetchGrades(owner);
-              }),
-            if (ExamService.instance.isStale)
-              _isolate('考试刷新', () async {
-                await ExamService.instance.fetchExams(studentId: owner);
-              }),
-            if (scheduleDue)
-              _isolate('课表刷新', () async {
-                final revision = auth.sessionRevision;
-                final result = await ScheduleService.instance
-                    .loadScheduleSnapshot(
-                      termContext: ScheduleService.instance
-                          .getCurrentTermContext(now),
-                      forceRefresh: true,
-                    );
-                if (result.didRefresh && auth.sessionRevision == revision) {
-                  _lastScheduleAttempt = now;
-                  _scheduleRevision = revision;
-                }
-              }),
-          ]);
-        }),
-      if (UnifiedAuthService.instance.isLoggedIn &&
-          CampusCardService.instance.isStale)
-        _isolate('校园卡刷新', () async {
-          await CampusCardService.instance.fetchBalance();
-        }),
-      if (UnifiedAuthService.instance.isLoggedIn)
-        _isolate('电费刷新', () async {
-          final service = DormElectricityService.instance;
-          if (await service.hasRoomConfig()) await service.fetchElectricity();
-        }),
-    ]);
   }
+
+  Future<void> _restoreSession(String label, AuthRecoveryDomain domain) =>
+      _isolate(label, () async {
+        await AutomaticLoginService.instance.attempt(domain);
+      });
 
   Future<void> _isolate(String label, Future<void> Function() action) =>
       runIsolated(
         label,
         action,
         category: LogCategory.network,
-        message: (label) => '$label未完成，下轮重试',
+        message: (label) => '$label未完成',
       );
 
   @visibleForTesting
@@ -194,7 +206,9 @@ class CampusRefreshCoordinator {
     _foreground = false;
     _timer?.cancel();
     unawaited(_network?.cancel());
-    AppBootstrapController.instance.phase.removeListener(requestRefresh);
+    AppBootstrapController.instance.navigationReady.removeListener(
+      requestRefresh,
+    );
     ZhengfangAuth.instance.removeListener(requestRefresh);
     UnifiedAuthService.instance.removeListener(requestRefresh);
   }

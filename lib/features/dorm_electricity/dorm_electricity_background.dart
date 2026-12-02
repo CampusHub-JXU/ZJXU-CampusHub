@@ -704,7 +704,7 @@ class DormElectricityBackground {
   /// needed, then reschedules the daily alarm with the latest cache.
   ///
   /// 与后台检查同一归属口径：未登录 / owner 不一致一律不通知、不写状态。
-  Future<void> foregroundCheck() async {
+  Future<void> foregroundCheck({bool refreshBalance = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final owner = UnifiedAuthService.instance.verifiedAccount;
@@ -723,7 +723,12 @@ class DormElectricityBackground {
 
       // Resume checks should reuse the service's owner-scoped fresh cache. A
       // manual refresh remains the explicit path that bypasses this gate.
-      final value = await DormElectricityService.instance.fetchElectricity();
+      final service = DormElectricityService.instance;
+      final value = refreshBalance
+          ? await service.fetchElectricity()
+          : service.hasFreshCache
+          ? service.cachedElectricity
+          : null;
       if (!_ownerStillCurrent(owner: owner, revision: revision, prefs: prefs)) {
         return;
       }
