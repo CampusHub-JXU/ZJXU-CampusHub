@@ -14,8 +14,7 @@ import 'schedule_model.dart';
 ///   `targetClassroom` / `targetTeacherName` 是编辑后的展示值。
 /// - `termContext` 为 null 表示未证明学期，随所在快照的学期上下文生效
 ///   （与 `CourseChangeRule.termContext == null` 的展示层语义一致）。
-/// - 持久化进 `ScheduleCacheSnapshot.dateOverrides`，与课表 / 调课规则一同
-///   按 owner + 学期缓存键隔离；网络刷新绝不冲掉（由 `copyWith` 保留）。
+/// - 本地记录按账号、学期和 [sourceSignature] 保存，读取时才与远端课表合成。
 class ScheduleDateOverride {
   const ScheduleDateOverride({
     required this.id,

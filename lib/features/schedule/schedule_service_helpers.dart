@@ -1,4 +1,4 @@
-part of 'schedule_service.dart';
+part of 'schedule_remote_source.dart';
 
 int? _weekdayToInt(String text) {
   return switch (text) {

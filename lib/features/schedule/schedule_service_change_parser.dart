@@ -1,4 +1,4 @@
-part of 'schedule_service.dart';
+part of 'schedule_remote_source.dart';
 
 /// 调课/换教室/停课/补课提醒消息解析（纯函数）。
 

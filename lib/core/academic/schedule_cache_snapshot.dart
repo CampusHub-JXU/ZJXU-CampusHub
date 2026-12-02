@@ -22,8 +22,8 @@ class ScheduleCacheSnapshot {
   final List<CourseEntry> courses;
   final List<CourseChangeRule> changeRules;
 
-  /// 用户的特定日期课程编辑（本地覆盖）；与课表 / 调课规则一样按
-  /// owner + 学期缓存键隔离，网络刷新落盘必须保留，不得被冲掉。
+  /// 展示快照中的本地编辑，由独立存储读出后与远端课表合成。
+  /// JSON 仍可读取包含本地编辑的旧版快照。
   final List<ScheduleDateOverride> dateOverrides;
   final DateTime? scheduleUpdatedAt;
   final DateTime? changeRulesUpdatedAt;
