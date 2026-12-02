@@ -7,6 +7,7 @@
         <domain includeSubdomains="true">jdxljk.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
     </domain-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">10.0.2.2</domain>

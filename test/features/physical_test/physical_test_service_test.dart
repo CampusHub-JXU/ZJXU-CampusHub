@@ -191,7 +191,7 @@ void main() {
     ]);
   });
 
-  test('healthscore 结构损坏仍失败，不默认为无成绩', () async {
+  test('healthscore 结构无法识别时仍加载历年明细', () async {
     var yearListRequested = false;
     final adapter = MockHttpClientAdapter(
       handlers: {
@@ -208,14 +208,165 @@ void main() {
           yearListRequested = true;
           return ResponseBody.fromString(_yearListHtml, 200);
         },
+        'GET /spQuery': (_) async => ResponseBody.fromString(_detailHtml, 200),
       },
     );
     final service = PhysicalTestService.instance
       ..debugSetDio(_dioWith(adapter));
 
-    await expectLater(service.fetchSnapshot(), throwsA(isA<StateError>()));
-    expect(yearListRequested, isFalse);
+    final snapshot = await service.fetchSnapshot();
+    expect(yearListRequested, isTrue);
+    expect(snapshot.records.map((record) => record.academicYear), [
+      '2025-2026-1',
+      '2025-2026-2',
+    ]);
+    expect(snapshot.records.first.items, hasLength(8));
+  });
+
+  test('历年列表不可用时仍展示当前成绩', () async {
+    final service = PhysicalTestService.instance
+      ..debugSetDio(
+        _dioWith(
+          MockHttpClientAdapter(
+            handlers: {
+              'GET /weixin/main.jsp': (_) async =>
+                  ResponseBody.fromString(_menuHtml, 200),
+              'POST /spQuery': (options) async => options.uri.hasQuery
+                  ? ResponseBody.fromString('', 503)
+                  : ResponseBody.fromString(_currentHtml, 200),
+            },
+          ),
+        ),
+      );
+
+    final snapshot = await service.fetchSnapshot();
+    expect(snapshot.records.single.totalScore, '55.0');
+  });
+
+  test('历年明细不可用时仍展示列表汇总', () async {
+    final service = PhysicalTestService.instance
+      ..debugSetDio(
+        _dioWith(
+          MockHttpClientAdapter(
+            handlers: {
+              'GET /weixin/main.jsp': (_) async =>
+                  ResponseBody.fromString(_menuHtml, 200),
+              'POST /spQuery': (options) async => ResponseBody.fromString(
+                options.uri.hasQuery ? _yearListHtml : _unavailableCurrentHtml,
+                200,
+              ),
+              'GET /spQuery': (_) async => ResponseBody.fromString('', 503),
+            },
+          ),
+        ),
+      );
+
+    final snapshot = await service.fetchSnapshot();
+    expect(snapshot.records.map((record) => record.totalScore), [
+      '55.0',
+      '57.0',
+    ]);
+    expect(snapshot.records.first.items, isEmpty);
+  });
+
+  test('当前未开放且历年列表为空时提示没有可用成绩', () async {
+    final service = PhysicalTestService.instance
+      ..debugSetDio(
+        _dioWith(
+          MockHttpClientAdapter(
+            handlers: {
+              'GET /weixin/main.jsp': (_) async =>
+                  ResponseBody.fromString(_menuHtml, 200),
+              'POST /spQuery': (options) async => ResponseBody.fromString(
+                options.uri.hasQuery
+                    ? '<table><thead><tr><th>学年</th></tr></thead></table>'
+                    : '<p>本学期体测成绩尚未公布</p>',
+                200,
+              ),
+            },
+          ),
+        ),
+      );
+
+    await expectLater(
+      service.fetchSnapshot(),
+      throwsA(
+        isA<StateError>().having(
+          PhysicalTestService.failureMessage,
+          '提示',
+          '暂未查询到可用的体测成绩',
+        ),
+      ),
+    );
     expect(service.debugCachedSnapshot, isNull);
+  });
+
+  test('POST 302 跟随同站跳转，改用 GET 且不发送原表单', () async {
+    final service = PhysicalTestService.instance
+      ..debugSetDio(
+        _dioWith(
+          MockHttpClientAdapter(
+            handlers: {
+              'GET /weixin/main.jsp': (_) async =>
+                  ResponseBody.fromString(_menuHtml, 200),
+              'POST /spQuery': (options) async => options.uri.hasQuery
+                  ? ResponseBody.fromString(
+                      '<table><thead><tr><th>学年</th></tr></thead></table>',
+                      200,
+                    )
+                  : ResponseBody.fromString(
+                      '',
+                      302,
+                      headers: {
+                        'location': ['/weixin/current.jsp'],
+                      },
+                    ),
+              'GET /weixin/current.jsp': (options) async {
+                expect(options.data, isNull);
+                return ResponseBody.fromString(_currentHtml, 200);
+              },
+            },
+          ),
+        ),
+      );
+
+    final snapshot = await service.fetchSnapshot();
+    expect(snapshot.records.single.totalScore, '55.0');
+  });
+
+  test('POST 307 跨站跳转不会发送表单，且返回跳转异常', () async {
+    final adapter = MockHttpClientAdapter(
+      handlers: {
+        'GET /weixin/main.jsp': (_) async =>
+            ResponseBody.fromString(_menuHtml, 200),
+        'POST /spQuery': (options) async => options.uri.hasQuery
+            ? ResponseBody.fromString(
+                '<table><thead><tr><th>学年</th></tr></thead></table>',
+                200,
+              )
+            : ResponseBody.fromString(
+                '',
+                307,
+                headers: {
+                  'location': ['https://other.example/collect'],
+                },
+              ),
+      },
+    );
+    final service = PhysicalTestService.instance
+      ..debugSetDio(_dioWith(adapter));
+
+    await expectLater(
+      service.fetchSnapshot(),
+      throwsA(
+        isA<StateError>().having(
+          PhysicalTestService.failureMessage,
+          '提示',
+          '体测服务跳转异常，请稍后重试',
+        ),
+      ),
+    );
+    expect(adapter.requestLog.join('\n'), isNot(contains('/collect')));
   });
 
   test('WebVPN 代理相对详情链接被接受并重建为源站资源 URL', () async {
@@ -465,6 +616,45 @@ void main() {
     expect(postRequests, 2);
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     expect(service.debugCachedSnapshot, isNull);
+  });
+
+  group('体测站会话失效', () {
+    final responses = <String, ResponseBody Function()>{
+      '站内登录入口 307': () => ResponseBody.fromString(
+        '',
+        307,
+        headers: {
+          'location': ['/weixin/login.jsp;jsessionid=synthetic'],
+        },
+      ),
+      '页面 Meta 跳转': () => ResponseBody.fromString(
+        '<meta http-equiv="refresh" content="0; URL=/weixin/login.jsp">',
+        200,
+      ),
+      '页面提示': () => ResponseBody.fromString('<p>会话已过期，请重新登录。</p>', 200),
+      'HTTP 401': () => ResponseBody.fromString('', 401),
+    };
+
+    for (final entry in responses.entries) {
+      test('${entry.key}触发一次恢复，仍失败则要求重新登录', () async {
+        final adapter = MockHttpClientAdapter(
+          handlers: {
+            'GET /weixin/main.jsp': (_) async =>
+                ResponseBody.fromString(_menuHtml, 200),
+            'POST /spQuery': (_) async => entry.value(),
+          },
+        );
+        final service = PhysicalTestService.instance
+          ..debugSetDio(_dioWith(adapter));
+
+        await expectLater(
+          service.fetchSnapshot(),
+          throwsA(isA<CasAuthExpiredException>()),
+        );
+        expect(adapter.requestLog, hasLength(3));
+        expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+      });
+    }
   });
 
   test('网络未知原样抛出且保留全局会话', () async {
@@ -784,7 +974,7 @@ void main() {
       ConnectModeResolver.instance.webVpnReachabilityChecker = () async => true;
     }
 
-    test('选路 WebVPN 时经共享网关钩子建会话，资源走代理路径且不改全局 mode', () async {
+    test('WebVPN 选路和上游根相对跳转留在代理内，且不改全局 mode', () async {
       forceWebVpn();
       final before = ZhengfangAuth.instance.mode;
       var gatewayCalls = 0;
@@ -795,11 +985,19 @@ void main() {
               ResponseBody.fromString(_menuHtml, 200),
           'POST $proxyPrefix/spQuery': (options) async {
             final method = options.data is Map ? options.data['method'] : null;
-            return ResponseBody.fromString(
-              method == 'healthscore' ? _currentHtml : _yearListHtml,
-              200,
-            );
+            if (method == 'healthscore') {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'location': ['/weixin/current.jsp'],
+                },
+              );
+            }
+            return ResponseBody.fromString(_yearListHtml, 200);
           },
+          'GET $proxyPrefix/weixin/current.jsp': (_) async =>
+              ResponseBody.fromString(_currentHtml, 200),
           'GET $proxyPrefix/spQuery': (_) async =>
               ResponseBody.fromString(_detailHtml, 200),
         },

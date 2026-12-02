@@ -77,17 +77,20 @@ PhysicalTestRecord parsePhysicalTestScorePage(String html) {
 
     final value = cells[2].text.trim();
     final unit = cells[3].text.trim();
+    final score = cells.length >= 7 ? cells[4].text.trim() : '';
+    final level = cells.length >= 7 ? cells[6].text.trim() : '';
+    if (value.isEmpty && score.isEmpty && level.isEmpty) continue;
     items.add(
       PhysicalTestItem(
         name: name,
         result: [value, unit].where((part) => part.isNotEmpty).join(' '),
-        score: cells.length >= 7 ? cells[4].text.trim() : '',
-        level: cells.length >= 7 ? cells[6].text.trim() : '',
+        score: score,
+        level: level,
       ),
     );
   }
 
-  if (items.isEmpty && totalScore.isEmpty) {
+  if (items.isEmpty && totalScore.isEmpty && grade.isEmpty) {
     throw StateError('体测成绩页面无有效成绩结构');
   }
 
@@ -99,26 +102,74 @@ PhysicalTestRecord parsePhysicalTestScorePage(String html) {
   );
 }
 
-/// 明确的「学校侧未开放」页面文案。
-///
-/// 真机抓包中 `healthscore` 在学校侧季节性关闭时返回「暂未开放查询」；只有
-/// 命中这个明确文案才视为中性空态，未知 HTML 仍按结构错误处理。
-const _unavailableScoreMarkers = <String>['暂未开放查询'];
+final _unavailableScoreText = RegExp(
+  r'未(?:开放|开通)(?:体测|成绩)?查询|(?:查询|成绩)(?:暂|尚)?未开放|'
+  r'(?:暂|尚)未开放|暂无(?:体测)?(?:成绩|数据)|(?:体测)?成绩尚未公布',
+);
 
 /// 解析当前成绩页；仅明确的「学校侧未开放」空态返回 null。
 ///
 /// 先按 [parsePhysicalTestScorePage] 严格解析；只有解析失败且页面命中
-/// [_unavailableScoreMarkers] 时才返回 null。结构损坏 / 未知 HTML 仍然抛
+/// [_unavailableScoreText] 时才返回 null。结构损坏 / 未知 HTML 仍然抛
 /// [StateError]，绝不默认为无成绩。历年明细继续使用严格解析。
 PhysicalTestRecord? tryParsePhysicalTestScorePage(String html) {
   try {
     return parsePhysicalTestScorePage(html);
   } on StateError {
     final doc = html_parser.parse(html);
-    final text = doc.body?.text ?? doc.text ?? '';
-    if (_unavailableScoreMarkers.any(text.contains)) return null;
+    final text = _bodyText(doc);
+    if (_unavailableScoreText.hasMatch(text)) return null;
     rethrow;
   }
+}
+
+final _sessionExpiredText = RegExp(
+  r'请(?:先|重新)登[录陆]|(?:登[录陆]|会话)(?:状态)?(?:已|已經|已经)?(?:过期|失效|超时)',
+);
+final _refreshTarget = RegExp(
+  r'^\s*\d+(?:\.\d+)?\s*;\s*url\s*=\s*(.+)$',
+  caseSensitive: false,
+);
+final _locationTarget = RegExp(
+  r'''^\s*(?:(?:window\.)?alert\([^;]*\);\s*)?(?:(?:window|document|top)\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']''',
+);
+
+/// 体测站自己的会话失效提示。只读取短提示，避免匹配成绩页正文里的帮助文案。
+bool isPhysicalTestSessionExpiredPage(String html) {
+  if (!_sessionExpiredText.hasMatch(html)) return false;
+  final doc = html_parser.parse(html);
+  final text = _bodyText(doc);
+  return text.length <= 120 && _sessionExpiredText.hasMatch(text);
+}
+
+/// 读取声明式跳转或站点常见的独立跳转脚本。
+String? physicalTestPageRedirect(String html) {
+  final lower = html.toLowerCase();
+  if (!lower.contains('refresh') && !lower.contains('location')) return null;
+  final doc = html_parser.parse(html);
+  for (final meta in doc.querySelectorAll('meta[http-equiv]')) {
+    if (meta.attributes['http-equiv']?.trim().toLowerCase() != 'refresh') {
+      continue;
+    }
+    final target = _refreshTarget
+        .firstMatch(meta.attributes['content'] ?? '')
+        ?.group(1);
+    if (target != null) {
+      return target.trim().replaceAll(RegExp(r'''^["']|["']$'''), '');
+    }
+  }
+  for (final script in doc.querySelectorAll('script')) {
+    final target = _locationTarget.firstMatch(script.text)?.group(1);
+    if (target != null) return target;
+  }
+  return null;
+}
+
+String _bodyText(Document doc) {
+  for (final element in doc.querySelectorAll('script, style')) {
+    element.remove();
+  }
+  return (doc.body?.text ?? '').replaceAll(RegExp(r'\s+'), '');
 }
 
 /// 解析历年列表页（`scoreTotal`）。

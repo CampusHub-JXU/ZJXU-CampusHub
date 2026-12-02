@@ -112,6 +112,18 @@ void main() {
       );
     });
 
+    test('accepts alternate messages and ignores empty score rows', () {
+      for (final message in ['本学期成绩尚未公布', '暂无体测成绩', '成绩查询暂未开放']) {
+        expect(
+          tryParsePhysicalTestScorePage('''
+          <p>$message</p><table><tr><td>体测项目</td></tr>
+          <tr><td></td><td>身高</td><td></td><td>厘米</td><td></td></tr></table>
+        '''),
+          isNull,
+        );
+      }
+    });
+
     test('unavailable marker does not mask a real score page', () {
       final html = currentHtml.replaceFirst('<body>', '<body><p>暂未开放查询</p>');
       final record = tryParsePhysicalTestScorePage(html);

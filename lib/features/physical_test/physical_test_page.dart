@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
-import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
@@ -215,7 +214,8 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         _error = null;
         _selectedIndex = _restoreSelectedIndex(snapshot.records, previousYear);
       });
-    } on CasAuthExpiredException {
+    } on CasAuthExpiredException catch (error) {
+      PhysicalTestService.logFailure('成绩加载', error);
       if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
         return;
       }
@@ -225,18 +225,13 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         _error = null;
         _selectedIndex = 0;
       });
-    } catch (error, stackTrace) {
-      AppLogger.instance.network(
-        LogLevel.warn,
-        '体测成绩加载失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
+    } catch (error) {
+      PhysicalTestService.logFailure('成绩加载', error);
       if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
         return;
       }
       setState(() {
-        _error = '体测成绩加载失败，请稍后重试';
+        _error = PhysicalTestService.failureMessage(error);
       });
     } finally {
       if (mounted && loadId == _loadId && currentEpoch == _authEpoch) {

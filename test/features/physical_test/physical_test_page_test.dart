@@ -288,7 +288,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AppErrorView), findsOneWidget);
-    expect(find.text('体测成绩加载失败，请稍后重试'), findsOneWidget);
+    expect(find.text('体测成绩页面无法读取，请稍后重试'), findsOneWidget);
     expect(calls, 1);
 
     await tester.tap(find.text('重试'));

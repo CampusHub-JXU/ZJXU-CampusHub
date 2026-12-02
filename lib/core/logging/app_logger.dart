@@ -118,7 +118,10 @@ class AppLogger {
   static final RegExp _studentIdPattern = RegExp(r'\d{10,12}');
   static final RegExp _mmPattern = RegExp(r'mm=[^\s&;]+');
   static final RegExp _passwordPattern = RegExp(r'password=[^\s&;]+');
-  static final RegExp _sessionIdPattern = RegExp(r'JSESSIONID=[^\s;]+');
+  static final RegExp _sessionIdPattern = RegExp(
+    r'JSESSIONID=[^\s;?&#]+',
+    caseSensitive: false,
+  );
   static final RegExp _ticketPattern = RegExp(r'ticket=[^\s&;]+');
   static final RegExp _tokenIdPattern = RegExp(
     r'tokenId=[^\s&;]+',

@@ -11,8 +11,23 @@ import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/network/route_failure.dart';
 import 'physical_test_html_parser.dart';
 import 'physical_test_model.dart';
+
+enum _PhysicalTestFailureKind { identity, redirect, empty, noScores }
+
+class _PhysicalTestFailure extends StateError {
+  _PhysicalTestFailure(this.kind)
+    : super(switch (kind) {
+        _PhysicalTestFailureKind.identity => '体测身份信息缺失，请重新登录后重试',
+        _PhysicalTestFailureKind.redirect => '体测服务跳转异常，请稍后重试',
+        _PhysicalTestFailureKind.empty => '体测服务响应为空，请稍后重试',
+        _PhysicalTestFailureKind.noScores => '暂未查询到可用的体测成绩',
+      });
+
+  final _PhysicalTestFailureKind kind;
+}
 
 /// 体测成绩原生数据服务。
 ///
@@ -44,6 +59,8 @@ class PhysicalTestService {
   static const _methodYearList = 'scoreTotal';
   static const _methodDetail = 'scoreDetails';
   static const _siteHomeUrl = '$siteOrigin$_menuPath';
+  static const _redirectStatuses = {301, 302, 303, 307, 308};
+  static const _maxQueryRedirects = 5;
 
   /// 身份纪元：统一认证登录 / 登出 / 换号 / 会话恢复都递增，异步期间
   /// 发生变化的旧操作结果一律丢弃。
@@ -107,19 +124,40 @@ class PhysicalTestService {
 
     final identity = await _fetchIdentity(guard, route);
 
-    final currentRecord = await _fetchCurrentRecord(guard, route, identity);
+    (Object, StackTrace)? firstFailure;
+    void rememberFailure(Object error, StackTrace stack) {
+      firstFailure ??= (error, stack);
+    }
 
-    final yearEntries = await _fetchYearEntries(guard, route, identity);
+    final currentRecord = await _loadAvailable(
+      guard,
+      '当前成绩',
+      () => _fetchCurrentRecord(guard, route, identity),
+      onFailure: rememberFailure,
+    );
+    final yearEntries = await _loadAvailable(
+      guard,
+      '历年列表',
+      () => _fetchYearEntries(guard, route, identity),
+      onFailure: rememberFailure,
+    );
 
     final records = await _assembleRecords(
       guard: guard,
       route: route,
       identity: identity,
       currentRecord: currentRecord,
-      yearEntries: yearEntries,
+      yearEntries: yearEntries ?? const [],
+      onFailure: rememberFailure,
     );
 
     _ensureGuard(guard);
+    if (records.isEmpty) {
+      if (firstFailure case (final error, final stack)) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      throw _PhysicalTestFailure(_PhysicalTestFailureKind.noScores);
+    }
     final snapshot = PhysicalTestSnapshot(
       records: records,
       updatedAt: debugNow(),
@@ -131,6 +169,59 @@ class PhysicalTestService {
       '体测成绩加载成功，共 ${records.length} 条学年记录',
     );
     return snapshot;
+  }
+
+  Future<T?> _loadAvailable<T>(
+    _SessionGuard guard,
+    String stage,
+    Future<T?> Function() load, {
+    required void Function(Object, StackTrace) onFailure,
+  }) async {
+    _ensureGuard(guard);
+    try {
+      return await load();
+    } catch (error, stack) {
+      _ensureGuard(guard);
+      if (error is! DioException &&
+          error is! StateError &&
+          error is! TimeoutException) {
+        rethrow;
+      }
+      logFailure(stage, error);
+      onFailure(error, stack);
+      return null;
+    }
+  }
+
+  static String failureMessage(Object error) => switch (error) {
+    _PhysicalTestFailure(:final message) => message,
+    RouteFailure(:final reason) => reason.message,
+    TimeoutException() => '连接体测服务超时，请检查网络后重试',
+    DioException(:final type, :final response) => switch (type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => '连接体测服务超时，请检查网络后重试',
+      DioExceptionType.badResponse when response?.statusCode == 403 =>
+        '体测服务拒绝访问，请稍后重试',
+      DioExceptionType.badResponse => '体测服务暂时不可用，请稍后重试',
+      _ => '无法连接体测服务，请检查网络后重试',
+    },
+    StateError() => '体测成绩页面无法读取，请稍后重试',
+    _ => '体测成绩加载失败，请稍后重试',
+  };
+
+  static void logFailure(String stage, Object error) {
+    final reason = switch (error) {
+      _PhysicalTestFailure(:final kind) => kind.name,
+      CasAuthExpiredException() => 'sessionExpired',
+      DioException(:final type, :final response) =>
+        '${type.name} status=${response?.statusCode ?? '-'}',
+      RouteFailure(:final reason) => reason.name,
+      TimeoutException() => 'timeout',
+      StateError() => 'invalidPage',
+      _ => 'unexpected',
+    };
+    AppLogger.instance.network(LogLevel.warn, '体测$stage失败 [$reason]');
   }
 
   /// 会话与选路：经共享 [CasRoutedAccess]（CAS service 校验 → 按目标 origin
@@ -153,13 +244,24 @@ class PhysicalTestService {
       route: route,
       service: CasService.physicalTest,
       attempt: () async {
-        final response = await send();
-        if (_looksLikeAuthBounce(response)) {
-          throw const CasAuthExpiredException();
+        _ensureGuard(guard);
+        try {
+          final response = await send();
+          _ensureGuard(guard);
+          _checkAuthResponse(response, _redirectLocation(response));
+          return response;
+        } on DioException catch (error) {
+          final response = error.response;
+          if (response != null) {
+            _checkAuthResponse(response, _redirectLocation(response));
+          }
+          rethrow;
         }
-        return response;
       },
-      beforeRecover: () => _ensureGuard(guard),
+      beforeRecover: () {
+        _ensureGuard(guard);
+        logFailure('会话校验', const CasAuthExpiredException());
+      },
       afterRecover: () => _ensureGuard(guard),
     );
   }
@@ -169,9 +271,12 @@ class PhysicalTestService {
     CasRoute route,
   ) async {
     final response = await _getResource(guard, route, _menuPath);
-    final identity = parsePhysicalTestIdentity(_decodeHtml(response));
-    _ensureGuard(guard);
-    return identity;
+    final html = _decodeHtml(response);
+    try {
+      return parsePhysicalTestIdentity(html);
+    } on StateError {
+      throw _PhysicalTestFailure(_PhysicalTestFailureKind.identity);
+    }
   }
 
   /// 当前成绩；学校侧季节性「暂未开放查询」时返回 null（中性空 current），
@@ -220,6 +325,7 @@ class PhysicalTestService {
     required PhysicalTestIdentity identity,
     required PhysicalTestRecord? currentRecord,
     required List<PhysicalTestYearEntry> yearEntries,
+    required void Function(Object, StackTrace) onFailure,
   }) async {
     final records = <PhysicalTestRecord>[];
     final seenYears = <String>{};
@@ -241,45 +347,36 @@ class PhysicalTestService {
         stuNo: identity.stuNo,
         schoolid: identity.schoolid,
       );
-      if (validated == null) {
-        // 链接不在白名单：不跟随，保留列表页给出的学年汇总。
-        records.add(
-          PhysicalTestRecord(
-            academicYear: entry.academicYear,
-            totalScore: entry.totalScore,
-            grade: entry.grade,
-          ),
-        );
+      PhysicalTestRecord? parsed;
+      if (validated != null) {
+        // 行内学年优先于链接参数。只用已校验的链接重建明细请求。
+        final detail = _trustedDetailYearTerm(entry.academicYear) ?? validated;
+        final detailPath = Uri(
+          path: _queryPath,
+          queryParameters: {
+            'method': _methodDetail,
+            'schoolid': identity.schoolid,
+            'stuNo': identity.stuNo,
+            'year': detail.year,
+            'term': detail.term,
+          },
+        ).toString();
+        parsed = await _loadAvailable(guard, '历年明细', () async {
+          final response = await _getResource(guard, route, detailPath);
+          return parsePhysicalTestScorePage(_decodeHtml(response));
+        }, onFailure: onFailure);
+      }
+      if (parsed == null && entry.totalScore.isEmpty && entry.grade.isEmpty) {
         continue;
       }
-
-      // 行内「学年」字段可信度高于链接参数：优先用它重建 year/term，
-      // 白名单校验过的 href 参数只作兜底。
-      final detail = _trustedDetailYearTerm(entry.academicYear) ?? validated;
-
-      final detailPath = Uri(
-        path: _queryPath,
-        queryParameters: {
-          'method': _methodDetail,
-          'schoolid': identity.schoolid,
-          'stuNo': identity.stuNo,
-          'year': detail.year,
-          'term': detail.term,
-        },
-      ).toString();
-      final response = await _getResource(guard, route, detailPath);
-      final parsed = parsePhysicalTestScorePage(_decodeHtml(response));
-      _ensureGuard(guard);
+      final total = parsed?.totalScore ?? '';
+      final grade = parsed?.grade ?? '';
       records.add(
         PhysicalTestRecord(
-          academicYear: parsed.academicYear.isEmpty
-              ? entry.academicYear
-              : parsed.academicYear,
-          totalScore: parsed.totalScore.isEmpty
-              ? entry.totalScore
-              : parsed.totalScore,
-          grade: parsed.grade.isEmpty ? entry.grade : parsed.grade,
-          items: parsed.items,
+          academicYear: entry.academicYear,
+          totalScore: total.isEmpty ? entry.totalScore : total,
+          grade: grade.isEmpty ? entry.grade : grade,
+          items: parsed?.items ?? const [],
         ),
       );
     }
@@ -400,7 +497,13 @@ class PhysicalTestService {
     return _withBoundedAuthRetry(
       guard: guard,
       route: route,
-      send: () => CasAuthBroker.getResource(url, dio: _debugDio),
+      send: () => CasAuthBroker.getResource(
+        url,
+        dio: _debugDio,
+        stopAtRedirect: (next) =>
+            isWebVpnPortalUrl(next.toString()) ||
+            (_isSiteLogin(next) && !next.queryParameters.containsKey('ticket')),
+      ),
     );
   }
 
@@ -415,18 +518,67 @@ class PhysicalTestService {
     return _withBoundedAuthRetry(
       guard: guard,
       route: route,
-      send: () => dio.postUri<List<int>>(
-        url,
-        data: body,
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-          responseType: ResponseType.bytes,
-          followRedirects: false,
-          validateStatus: (status) => status != null && status < 400,
-        ),
-      ),
+      send: () async {
+        var current = url;
+        var method = 'POST';
+        final visited = <(String, Uri)>{};
+        for (var hop = 0; hop <= _maxQueryRedirects; hop++) {
+          _ensureGuard(guard);
+          if (!visited.add((method, current))) break;
+          final response = await dio.requestUri<List<int>>(
+            current,
+            data: method == 'POST' ? body : null,
+            options: Options(
+              method: method,
+              contentType: method == 'POST'
+                  ? Headers.formUrlEncodedContentType
+                  : null,
+              responseType: ResponseType.bytes,
+              followRedirects: false,
+              validateStatus: (status) =>
+                  status != null && status >= 200 && status < 400,
+            ),
+          );
+          _ensureGuard(guard);
+          final status = response.statusCode;
+          final next = _redirectLocation(response);
+          _checkAuthResponse(response, next);
+          if (next == null && (status == null || status < 300)) return response;
+          if (next == null) break;
+          final routed = _routeQueryRedirect(next, route);
+          if (routed == null) break;
+          if (_isLoginTarget(routed)) throw const CasAuthExpiredException();
+          if (status != 307 && status != 308) method = 'GET';
+          current = routed;
+        }
+        throw _PhysicalTestFailure(_PhysicalTestFailureKind.redirect);
+      },
     );
   }
+
+  static Uri? _routeQueryRedirect(Uri next, CasRoute route) {
+    if (next.userInfo.isNotEmpty) return null;
+    final site = Uri.parse(siteOrigin);
+    if (_sameOrigin(next, site)) return Uri.parse(route.url(next.toString()));
+    if (!route.isWebVpn) return null;
+    final proxyRoot = Uri.parse(buildResourceUrl('/', route.mode));
+    if (!_sameOrigin(next, proxyRoot)) return null;
+    if (next.path.startsWith(proxyRoot.path)) return next;
+    // 上游可能在代理响应中返回源站的根相对路径。
+    if (next.path == _queryPath || next.path.startsWith('/weixin/')) {
+      return Uri.parse(
+        route.url(
+          next
+              .replace(scheme: site.scheme, host: site.host, port: site.port)
+              .toString(),
+        ),
+      );
+    }
+    return null;
+  }
+
+  static bool _sameOrigin(Uri a, Uri b) =>
+      a.scheme == b.scheme && a.host == b.host && a.port == b.port;
 
   /// 直连用业务 origin；WebVPN 模式经已登记的 host 映射改写到网关代理前缀。
   @visibleForTesting
@@ -435,26 +587,68 @@ class PhysicalTestService {
   }
 
   String _decodeHtml(Response<List<int>> response) {
-    final data = response.data;
-    if (data == null || data.isEmpty) {
-      throw StateError('体测服务响应为空');
+    final html = _responseHtml(response);
+    if (html.trim().isEmpty) {
+      throw _PhysicalTestFailure(_PhysicalTestFailureKind.empty);
     }
-    return utf8.decode(data, allowMalformed: true);
+    return html;
   }
 
-  bool _looksLikeAuthBounce(Response<List<int>> response) {
+  static String _responseHtml(Response<dynamic> response) {
     final data = response.data;
-    return classifyLoginExchange(
-          realUrl: response.realUri.toString(),
-          statusCode: response.statusCode,
-          location: response.headers.value('location'),
-          requestUri: response.requestOptions.uri,
-          html: data == null || data.isEmpty
-              ? null
-              : utf8.decode(data, allowMalformed: true),
-          kinds: casAndGatewayLoginKinds,
-        ) !=
-        null;
+    return switch (data) {
+      List<int>() => utf8.decode(data, allowMalformed: true),
+      String() => data,
+      _ => '',
+    };
+  }
+
+  static Uri? _redirectLocation(Response<dynamic> response) {
+    final status = response.statusCode ?? 0;
+    final String? location;
+    if (_redirectStatuses.contains(status)) {
+      final locations = response.headers['location'];
+      location = locations?.length == 1 ? locations!.single : null;
+    } else if (status >= 200 && status < 300) {
+      location = physicalTestPageRedirect(_responseHtml(response));
+    } else {
+      return null;
+    }
+    final raw = location?.trim() ?? '';
+    final uri = raw.isEmpty ? null : Uri.tryParse(raw);
+    return uri == null
+        ? null
+        : response.realUri.resolveUri(uri).removeFragment();
+  }
+
+  static bool _isSiteLogin(Uri uri) {
+    final site = Uri.parse(CasService.physicalTest.serviceUrl);
+    final proxy = Uri.parse(
+      CasRoute(ZhengfangMode.webVpn).url(site.toString()),
+    );
+    final path = uri.path.split(';').first;
+    return (_sameOrigin(uri, site) && path == site.path) ||
+        (_sameOrigin(uri, proxy) && path == proxy.path);
+  }
+
+  static bool _isLoginTarget(Uri uri) =>
+      _isSiteLogin(uri) ||
+      isWebVpnPortalUrl(uri.toString()) ||
+      classifyLoginUrl(
+            uri.removeFragment().replace(query: '').toString(),
+            kinds: casAndGatewayLoginKinds,
+          ) !=
+          null;
+
+  static void _checkAuthResponse(Response<dynamic> response, Uri? next) {
+    final html = _responseHtml(response);
+    if (response.statusCode == 401 ||
+        _isLoginTarget(response.realUri) ||
+        (next != null && _isLoginTarget(next)) ||
+        classifyLoginHtml(html, kinds: casAndGatewayLoginKinds) != null ||
+        isPhysicalTestSessionExpiredPage(html)) {
+      throw const CasAuthExpiredException();
+    }
   }
 
   _SessionGuard _captureGuard() =>
