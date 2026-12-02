@@ -443,13 +443,14 @@ class _HomePageState extends State<HomePage> {
   /// 并发起真实请求。值只在服务成功落盘后由 `CampusDataChangeBus` 回流，
   /// 本方法只维护「在途 / 已尝试」信号与失败提示，绝不写死字符串。
   /// await 前捕获认证世代，登出 / 换号后迟到的旧 owner 结果一律丢弃。
-  Future<void> _refreshCampusCardBalance() async {
+  Future<void> _refreshCampusCardBalance({bool forceRefresh = false}) async {
     if (!_isBootstrapReady) return;
     // 已有请求在途（含「获取失败」被连点重试）：不并发再发一条。
     if (_campusCardInFlight > 0) return;
     final authGuard = _authGeneration;
-    if (_snapshotCoordinator.cachedCampusCardBalanceText() != null) {
-      // 已有新鲜缓存：直接展示，不发网络。
+    if (!forceRefresh &&
+        _snapshotCoordinator.cachedCampusCardBalanceText() != null) {
+      // 已有新鲜缓存：直接展示，不发网络（手动重试绕过此短路）。
       if (!mounted || authGuard != _authGeneration) return;
       setState(() {
         _campusCardAttempted = true;
@@ -462,7 +463,9 @@ class _HomePageState extends State<HomePage> {
       _campusCardAttempted = true;
     });
     try {
-      await _snapshotCoordinator.fetchCampusCardBalanceText();
+      await _snapshotCoordinator.fetchCampusCardBalanceText(
+        forceRefresh: forceRefresh,
+      );
     } catch (e) {
       if (!mounted || authGuard != _authGeneration) return;
       NetworkErrorToast.show(context, e);
@@ -480,7 +483,7 @@ class _HomePageState extends State<HomePage> {
   /// 电费刷新：房间配置 / 余额都按当前统一认证 owner 归属（无 owner 标记
   /// 或归属他人时 `hasRoomConfig` 即为 false，呈现「未设置」，绝不伪装成加载）。
   /// await 前捕获认证世代，登出 / 换号后迟到的旧 owner 结果一律丢弃。
-  Future<void> _refreshDormElectricity() async {
+  Future<void> _refreshDormElectricity({bool forceRefresh = false}) async {
     if (!_isBootstrapReady) return;
     // 已有请求在途（含「获取失败」被连点重试）：不并发再发一条。
     if (_electricityInFlight > 0) return;
@@ -509,7 +512,9 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       _electricityNotConfigured = false;
-      await _snapshotCoordinator.fetchElectricityText();
+      await _snapshotCoordinator.fetchElectricityText(
+        forceRefresh: forceRefresh,
+      );
     } catch (e) {
       if (!mounted || authGuard != _authGeneration) return;
       NetworkErrorToast.show(context, e);
@@ -876,10 +881,12 @@ class _HomePageState extends State<HomePage> {
       // 获取失败（无缓存）时，资产行整行点击改为受控重试；其余状态仍是
       // 既有的进入对应详情页导航，不改变正常状态的手势语义。
       onCampusCardRetry: () async {
-        await _refreshCampusCardBalance();
+        // 手动重试是用户显式意图：绕过自动刷新的失败冷却与新鲜缓存短路；
+        // 在途去重仍由 `_refreshCampusCardBalance` 的在途计数保证。
+        await _refreshCampusCardBalance(forceRefresh: true);
       },
       onElectricityRetry: () async {
-        await _refreshDormElectricity();
+        await _refreshDormElectricity(forceRefresh: true);
       },
     );
 

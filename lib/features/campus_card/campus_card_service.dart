@@ -552,9 +552,13 @@ class CampusCardService {
     );
     final future = _fetchBalanceRemote(request).then((balance) {
       if (_isRequestCurrent(request)) {
-        if (balance == null) {
+        // 认证缺失 / 会话失效不记录失败冷却：用户在登录 / 重新认证后应立即
+        // 允许再试，而不是被 5 分钟冷却挡住（冷却只针对真实网络 / 业务失败）。
+        if (balance == null &&
+            _lastBalanceFailure != BalanceFailureKind.authRequired &&
+            _lastBalanceFailure != BalanceFailureKind.authExpired) {
           _balanceRetry.failed(scope, null);
-        } else {
+        } else if (balance != null) {
           _balanceRetry.succeeded(scope);
         }
       }

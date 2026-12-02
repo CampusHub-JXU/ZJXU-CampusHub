@@ -876,9 +876,11 @@ class DormElectricityService {
         .then((value) {
           if (_isCurrentIdentity(owner, revision) &&
               scope.$3 == _roomRevision) {
-            if (_lastError != null) {
+            // 会话不可用（需重新认证）不记录失败冷却：用户在登录 / 重新认证
+            // 后应立即允许再试；冷却只针对真实网络 / 业务失败。
+            if (_lastError != null && !_requiresAuthentication) {
               _electricityRetry.failed(scope, null);
-            } else {
+            } else if (_lastError == null) {
               _electricityRetry.succeeded(scope);
             }
           }
