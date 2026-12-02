@@ -508,7 +508,7 @@ class _MyPageState extends State<MyPage> {
                           Expanded(
                             child: _MyAccountTile(
                               icon: Icons.badge_outlined,
-                              title: '统一认证',
+                              title: '一卡通',
                               loggedIn: _campusLoggedIn,
                               status: _statusLabel(_campusLoggedIn),
                               statusKey: const Key('my_campus_status'),

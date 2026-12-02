@@ -150,7 +150,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('统一认证'), findsOneWidget);
+      expect(find.text('一卡通'), findsOneWidget);
       expect(find.text('已登录'), findsNothing);
       expect(
         tester.widget<Text>(find.byKey(const Key('my_campus_status'))).data,
@@ -174,7 +174,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('统一认证'), findsOneWidget);
+    expect(find.text('一卡通'), findsOneWidget);
     // 副标题呈现「已登录」，已去除行尾状态灯及右侧独立状态文案。
     expect(find.text('已登录'), findsOneWidget);
     expect(
@@ -382,7 +382,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    await tester.tap(find.text('统一认证'));
+    await tester.tap(find.text('一卡通'));
     await tester.pumpAndSettle();
 
     // 已登录点按直接进一卡通页，不再弹「重登模态自动关闭」的闪现。
@@ -411,7 +411,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      await tester.tap(find.text('统一认证'));
+      await tester.tap(find.text('一卡通'));
       await tester.pumpAndSettle();
 
       // 未登录先弹统一认证登录，不直接进一卡通页。
@@ -497,7 +497,7 @@ void main() {
       );
 
       // 未知状态下点按整行执行正常动作（已登录 → 直达一卡通），不再「只重新校验」。
-      await tester.tap(find.text('统一认证'));
+      await tester.tap(find.text('一卡通'));
       await tester.pumpAndSettle();
       expect(find.text('校园卡一卡通页'), findsOneWidget);
 
@@ -520,7 +520,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('my_identity')), findsNothing);
-    expect(find.text('统一认证'), findsOneWidget);
+    expect(find.text('一卡通'), findsOneWidget);
     expect(find.text('教务系统'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -693,7 +693,7 @@ void main() {
       // 登录成功后留在「我的」页（真机手测反馈）：不再自动继续进教务门户。
       expect(find.text('登录教务系统'), findsNothing);
       expect(find.text('教务系统门户', skipOffstage: false), findsNothing);
-      expect(find.text('统一认证'), findsOneWidget);
+      expect(find.text('一卡通'), findsOneWidget);
       expect(loginPromptCount, 1);
       expect(adapter.requestLog, isEmpty, reason: '登录通知与弹窗返回都只同步本地状态');
       expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
@@ -995,7 +995,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 停留在「我的」页：不跳一卡通页、不进教务门户。
-      expect(find.text('统一认证'), findsOneWidget);
+      expect(find.text('一卡通'), findsOneWidget);
       expect(find.text('教务系统'), findsOneWidget);
       expect(find.text('校园卡一卡通页', skipOffstage: false), findsNothing);
       expect(find.text('教务系统门户', skipOffstage: false), findsNothing);
@@ -1144,7 +1144,7 @@ void main() {
       expect(find.text('返回'), findsNothing);
 
       // 登出进行中：两行点按不弹登录、不导航。
-      await tester.tap(find.text('统一认证'));
+      await tester.tap(find.text('一卡通'));
       await tester.pumpAndSettle();
       expect(find.text('登录一卡通'), findsNothing);
       expect(find.text('校园卡一卡通页', skipOffstage: false), findsNothing);
