@@ -7,6 +7,7 @@ import '../../core/actions/campus_action_executor.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
+import '../../core/system_surface/campus_data_change_bus.dart';
 import '../../core/theme/app_design_tokens.dart';
 import 'dorm_electricity_service.dart';
 import 'dorm_usage_chart.dart';
@@ -45,17 +46,17 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     with WidgetsBindingObserver {
   final _service = DormElectricityService.instance;
   double? _electricity;
+  DateTime? _visibleReadingAt;
   bool _usageBackgroundEnabled = false;
   bool _usageBackgroundBusy = false;
+  int _usageSettingRevision = 0;
 
   Future<void> _setUsageBackground(bool enabled) async {
-    if (!mounted ||
-        _usageBackgroundBusy ||
-        !_hasConfig ||
-        _requiresUnifiedAuth) {
+    if (!mounted || _usageBackgroundBusy || !_hasConfig) {
       return;
     }
     final identity = _currentIdentity();
+    _usageSettingRevision++;
     setState(() => _usageBackgroundBusy = true);
     try {
       final actual = await DormUsageBackground.instance.setEnabled(enabled);
@@ -64,7 +65,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       }
     } catch (_) {
       if (mounted && _currentIdentity() == identity) {
-        setState(() => _usageBackgroundEnabled = false);
         AppFeedback.toast(context, '后台采集设置失败');
       }
     } finally {
@@ -127,11 +127,25 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     WidgetsBinding.instance.addObserver(this);
     _lastAuthIdentity = _currentIdentity();
     UnifiedAuthService.instance.addListener(_onAuthChanged);
+    CampusDataChangeBus.instance.revision.addListener(_onCampusDataChanged);
     // 首帧同步读 bootstrap 已恢复的缓存（服务按 owner 过滤），网络只在后台补齐。
     _electricity = _service.cachedElectricity;
+    _visibleReadingAt = _service.lastUpdated;
     _hasConfig = _electricity != null;
     _configResolved = _hasConfig;
     unawaited(_load(forceRefresh: !_service.hasFreshCache));
+  }
+
+  void _onCampusDataChanged() {
+    if (!mounted || !_hasConfig || _loading || _refreshing) return;
+    final at = _service.lastUpdated;
+    if (at == null || at == _visibleReadingAt) return;
+    setState(() {
+      _visibleReadingAt = at;
+      _electricity = _service.cachedElectricity;
+      _error = _service.lastError;
+      _requiresUnifiedAuth = _service.requiresAuthentication;
+    });
   }
 
   /// 当前已验证的统一认证身份；未登录 / 空白账号视为账号 null（fail closed）。
@@ -178,11 +192,12 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       return;
     }
     _lastAuthIdentity = identity;
-    _usageBackgroundEnabled = false;
+    if (identity.account != previous.account) _usageBackgroundEnabled = false;
     _usageBackgroundBusy = false;
     _identityGeneration++;
     _loadTicket++;
     _electricity = null;
+    _visibleReadingAt = null;
     _hasConfig = false;
     _error = null;
     _requiresUnifiedAuth = false;
@@ -210,6 +225,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     UnifiedAuthService.instance.removeListener(_onAuthChanged);
+    CampusDataChangeBus.instance.revision.removeListener(_onCampusDataChanged);
     super.dispose();
   }
 
@@ -239,10 +255,12 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       setState(() {
         _hasConfig = false;
         _electricity = null;
+        _visibleReadingAt = null;
         _requiresUnifiedAuth = false;
         _error = null;
         _alertEnabled = false;
         _alertThreshold = DormElectricityService.defaultAlertThreshold;
+        _usageBackgroundEnabled = false;
         _configResolved = true;
         _loading = false;
       });
@@ -254,16 +272,29 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     _alertEnabled = alertEnabled;
     _alertThreshold = alertThreshold;
 
+    final settingRevision = _usageSettingRevision;
+    try {
+      final backgroundEnabled = await DormUsageBackground.instance.enabled();
+      if (!_isCaptureCurrent(capture)) return;
+      if (!_usageBackgroundBusy && settingRevision == _usageSettingRevision) {
+        setState(() => _usageBackgroundEnabled = backgroundEnabled);
+      }
+    } catch (error) {
+      AppLogger.instance.storage(
+        LogLevel.warn,
+        '后台采集设置读取失败（${error.runtimeType}）',
+      );
+    }
+    if (!_isCaptureCurrent(capture)) return;
+
     final value = await _service.fetchElectricity(forceRefresh: forceRefresh);
     if (!_isCaptureCurrent(capture)) return;
     _electricity = value;
+    _visibleReadingAt = _service.lastUpdated;
     _error = _service.lastError;
     _requiresUnifiedAuth = _service.requiresAuthentication;
     await _service.refreshUsageHistory();
     if (!_isCaptureCurrent(capture)) return;
-    final backgroundEnabled = await DormUsageBackground.instance.enabled();
-    if (!_isCaptureCurrent(capture)) return;
-    _usageBackgroundEnabled = backgroundEnabled;
 
     // 查询失败（网关不健康）时跳过低电量预警，避免紧跟着再发一整轮
     // RPC，把失败面翻倍。
@@ -517,8 +548,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
             refreshFailed: _error != null,
             backgroundAvailable: DormUsageBackground.instance.available,
             backgroundEnabled: _usageBackgroundEnabled,
-            onBackgroundChanged:
-                busy || _usageBackgroundBusy || _requiresUnifiedAuth
+            onBackgroundChanged: busy || _usageBackgroundBusy
                 ? null
                 : (enabled) => unawaited(_setUsageBackground(enabled)),
           ),

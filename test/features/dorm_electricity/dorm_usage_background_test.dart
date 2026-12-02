@@ -105,6 +105,9 @@ void main() {
     );
 
     var fetchCount = 0;
+    var now = DateTime.now();
+    var balance = '409.38';
+    background.debugNow = () => now;
     Map<String, String>? requested;
     var released = 0;
     background.debugTryClaim = () async => BackgroundLoginClaim(
@@ -118,9 +121,11 @@ void main() {
     background.debugFetchBalance = (arguments) async {
       fetchCount++;
       requested = arguments;
-      return '{"code":200,"data":{"balance_list":[{"id":"$room","balance":"409.38"}]}}';
+      return '{"code":200,"data":{"balance_list":[{"id":"$room","balance":"$balance"}]}}';
     };
 
+    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+    expect(await background.enabled(), isTrue);
     expect(await background.run(), isTrue);
 
     expect(fetchCount, 1);
@@ -141,6 +146,26 @@ void main() {
     );
     expect(samples, hasLength(1));
     expect(samples.single.kwh, 409.38);
+    expect(await background.run(), isTrue);
+    expect(fetchCount, 1, reason: 'same-epoch requests are throttled');
+
+    now = now.add(DormUsageBackground.minAttemptInterval);
+    balance = 'NaN';
+    expect(await background.run(), isTrue);
+    await prefs.reload();
+    expect(prefs.getDouble(DormElectricityService.keyElectricity), 409.38);
+
+    now = now.add(DormUsageBackground.minAttemptInterval);
+    balance = '0';
+    expect(await background.run(), isTrue);
+    final afterZero = await background.samplesFor(
+      owner: 'account-A',
+      area: area,
+      building: building,
+      floor: floor,
+      room: room,
+    );
+    expect(afterZero.map((sample) => sample.kwh), [409.38, 0]);
     expect(
       await background.samplesFor(
         owner: 'account-B',
@@ -179,14 +204,13 @@ void main() {
   });
 
   test(
-    'foreground and background auto requests share ten-minute spacing',
+    'scheduler failure and account or room changes preserve scoped opt-in',
     () async {
-      final dir = await Directory.systemTemp.createTemp('dorm-usage-throttle-');
+      final dir = await Directory.systemTemp.createTemp('dorm-usage-logout-');
       tempDirs.add(dir);
-      var now = DateTime(2026, 11, 26, 10);
-      final background = DormUsageBackground.instance;
-      background.debugDirectoryProvider = () async => dir;
-      background.debugNow = () => now;
+      final background = DormUsageBackground.instance
+        ..debugAvailableOverride = true
+        ..debugDirectoryProvider = () async => dir;
       final auth = UnifiedAuthService.instance;
       auth.debugSetSession(active: true, account: 'account-A');
       await CredentialStore.instance.saveUnifiedAuthSession('account-A');
@@ -196,51 +220,47 @@ void main() {
       await prefs.setString(DormElectricityService.keyBuildingId, '114');
       await prefs.setString(DormElectricityService.keyFloorId, 'F00000');
       await prefs.setString(DormElectricityService.keyRoomId, '10720');
-      background.debugCancelTask = () async {};
 
-      expect(await background.tryAcquireAutoSamplingSlot(), isTrue);
-      expect(await background.tryAcquireAutoSamplingSlot(), isFalse);
-      now = now.add(const Duration(minutes: 10));
-      expect(await background.tryAcquireAutoSamplingSlot(), isTrue);
+      var registered = 0;
+      var canceled = 0;
+      background
+        ..debugRegisterTask = () async {
+          registered++;
+          if (registered == 1) throw StateError('scheduler unavailable');
+        }
+        ..debugCancelTask = () async {
+          canceled++;
+        };
+      expect(await background.setEnabled(true), isTrue);
+      expect(await background.enabled(), isTrue);
+      expect(registered, 1);
+
+      await auth.markLoggedOut();
+      expect(await background.enabled(), isFalse);
+      expect(await background.run(), isTrue);
+      expect(canceled, 0);
+
+      auth.debugSetSession(active: true, account: 'account-B');
+      await CredentialStore.instance.saveUnifiedAuthSession('account-B');
+      expect(await background.enabled(), isFalse);
+      await prefs.setString(DormElectricityService.roomOwnerKey, 'account-B');
+      expect(await background.enabled(), isFalse);
+      expect(await background.setEnabled(true), isTrue);
+
+      auth.debugSetSession(active: true, account: 'account-A');
+      await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+      expect(await background.enabled(), isFalse);
+      await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
+      await prefs.setString(DormElectricityService.keyRoomId, 'other-room');
+      expect(await background.enabled(), isFalse);
+      await prefs.setString(DormElectricityService.keyRoomId, '10720');
+      expect(await background.enabled(), isTrue);
+      await background.ensureScheduled();
+      expect(registered, 3);
+
+      expect(await background.setEnabled(false), isFalse);
+      expect(await background.enabled(), isFalse);
+      expect(canceled, 0);
     },
   );
-
-  test('logout clears the opt-in samples and cancels periodic work', () async {
-    final dir = await Directory.systemTemp.createTemp('dorm-usage-logout-');
-    tempDirs.add(dir);
-    final background = DormUsageBackground.instance
-      ..debugAvailableOverride = true
-      ..debugDirectoryProvider = () async => dir;
-    final auth = UnifiedAuthService.instance;
-    auth.debugSetSession(active: true, account: 'account-A');
-    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
-    await prefs.setString(DormElectricityService.keyAreaId, '3');
-    await prefs.setString(DormElectricityService.keyBuildingId, '114');
-    await prefs.setString(DormElectricityService.keyFloorId, 'F00000');
-    await prefs.setString(DormElectricityService.keyRoomId, '10720');
-
-    var registered = 0;
-    var canceled = 0;
-    background
-      ..debugRegisterTask = () async {
-        registered++;
-      }
-      ..debugCancelTask = () async {
-        canceled++;
-      };
-    expect(await background.setEnabled(true), isTrue);
-    expect(registered, 1);
-
-    await auth.markLoggedOut();
-    for (var i = 0; i < 100 && canceled == 0; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
-    expect(canceled, 1);
-    final raw = await File(
-      '${dir.path}${Platform.pathSeparator}dorm_usage_background_v3.json',
-    ).readAsString();
-    expect(jsonDecode(raw), isEmpty);
-  });
 }
