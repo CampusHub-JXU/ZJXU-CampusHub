@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/auth/background_session_gate.dart';
 import '../core/logging/app_logger.dart';
+import '../core/notification/background_task_service.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_usage_background.dart';
 import '../features/notice/notice_background.dart';
@@ -40,6 +41,10 @@ class CampusBackgroundMaintenance {
        _widget = widget ?? (() => CampusWidgetBackground.instance.run());
 
   static final instance = CampusBackgroundMaintenance();
+
+  Future<void> ensureMaintenanceScheduled() =>
+      BackgroundTaskService.instance.ensureMaintenanceScheduled();
+
   final DateTime Function() _now;
   final Future<bool> Function() _online;
   final Future<bool> Function() _hostActive;

@@ -124,6 +124,7 @@ Future<bool> initializeAndScheduleBackgroundTasks({
 /// 其余 feature 的注册。
 Future<void> scheduleFeatureBackgroundTasks({
   Future<void> Function()? scheduleDormElectricity,
+  Future<void> Function()? scheduleDormUsage,
   Future<void> Function()? scheduleSecondClassroom,
   Future<void> Function()? scheduleNotice,
   Future<void> Function()? scheduleWidget,
@@ -147,11 +148,16 @@ Future<void> scheduleFeatureBackgroundTasks({
     scheduleWidget ?? CampusWidgetBackground.instance.ensureScheduled,
   );
   if (scheduleDormElectricity == null &&
+      scheduleDormUsage == null &&
       scheduleSecondClassroom == null &&
       scheduleNotice == null &&
       scheduleWidget == null) {
     await _runIsolated('合并后台周期任务', scheduleCampusBackgroundMaintenance);
   }
+  await _runIsolated(
+    '寝室用电采集任务恢复',
+    scheduleDormUsage ?? DormUsageBackground.instance.ensureScheduled,
+  );
 }
 
 /// Replace the legacy independent periodic tasks with one hourly maintenance
@@ -160,7 +166,7 @@ Future<void> scheduleFeatureBackgroundTasks({
 Future<void> scheduleCampusBackgroundMaintenance() async {
   // Install the replacement before cancelling legacy work. A failed install
   // keeps the old schedules available for the next startup to retry migration.
-  await BackgroundTaskService.instance.ensureMaintenanceScheduled();
+  await CampusBackgroundMaintenance.instance.ensureMaintenanceScheduled();
   for (final name in [
     dormElectricityCheck,
     secondClassroomRecruitingMonitor,

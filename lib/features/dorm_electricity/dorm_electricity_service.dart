@@ -174,6 +174,8 @@ class DormElectricityService {
           room: room,
         );
         final storageScope = jsonEncode([owner, area, building, floor, room]);
+        final storageKey = '${_usageKey}_$storageScope';
+        final previous = prefs.getString(storageKey);
         bool stillOwned() =>
             _isCurrentIdentity(owner, revision) &&
             prefs.getString(roomOwnerKey) == owner &&
@@ -183,21 +185,30 @@ class DormElectricityService {
             prefs.getString(keyRoomId) == room;
         if (_usageScope != scope) {
           _usageHistory.restore(
-            prefs.getString(_usageKey),
+            previous ?? prefs.getString(_usageKey),
             storageScope,
             DateTime.now(),
           );
           _usageScope = scope;
         }
-        final observations = await DormUsageBackground.instance.samplesFor(
-          owner: owner,
-          area: area,
-          building: building,
-          floor: floor,
-          room: room,
-        );
+        final merged = <({double kwh, DateTime at})>[];
+        try {
+          merged.addAll(
+            await DormUsageBackground.instance.samplesFor(
+              owner: owner,
+              area: area,
+              building: building,
+              floor: floor,
+              room: room,
+            ),
+          );
+        } catch (error) {
+          AppLogger.instance.storage(
+            LogLevel.warn,
+            '用电后台读数导入失败（${error.runtimeType}）',
+          );
+        }
         if (!stillOwned() || _usageScope != scope) return;
-        final merged = [...observations];
         final sample = _usageObservation;
         if (sample != null &&
             sample.owner == owner &&
@@ -219,11 +230,13 @@ class DormElectricityService {
         if (!changed || !stillOwned()) return;
         await _guardedPrivateWrite(
           operation: 'persistUsageHistory',
-          key: _usageKey,
+          key: storageKey,
           verify: stillOwned,
           write: () =>
-              prefs.setString(_usageKey, _usageHistory.encode(storageScope)),
-          rollback: () => prefs.remove(_usageKey),
+              prefs.setString(storageKey, _usageHistory.encode(storageScope)),
+          rollback: previous == null
+              ? () => prefs.remove(storageKey)
+              : () => prefs.setString(storageKey, previous),
         );
       });
     } catch (error, stackTrace) {
@@ -469,76 +482,70 @@ class DormElectricityService {
       throw const DormServiceException('请先登录一卡通后再保存寝室');
     }
     final revision = UnifiedAuthService.instance.sessionRevision;
-    await _serializedPrivateMutation(() async {
-      final prefs = await _ensurePrefs();
-      bool identityIntact() => _isCurrentIdentity(owner, revision);
+    final usage = DormUsageBackground.instance;
+    await _serializedPrivateMutation(
+      () => usage.withRoomConfigMutation(() async {
+        final prefs = await _ensurePrefs();
+        bool identityIntact() => _isCurrentIdentity(owner, revision);
 
-      // 每次写入都复核身份；身份在写入后变化时回滚本次写入并抛错。
-      Future<void> write(String key, Future<void> Function() op) async {
-        final applied = await _guardedPrivateWrite(
-          operation: 'saveRoomConfig',
-          key: key,
-          verify: identityIntact,
-          write: op,
-          rollback: () => prefs.remove(key),
-        );
-        if (!applied) {
+        // 每次写入都复核身份；身份在写入后变化时回滚本次写入并抛错。
+        Future<void> write(String key, Future<void> Function() op) async {
+          final applied = await _guardedPrivateWrite(
+            operation: 'saveRoomConfig',
+            key: key,
+            verify: identityIntact,
+            write: op,
+            rollback: () => prefs.remove(key),
+          );
+          if (!applied) {
+            throw const DormServiceException('登录状态已变化，请重新登录后再保存');
+          }
+        }
+
+        if (!identityIntact()) {
           throw const DormServiceException('登录状态已变化，请重新登录后再保存');
         }
-      }
-
-      if (!identityIntact()) {
-        throw const DormServiceException('登录状态已变化，请重新登录后再保存');
-      }
-      final previousOwner = prefs.getString(roomOwnerKey);
-      final usageRoomChanged =
-          previousOwner != owner ||
-          prefs.getString(keyAreaId) != config.areaId ||
-          prefs.getString(keyBuildingId) != config.buildingId ||
-          prefs.getString(keyFloorId) != config.floorId ||
-          prefs.getString(keyRoomId) != config.roomId;
-      // 先失效 owner 标记：半写入配置绝不被采纳。
-      await write(roomOwnerKey, () => prefs.remove(roomOwnerKey));
-      if (usageRoomChanged) {
-        await write(_usageKey, () => prefs.remove(_usageKey));
-        await DormUsageBackground.instance.resetRoom();
-      }
-      // 余额必须和房间配置绑定；保存后强制下一次查询新房间，绝不能回退到
-      // 上一个寝室的缓存值。
-      await write(keyElectricity, () => prefs.remove(keyElectricity));
-      await write(
-        keyElectricityUpdatedAt,
-        () => prefs.remove(keyElectricityUpdatedAt),
-      );
-      await write(
-        keyAlertLastNotifiedDate,
-        () => prefs.remove(keyAlertLastNotifiedDate),
-      );
-      if (previousOwner != owner) {
+        final previousOwner = prefs.getString(roomOwnerKey);
+        // 先失效 owner 标记：半写入配置绝不被采纳。
+        await write(roomOwnerKey, () => prefs.remove(roomOwnerKey));
+        // 余额必须和房间配置绑定；保存后强制下一次查询新房间，绝不能回退到
+        // 上一个寝室的缓存值。
+        await write(keyElectricity, () => prefs.remove(keyElectricity));
         await write(
-          keyAlertEnabled,
-          () => prefs.setBool(keyAlertEnabled, false),
+          keyElectricityUpdatedAt,
+          () => prefs.remove(keyElectricityUpdatedAt),
         );
-        await write(keyAlertThreshold, () => prefs.remove(keyAlertThreshold));
-      }
-      await write(keyAreaId, () => prefs.setString(keyAreaId, config.areaId));
-      await write(
-        keyBuildingId,
-        () => prefs.setString(keyBuildingId, config.buildingId),
-      );
-      await write(
-        keyFloorId,
-        () => prefs.setString(keyFloorId, config.floorId),
-      );
-      await write(keyRoomId, () => prefs.setString(keyRoomId, config.roomId));
-      // owner 标记最后落：只有全部键写入成功后才可被采纳；身份在落盘后
-      // 变化时立即撤回标记（回滚），绝不让新身份采纳旧身份的半写入配置。
-      await write(roomOwnerKey, () => prefs.setString(roomOwnerKey, owner));
-      _clearMemoryCache();
-      _cacheRestored = false;
-      _lastError = null;
-      _requiresAuthentication = false;
-    });
+        await write(
+          keyAlertLastNotifiedDate,
+          () => prefs.remove(keyAlertLastNotifiedDate),
+        );
+        if (previousOwner != owner) {
+          await write(
+            keyAlertEnabled,
+            () => prefs.setBool(keyAlertEnabled, false),
+          );
+          await write(keyAlertThreshold, () => prefs.remove(keyAlertThreshold));
+        }
+        await write(keyAreaId, () => prefs.setString(keyAreaId, config.areaId));
+        await write(
+          keyBuildingId,
+          () => prefs.setString(keyBuildingId, config.buildingId),
+        );
+        await write(
+          keyFloorId,
+          () => prefs.setString(keyFloorId, config.floorId),
+        );
+        await write(keyRoomId, () => prefs.setString(keyRoomId, config.roomId));
+        // owner 标记最后落：只有全部键写入成功后才可被采纳；身份在落盘后
+        // 变化时立即撤回标记（回滚），绝不让新身份采纳旧身份的半写入配置。
+        await write(roomOwnerKey, () => prefs.setString(roomOwnerKey, owner));
+        _clearMemoryCache();
+        _cacheRestored = false;
+        _lastError = null;
+        _requiresAuthentication = false;
+      }),
+    );
+    await usage.ensureScheduled();
   }
 
   /// 显式清除寝室配置 / 余额缓存 / 预警设置与 owner 标记。
@@ -553,36 +560,36 @@ class DormElectricityService {
     final owner = _currentOwner;
     final revision = UnifiedAuthService.instance.sessionRevision;
     var cleared = false;
-    await _serializedPrivateMutation(() async {
-      final prefs = await _ensurePrefs();
-      if (owner == null) {
-        // 无 owner 归属：只清无主（无标记）数据；身份或标记任一显示已有
-        // 归属就整体跳过，绝不把 B 的保存当遗留数据删掉。
-        if (_currentOwner != null) return;
-        if (prefs.getString(roomOwnerKey) != null) return;
-      } else {
-        if (!_isCurrentIdentity(owner, revision)) return;
-        final marker = prefs.getString(roomOwnerKey);
-        if (marker != null && marker != owner) return;
-      }
-      for (final key in [
-        keyAreaId,
-        keyBuildingId,
-        keyFloorId,
-        keyRoomId,
-        roomOwnerKey,
-        _usageKey,
-        keyElectricity,
-        keyElectricityUpdatedAt,
-        keyAlertEnabled,
-        keyAlertThreshold,
-        keyAlertLastNotifiedDate,
-      ]) {
-        await prefs.remove(key);
-      }
-      await DormUsageBackground.instance.resetRoom();
-      cleared = true;
-    });
+    await _serializedPrivateMutation(
+      () => DormUsageBackground.instance.withRoomConfigMutation(() async {
+        final prefs = await _ensurePrefs();
+        if (owner == null) {
+          // 无 owner 归属：只清无主（无标记）数据；身份或标记任一显示已有
+          // 归属就整体跳过，绝不把 B 的保存当遗留数据删掉。
+          if (_currentOwner != null) return;
+          if (prefs.getString(roomOwnerKey) != null) return;
+        } else {
+          if (!_isCurrentIdentity(owner, revision)) return;
+          final marker = prefs.getString(roomOwnerKey);
+          if (marker != null && marker != owner) return;
+        }
+        for (final key in [
+          keyAreaId,
+          keyBuildingId,
+          keyFloorId,
+          keyRoomId,
+          roomOwnerKey,
+          keyElectricity,
+          keyElectricityUpdatedAt,
+          keyAlertEnabled,
+          keyAlertThreshold,
+          keyAlertLastNotifiedDate,
+        ]) {
+          await prefs.remove(key);
+        }
+        cleared = true;
+      }),
+    );
     if (!cleared || _currentOwner != owner) return;
     _clearMemoryCache();
     _cacheRestored = false;
@@ -896,23 +903,16 @@ class DormElectricityService {
         'L4_room_id': config.roomId,
       });
       if (!_isCurrentIdentity(owner, revision)) return null;
+      if (usageGeneration != _cacheGeneration) return cachedElectricity;
       final data = _decodeDataMap(body, '余额');
-      final list = (data['balance_list'] as List<dynamic>? ?? const []);
-      String? balanceText;
-      for (final b in list.whereType<Map<String, dynamic>>()) {
-        if (b['id'].toString() == config.roomId) {
-          balanceText = b['balance']?.toString();
-          break;
-        }
-      }
-      final value = balanceText == null ? null : double.tryParse(balanceText);
+      final value = parseRoomBalance(data, config.roomId);
       if (value == null) {
         if (!_isCurrentIdentity(owner, revision)) return null;
         _lastError = '数据解析失败';
+        _requiresAuthentication = false;
         return cachedElectricity;
       }
       if (!_isCurrentIdentity(owner, revision)) return null;
-      final canRecordUsage = usageGeneration == _cacheGeneration;
       final measuredAt = DateTime.now();
       _cachedElectricity = value;
       _lastUpdated = measuredAt;
@@ -921,19 +921,21 @@ class DormElectricityService {
       await _persistCache(owner: owner, revision: revision);
       if (!_isCurrentIdentity(owner, revision)) return null;
       // A room/cache change during RPC or persistence invalidates this sample.
-      if (canRecordUsage && resultGeneration == _cacheGeneration) {
-        _usageObservation = (
-          owner: owner,
-          revision: revision,
-          config: config,
-          value: value,
-          at: measuredAt,
-          generation: resultGeneration,
-        );
-      }
-      CampusDataChangeBus.instance.notifyChanged();
+      if (resultGeneration != _cacheGeneration) return cachedElectricity;
+      _usageObservation = (
+        owner: owner,
+        revision: revision,
+        config: config,
+        value: value,
+        at: measuredAt,
+        generation: resultGeneration,
+      );
+      await refreshUsageHistory();
+      if (!_isCurrentIdentity(owner, revision)) return null;
+      if (resultGeneration != _cacheGeneration) return cachedElectricity;
       _lastError = null;
       _requiresAuthentication = false;
+      CampusDataChangeBus.instance.notifyChanged();
       AppLogger.instance.network(LogLevel.info, '电费解析成功: $value 度');
       return value;
     } on EpaySessionUnavailableException catch (e) {
@@ -968,6 +970,17 @@ class DormElectricityService {
       return value.toInt().toString();
     }
     return value.toStringAsFixed(2);
+  }
+
+  static double? parseRoomBalance(Object? data, String roomId) {
+    final balances = data is Map ? data['balance_list'] : null;
+    if (balances is! List) return null;
+    for (final item in balances) {
+      if (item is! Map || item['id']?.toString() != roomId) continue;
+      final value = double.tryParse(item['balance']?.toString() ?? '');
+      return value != null && value.isFinite && value >= 0 ? value : null;
+    }
+    return null;
   }
 
   // ── 内部 ────────────────────────────────────────────────────────────────
