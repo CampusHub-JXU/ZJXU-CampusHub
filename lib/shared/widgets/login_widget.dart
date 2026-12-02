@@ -147,6 +147,10 @@ class _LoginWidgetState extends State<LoginWidget> {
   ZhengfangMode _mode = ZhengfangMode.direct;
   _AcademicLoginStage _stage = _AcademicLoginStage.detecting;
 
+  /// 登录路线切换代次：手动切换 / 重新检测都会递增。异步探测完成后若代次
+  /// 已变（用户抢先手动切换或重新检测），丢弃过期结果，不回写界面。
+  int _pathGeneration = 0;
+
   static const _proxyHint = '请求超时，请检查手机系统代理或 VPN 软件';
 
   @override
@@ -182,6 +186,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   }
 
   Future<void> _detectLoginPath() async {
+    final generation = ++_pathGeneration;
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     if (mounted) {
@@ -197,7 +202,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       final directReachable =
           await widget.directReachabilityChecker?.call() ??
           await ZhengfangAuth.checkDirectReachable();
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
 
       if (directReachable) {
         _setMode(ZhengfangMode.direct);
@@ -208,7 +213,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       final webVpnReachable =
           await widget.webVpnReachabilityChecker?.call() ??
           await ZhengfangAuth.checkWebVpnReachable();
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
 
       if (!webVpnReachable) {
         setState(() {
@@ -220,7 +225,7 @@ class _LoginWidgetState extends State<LoginWidget> {
 
       _setMode(ZhengfangMode.webVpn);
       final gatewayReady = await _ensureGatewaySession();
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
 
       if (gatewayReady) {
         await _enterAcademicStage();
@@ -231,10 +236,60 @@ class _LoginWidgetState extends State<LoginWidget> {
         });
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
       setState(() {
         _stage = _AcademicLoginStage.unavailable;
         _error = _friendlyNetworkMessage(error, fallback: '教务系统初始化失败，请稍后重试');
+      });
+    }
+  }
+
+  /// 手动切换为「学号直连登录（校内网络）」：跳过探测直接进教务表单。
+  /// 若直连实际不可达，验证码加载失败会在表单内如实报错，用户可再切回。
+  Future<void> _switchToDirectLogin() async {
+    if (_loading || _captchaLoading) return;
+    // 递增代次作废在途的自动探测结果，避免探测完成后回写覆盖手动选择。
+    _pathGeneration += 1;
+    _setMode(ZhengfangMode.direct);
+    await _enterAcademicStage();
+  }
+
+  /// 手动切换为「一卡通 + WebVPN 登录（校外网络）」：已有网关会话则直达教务
+  /// 表单，否则回到一卡通认证阶段。
+  Future<void> _switchToWebVpnLogin() async {
+    if (_loading || _captchaLoading) return;
+    _pathGeneration += 1;
+    _captchaCancelToken?.cancel('Stage changed');
+    _invalidateChallenge(_challengeId);
+    if (!mounted) return;
+    setState(() {
+      _stage = _AcademicLoginStage.preparingAcademic;
+      _captchaBytes = null;
+      _challengeId = null;
+      _error = null;
+    });
+    _setMode(ZhengfangMode.webVpn);
+    try {
+      final gatewayReady = await _ensureGatewaySession();
+      if (!mounted) return;
+      if (_stage != _AcademicLoginStage.preparingAcademic) return;
+      if (gatewayReady) {
+        await _enterAcademicStage();
+      } else {
+        setState(() {
+          _stage = _AcademicLoginStage.unifiedAuth;
+          _error = null;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      if (_stage != _AcademicLoginStage.preparingAcademic) return;
+      setState(() {
+        _stage = _AcademicLoginStage.unavailable;
+        _error = _friendlyNetworkMessage(
+          error,
+          fallback: 'WebVPN 会话建立失败，请重新检测',
+        );
       });
     }
   }
@@ -264,6 +319,9 @@ class _LoginWidgetState extends State<LoginWidget> {
   }
 
   Future<void> _handleUnifiedAuthSuccess() async {
+    // 用户抢先手动切走（如改走学号直连）后，迟到的一卡通成功回调不得把
+    // 界面拉回 WebVPN 流程。
+    if (_mode != ZhengfangMode.webVpn) return;
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     if (!mounted) return;
@@ -277,6 +335,11 @@ class _LoginWidgetState extends State<LoginWidget> {
     try {
       final gatewayReady = await _ensureGatewaySession();
       if (!mounted) return;
+      // 校验期间用户手动切换了登录路线：不再回写 WebVPN 阶段。
+      if (_stage != _AcademicLoginStage.preparingAcademic ||
+          _mode != ZhengfangMode.webVpn) {
+        return;
+      }
       if (!gatewayReady) {
         setState(() {
           _stage = _AcademicLoginStage.unavailable;
@@ -287,6 +350,10 @@ class _LoginWidgetState extends State<LoginWidget> {
       await _enterAcademicStage();
     } catch (error) {
       if (!mounted) return;
+      if (_stage != _AcademicLoginStage.preparingAcademic ||
+          _mode != ZhengfangMode.webVpn) {
+        return;
+      }
       setState(() {
         _stage = _AcademicLoginStage.unavailable;
         _error = _friendlyNetworkMessage(
@@ -405,6 +472,7 @@ class _LoginWidgetState extends State<LoginWidget> {
     } on CaptchaException catch (error) {
       if (!mounted || requestId != _captchaRequestId) return;
       if (_mode == ZhengfangMode.webVpn &&
+          _stage == _AcademicLoginStage.academic &&
           (error.message.contains('已过期') || error.message.contains('认证'))) {
         ZhengfangAuth.instance.markWebVpnLoggedOut();
         setState(() {
@@ -699,12 +767,15 @@ class _LoginWidgetState extends State<LoginWidget> {
             _buildUnifiedAuthStage(context, colorScheme),
           if (_stage == _AcademicLoginStage.academic)
             _buildAcademicStage(colorScheme),
-          if (_stage == _AcademicLoginStage.unavailable)
+          if (_stage == _AcademicLoginStage.unavailable) ...[
             OutlinedButton.icon(
               onPressed: _detectLoginPath,
               icon: const Icon(Icons.refresh),
               label: const Text('重新检测'),
             ),
+            const SizedBox(height: AppSpacing.sm),
+            _buildManualRoutePicker(colorScheme),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             KeyedSubtree(
@@ -758,6 +829,14 @@ class _LoginWidgetState extends State<LoginWidget> {
             padding: EdgeInsets.zero,
             onLoginSuccess: _handleUnifiedAuthSuccess,
           ),
+        const SizedBox(height: AppSpacing.xs),
+        // 校外路线逃生口：探测走到一卡通，但人在校内可直连的用户可直接
+        // 切回学号登录，不必先完成一卡通认证。
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '在校内？使用学号直连登录',
+          onTap: _switchToDirectLogin,
+        ),
       ],
     );
   }
@@ -860,6 +939,78 @@ class _LoginWidgetState extends State<LoginWidget> {
         const ForgotPasswordLink(
           url: kAcademicForgotPasswordUrl,
           logPrefix: '教务登录',
+        ),
+        // 当前登录路线（直连 / 一卡通+WebVPN）始终明示，并提供反向切换：
+        // 探测误判时用户可以自助纠正，不会被锁死在单一路线上。
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: _mode == ZhengfangMode.direct
+              ? '校内直连 · 校外？改用一卡通 + WebVPN 登录'
+              : '一卡通 + WebVPN · 校内？改用学号直连登录',
+          onTap: _mode == ZhengfangMode.direct
+              ? _switchToWebVpnLogin
+              : _switchToDirectLogin,
+        ),
+      ],
+    );
+  }
+
+  /// 登录路线切换链接：统一样式的弱提示行（meta 字号、主色文字、居中）。
+  Widget _buildRouteSwitchLink(
+    ColorScheme colorScheme, {
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final enabled = !_loading && !_captchaLoading;
+    return Align(
+      alignment: Alignment.center,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: AppRadius.inputBorder,
+        child: Padding(
+          // 教务表单列在最小测试视口（600 高）下余量极小：垂直方向只留
+          // 2px 呼吸，水平仍保留横向容错，避免把表单顶出可视区。
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: 2,
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: context.appText.meta.copyWith(
+              color: enabled
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 「无法连接教务系统」时的手动选路：两条路线平铺给出，用户按自己所在
+  /// 网络自助选择，不再只能反复重新检测。
+  Widget _buildManualRoutePicker(ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '或按你的网络环境直接选择：',
+          textAlign: TextAlign.center,
+          style: context.appText.meta.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '学号直连登录（校内网络）',
+          onTap: _switchToDirectLogin,
+        ),
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '一卡通 + WebVPN 登录（校外网络）',
+          onTap: _switchToWebVpnLogin,
         ),
       ],
     );

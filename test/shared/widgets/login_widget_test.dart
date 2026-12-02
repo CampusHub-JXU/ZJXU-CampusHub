@@ -1113,4 +1113,144 @@ void main() {
       expect(launchedMode, LaunchMode.externalApplication);
     },
   );
+
+  // ── 手动切换登录路线（一卡通 ⇄ 学号直连） ─────────────────────────
+
+  testWidgets('unified-auth stage offers escape to direct student-id login', (
+    tester,
+  ) async {
+    var captchaLoads = 0;
+    ZhengfangMode? selectedMode;
+
+    await tester.pumpWidget(
+      buildSubject(
+        directReachabilityChecker: () async => false,
+        webVpnReachabilityChecker: () async => true,
+        gatewaySessionEnsurer: () async => false,
+        captchaLoader: () async {
+          captchaLoads += 1;
+          return tinyPng();
+        },
+        loginHandler: (_, _, _) async => LoginFailure('unused'),
+        onLoginSuccess: () {},
+        modeSetter: (mode) => selectedMode = mode,
+        unifiedAuthStageBuilder: (context, onLoginSuccess) =>
+            const Text('一卡通认证表单'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 自动探测走到一卡通：逃生口可见，学号表单未出现。
+    expect(find.text('一卡通认证表单'), findsOneWidget);
+    expect(find.text('在校内？使用学号直连登录'), findsOneWidget);
+    expect(find.text('教务系统密码'), findsNothing);
+
+    await tester.tap(find.text('在校内？使用学号直连登录'));
+    await tester.pumpAndSettle();
+
+    // 切换后直达学号教务表单，不再停留在一卡通引导。
+    expect(selectedMode, ZhengfangMode.direct);
+    expect(find.text('一卡通认证表单'), findsNothing);
+    expect(find.text('教务系统密码'), findsOneWidget);
+    expect(find.text('第 1 步：一卡通认证'), findsNothing);
+    expect(captchaLoads, 1);
+  });
+
+  testWidgets(
+    'direct academic stage labels the route and can switch to campus-card webvpn',
+    (tester) async {
+      ZhengfangMode? selectedMode;
+
+      await tester.pumpWidget(
+        buildSubject(
+          directReachabilityChecker: () async => true,
+          webVpnReachabilityChecker: () async => false,
+          gatewaySessionEnsurer: () async => false,
+          captchaLoader: () async => tinyPng(),
+          loginHandler: (_, _, _) async => LoginFailure('unused'),
+          onLoginSuccess: () {},
+          modeSetter: (mode) => selectedMode = mode,
+          unifiedAuthStageBuilder: (context, onLoginSuccess) =>
+              const Text('一卡通认证表单'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(selectedMode, ZhengfangMode.direct);
+      expect(find.text('校内直连 · 校外？改用一卡通 + WebVPN 登录'), findsOneWidget);
+
+      await tester.tap(find.text('校内直连 · 校外？改用一卡通 + WebVPN 登录'));
+      await tester.pumpAndSettle();
+
+      // 网关无会话 → 回到一卡通认证阶段。
+      expect(selectedMode, ZhengfangMode.webVpn);
+      expect(find.text('一卡通认证表单'), findsOneWidget);
+      expect(find.text('教务系统密码'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'webvpn academic stage can switch back to direct student-id login',
+    (tester) async {
+      ZhengfangMode? selectedMode;
+
+      await tester.pumpWidget(
+        buildSubject(
+          directReachabilityChecker: () async => false,
+          webVpnReachabilityChecker: () async => true,
+          gatewaySessionEnsurer: () async => true,
+          captchaLoader: () async => tinyPng(),
+          loginHandler: (_, _, _) async => LoginFailure('unused'),
+          onLoginSuccess: () {},
+          modeSetter: (mode) => selectedMode = mode,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // WebVPN 教务阶段标明当前路线。
+      expect(find.text('第 2 步：教务系统登录'), findsOneWidget);
+      expect(find.text('一卡通 + WebVPN · 校内？改用学号直连登录'), findsOneWidget);
+
+      await tester.tap(find.text('一卡通 + WebVPN · 校内？改用学号直连登录'));
+      await tester.pumpAndSettle();
+
+      expect(selectedMode, ZhengfangMode.direct);
+      expect(find.text('第 2 步：教务系统登录'), findsNothing);
+      expect(find.text('教务系统密码'), findsOneWidget);
+    },
+  );
+
+  testWidgets('unavailable stage offers both manual route choices', (
+    tester,
+  ) async {
+    var captchaLoads = 0;
+    ZhengfangMode? selectedMode;
+
+    await tester.pumpWidget(
+      buildSubject(
+        directReachabilityChecker: () async => false,
+        webVpnReachabilityChecker: () async => false,
+        gatewaySessionEnsurer: () async => false,
+        captchaLoader: () async {
+          captchaLoads += 1;
+          return tinyPng();
+        },
+        loginHandler: (_, _, _) async => LoginFailure('unused'),
+        onLoginSuccess: () {},
+        modeSetter: (mode) => selectedMode = mode,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('重新检测'), findsOneWidget);
+    expect(find.text('学号直连登录（校内网络）'), findsOneWidget);
+    expect(find.text('一卡通 + WebVPN 登录（校外网络）'), findsOneWidget);
+
+    await tester.tap(find.text('学号直连登录（校内网络）'));
+    await tester.pumpAndSettle();
+
+    expect(selectedMode, ZhengfangMode.direct);
+    expect(find.text('教务系统密码'), findsOneWidget);
+    expect(captchaLoads, 1);
+  });
 }
