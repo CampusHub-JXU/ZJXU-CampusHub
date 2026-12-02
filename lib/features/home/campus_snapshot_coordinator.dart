@@ -87,10 +87,7 @@ class CampusSnapshotCoordinator {
       isAcademicLoggedIn || hasScheduleCache;
 
   Future<ScheduleRefreshResult> refreshSchedule() async {
-    final now = DateTime.now();
-    final result = await ScheduleService.instance.loadScheduleSnapshot(
-      termContext: ScheduleService.instance.getCurrentTermContext(now),
-    );
+    final result = await ScheduleService.instance.refreshCurrentSchedule();
     final hasScheduleCache = result.snapshot?.hasData ?? false;
     return ScheduleRefreshResult(
       snapshot: result.snapshot,
@@ -106,8 +103,10 @@ class CampusSnapshotCoordinator {
     return CampusCardService.instance.formatBalance(cached);
   }
 
-  Future<String> fetchCampusCardBalanceText() async {
-    final networkBalance = await CampusCardService.instance.fetchBalance();
+  Future<String> fetchCampusCardBalanceText({bool forceRefresh = false}) async {
+    final networkBalance = await CampusCardService.instance.fetchBalance(
+      forceRefresh: forceRefresh,
+    );
     return CampusCardService.instance.formatBalance(
       networkBalance ?? CampusCardService.instance.cachedBalance,
     );
@@ -142,9 +141,9 @@ class CampusSnapshotCoordinator {
   Future<bool> hasElectricityRoomConfig() =>
       DormElectricityService.instance.hasRoomConfig();
 
-  Future<String> fetchElectricityText() async {
+  Future<String> fetchElectricityText({bool forceRefresh = false}) async {
     final service = DormElectricityService.instance;
-    final value = await service.fetchElectricity();
+    final value = await service.fetchElectricity(forceRefresh: forceRefresh);
     return service.formatElectricity(value);
   }
 

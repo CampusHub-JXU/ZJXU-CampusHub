@@ -60,13 +60,11 @@ class LlmProfile {
   factory LlmProfile.fromJson(Map<String, dynamic> json) => LlmProfile(
     id: json['id'] as String,
     name: json['name'] as String,
-    preset:
-        LlmProviderPreset.values.asNameMap()[json['preset']] ??
-        LlmProviderPreset.openaiCompatible,
+    preset: LlmProviderPreset.values.byName(json['preset'] as String),
     baseUrl: json['baseUrl'] as String,
     model: json['model'] as String,
     temperature: (json['temperature'] as num?)?.toDouble() ?? 0.7,
-    maxTokens: (json['maxTokens'] as num?)?.toInt(),
+    maxTokens: json['maxTokens'] as int?,
   );
 
   Map<String, dynamic> toJson() => {

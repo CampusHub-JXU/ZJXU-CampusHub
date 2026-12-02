@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -67,7 +66,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
       throw const LibraryApiException(_notLoggedIn);
     }
     try {
-      final page = await LibraryService.instance.fetchAllBorrows(
+      final page = await LibraryService.instance.fetchBorrows(
         accessToken: token,
         history: _history,
       );
@@ -90,10 +89,6 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
   Future<String?> _resolveToken(LibrarySessionGuard guard) async {
     final cached = LibrarySession.instance.accessToken;
     if (cached != null && cached.trim().isNotEmpty) return cached;
-    if (!UnifiedAuthService.instance.isLoggedIn ||
-        LibrarySession.instance.needsWebStorageReset) {
-      return null;
-    }
     final candidates = <String>[
       ZhengfangAuth.instance.buildWebVpnProxyUrl(LibraryPage.libraryUrl),
       LibraryPage.libraryUrl,
@@ -252,7 +247,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
           AppSpacing.pageMargin,
           AppSpacing.xl,
         ),
-        itemCount: page.items.length + 1 + (page.hasMore ? 1 : 0),
+        itemCount: page.items.length + 1,
         itemBuilder: (context, index) {
           if (index == 0) {
             return Padding(
@@ -261,17 +256,6 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
                 updatedAt: _updatedAt,
                 refreshing: _loading,
                 failed: _refreshFailed,
-              ),
-            );
-          }
-          if (page.hasMore && index == page.items.length + 1) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              child: Center(
-                child: Text(
-                  '已显示前 ${page.items.length} 条记录，更多记录请前往图书馆网页端查看',
-                  style: context.appText.meta,
-                ),
               ),
             );
           }

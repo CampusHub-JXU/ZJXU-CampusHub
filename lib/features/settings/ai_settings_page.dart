@@ -87,10 +87,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     try {
       await _controller.init();
       await _refreshKeyStatuses();
-    } catch (_) {
-      if (mounted) {
-        AppFeedback.toast(context, 'AI 配置加载失败，请稍后重试');
-      }
     } finally {
       if (mounted) {
         setState(() => _initializing = false);

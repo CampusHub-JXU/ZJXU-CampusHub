@@ -810,7 +810,7 @@ void main() {
       expect(draft.location, 'A101');
       expect(draft.startMillis, occurrence.startMillis);
       expect(draft.endMillis, occurrence.endMillis);
-      expect(draft.reminderMinutes, 20);
+      expect(draft.reminderMinutes, isNull);
       expect(draft.timeZone, ProjectedCourseOccurrence.timeZoneId);
       expect(draft.timeZone, 'Asia/Shanghai');
       expect(occurrence.reminderMinutes, 20);
@@ -821,7 +821,7 @@ void main() {
       expect(plan.opaqueId, opaqueId);
     });
 
-    test('reminderMinutes 参数决定事件提醒提前量（默认 20）', () {
+    test('课程投影保留提醒提前量，日历导出不附加提醒', () {
       final occurrence = project(
         snapshotWith(
           courses: const [
@@ -846,7 +846,7 @@ void main() {
         occurrence
             .toEventDraft(opaqueId: '3f1a0c62-7c4a-4c8b-9a2e-6f0d5b7c1e42')
             .reminderMinutes,
-        30,
+        isNull,
       );
     });
   });

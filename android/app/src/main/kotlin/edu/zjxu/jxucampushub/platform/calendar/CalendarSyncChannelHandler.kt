@@ -12,11 +12,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 课表日历同步通道（仅前台，主 Activity 注册）。
  *
- * 固定协议 7 方法：
- * `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` /
- * `listWritableCalendars` / `queryOwnedEvents` / `upsertEventBatch` /
- * `deleteOwnedEventsByIds`。
- *
  * - 每次写操作前在原生侧再查 READ + WRITE_CALENDAR；
  * - `requestPermissions` 依赖 Activity 的 `onRequestPermissionsResult` 回填，
  *   MainActivity 必须把结果转发进来，并保留 `super` 以不破坏其他插件；
@@ -92,6 +87,7 @@ class CalendarSyncChannelHandler(private val activity: Activity) {
                 "queryOwnedEvents" -> result.success(queryOwnedEvents(call))
                 "listOwnedEventCalendars" -> result.success(store.listOwnedEventCalendars())
                 "scanOwnedEvents" -> result.success(scanOwnedEvents(call))
+                "muteLegacyOwnedReminders" -> result.success(store.muteLegacyOwnedReminders())
                 "upsertEventBatch" -> result.success(upsertEventBatch(call))
                 "deleteOwnedEventsByIds" -> result.success(deleteOwnedEventsByIds(call))
                 else -> result.notImplemented()

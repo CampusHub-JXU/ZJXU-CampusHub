@@ -373,11 +373,6 @@ abstract final class ShuatiBackupSchema {
     ShuatiBackupIssue issue,
   ) {
     if (issues.length >= maxIssuesReported) {
-      // 缺答案 / 未知题型在清洗阶段均可兼容恢复，不应因为题目数量较多而整包拒收。
-      if (issue.code == ShuatiBackupIssueCode.missingAnswer ||
-          issue.code == ShuatiBackupIssueCode.unknownQuestionType) {
-        return;
-      }
       throw const _InvalidBackup('备份校验问题超过报告上限');
     }
     issues.add(issue);

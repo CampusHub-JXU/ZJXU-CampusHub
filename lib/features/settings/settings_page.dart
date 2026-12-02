@@ -10,9 +10,11 @@ import '../../core/calendar/calendar_reminder_settings.dart';
 import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/calendar/calendar_sync_models.dart';
+import '../../core/calendar/course_reminder_control.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
+import '../../core/system_surface/system_settings_launcher.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
@@ -66,7 +68,8 @@ enum _CalendarSyncTarget {
   existing,
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -74,12 +77,16 @@ class _SettingsPageState extends State<SettingsPage> {
   ScheduleTermContext? _resolved;
   bool _termLoading = true;
 
-  // ── 课表日历同步状态 ──────────────────────────────────────────────────────
+  // ── 课表日历同步与原生课前提醒状态 ─────────────────────────────────────────
   CalendarSyncControl get _control => CalendarSyncControl.instance;
+  CourseReminderControl get _courseReminder => CourseReminderControl.instance;
   CalendarReminderSettings get _reminder => CalendarReminderSettings.instance;
 
   /// 有开启 / 扫描 / 清理请求在途：期间忽略重复点击，避免重复原生调用。
   bool _busy = false;
+
+  /// 有课前提醒开关切换在途：期间禁用开关，避免重复触发调度或清理引导。
+  bool _reminderBusy = false;
 
   /// Coalesces async store/auth notifications until a route transition is idle.
   bool _transitionRefreshScheduled = false;
@@ -93,23 +100,36 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_resolveTerm());
     _control.addListener(_handleControlChanged);
+    _courseReminder.addListener(_handleControlChanged);
     _reminder.addListener(_handleControlChanged);
     // paused 的副标题取决于当前是否有已验证教务身份，登录 / 登出时需要重绘。
     ZhengfangAuth.instance.addListener(_handleControlChanged);
     unawaited(_control.load().then((_) => _handleControlChanged()));
+    unawaited(_courseReminder.refreshStatus());
     // 持久化提前量在启动时已 load；此处兜底确保设置页拿到磁盘值。
     unawaited(_reminder.load().then((_) => _handleControlChanged()));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     _control.removeListener(_handleControlChanged);
+    _courseReminder.removeListener(_handleControlChanged);
     _reminder.removeListener(_handleControlChanged);
     ZhengfangAuth.instance.removeListener(_handleControlChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从系统通知 / 精确闹钟设置页返回时刷新原生提醒权限与调度状态。
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_courseReminder.refreshStatus());
+    }
   }
 
   Future<void> _resolveTerm() async {
@@ -297,12 +317,38 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildReminderRow() {
-    final state = _control.state;
-    return PlainListRow(
+  Widget _buildCourseReminderSwitchRow(BuildContext context) {
+    final reminderStatus = _courseReminder.status;
+    final reminderEnabled = reminderStatus.enabled;
+    final subtitle = !reminderEnabled
+        ? '通过应用通知提醒，不写入系统日历'
+        : !reminderStatus.notificationsAllowed
+        ? '通知权限未开启，暂无法弹出提醒'
+        : !reminderStatus.exactAlarmsAllowed
+        ? '已开启 · 非精确闹钟，提醒可能延迟'
+        : reminderStatus.scheduledCount > 0
+        ? '已开启 · 已安排 ${reminderStatus.scheduledCount} 节近期课程'
+        : '已开启 · 获取课表后自动安排';
+    return PlainSwitchRow(
+      key: const Key('course_reminder_row'),
+      switchKey: const Key('course_reminder_switch'),
       title: '课前提醒',
-      // 同步未开启时提醒提前量不生效：禁用下拉（原生 0.5 透明度）并说明原因。
-      subtitle: state == CalendarSyncControlState.enabled ? null : '开启日历同步后可设置',
+      subtitle: subtitle,
+      value: reminderEnabled,
+      enabled: !_reminderBusy && !_busy,
+      onChanged: (nextValue) {
+        if (_reminderBusy || _busy) return;
+        unawaited(_toggleCourseReminder(nextValue));
+      },
+    );
+  }
+
+  Widget _buildReminderRow() {
+    final enabled = _courseReminder.enabled;
+    return PlainListRow(
+      title: '提前提醒',
+      // 未开启课前提醒时提前量不生效：禁用下拉并说明原因。
+      subtitle: enabled ? null : '开启课前提醒后生效',
       trailing: AppDropdown<int>(
         key: const Key('calendar_reminder_dropdown'),
         inline: true,
@@ -321,7 +367,7 @@ class _SettingsPageState extends State<SettingsPage> {
               label: _reminderLabel(minutes),
             ),
         ],
-        onChanged: state == CalendarSyncControlState.enabled
+        onChanged: enabled
             ? (value) {
                 if (value == null) return;
                 unawaited(_reminder.setReminderMinutes(value));
@@ -396,15 +442,13 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       _SettingsSearchEntry(
         androidOnly: true,
-        keywords: '写入系统日历 写入 系统 日历 同步 课表',
+        keywords: '写入系统日历 写入 系统 日历 同步 课表 导出',
         builder: (context) {
           final state = _control.state;
           final isEnabled = state == CalendarSyncControlState.enabled;
           final statusText = switch (state) {
             CalendarSyncControlState.enabled =>
-              _control.isWaitingForIdentity
-                  ? '需重新登录'
-                  : _reminderLabel(_reminder.reminderMinutes),
+              _control.isWaitingForIdentity ? '需重新登录' : '已开启',
             CalendarSyncControlState.off => null,
             CalendarSyncControlState.paused =>
               ZhengfangAuth.instance.verifiedStudentId == null
@@ -426,7 +470,12 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       _SettingsSearchEntry(
         androidOnly: true,
-        keywords: '课前提醒 课前 提醒 日历 通知 提前 分钟',
+        keywords: '课前提醒 课前 提醒 通知 原生 闹钟',
+        builder: _buildCourseReminderSwitchRow,
+      ),
+      _SettingsSearchEntry(
+        androidOnly: true,
+        keywords: '提前提醒 课前提醒 提醒 时间 提前 分钟',
         builder: (_) => _buildReminderRow(),
       ),
       _SettingsSearchEntry(
@@ -622,6 +671,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final state = _control.state;
     final progress = _progress;
     final detailNotice = _calendarDetailNotice;
+    final hasCalendarRows =
+        detailNotice != null ||
+        progress != null ||
+        _showScanEntry ||
+        (state == CalendarSyncControlState.cleanupPending &&
+            _cleanupNote != null);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -639,31 +694,72 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         if (isAndroid) ...[
-          const SizedBox(height: SettingsPage._bentoGap),
-          _SettingsListGroup(
-            children: [
-              _buildReminderRow(),
-              if (detailNotice != null)
-                PlainListRow(
-                  title: '同步状态',
-                  subtitle: detailNotice,
-                  titleColor: state == CalendarSyncControlState.cleanupPending
-                      ? Theme.of(context).colorScheme.error
-                      : null,
-                ),
-              if (progress != null)
-                _busyRow(progress)
-              else if (_showScanEntry)
-                PlainListRow(
-                  title: '扫描遗留日程',
-                  onTap: () => unawaited(_startScan()),
-                ),
-              if (state == CalendarSyncControlState.cleanupPending &&
-                  _cleanupNote != null)
-                PlainListRow(title: '上次清理结果', subtitle: _cleanupNote),
-            ],
-          ),
+          if (hasCalendarRows) ...[
+            const SizedBox(height: SettingsPage._bentoGap),
+            _SettingsListGroup(
+              children: [
+                if (detailNotice != null)
+                  PlainListRow(
+                    title: '同步状态',
+                    subtitle: detailNotice,
+                    titleColor: state == CalendarSyncControlState.cleanupPending
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                  ),
+                if (progress != null)
+                  _busyRow(progress)
+                else if (_showScanEntry)
+                  PlainListRow(
+                    title: '扫描遗留日程',
+                    onTap: () => unawaited(_startScan()),
+                  ),
+                if (state == CalendarSyncControlState.cleanupPending &&
+                    _cleanupNote != null)
+                  PlainListRow(title: '上次清理结果', subtitle: _cleanupNote),
+              ],
+            ),
+          ],
+          const SizedBox(height: SettingsPage._groupGap),
+          _buildCourseReminderGroup(context),
         ],
+      ],
+    );
+  }
+
+  Widget _buildCourseReminderGroup(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final reminderStatus = _courseReminder.status;
+    final reminderEnabled = reminderStatus.enabled;
+    final missingNotifications =
+        reminderEnabled && !reminderStatus.notificationsAllowed;
+    final degradedExactAlarms =
+        reminderEnabled &&
+        reminderStatus.notificationsAllowed &&
+        !reminderStatus.exactAlarmsAllowed;
+
+    return _SettingsListGroup(
+      children: [
+        _buildCourseReminderSwitchRow(context),
+        _buildReminderRow(),
+        if (missingNotifications)
+          PlainListRow(
+            key: const Key('course_reminder_notification_warning'),
+            title: '通知权限未开启',
+            subtitle: '开启系统通知权限后才能弹出提醒',
+            value: '去开启',
+            emphasizeValue: true,
+            titleColor: cs.error,
+            onTap: () => unawaited(_openNotificationSettings(context)),
+          ),
+        if (degradedExactAlarms)
+          PlainListRow(
+            key: const Key('course_reminder_exact_alarm_warning'),
+            title: '精确闹钟未授予',
+            subtitle: '提醒可能存在延迟，建议授予精确闹钟权限',
+            value: '去授权',
+            emphasizeValue: true,
+            onTap: () => unawaited(_openExactAlarmSettings(context)),
+          ),
       ],
     );
   }
@@ -773,7 +869,7 @@ class _SettingsPageState extends State<SettingsPage> {
       CalendarSyncControlState.enabled =>
         _control.isWaitingForIdentity
             ? ('需重新登录', cs.tertiary)
-            : (_reminderLabel(_reminder.reminderMinutes), cs.primary),
+            : ('已开启', cs.primary),
       CalendarSyncControlState.off => ('未开启', cs.onSurfaceVariant),
       CalendarSyncControlState.paused => (
         ZhengfangAuth.instance.verifiedStudentId == null
@@ -860,6 +956,87 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     ),
   );
+
+  Future<void> _toggleCourseReminder(bool nextValue) async {
+    if (_reminderBusy || _busy) return;
+    setState(() => _reminderBusy = true);
+    final CourseReminderToggleResult result;
+    try {
+      result = await _courseReminder.setEnabled(nextValue);
+    } finally {
+      if (mounted) setState(() => _reminderBusy = false);
+    }
+    if (!mounted) return;
+
+    switch (result) {
+      case CourseReminderToggleResult.updated:
+        if (!nextValue) {
+          _showSnack('课前提醒已关闭');
+          return;
+        }
+        final status = _courseReminder.status;
+        if (!status.notificationsAllowed) {
+          AppFeedback.toast(
+            context,
+            '未开启通知权限，课前提醒暂无法弹出',
+            actionLabel: '去设置',
+            onAction: () => unawaited(_openNotificationSettings(context)),
+          );
+          return;
+        }
+        if (!status.exactAlarmsAllowed) {
+          AppFeedback.toast(
+            context,
+            '课前提醒已开启；精确闹钟未授予，提醒可能存在延迟',
+            actionLabel: '去授权',
+            onAction: () => unawaited(_openExactAlarmSettings(context)),
+          );
+          return;
+        }
+        _showSnack('课前提醒已开启');
+      case CourseReminderToggleResult.legacyCalendarBlocked:
+        final shouldScan = await AppFeedback.confirm(
+          context,
+          title: '无法关闭旧日历提醒',
+          message:
+              '未能清理系统日历中的旧课表提醒（可能缺少日历权限或存在只读日历），'
+              '请先扫描并处理遗留日程后再开启课前提醒。',
+          confirmLabel: '扫描遗留日程',
+        );
+        if (!mounted || !shouldScan) return;
+        await _startScan();
+      case CourseReminderToggleResult.failed:
+        _showSnack('课前提醒设置失败，请稍后重试');
+    }
+  }
+
+  Future<void> _openNotificationSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.notifications,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达通知设置，已打开应用详情页，请在「通知」中手动开启',
+      SystemSettingsOpenResult.settings => '未能直达通知设置，已打开系统设置首页，请在「通知管理」中手动开启',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
+
+  Future<void> _openExactAlarmSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.exactAlarms,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达精确闹钟设置，已打开应用详情页，请手动授予',
+      SystemSettingsOpenResult.settings => '未能直达精确闹钟设置，已打开系统设置首页，请手动查找',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
 
   /// 开关打开：先用**当前**已验证身份校验，再让用户选择目标日历。
   Future<void> _requestEnable() async {
@@ -1052,9 +1229,6 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<_CalendarSyncTarget?> _askCalendarTarget() {
-    final reminderLeadTime = _reminder.reminderMinutes <= 0
-        ? '开始时'
-        : '课前 ${_reminder.reminderMinutes} 分钟';
     return showGlassDialog<_CalendarSyncTarget>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1062,8 +1236,8 @@ class _SettingsPageState extends State<SettingsPage> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         title: const Text('开启课表日历同步'),
-        content: Text(
-          '将把课表写入系统日历，仅在应用前台同步；$reminderLeadTime由系统日历提醒（非精确闹钟）。\n\n'
+        content: const Text(
+          '将把课表写入系统日历，仅在应用前台同步，用于系统日历查看（不含提醒，课前提醒请使用「课前提醒」）。\n\n'
           '推荐使用本应用的专属本地日历；部分系统日历应用可能不显示它，也可以改选其他可写日历。\n\n'
           '手动编辑已写入的事件后，下一次课表同步会覆盖这些修改。',
         ),

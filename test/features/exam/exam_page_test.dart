@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/academic/exam_model.dart';
 import 'package:jxu_campus_hub/features/exam/exam_page.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
+import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/shared/widgets/refresh_status_line.dart';
 import 'package:jxu_campus_hub/shared/widgets/skeleton_box.dart';
 
@@ -52,6 +53,7 @@ void main() {
         owner: owner,
         updatedAt: DateTime.now(),
         epoch: epoch,
+        scope: ScheduleTermContext.current().key,
         payload: [examItem()],
       ),
     );

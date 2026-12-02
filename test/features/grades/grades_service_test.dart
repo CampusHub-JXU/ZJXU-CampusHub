@@ -358,16 +358,13 @@ void main() {
   });
 
   group('grades cache ownership, epoch and TTL', () {
-    test(
-      'restore reads only the current durable epoch + owner cache',
-      () async {
-        final epoch = await loginAcademic('A');
-        await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
+    test('restore reads the verified owner cache', () async {
+      final epoch = await loginAcademic('A');
+      await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
 
-        expect(await GradesService.instance.restoreCache(), isTrue);
-        expect(GradesService.instance.cachedGrades, hasLength(1));
-      },
-    );
+      expect(await GradesService.instance.restoreCache(), isTrue);
+      expect(GradesService.instance.cachedGrades, hasLength(1));
+    });
 
     test('restore without an explicit identity does not fall back', () async {
       await seedEnvelope(owner: 'A', epoch: 1, savedAt: DateTime.now());
@@ -376,17 +373,18 @@ void main() {
       expect(GradesService.instance.cachedGrades, isNull);
     });
 
-    test('restore with an old durable epoch is not shown', () async {
+    test('restore preserves a verified owner record and its timestamp across epochs', () async {
       final epoch = await loginAcademic('A');
-      await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
+      final savedAt = DateTime.now().subtract(const Duration(minutes: 3));
+      await seedEnvelope(owner: 'A', epoch: epoch, savedAt: savedAt);
       expect(await GradesService.instance.restoreCache(), isTrue);
 
-      // 同账号重登推进持久 epoch，旧记录不再属于当前身份纪元。
       await CredentialStore.instance.saveZhengfangSession('A');
       GradesService.instance.debugReset();
 
-      expect(await GradesService.instance.restoreCache(), isFalse);
-      expect(GradesService.instance.cachedGrades, isNull);
+      expect(await GradesService.instance.restoreCache(), isTrue);
+      expect(GradesService.instance.cachedGrades, hasLength(1));
+      expect(GradesService.instance.updatedAt, savedAt);
     });
 
     test('restore completing after same-account re-login does not adopt old record', () async {
@@ -423,20 +421,16 @@ void main() {
       },
     );
 
-    test(
-      'stale in-memory record is dropped once a new durable epoch is observed',
-      () async {
-        final epoch = await loginAcademic('A');
-        await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
-        await GradesService.instance.restoreCache();
-        expect(GradesService.instance.cachedGrades, isNotNull);
+    test('same-account epoch advance preserves the current cache', () async {
+      final epoch = await loginAcademic('A');
+      await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
+      await GradesService.instance.restoreCache();
+      expect(GradesService.instance.cachedGrades, isNotNull);
 
-        // 同账号重登推进 epoch 但无 notify；下一次 durable 读取必须失效旧记录。
-        await CredentialStore.instance.saveZhengfangSession('A');
-        expect(await GradesService.instance.restoreCache(), isFalse);
-        expect(GradesService.instance.cachedGrades, isNull);
-      },
-    );
+      await CredentialStore.instance.saveZhengfangSession('A');
+      expect(await GradesService.instance.restoreCache(), isTrue);
+      expect(GradesService.instance.cachedGrades, isNotNull);
+    });
 
     test('legacy multi-key cache is discarded, not migrated', () async {
       await loginAcademic('A');
@@ -637,7 +631,7 @@ void main() {
     );
 
     test(
-      'locked write then re-login: new epoch does not read old record',
+      'locked write before re-login remains readable for the same owner',
       () async {
         final epoch = await loginAcademic('A');
 
@@ -655,11 +649,11 @@ void main() {
         expect(record, isNotNull);
         expect(record!.epoch, epoch);
 
-        // 写完成后同账号重登推进 epoch：旧记录不再被读取。
         await CredentialStore.instance.saveZhengfangSession('A');
         GradesService.instance.debugReset();
 
-        expect(await GradesService.instance.restoreCache(), isFalse);
+        expect(await GradesService.instance.restoreCache(), isTrue);
+        expect(GradesService.instance.updatedAt, record.updatedAt);
       },
     );
 

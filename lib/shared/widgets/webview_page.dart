@@ -895,14 +895,8 @@ class _WebViewPageState extends State<WebViewPage> {
                           if (policy != null) return policy;
                         }
 
-                        // 教务旧站可能回跳明文 HTTP。仅重写主框架 GET 导航：
-                        // POST 表单提交经 loadUrl 重发会丢请求体，必须原样放行。
                         final upgradedAcademicUri =
-                            upgradeTrustedAcademicNavigationUri(
-                              uri,
-                              method: navigationAction.request.method,
-                              isForMainFrame: navigationAction.isForMainFrame,
-                            );
+                            upgradeTrustedAcademicHttpUri(uri);
                         if (upgradedAcademicUri != null) {
                           AppLogger.instance.webview(
                             LogLevel.info,

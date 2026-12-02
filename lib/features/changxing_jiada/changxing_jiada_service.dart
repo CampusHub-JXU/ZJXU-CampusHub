@@ -149,17 +149,22 @@ class ChangxingJiadaService {
   }
 
   Future<bool> fetchFanxiaoEnableFlag() async {
-    final json = await _api.get(
-      '/dict/getDictList',
-      query: {'labels': 'SYSTEM_LABEL_fanxiaoEnable', 'pageSize': '10000'},
-    );
-    _api.ensureSuccess(json, fallback: '获取报到开放状态失败');
-    final body =
-        _api.extractDataMap(json)['body'] as Map<String, dynamic>? ?? {};
-    final records = body['records'] as List<dynamic>? ?? const <dynamic>[];
-    if (records.isEmpty) return false;
-    final first = records.first as Map<String, dynamic>? ?? {};
-    return first['ename']?.toString() == '1';
+    try {
+      final json = await _api.get(
+        '/dict/getDictList',
+        query: {'labels': 'SYSTEM_LABEL_fanxiaoEnable', 'pageSize': '10000'},
+      );
+      final code = _api.extractCode(json);
+      if (code != '20000') return false;
+      final body =
+          _api.extractDataMap(json)['body'] as Map<String, dynamic>? ?? {};
+      final records = body['records'] as List<dynamic>? ?? const <dynamic>[];
+      if (records.isEmpty) return false;
+      final first = records.first as Map<String, dynamic>? ?? {};
+      return first['ename']?.toString() == '1';
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<ChangxingUploadResult> uploadAttachment(

@@ -219,11 +219,7 @@ class _PlatformDormBackgroundScheduler implements DormBackgroundScheduler {
 
   @override
   Future<void> registerPeriodicTask() =>
-      BackgroundTaskService.instance.registerPeriodicTask(
-        uniqueName: dormElectricityCheck,
-        frequency: const Duration(hours: 8),
-        initialDelay: const Duration(minutes: 15),
-      );
+      BackgroundTaskService.instance.ensureMaintenanceScheduled();
 
   @override
   Future<void> cancelPeriodicTask() =>
@@ -676,8 +672,7 @@ class DormElectricityBackground {
     }
   }
 
-  /// 注册寝室电费后台任务：每日 8:00 闹钟提醒（主）+ WorkManager
-  /// 8 小时周期兜底检查（次）。
+  /// 注册寝室电费后台任务：每日 8:00 闹钟提醒与共享每小时维护检查。
   ///
   /// 冷启动时预警关闭、owner 标记缺失或与可信账号不一致（含**内存身份未
   /// 水合**）一律**不注册**，并撤掉可能残留的旧任务/闹钟（已知审计缺陷：
@@ -709,7 +704,7 @@ class DormElectricityBackground {
   /// needed, then reschedules the daily alarm with the latest cache.
   ///
   /// 与后台检查同一归属口径：未登录 / owner 不一致一律不通知、不写状态。
-  Future<void> foregroundCheck() async {
+  Future<void> foregroundCheck({bool refreshBalance = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final owner = UnifiedAuthService.instance.verifiedAccount;
@@ -728,7 +723,12 @@ class DormElectricityBackground {
 
       // Resume checks should reuse the service's owner-scoped fresh cache. A
       // manual refresh remains the explicit path that bypasses this gate.
-      final value = await DormElectricityService.instance.fetchElectricity();
+      final service = DormElectricityService.instance;
+      final value = refreshBalance
+          ? await service.fetchElectricity()
+          : service.hasFreshCache
+          ? service.cachedElectricity
+          : null;
       if (!_ownerStillCurrent(owner: owner, revision: revision, prefs: prefs)) {
         return;
       }

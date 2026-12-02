@@ -662,6 +662,7 @@ Future<void> _seedRichHomeState() async {
       owner: '2025000001',
       updatedAt: now,
       epoch: academicEpoch,
+      scope: ScheduleTermContext.current(now).key,
       payload: [
         {
           'kcmc': '微观经济学',

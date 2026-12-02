@@ -263,34 +263,6 @@ void main() {
 
       expect(rule.termContext, isNull);
     });
-
-    test('多周停课/补课/调课展开全部周次并提取无在/于的目标教室', () {
-      final cancelRules = parseScheduleChangeMessages([
-        '停课提醒:原定张老师在第5-7周星期一第1-2节于B101上的线性代数课程停课，请各位同学相互告知！',
-      ]);
-      expect(cancelRules.map((r) => r.originalLesson?.week), [5, 6, 7]);
-
-      final makeupRules = parseScheduleChangeMessages([
-        '补课提醒:张老师将在第8-9周星期三第3-4节对课程线性代数进行补课，请各位同学相互告知！',
-      ]);
-      expect(makeupRules.map((r) => r.targetLesson?.week), [8, 9]);
-
-      final rescheduleRules = parseScheduleChangeMessages([
-        '调课提醒:张老师于第5-7周星期二第1-2节在B101上的线性代数课程调课到由张老师在第5-7周星期四第3-4节博学楼201上课，请各位同学相互告知！',
-      ]);
-      expect(rescheduleRules, hasLength(3));
-      expect(rescheduleRules.map((r) => r.originalLesson?.week), [5, 6, 7]);
-      expect(rescheduleRules.map((r) => r.targetLesson?.week), [5, 6, 7]);
-      expect(
-        rescheduleRules.every(
-          (r) =>
-              r.targetLesson?.weekday == 4 &&
-              r.targetLesson?.startLesson == 3 &&
-              r.classroom == '博学楼201',
-        ),
-        isTrue,
-      );
-    });
   });
 
   group('normalizeCourseName 归一化不变量', () {

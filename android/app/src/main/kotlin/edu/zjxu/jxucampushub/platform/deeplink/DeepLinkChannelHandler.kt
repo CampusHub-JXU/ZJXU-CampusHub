@@ -16,11 +16,8 @@ class DeepLinkChannelHandler {
     private var pendingDeepLink: String? = null
     private var channel: MethodChannel? = null
 
-    /** @return true 表示初始 intent 属于深链并已挂起，调用方应停止后续快捷方式分发。 */
-    fun captureInitialIntent(intent: Intent?): Boolean {
-        val raw = extractDeepLinkRaw(intent) ?: return false
-        pendingDeepLink = raw
-        return true
+    fun captureInitialIntent(intent: Intent?) {
+        pendingDeepLink = extractDeepLinkRaw(intent)
     }
 
     /** @return true 表示该 intent 是深链并已处理（或挂起），调用方应停止后续分发。 */

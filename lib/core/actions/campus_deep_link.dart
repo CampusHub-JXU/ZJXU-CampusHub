@@ -35,10 +35,7 @@ class CampusDeepLink {
     switch (uri.host) {
       case actionHost:
         final id = segments.first;
-        // 兼容历史固定快捷方式写入的 `jxucampushub://action/campus-card-payment`
-        // 与 `jxucampushub://action/shuati-practice`。
-        if (CampusActionRegistry.instance.contains(id)) return id;
-        return _legacyShortcutActions[id];
+        return CampusActionRegistry.instance.contains(id) ? id : null;
       case legacyShortcutHost:
         return _legacyShortcutActions[segments.first];
       default:

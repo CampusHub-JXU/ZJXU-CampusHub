@@ -120,7 +120,6 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
       context,
       title: '登录统一认证',
       description: '登录后可搜索教务处全部通知',
-      forceReauth: true,
     );
     if (ok && mounted) _schedule();
   }

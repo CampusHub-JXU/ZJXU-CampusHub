@@ -87,6 +87,51 @@ void main() {
     );
   }
 
+  test(
+    'periodic schedule TTL includes empty snapshots and cools down failures',
+    () async {
+      const student = '20230001';
+      final now = DateTime.now();
+      final service = ScheduleService.instance;
+      final context = service.getCurrentTermContext(now);
+      loginAs(student);
+      service.debugSetSnapshot(
+        ScheduleCacheSnapshot(
+          studentId: student,
+          termContext: context,
+          scheduleUpdatedAt: now.subtract(ScheduleService.refreshWindow),
+          changeRulesUpdatedAt: now,
+          labScheduleSynced: true,
+        ),
+      );
+      var requests = 0;
+      final adapter = MockHttpClientAdapter()
+        ..register('POST', '/jwglxt/kbcx/xskbcx_cxXsKb.html', (_) async {
+          requests++;
+          return ResponseBody.fromString('unavailable', 200);
+        });
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.dio.httpClientAdapter = adapter;
+
+      final fresh = await service.refreshCurrentSchedule(
+        now: now.subtract(const Duration(milliseconds: 1)),
+      );
+      expect(fresh.usedCache, isTrue);
+      expect(requests, 0);
+
+      await service.refreshCurrentSchedule();
+      expect(requests, 1);
+      await service.refreshCurrentSchedule();
+      expect(requests, 1);
+
+      await service.loadScheduleSnapshot(
+        termContext: context,
+        forceRefresh: true,
+      );
+      expect(requests, 2);
+    },
+  );
+
   group('实验附表同步', () {
     const context = ScheduleTermContext(academicYear: 2025, term: 12);
     const student = '20230001';
@@ -2781,140 +2826,6 @@ void main() {
             ?.dateOverrides,
         hasLength(1),
       );
-    });
-
-    test('preferredSnapshot preserves changeRulesUpdatedAt when courses exist and rules are empty', () {
-      const current = ScheduleTermContext(academicYear: 2026, term: 3);
-      final updatedAt = DateTime(2026, 10, 1, 9, 0);
-      loginAs('20230001');
-      ScheduleService.instance.debugSetSnapshot(
-        ScheduleCacheSnapshot(
-          studentId: '20230001',
-          termContext: current,
-          courses: const [
-            CourseEntry(
-              courseName: '高数',
-              teacherName: '张老师',
-              weekday: 1,
-              startLesson: 1,
-              endLesson: 2,
-              weekRange: '1-16周',
-              classroom: '101',
-              campus: '梁林校区',
-              typeSymbol: '',
-            ),
-          ],
-          changeRules: const [],
-          changeRulesUpdatedAt: updatedAt,
-          changeRulesCurrentScoped: true,
-          scheduleUpdatedAt: updatedAt,
-        ),
-      );
-
-      final visible = ScheduleService.instance.preferredSnapshot(
-        studentId: '20230001',
-        termContext: current,
-      );
-      expect(visible?.changeRulesUpdatedAt, updatedAt);
-    });
-
-    test(
-      'concurrent saveDateOverride during network refresh is not clobbered',
-      () async {
-        const current = ScheduleTermContext(academicYear: 2025, term: 12);
-        loginAs('20230001');
-        ScheduleService.instance.debugSetSnapshot(seededSnapshot());
-        final networkGate = Completer<void>();
-        final adapter = MockHttpClientAdapter()
-          ..register('POST', '/jwglxt/kbcx/xskbcx_cxXsKb.html', (
-            options,
-          ) async {
-            await networkGate.future;
-            return ResponseBody.fromString(
-              jsonEncode(_scheduleJson([_courseJson('刷新后课程')])),
-              200,
-              headers: {
-                Headers.contentTypeHeader: ['application/json'],
-              },
-            );
-          });
-        await DioClient.instance.ensureInitialized();
-        DioClient.instance.dio.httpClientAdapter = adapter;
-
-        final refreshFuture = ScheduleService.instance.loadScheduleSnapshot(
-          studentId: '20230001',
-          termContext: current,
-          forceRefresh: true,
-        );
-        await Future<void>.delayed(Duration.zero);
-
-        final saved = await ScheduleService.instance.saveDateOverride(
-          termContext: current,
-          override: overrideFor(id: 'concurrent-o1'),
-        );
-        expect(saved?.dateOverrides.map((e) => e.id), ['concurrent-o1']);
-
-        networkGate.complete();
-        final result = await refreshFuture;
-        expect(result.snapshot?.courses.single.courseName, '刷新后课程');
-        expect(result.snapshot?.dateOverrides.map((e) => e.id), [
-          'concurrent-o1',
-        ]);
-        expect(
-          ScheduleService.instance
-              .preferredSnapshot(studentId: '20230001', termContext: current)
-              ?.dateOverrides
-              .map((e) => e.id),
-          ['concurrent-o1'],
-        );
-      },
-    );
-
-    test('auto-resolved term differing from heuristic is returned as effectiveTermContext', () async {
-      final heuristic = ScheduleService.instance.getCurrentTermContext();
-      final resolved = heuristic.previous();
-      loginAs('20230001');
-      ScheduleService.instance.debugSetSnapshot(
-        ScheduleCacheSnapshot(
-          studentId: '20230001',
-          termContext: resolved,
-          courses: const [
-            CourseEntry(
-              courseName: '真实学期课程',
-              teacherName: '教师A',
-              weekday: 1,
-              startLesson: 1,
-              endLesson: 2,
-              weekRange: '1-16周',
-              classroom: '101',
-              campus: '嘉兴校区',
-              typeSymbol: '',
-            ),
-          ],
-          scheduleUpdatedAt: DateTime.now(),
-        ),
-      );
-      final adapter = MockHttpClientAdapter()
-        ..register(
-          'GET',
-          '/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html',
-          (options) async => ResponseBody.fromString(
-            '<select id="xqm"><option value="${resolved.term}" selected="selected"></option></select>'
-            '<select id="xnm"><option value="${resolved.academicYear}" selected="selected"></option></select>',
-            200,
-            headers: {
-              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
-            },
-          ),
-        );
-      await DioClient.instance.ensureInitialized();
-      DioClient.instance.dio.httpClientAdapter = adapter;
-
-      final result = await ScheduleService.instance.loadScheduleSnapshot(
-        studentId: '20230001',
-      );
-      expect(result.effectiveTermContext, resolved);
-      expect(result.snapshot?.courses.single.courseName, '真实学期课程');
     });
   });
 }

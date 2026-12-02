@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../core/academic/academic_exceptions.dart';
 import '../core/auth/academic_auth_guard.dart';
-import '../core/auth/auth_operation_coordinator.dart';
 import '../core/auth/auth_recovery_state_store.dart';
 import '../core/auth/auth_session_persistence.dart';
 import '../core/auth/automatic_login.dart';
@@ -70,12 +68,7 @@ class CampusWidgetBackground {
   final Future<int?> Function() _installedWidgets;
 
   Future<void> ensureScheduled() =>
-      BackgroundTaskService.instance.registerPeriodicTask(
-        uniqueName: campusWidgetRefresh,
-        frequency: const Duration(hours: 3),
-        initialDelay: const Duration(hours: 3),
-        constraints: Constraints(networkType: NetworkType.connected),
-      );
+      BackgroundTaskService.instance.ensureMaintenanceScheduled();
 
   /// 整轮共用申领，含 guard 与 WebVPN 嵌套 CAS 登录。缓存补推不联网。
   Future<bool> run({bool cacheOnly = false}) async {
@@ -314,21 +307,17 @@ Future<bool> _ensureAcademic() async {
 
 Future<WidgetRefreshOutcome> _refreshSchedule() async {
   if (!await _ensureAcademic()) return WidgetRefreshOutcome.authFailed;
-  final service = ScheduleService.instance;
-  final result = await service.loadScheduleSnapshot(
-    termContext: service.getCurrentTermContext(DateTime.now()),
-    forceRefresh: true,
-  );
+  final result = await ScheduleService.instance.refreshCurrentSchedule();
   return result.requiresLogin
       ? WidgetRefreshOutcome.authFailed
-      : result.didRefresh
+      : result.didRefresh || (result.hasData && result.message == null)
       ? WidgetRefreshOutcome.ok
       : WidgetRefreshOutcome.error;
 }
 
 Future<WidgetRefreshOutcome> _refreshExams() async {
   if (!await _ensureAcademic()) return WidgetRefreshOutcome.authFailed;
-  await ExamService.instance.fetchExams(forceRefresh: true);
+  await ExamService.instance.fetchExams(scheduled: true);
   return WidgetRefreshOutcome.ok;
 }
 
@@ -341,12 +330,7 @@ Future<WidgetRefreshOutcome> _refreshNotices() async {
     final account =
         auth.currentAccount ??
         (await CredentialStore.instance.loadUnifiedAuthCredentials())?.$1;
-    if (account == null ||
-        await AuthOperationCoordinator.instance.automaticEligibility(
-              AuthRecoveryDomain.cas,
-              account: account,
-            ) !=
-            AuthRecoveryDecision.proceed) {
+    if (account == null) {
       return WidgetRefreshOutcome.authFailed;
     }
     // 资源响应已明确过期：直接复用隔离 challenge，保留旧身份直到真实提交。

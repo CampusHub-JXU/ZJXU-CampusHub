@@ -1361,56 +1361,6 @@ void main() {
     expect(auth.isLoggedIn, isTrue);
     expect(auth.currentStudentId, 'B');
   });
-
-  test('跨线路切号 B：清除直连教务 Cookie 且保留 WebVPN 网关票据', () async {
-    final directAdapter = _ChallengeZfAdapter();
-    DioClient.instance.dio.httpClientAdapter = directAdapter;
-    final chA = await auth.prepareCaptchaChallenge(mode: ZhengfangMode.direct);
-    final resA = await auth.submitCaptchaChallenge(
-      challengeId: chA.id,
-      username: 'A',
-      password: 'pw',
-      captcha: '2468',
-    );
-    expect(resA, isA<LoginSuccess>());
-    final directUri = Uri.parse('https://jwzx.zjxu.edu.cn/jwglxt/');
-    expect(
-      await DioClient.instance.zhengfangCookieJar.loadForRequest(directUri),
-      isNotEmpty,
-    );
-
-    // 切到 WebVPN 并以 B 登录；预先写入网关票据 + 旧 WebVPN 教务 Cookie。
-    final webVpnGatewayUri = Uri.parse('https://webvpn.zjxu.edu.cn/');
-    await DioClient.instance.unifiedAuthCookieJar.saveFromResponse(
-      webVpnGatewayUri,
-      [Cookie('wengine_vpn_ticket', 'gw-ticket')..path = '/'],
-    );
-    const webVpnPrefix =
-        '/https/77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b';
-    final webVpnAdapter = _ChallengeZfAdapter(pathPrefix: webVpnPrefix);
-    DioClient.instance.unifiedAuthDio.httpClientAdapter = webVpnAdapter;
-    final chB = await auth.prepareCaptchaChallenge(mode: ZhengfangMode.webVpn);
-    final resB = await auth.submitCaptchaChallenge(
-      challengeId: chB.id,
-      username: 'B',
-      password: 'pw',
-      captcha: '2468',
-    );
-    expect(resB, isA<LoginSuccess>());
-    expect(auth.currentStudentId, 'B');
-    expect(
-      await DioClient.instance.zhengfangCookieJar.loadForRequest(directUri),
-      isEmpty,
-      reason: '切号 B 后直连教务 Cookie 必须已清理',
-    );
-    final gwCookies = await DioClient.instance.unifiedAuthCookieJar
-        .loadForRequest(webVpnGatewayUri);
-    expect(
-      gwCookies.any((c) => c.name == 'wengine_vpn_ticket'),
-      isTrue,
-      reason: 'WebVPN 网关票据不得被误删',
-    );
-  });
 }
 
 /// 访问登录入口却重定向到首页的适配器：用于验证未知会话不得绑定输入账号。

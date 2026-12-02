@@ -22,22 +22,19 @@ class ScheduleDayHeaders extends StatelessWidget {
     required this.dayColumnWidth,
     required this.currentWeek,
     required this.isCurrentWeek,
-    this.weekStartDate,
   });
 
   final double slotColumnWidth;
   final double dayColumnWidth;
   final int currentWeek;
   final bool isCurrentWeek;
-  final DateTime? weekStartDate;
 
   @override
   Widget build(BuildContext context) {
     final surfaces = context.appSurfaces;
     final today = DateTime.now().weekday;
     // 一周以周一为起点，日期必须与真实星期对齐。
-    final resolvedWeekStartDate =
-        weekStartDate ?? SemesterCalendar.instance.weekStartFor(currentWeek);
+    final weekStartDate = SemesterCalendar.instance.weekStartFor(currentWeek);
     final weekAccent = isCurrentWeek ? surfaces.brand : surfaces.ink2;
 
     return Container(
@@ -75,7 +72,7 @@ class ScheduleDayHeaders extends StatelessWidget {
           for (int i = 0; i < scheduleWeekdayLabels.length; i++)
             Builder(
               builder: (context) {
-                final date = resolvedWeekStartDate.add(Duration(days: i));
+                final date = weekStartDate.add(Duration(days: i));
                 final isToday = isCurrentWeek && (i + 1) == today;
 
                 return SizedBox(

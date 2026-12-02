@@ -10,6 +10,7 @@ import 'app/background_task_dispatcher.dart';
 import 'app/calendar_sync_coordinator.dart';
 import 'app/campus_refresh_coordinator.dart';
 import 'app/campus_widget_background.dart';
+import 'app/course_reminder_coordinator.dart';
 import 'app/routes.dart';
 import 'core/academic/schedule_model.dart';
 import 'core/auth/auth_session_persistence.dart';
@@ -21,18 +22,19 @@ import 'core/auth/zhengfang_auth.dart';
 import 'core/calendar/calendar_reminder_settings.dart';
 import 'core/deep_link/campus_deep_link_service.dart';
 import 'core/logging/app_logger.dart';
+import 'core/notice/notice_sync_service.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/webview_direct_route.dart';
-import 'core/notice/notice_sync_service.dart';
-import 'core/notice/notice_sync_store.dart';
 import 'core/theme/glass_refraction.dart';
 import 'core/notification/app_notification_service.dart';
 import 'core/notification/background_task_service.dart';
 import 'core/shortcut/app_shortcut_service.dart';
 import 'core/update/apk_update_controller.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
+import 'features/dorm_electricity/dorm_usage_background.dart';
 import 'features/schedule/schedule_service.dart';
 import 'features/second_classroom/second_classroom_subscription_service.dart';
+import 'features/second_classroom/second_classroom_rapid_service.dart';
 import 'features/home/widget/campus_widget_sync.dart';
 
 /// 二课堂课表冲突检查的课程来源（组合层接线）：从 ScheduleService 当前
@@ -121,7 +123,7 @@ Future<void> _onAppResumed(int generation) async {
   if (generation != _lifecycleGeneration) return;
   CampusRefreshCoordinator.instance.setForeground(true);
   CalendarSyncCoordinator.instance.onAppResumed();
-  unawaited(runForegroundBackgroundChecks());
+  CourseReminderCoordinator.instance.onAppResumed();
   CampusWidgetSync.instance.requestSync();
 }
 
@@ -129,6 +131,13 @@ Future<void> main() async {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      SecondClassroomSubscriptionService.continuousMonitorActive = () =>
+          SecondClassroomRapidService.instance.running ||
+          SecondClassroomRapidService.instance.starting;
+      SecondClassroomRapidService.instance.maintenance = () async {
+        await DormUsageBackground.instance.run(onAuthenticatedHost: true);
+        await DormElectricityBackground.instance.executeBackgroundCheck();
+      };
       // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
       unawaited(LiquidGlass.preload());
       await AppLogger.instance.init();
@@ -176,6 +185,9 @@ Future<void> main() async {
       // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
       await CalendarReminderSettings.instance.load();
       CalendarSyncCoordinator.instance.start();
+      CourseReminderCoordinator.instance.start();
+      SecondClassroomSubscriptionService.courseLoader =
+          _loadSecondClassroomCourses;
       CampusRefreshCoordinator.instance.start();
       // 寝室电费身份对账：仅主引擎前台安装统一认证监听，登出 / 换号 /
       // 同号重登时串行取消残留的每日提醒与周期任务；监听同样早于认证暖
@@ -202,27 +214,10 @@ Future<void> main() async {
       CampusWidgetSync.instance.start();
       unawaited(CampusWidgetSync.instance.syncNow());
       unawaited(AppNotificationService.instance.initialize());
-      // 二课堂课表冲突检查：组合层把课程来源绑定到课表快照
-      // （feature 之间不横向依赖）。
-      SecondClassroomSubscriptionService.courseLoader =
-          _loadSecondClassroomCourses;
-      unawaited(
-        SecondClassroomSubscriptionService.instance.checkRecruitingMatches(
-          automatic: true,
-        ),
-      );
       // 应用内更新：冷启动引导前台轮询与停滞观察（控制器统一持有，独立于
       // 更新弹窗）。首次查询恢复「后台已入队 / 已就绪」的受管下载投影，此后
       // 仅在前台且状态活动时以 ~1s 节奏查询原生；失败静默降级，不影响启动。
       unawaited(ApkUpdateController.instance.bootstrap());
-      // 教务处通知：冷启动无条件重载磁盘状态（后台 isolate 写盘后的红点
-      // 正确性不依赖后续 resumed 事件），并发起一次自动补查（claim 防抖）。
-      unawaited(NoticeSyncStore.instance.reload());
-      unawaited(
-        NoticeSyncService.instance.sync(
-          trigger: NoticeSyncTrigger.foregroundAuto,
-        ),
-      );
       AppNotificationService.instance.onTap = (payload) {
         _handleNotificationPayload(payload);
       };
@@ -238,6 +233,12 @@ Future<void> main() async {
       // 时仍能在 resumed 时执行前台检查。
       final lifecycleListener = AppLifecycleListener(
         onStateChange: (state) {
+          final rapid = SecondClassroomRapidService.instance;
+          if (state == AppLifecycleState.resumed) {
+            rapid.setBackground(false);
+          } else if (state != AppLifecycleState.inactive) {
+            rapid.setBackground(true);
+          }
           final generation = ++_lifecycleGeneration;
           if (state == AppLifecycleState.resumed) {
             unawaited(_onAppResumed(generation));
@@ -250,7 +251,9 @@ Future<void> main() async {
             CampusRefreshCoordinator.instance.setForeground(false);
             // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
             // 弹窗）期间应用仍可见，心跳继续。
-            if (state != AppLifecycleState.inactive) {
+            if (state != AppLifecycleState.inactive &&
+                !rapid.running &&
+                !rapid.starting) {
               unawaited(BackgroundSessionGate.instance.leaveForeground());
             }
           }

@@ -4,14 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
-import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
-import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_filter_chips.dart';
 import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/auth_required_view.dart';
@@ -69,8 +67,6 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
 
   bool _loading = true;
   bool _authRequired = false;
-  bool _refreshFailed = false;
-  DateTime? _updatedAt;
   String? _error;
   PhysicalTestSnapshot? _snapshot;
   String? _currentAccount;
@@ -152,8 +148,6 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           _snapshot = null;
           _authRequired = true;
           _loading = false;
-          _refreshFailed = false;
-          _updatedAt = null;
           _error = null;
           _selectedIndex = 0;
         });
@@ -167,8 +161,6 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         setState(() {
           _snapshot = null;
           _authRequired = false;
-          _refreshFailed = false;
-          _updatedAt = null;
           _error = null;
           _selectedIndex = 0;
         });
@@ -201,7 +193,6 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
 
     setState(() {
       _loading = true;
-      _refreshFailed = false;
       _error = null;
       _authRequired = false;
     });
@@ -220,45 +211,28 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       setState(() {
         _snapshot = snapshot;
         _authRequired = false;
-        _refreshFailed = false;
-        _updatedAt = snapshot.updatedAt ?? DateTime.now();
         _error = null;
         _selectedIndex = _restoreSelectedIndex(snapshot.records, previousYear);
       });
-    } on CasAuthExpiredException {
+    } on CasAuthExpiredException catch (error) {
+      PhysicalTestService.logFailure('成绩加载', error);
       if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
         return;
       }
       setState(() {
         _snapshot = null;
         _authRequired = true;
-        _refreshFailed = false;
-        _updatedAt = null;
         _error = null;
         _selectedIndex = 0;
       });
-    } catch (error, stackTrace) {
-      AppLogger.instance.network(
-        LogLevel.warn,
-        '体测成绩加载失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
+    } catch (error) {
+      PhysicalTestService.logFailure('成绩加载', error);
       if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
         return;
       }
-      final hasRecords = _snapshot?.records.isNotEmpty ?? false;
-      if (hasRecords) {
-        setState(() {
-          _refreshFailed = true;
-          _error = null;
-        });
-        AppFeedback.toast(context, '体测成绩刷新失败，已保留上次数据');
-      } else {
-        setState(() {
-          _error = '体测成绩加载失败，请稍后重试';
-        });
-      }
+      setState(() {
+        _error = PhysicalTestService.failureMessage(error);
+      });
     } finally {
       if (mounted && loadId == _loadId && currentEpoch == _authEpoch) {
         setState(() => _loading = false);
@@ -423,14 +397,6 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           AppSpacing.xl,
         ),
         children: [
-          if (_updatedAt != null || _refreshFailed || _loading) ...[
-            RefreshStatusLine(
-              updatedAt: _updatedAt,
-              refreshing: _loading,
-              failed: _refreshFailed,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
           _buildReadout(selected, isLatest: selectedIndex == latestIndex),
           if (records.length > 1) ...[
             const SizedBox(height: AppSpacing.lg),

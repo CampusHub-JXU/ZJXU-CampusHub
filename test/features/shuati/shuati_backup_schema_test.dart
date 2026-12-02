@@ -421,36 +421,6 @@ void main() {
       expect(overLimit.issues, isEmpty);
     });
 
-    test('allows >100 missingAnswer or unknownQuestionType issues', () {
-      final count = ShuatiBackupSchema.maxIssuesReported + 20;
-      final questions = List<Object?>.generate(
-        count,
-        (i) => {
-          'id': 'q$i',
-          'bankId': 'b1',
-          'type': i.isEven ? 'single' : 'unsupported_type',
-          'question': '题目 $i',
-          'answer': <Object?>[],
-        },
-      );
-      final inspection = ShuatiBackupSchema.inspectJson(
-        jsonEncode({
-          'version': 3,
-          'banks': [
-            {'id': 'b1', 'name': '大题库'},
-          ],
-          'questions': {'b1': questions},
-        }),
-      );
-
-      expect(inspection.isSupported, isTrue);
-      expect(inspection.questionCount, count);
-      expect(
-        inspection.issues,
-        hasLength(ShuatiBackupSchema.maxIssuesReported),
-      );
-    });
-
     test('applies byte and collection limits to decoded objects too', () {
       final oversizedJsonObject = ShuatiBackupSchema.inspect({
         'version': 3,

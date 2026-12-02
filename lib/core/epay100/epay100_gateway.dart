@@ -174,8 +174,6 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   Future<void>? _starting;
   Future<void>? _callTail;
   Future<void>? _inFlightCall;
-  _OperationIdentity? _inFlightIdentity;
-  _OperationIdentity? _invalidatingWaitedIdentity;
   Future<void>? _invalidating;
 
   /// 会话代号：每次作废会话时递增。上一代会话的迟到回调（onWebViewCreated /
@@ -208,17 +206,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     // 只等真正正在执行的 RPC，不等整个 _callTail。排队中的后续调用会在
     // _ensureReady 里等本次 invalidate，若这里再等它们就会互相等待死锁。
     final inFlight = _inFlightCall;
-    final inFlightIdentity = _inFlightIdentity;
-    if (inFlight != null) {
-      _invalidatingWaitedIdentity = inFlightIdentity;
-      try {
-        await inFlight;
-      } finally {
-        if (identical(_invalidatingWaitedIdentity, inFlightIdentity)) {
-          _invalidatingWaitedIdentity = null;
-        }
-      }
-    }
+    if (inFlight != null) await inFlight;
     await _invalidateInternal();
     _starting = null;
   }
@@ -253,8 +241,6 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     _starting = null;
     _callTail = null;
     _inFlightCall = null;
-    _inFlightIdentity = null;
-    _invalidatingWaitedIdentity = null;
     _invalidating = null;
     _generation++;
     _needsFullReset = false;
@@ -361,7 +347,6 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     final previous = _callTail;
     final gate = previous ?? Future<void>.value();
     final operation = gate.then<String>((_) {
-      _inFlightIdentity = identity;
       final running = _callInternal(method, data, identity);
       final inFlight = running.then<void>(
         (_) {},
@@ -369,10 +354,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       );
       _inFlightCall = inFlight;
       return running.whenComplete(() {
-        if (identical(_inFlightCall, inFlight)) {
-          _inFlightCall = null;
-          _inFlightIdentity = null;
-        }
+        if (identical(_inFlightCall, inFlight)) _inFlightCall = null;
       });
     });
     final completion = operation.then<void>(
@@ -395,7 +377,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     int depth = 0,
   }) async {
     await _checkBackgroundUsageGuard();
-    final controller = await _ensureReady(caller: identity);
+    final controller = await _ensureReady();
     await _checkBackgroundUsageGuard();
     // 会话就绪后固定操作身份（仅一次；入队时未登录的冷启动调用在
     // restoreSession 建立身份后采样，递归重试沿用同一 identity，不重采样）。
@@ -481,7 +463,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       depth,
       giveUp: action.giveUp ?? const EpaySessionUnavailableException(),
     );
-    await _ensureReady(caller: identity);
+    await _ensureReady();
     _ensureOperationSession(identity, method);
     return _callInternal(method, data, identity, depth: depth + 1);
   }
@@ -586,14 +568,9 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
 
   // ── 内部：会话启动 ──────────────────────────────────────────────────────
 
-  Future<InAppWebViewController> _ensureReady({
-    _OperationIdentity? caller,
-  }) async {
+  Future<InAppWebViewController> _ensureReady() async {
     final invalidating = _invalidating;
-    if (invalidating != null &&
-        (caller == null || !identical(_invalidatingWaitedIdentity, caller))) {
-      await invalidating;
-    }
+    if (invalidating != null) await invalidating;
 
     final activeStart = _starting;
     if (activeStart != null) {

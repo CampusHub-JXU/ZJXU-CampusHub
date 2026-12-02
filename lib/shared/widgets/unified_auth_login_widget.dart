@@ -83,7 +83,6 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
     this.challengeLoader,
     this.challengeSubmitter,
     this.challengeInvalidator,
-    this.forceReauth = false,
     this.showHeader = true,
     this.padding = const EdgeInsets.all(24),
   });
@@ -104,7 +103,6 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
   final UnifiedAuthChallengeLoader? challengeLoader;
   final UnifiedAuthChallengeSubmitHandler? challengeSubmitter;
   final UnifiedAuthChallengeInvalidator? challengeInvalidator;
-  final bool forceReauth;
   final bool showHeader;
   final EdgeInsetsGeometry padding;
 
@@ -173,7 +171,7 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
       if (!mounted || hasActiveSession) {
         return hasActiveSession;
       }
-    } else if (!widget.forceReauth && UnifiedAuthService.instance.isLoggedIn) {
+    } else if (UnifiedAuthService.instance.isLoggedIn) {
       return true;
     }
 
@@ -186,7 +184,6 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
 
     return UnifiedAuthService.instance.prepareLogin(
       serviceUrl: widget.serviceUrl,
-      forceReauth: widget.forceReauth || widget.sessionPreflight != null,
       cancelToken: token,
     );
   }
@@ -259,8 +256,6 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
               final ch = await UnifiedAuthService.instance
                   .prepareCaptchaChallenge(
                     serviceUrl: widget.serviceUrl,
-                    forceReauth:
-                        widget.forceReauth || widget.sessionPreflight != null,
                     cancelToken: token,
                   );
               if (!mounted ||

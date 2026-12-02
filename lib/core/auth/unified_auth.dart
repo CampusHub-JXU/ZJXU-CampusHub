@@ -6,7 +6,6 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:html/parser.dart' as html_parser;
 
 import '../crypto/auth_crypto.dart';
 import '../logging/app_logger.dart';
@@ -215,10 +214,8 @@ class UnifiedAuthService extends ChangeNotifier {
 
   Future<bool> prepareLogin({
     String serviceUrl = defaultServiceUrl,
-    bool forceReauth = false,
     CancelToken? cancelToken,
   }) async {
-    if (forceReauth) return false;
     if (!isLoggedIn) {
       await restoreSession(syncWebViewCookies: false);
     }
@@ -262,66 +259,31 @@ class UnifiedAuthService extends ChangeNotifier {
     });
   }
 
-  Future<bool?> _validateSessionInner({required String serviceUrl}) async {
-    final revisionAtStart = _sessionRevision;
-    final accountAtStart = verifiedAccount;
-    Future<int> captureEpochAtStart() async {
-      if (accountAtStart == null) return -1;
-      try {
-        final env = await AuthSessionPersistence.instance.read(
-          CredentialSessionDomain.unified,
-        );
-        return env.active && env.account == accountAtStart ? env.epoch : -1;
-      } catch (_) {
-        return -1;
-      }
-    }
-
-    final epochFuture = captureEpochAtStart();
-
-    Future<bool> finishExpiredSession(int epochAtStart) async {
-      if (revisionAtStart != _sessionRevision ||
-          verifiedAccount != accountAtStart) {
-        return false;
-      }
-      if (epochAtStart < 0 || accountAtStart == null) {
-        clearSessionIfCurrent(
-          revision: revisionAtStart,
-          account: accountAtStart,
-        );
-        return true;
-      }
-      return revokeExpiredSessionIfCurrent(
-        revision: revisionAtStart,
-        account: accountAtStart,
-        expectedEpoch: epochAtStart,
+  /// 登出清理失败不影响调用方的失效结论。
+  Future<void> _markLoggedOutBestEffort() async {
+    try {
+      await markLoggedOut();
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证登出清理失败（不影响失效判定）',
+        error: error,
+        stackTrace: stackTrace,
       );
     }
+  }
 
+  Future<bool?> _validateSessionInner({required String serviceUrl}) async {
+    final revisionAtStart = _sessionRevision;
     try {
       final validator = debugSessionValidator;
       if (validator != null) {
         final result = await validator(serviceUrl);
-        if (revisionAtStart != _sessionRevision ||
-            verifiedAccount != accountAtStart) {
-          return null;
-        }
+        if (revisionAtStart != _sessionRevision) return null;
         if (result == false) {
-          final epochAtStart = await epochFuture;
-          if (revisionAtStart != _sessionRevision ||
-              verifiedAccount != accountAtStart) {
-            return null;
-          }
-          final settled = await finishExpiredSession(epochAtStart);
-          return settled ? false : null;
+          await _markLoggedOutBestEffort();
         }
         return result;
-      }
-
-      final epochAtStart = await epochFuture;
-      if (revisionAtStart != _sessionRevision ||
-          verifiedAccount != accountAtStart) {
-        return null;
       }
 
       await DioClient.instance.ensureInitialized();
@@ -362,13 +324,9 @@ class UnifiedAuthService extends ChangeNotifier {
                   _resolveUri(loginUri, location).toString(),
                 ));
         if (!explicitlyExpired) return null;
-        if (revisionAtStart != _sessionRevision ||
-            verifiedAccount != accountAtStart) {
-          return null;
-        }
-        final settled = await finishExpiredSession(epochAtStart);
-        if (!settled) return null;
+        if (revisionAtStart != _sessionRevision) return null;
         AppLogger.instance.auth(LogLevel.warn, '统一认证会话已失效，标记登出');
+        await _markLoggedOutBestEffort();
         return false;
       }
 
@@ -545,75 +503,11 @@ class UnifiedAuthService extends ChangeNotifier {
     }
   }
 
-  /// 条件撤销：仅当持久 envelope 仍**精确等于** [account]+[expectedEpoch]
-  /// 时才置 inactive 并推进 epoch，防止前台迟到测活误杀后台刚恢复的新会话。
-  Future<bool> revokeSessionIfCurrent({
-    required int revision,
-    required String account,
-    required int expectedEpoch,
-  }) async {
-    final expected = account.trim();
-    if (expected.isEmpty || expectedEpoch < 0) return false;
-    if (_sessionRevision != revision) return false;
-    if ((currentAccount?.trim() ?? '') != expected) return false;
-
-    bool revoked;
-    try {
-      revoked = await AuthSessionPersistence.instance.revokeIfCurrent(
-        CredentialSessionDomain.unified,
-        account: expected,
-        epoch: expectedEpoch,
+  Future<void> recordExplicitLogout() =>
+      AuthOperationCoordinator.instance.recordLogout(
+        AuthRecoveryDomain.cas,
+        kind: AuthLogoutKind.explicitUserLogout,
       );
-    } catch (error, stackTrace) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '统一认证会话条件撤销失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (revoked &&
-        _sessionRevision == revision &&
-        (currentAccount?.trim() ?? '') == expected) {
-      _clearSessionInMemory();
-    }
-    return revoked;
-  }
-
-  Future<bool> revokeExpiredSessionIfCurrent({
-    required int revision,
-    String? account,
-    required int expectedEpoch,
-  }) async {
-    final owner = account?.trim() ?? '';
-    if (owner.isEmpty || expectedEpoch < 0) {
-      clearSessionIfCurrent(revision: revision, account: account);
-      return false;
-    }
-    return revokeSessionIfCurrent(
-      revision: revision,
-      account: owner,
-      expectedEpoch: expectedEpoch,
-    );
-  }
-
-  void clearSessionIfCurrent({required int revision, String? account}) {
-    if (_sessionRevision != revision) return;
-    if (account != null && (currentAccount?.trim() ?? '') != account.trim()) {
-      return;
-    }
-    _clearSessionInMemory();
-  }
-
-  void _clearSessionInMemory() {
-    if (!_sessionActive && currentAccount == null) return;
-    _touchSessionRevision();
-    _sessionActive = false;
-    currentAccount = null;
-    _captchaChallenges.invalidate();
-    notifyListeners();
-  }
 
   Future<void> markLoggedOut() async {
     // 先改内存并通知；登出也 bump revision，避免 in-flight restore 复活会话。
@@ -898,21 +792,25 @@ class UnifiedAuthService extends ChangeNotifier {
 
   @visibleForTesting
   String extractLoginFailureMessage(String html) {
-    // 用 HTML 解析器提取 #msg：正确处理嵌套标签并自动解码实体。
-    final msgText = AuthFailureClassifier.normalizeLoginFailureText(
-      html_parser.parse(html).querySelector('#msg')?.text,
+    final match = RegExp(
+      r'''id=["']msg["'][^>]*>([\s\S]*?)</[^>]+>''',
+      caseSensitive: false,
+    ).firstMatch(html);
+    final message = _decodeHtmlEntities(
+      (match?.group(1) ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim(),
     );
-    if (msgText.isNotEmpty) return msgText;
+    if (message.isNotEmpty) return message;
 
-    // 裸 html.contains 兜底会把脚本/表单占位符误判成错误文案；统一走分类器。
-    switch (AuthFailureClassifier.fromLoginHtml(html)) {
-      case AuthFailureKind.invalidCredentials:
-        return '一卡通账号或密码错误，请检查后重试';
-      case AuthFailureKind.captchaRejected:
-        return '验证码错误或已过期，请刷新后重试';
-      default:
-        return '统一认证登录失败，请检查账号、密码和验证码';
+    if (html.contains('用户名或密码错误') || html.contains('密码错误')) {
+      return '一卡通账号或密码错误，请检查后重试';
     }
+    if (html.contains('验证码错误') ||
+        html.contains('验证码已失效') ||
+        html.contains('验证码不正确')) {
+      return '验证码错误或已过期，请刷新后重试';
+    }
+
+    return '统一认证登录失败，请检查账号、密码和验证码';
   }
 
   String _extractHiddenField(String html, String fieldName) {
@@ -929,6 +827,17 @@ class UnifiedAuthService extends ChangeNotifier {
       caseSensitive: false,
     );
     return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
+  }
+
+  String _decodeHtmlEntities(String value) {
+    return value
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&amp;', '&')
+        .trim();
   }
 
   bool _isValidImage(Uint8List data) {

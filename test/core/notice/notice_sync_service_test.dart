@@ -100,6 +100,24 @@ void main() {
 
   void advanceHours(int hours) => now = now.add(Duration(hours: hours));
 
+  test(
+    'manual refresh bypasses cooldown when a concurrent auto check skips',
+    () async {
+      final service = NoticeSyncService.instance;
+      expect(
+        (await service.sync(trigger: NoticeSyncTrigger.foregroundAuto)).ok,
+        isTrue,
+      );
+
+      final automatic = service.sync(trigger: NoticeSyncTrigger.foregroundAuto);
+      final manual = service.sync(trigger: NoticeSyncTrigger.manualRefresh);
+
+      expect((await automatic).skipped, isTrue);
+      expect((await manual).ok, isTrue);
+      expect(sentNotifications, isEmpty);
+    },
+  );
+
   group('baseline', () {
     test(
       'first sync builds baseline: inbox visible, no unread, no notify',

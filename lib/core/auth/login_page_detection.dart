@@ -128,18 +128,14 @@ LoginPageKind? classifyLoginUrl(String? url, {Set<LoginPageKind>? kinds}) {
 bool looksLikeUnifiedAuthLoginHtml(String html) {
   final normalizedHtml = html.toLowerCase();
   if (normalizedHtml.isEmpty) return false;
-  if (normalizedHtml.contains('id="fm1"') ||
+  return normalizedHtml.contains('id="fm1"') ||
       normalizedHtml.contains("id='fm1'") ||
       normalizedHtml.contains('name="execution"') ||
       normalizedHtml.contains("name='execution'") ||
       normalizedHtml.contains('name="lt"') ||
       normalizedHtml.contains("name='lt'") ||
-      normalizedHtml.contains('/cas/captcha.html')) {
-    return true;
-  }
-  // 正方教务登录页自身也带「统一身份认证登录」跳转按钮，不能仅凭弱文案误判为 CAS 登录页。
-  return normalizedHtml.contains('统一身份认证') &&
-      !looksLikeZhengfangLoginHtml(html);
+      normalizedHtml.contains('/cas/captcha.html') ||
+      normalizedHtml.contains('统一身份认证');
 }
 
 /// 响应体是否为严格命中的教务（正方）登录页：正常页面里出现「登录」字样不算。

@@ -222,7 +222,6 @@ class LibraryBorrowPage {
     required this.page,
     required this.pageSize,
     required this.nextUrl,
-    this.hasMore = false,
   });
 
   final List<LibraryBorrowItem> items;
@@ -231,9 +230,6 @@ class LibraryBorrowPage {
 
   /// 下一页地址（无更多数据时为空）。
   final String nextUrl;
-
-  /// 是否达到分页拉取上限、仍有未拉取的历史记录。
-  final bool hasMore;
 
   bool get isEmpty => items.isEmpty;
 

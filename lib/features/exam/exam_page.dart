@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/academic_request_identity.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_empty_view.dart';
@@ -31,7 +32,7 @@ class ExamPage extends StatefulWidget {
 }
 
 class _ExamPageState extends State<ExamPage> {
-  bool _loggedIn = false;
+  bool get _loggedIn => _identity.owner != null;
   bool _loading = false;
 
   /// 后台刷新在途（有无数据都算），驱动 [RefreshStatusLine]。
@@ -52,11 +53,7 @@ class _ExamPageState extends State<ExamPage> {
 
   /// 页面状态归属的教务账号（学号）；账号变化（含登出）即清空页面数据，
   /// 绝不让上一个账号的考试残留给下一个账号看到。
-  String? _identityOwner;
-
-  /// 状态归属账号对应的 auth 身份修订号；同账号重登也会推进该值，
-  /// 用于作废重登前发起的在途抓取。
-  int _identityRevision = 0;
+  late AcademicRequestIdentity _identity;
 
   /// 页面内抓取代际：身份变化或发起新抓取时递增，只接纳最新一代结果。
   int _fetchGeneration = 0;
@@ -65,21 +62,15 @@ class _ExamPageState extends State<ExamPage> {
   void initState() {
     super.initState();
     final auth = ZhengfangAuth.instance;
-    _loggedIn = auth.isLoggedIn;
-    _identityOwner = auth.verifiedStudentId;
-    _identityRevision = auth.sessionRevision;
+    _identity = currentAcademicIdentity;
     auth.addListener(_handleAuthChanged);
     if (_loggedIn) {
       _loadCachedThenFetch();
     } else {
-      // Show cached data even when not logged in (session may have expired).
-      final hasCachedExams = _showCachedIfAvailable();
-      if (!hasCachedExams) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          unawaited(_presentLoginPrompt());
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_presentLoginPrompt());
+      });
     }
   }
 
@@ -93,16 +84,6 @@ class _ExamPageState extends State<ExamPage> {
     _fetchExams();
   }
 
-  bool _showCachedIfAvailable() {
-    final cached = ExamService.instance.cachedExams;
-    if (cached != null && cached.isNotEmpty) {
-      _exams = cached;
-      _updatedAt = ExamService.instance.updatedAt;
-      return true;
-    }
-    return false;
-  }
-
   @override
   void dispose() {
     ZhengfangAuth.instance.removeListener(_handleAuthChanged);
@@ -110,37 +91,28 @@ class _ExamPageState extends State<ExamPage> {
   }
 
   /// 只接纳「最新一代 + 身份仍与抓取发起时一致」的抓取结果。
-  bool _acceptFetchResult(int generation, String owner, int revision) {
-    if (!mounted || generation != _fetchGeneration) return false;
-    final auth = ZhengfangAuth.instance;
-    return _loggedIn &&
-        _identityOwner == owner &&
-        _identityRevision == revision &&
-        auth.isLoggedIn &&
-        auth.sessionRevision == revision &&
-        auth.verifiedStudentId == owner;
-  }
+  bool _acceptFetchResult(int generation, AcademicRequestIdentity identity) =>
+      acceptsAcademicPageResult(
+        mounted: mounted,
+        requestGeneration: generation,
+        currentGeneration: _fetchGeneration,
+        requestIdentity: identity,
+        pageIdentity: _identity,
+      );
 
   void _handleAuthChanged() {
     if (!mounted) return;
-    final auth = ZhengfangAuth.instance;
-    final nextLoggedIn = auth.isLoggedIn;
-    final nextOwner = auth.verifiedStudentId;
-    final nextRevision = auth.sessionRevision;
-    final loginChanged = nextLoggedIn != _loggedIn;
-    final ownerChanged = nextOwner != _identityOwner;
-    final revisionChanged = nextRevision != _identityRevision;
-    if (!loginChanged && !ownerChanged && !revisionChanged) return;
-
-    if (nextOwner == null) {
-      _applySignedOut(nextRevision);
+    final next = currentAcademicIdentity;
+    if (next == _identity) return;
+    if (next.owner == null) {
+      _applySignedOut(next);
       return;
     }
-    if (ownerChanged) {
-      _applyOwnerChanged(nextOwner, nextRevision);
+    if (next.owner != _identity.owner) {
+      _applyOwnerChanged(next);
       return;
     }
-    _applySameOwnerRelogin(nextRevision);
+    _applySameOwnerRelogin(next);
   }
 
   /// 登出 / 会话失效：页面不得继续持有上一个账号的考试。
@@ -148,11 +120,9 @@ class _ExamPageState extends State<ExamPage> {
   /// 此处不推进 [_fetchGeneration]：随后到达的过期异常仍属于刚结束的这次
   /// 未登录引导（用于还原「自动登录已暂停」文案），而它的数据结果会因
   /// 身份不匹配被 [_acceptFetchResult] 拒绝。
-  void _applySignedOut(int revision) {
+  void _applySignedOut(AcademicRequestIdentity identity) {
     setState(() {
-      _loggedIn = false;
-      _identityOwner = null;
-      _identityRevision = revision;
+      _identity = identity;
       _exams = [];
       _updatedAt = null;
       _loading = false;
@@ -170,11 +140,9 @@ class _ExamPageState extends State<ExamPage> {
   }
 
   /// 账号切换（A→B 或登出后重新登录为他人）：清空旧账号数据并拉取新数据。
-  void _applyOwnerChanged(String owner, int revision) {
+  void _applyOwnerChanged(AcademicRequestIdentity identity) {
     setState(() {
-      _loggedIn = true;
-      _identityOwner = owner;
-      _identityRevision = revision;
+      _identity = identity;
       _fetchGeneration++;
       _exams = [];
       _updatedAt = null;
@@ -189,10 +157,9 @@ class _ExamPageState extends State<ExamPage> {
 
   /// 同账号重登：账号未变，已展示数据仍属于该账号，保留以避免闪空；
   /// 但身份修订已推进，重登前的在途结果一律作废，并主动刷新。
-  void _applySameOwnerRelogin(int revision) {
+  void _applySameOwnerRelogin(AcademicRequestIdentity identity) {
     setState(() {
-      _loggedIn = true;
-      _identityRevision = revision;
+      _identity = identity;
       _fetchGeneration++;
       _error = null;
       _automaticLoginPaused = false;
@@ -201,13 +168,11 @@ class _ExamPageState extends State<ExamPage> {
   }
 
   Future<void> _fetchExams({bool forceRefresh = false}) async {
-    final auth = ZhengfangAuth.instance;
-    final owner = auth.verifiedStudentId;
-    if (!auth.isLoggedIn || owner == null || owner != _identityOwner) {
+    final identity = currentAcademicIdentity;
+    if (identity.owner == null || identity != _identity) {
       // 身份未就绪或已被切换：不发起抓取，等身份同步完成后再刷新。
       return;
     }
-    final revision = auth.sessionRevision;
     final generation = ++_fetchGeneration;
     final hasExistingData = _exams.isNotEmpty;
 
@@ -221,7 +186,7 @@ class _ExamPageState extends State<ExamPage> {
       final exams =
           await (widget.fetchExams?.call(forceRefresh: forceRefresh) ??
               ExamService.instance.fetchExams(forceRefresh: forceRefresh));
-      if (!_acceptFetchResult(generation, owner, revision)) return;
+      if (!_acceptFetchResult(generation, identity)) return;
       setState(() {
         _exams = exams;
         _updatedAt = widget.fetchExams == null
@@ -232,12 +197,18 @@ class _ExamPageState extends State<ExamPage> {
       // 过期结果只对「发起时的身份」有效：换号/重登后的迟到过期不得影响
       // 新会话的引导文案。
       if (!mounted) return;
-      if (generation != _fetchGeneration) return;
+      if (!acceptsAcademicPageAuthFailure(
+        mounted: mounted,
+        requestGeneration: generation,
+        currentGeneration: _fetchGeneration,
+        requestIdentity: identity,
+        pageIdentity: _identity,
+      )) {
+        return;
+      }
       // 会话过期即身份不可信：清空旧账号数据并回到未登录引导。
       setState(() {
-        _loggedIn = false;
-        _identityOwner = null;
-        _identityRevision = ZhengfangAuth.instance.sessionRevision;
+        _identity = (owner: null, revision: currentAcademicIdentity.revision);
         _exams = [];
         _updatedAt = null;
         _loading = false;
@@ -251,7 +222,7 @@ class _ExamPageState extends State<ExamPage> {
       });
     } catch (e) {
       if (!mounted) return;
-      if (!_acceptFetchResult(generation, owner, revision)) return;
+      if (!_acceptFetchResult(generation, identity)) return;
       if (hasExistingData) {
         // 同账号既有数据仍然有效：保留展示，状态行标「刷新失败」+ toast。
         setState(() => _refreshFailed = true);
@@ -271,21 +242,18 @@ class _ExamPageState extends State<ExamPage> {
   }
 
   void _onLoginSuccess() {
-    final auth = ZhengfangAuth.instance;
-    final owner = auth.verifiedStudentId;
+    final identity = currentAcademicIdentity;
+    final owner = identity.owner;
     if (owner == null) {
       // 登录模态声称成功但身份不完整：按通用身份同步处理，不伪造已登录。
       _handleAuthChanged();
       return;
     }
-    final revision = auth.sessionRevision;
-    final ownerChanged = owner != _identityOwner;
+    final ownerChanged = owner != _identity.owner;
     // 身份通知回调可能已为同一身份发起刷新，避免重复请求。
     final alreadyRefreshing = !ownerChanged && _loading;
     setState(() {
-      _loggedIn = true;
-      _identityOwner = owner;
-      _identityRevision = revision;
+      _identity = identity;
       _error = null;
       // 手动登录成功即重新武装自动登录，清除暂停文案。
       _automaticLoginPaused = false;

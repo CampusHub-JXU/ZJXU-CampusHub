@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/app/calendar_event_projector.dart';
 import 'package:jxu_campus_hub/app/calendar_sync_coordinator.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_event_ledger_store.dart';
-import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_channel.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_control.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_models.dart';
@@ -213,7 +212,6 @@ class _Harness {
       clock: () => now,
       readSemesterStartDate: () => semesterStart,
       projector: projector ?? _defaultProjector,
-      reminderMinutesReader: () => reminderMinutes,
       discovery: channel,
     );
   }
@@ -231,9 +229,6 @@ class _Harness {
   ScheduleTermContext? term;
   DateTime now = DateTime(2026, 9, 10, 12);
   DateTime semesterStart = DateTime(2026, 8, 31);
-
-  /// 当前生效的提醒提前量（模拟持久化设置，测试可改后重跑）。
-  int reminderMinutes = ProjectedCourseOccurrence.defaultReminderMinutes;
 
   Future<void> enable(
     String owner,
@@ -347,7 +342,7 @@ void main() {
   });
 
   group('可信投影', () {
-    test('展开 20 周且按设置默认 20 分钟提醒', () async {
+    test('展开 20 周且所有导出事件均无日历提醒', () async {
       final h = _Harness();
       await h.enable(_ownerA, _calendarId, revision: 1);
       h.term = _term2026;
@@ -358,7 +353,9 @@ void main() {
       expect(h.coordinator.outcome.value, CalendarSyncRunOutcome.synced);
       expect(h.channel.upsertedDrafts, hasLength(20));
       expect(
-        h.channel.upsertedDrafts.every((draft) => draft.reminderMinutes == 20),
+        h.channel.upsertedDrafts.every(
+          (draft) => draft.reminderMinutes == null,
+        ),
         isTrue,
       );
       expect(
@@ -373,70 +370,26 @@ void main() {
       expect(snapshot.pendingEntryCount, 0);
     });
 
-    test('仅改提醒提前量：既有归属事件按新值 upsert，不因 businessKey 相同被忽略', () async {
+    test('更新既有事件仍不附加日历提醒，且保留账本归属', () async {
       final h = _Harness();
       await h.enable(_ownerA, _calendarId, revision: 1);
       h.term = _term2026;
       h.snapshot = h.snapshotWith();
 
-      // 首轮：按默认 20 分钟新建 20 条归属事件。
       await h.run();
       expect(h.coordinator.outcome.value, CalendarSyncRunOutcome.synced);
       expect(h.channel.upsertedDrafts, hasLength(20));
       final firstIds = Map<String, int>.of(h.channel.ownedByOpaqueId);
       expect(firstIds, hasLength(20));
 
-      // 第二轮：只改提醒提前量为 30，businessKey / 时间全部不变。
-      h.reminderMinutes = 30;
       await h.run();
 
       expect(h.coordinator.outcome.value, CalendarSyncRunOutcome.synced);
       // 既有 20 条被覆盖更新（同一 opaqueId → 同一 eventId），不新建、不删除。
       final secondRun = h.channel.upsertedDrafts.sublist(20);
       expect(secondRun, hasLength(20));
-      expect(secondRun.every((draft) => draft.reminderMinutes == 30), isTrue);
+      expect(secondRun.every((draft) => draft.reminderMinutes == null), isTrue);
       expect(h.channel.ownedByOpaqueId, firstIds);
-      expect(h.channel.deleteCalls, 0);
-    });
-
-    test('重复恢复相同提醒值不触发日历查询或写入，变化时仍更新事件', () async {
-      final settings = CalendarReminderSettings.instance;
-      settings.debugReset();
-      await settings.load();
-
-      final h = _Harness();
-      await h.enable(_ownerA, _calendarId, revision: 1);
-      h.term = _term2026;
-      h.snapshot = h.snapshotWith();
-      await h.run();
-      final firstRunUpserts = h.channel.upsertedDrafts.length;
-      final callsAfterInitialSync = List<String>.of(h.channel.calls);
-
-      void onReminderChanged() {
-        h.reminderMinutes = settings.reminderMinutes;
-        h.coordinator.requestSync();
-      }
-
-      settings.addListener(onReminderChanged);
-      addTearDown(() => settings.removeListener(onReminderChanged));
-      final prefs = await SharedPreferences.getInstance();
-
-      await prefs.setInt(CalendarReminderSettings.storageKey, 20);
-      await settings.load();
-      await h.coordinator.waitForIdle();
-      expect(h.channel.calls, callsAfterInitialSync);
-      expect(h.channel.upsertedDrafts, hasLength(firstRunUpserts));
-
-      await prefs.setInt(CalendarReminderSettings.storageKey, 30);
-      await settings.load();
-      await h.coordinator.waitForIdle();
-
-      final updatedDrafts = h.channel.upsertedDrafts.skip(firstRunUpserts);
-      expect(updatedDrafts, isNotEmpty);
-      expect(
-        updatedDrafts.every((draft) => draft.reminderMinutes == 30),
-        isTrue,
-      );
       expect(h.channel.deleteCalls, 0);
     });
 

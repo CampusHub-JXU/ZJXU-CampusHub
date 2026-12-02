@@ -989,7 +989,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                             errorText: _enduranceTouched && _endurance == null
                                 ? (gender == PhysicalTestGender.male
                                       ? '请输入两位秒数，如 4.30，或一位分钟数，如 4'
-                                      : '请输入分:秒（如 4:10）、分.秒（如 3.56）或有效总秒数')
+                                      : '请输入有效的分:秒或总秒数')
                                 : null,
                             keyboardType: gender == PhysicalTestGender.male
                                 ? const TextInputType.numberWithOptions(

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import 'package:dio/dio.dart';
-import 'package:html/parser.dart' as html_parser;
 
 /// 认证/登录失败的共用分类。
 ///
@@ -66,63 +65,27 @@ class AuthFailureClassifier {
     return AuthFailureKind.unknown;
   }
 
-  /// 归一化登录失败页文案：折叠 `\u00A0` 与连续空白为单个空格并 trim。
-  ///
-  /// 供各登录实现提取 `#tips`/`#msg` 元素文本后统一调用；`package:html` 的
-  /// `Element.text` 已完成实体解码，这里不再重复 decode。
-  static String normalizeLoginFailureText(String? text) {
-    if (text == null) return '';
-    return text.replaceAll(RegExp(r'[\s ]+'), ' ').trim();
-  }
-
-  /// 用于标记匹配的压缩文案：删除所有空白（含 `\u00A0`）。
-  ///
-  /// 中文服务端错误文案常含排版空格/NBSP（如「验证码 错误」），删除空白后
-  /// 才能与紧凑的标记串匹配；不能折叠为单空格，否则「验证码错误」标记永不命中。
-  static String _collapseAllWhitespace(String text) {
-    return text.replaceAll(RegExp(r'[\s ]+'), '');
-  }
-
   /// 从登录失败页面 HTML 中按可靠标记分类。
   ///
   /// 只在明确文案命中时给出具体分类；诸如「请检查账号、密码和验证码」这类
-  /// 同时提到密码的兜底文案不会被归类为密码错误。表单占位符/脚本/样式等非
-  /// 错误文案（如 `<input placeholder="请输入验证码">`）不参与分类，避免误报。
+  /// 同时提到密码的兜底文案不会被归类为密码错误。
   static AuthFailureKind fromLoginHtml(String html) {
     if (html.isEmpty) return AuthFailureKind.unknown;
-
-    final document = html_parser.parse(html);
-
-    // 优先采用服务端直接写入的 #tips / #msg 错误文案（正方/统一认证惯用）。
-    for (final selector in const ['#tips', '#msg']) {
-      final elementText = normalizeLoginFailureText(
-        document.querySelector(selector)?.text,
-      );
-      if (elementText.isEmpty) continue;
-      final collapsed = _collapseAllWhitespace(elementText);
-      if (_captchaMarkers.any(collapsed.contains)) {
-        return AuthFailureKind.captchaRejected;
-      }
-      if (_invalidCredentialMarkers.any(collapsed.contains)) {
-        return AuthFailureKind.invalidCredentials;
-      }
-    }
-
-    // 移除表单控件、脚本等非错误文案标记，避免占位符或 JS 模板串误报。
-    document
-        .querySelectorAll(
-          'script, style, noscript, template, input, textarea, '
-          'select, option, label',
+    // A login form often contains these words in labels and placeholders. Only
+    // classify text visible to the user; markup, comments, and script prompts
+    // are not evidence that the submitted challenge was rejected.
+    final visibleText = html
+        .replaceAll(RegExp(r'<!--[\s\S]*?-->'), ' ')
+        .replaceAll(
+          RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false),
+          ' ',
         )
-        .forEach((element) => element.remove());
-    final bodyText = _collapseAllWhitespace(
-      normalizeLoginFailureText(document.body?.text),
-    );
-    if (bodyText.isEmpty) return AuthFailureKind.unknown;
-    if (_captchaMarkers.any(bodyText.contains)) {
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (_captchaMarkers.any(visibleText.contains)) {
       return AuthFailureKind.captchaRejected;
     }
-    if (_invalidCredentialMarkers.any(bodyText.contains)) {
+    if (_invalidCredentialMarkers.any(visibleText.contains)) {
       return AuthFailureKind.invalidCredentials;
     }
     return AuthFailureKind.unknown;
@@ -143,9 +106,6 @@ class AuthFailureClassifier {
     '用户名不存在',
     '账号不存在',
     '用户不存在',
-    '用户名或密码不正确',
-    '账号或密码不正确',
-    '密码不正确',
   ];
 
   /// 组合分类。优先级：stale → 传输错误 → 协议变化 → 可靠 HTML 文案 → unknown。

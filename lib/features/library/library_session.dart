@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
@@ -58,28 +57,9 @@ class LibrarySession {
   /// 统一认证身份纪元：每次收到登录 / 登出 / 切号 / 会话恢复通知递增。
   int _authEpoch = 0;
 
-  static const _storageOwnerPrefKey = 'library_storage_owner_account';
-  String? _storageOwnerAccount;
-  bool _storageResetRequired = false;
-
-  /// 当前账号尚未在图书馆 WebView 清理旧账号残留 storage 时，禁止后台偷读旧 storage。
-  bool get needsWebStorageReset {
-    if (_storageResetRequired) return true;
-    final owner = _storageOwnerAccount;
-    if (owner == null || owner.isEmpty) return false;
-    return UnifiedAuthService.instance.currentAccount != owner;
-  }
-
   void _onUnifiedAuthChanged() {
-    final previousOwner = _storageOwnerAccount ?? _boundAccount;
     _authEpoch++;
     clearToken();
-    final nextAccount = UnifiedAuthService.instance.currentAccount;
-    if (previousOwner != null &&
-        previousOwner.isNotEmpty &&
-        previousOwner != nextAccount) {
-      _storageResetRequired = true;
-    }
   }
 
   /// 当前缓存的令牌；null 表示尚未读到（未登录或还没加载完）或已随统一
@@ -111,10 +91,6 @@ class LibrarySession {
   @visibleForTesting
   Future<String?> Function()? debugTokenReadOverride;
 
-  /// 测试替身：替代清理旧账号 localStorage（返回清理的键数量，`< 0` 表示失败）。
-  @visibleForTesting
-  Future<int> Function()? debugStorageClearOverride;
-
   /// 测试替身：重试次数 / 间隔。
   @visibleForTesting
   int debugMaxAttempts = _maxAttempts;
@@ -126,110 +102,10 @@ class LibrarySession {
   @visibleForTesting
   Future<void> debugCapture() => _capture(null);
 
-  static const String _clearParseStorageScript = r'''
-(function () {
-  try {
-    var removed = 0;
-    for (var i = localStorage.length - 1; i >= 0; i--) {
-      var key = localStorage.key(i);
-      if (key && /^__\d+_lrnw_AS_Parse\//.test(key)) {
-        localStorage.removeItem(key);
-        removed++;
-      }
-    }
-    return removed;
-  } catch (e) {
-    return -1;
-  }
-})();
-''';
-
-  Future<bool> _ensureStorageOwnedByCurrentAccount(
-    InAppWebViewController? controller,
-    String? currentAccount,
-  ) async {
-    SharedPreferences? prefs;
-    String? persistedOwner;
-    try {
-      prefs = await SharedPreferences.getInstance();
-      persistedOwner = prefs.getString(_storageOwnerPrefKey);
-    } catch (_) {}
-
-    final knownOwner =
-        _storageOwnerAccount ??
-        (persistedOwner != null && persistedOwner.isNotEmpty
-            ? persistedOwner
-            : null);
-    final mismatch =
-        _storageResetRequired ||
-        (knownOwner != null && knownOwner != currentAccount);
-    if (!mismatch) {
-      if (currentAccount != null && currentAccount.isNotEmpty) {
-        _storageOwnerAccount = currentAccount;
-      }
-      return true;
-    }
-
-    int cleared = -1;
-    final clearOverride = debugStorageClearOverride;
-    if (clearOverride != null) {
-      cleared = await clearOverride();
-    } else if (controller != null) {
-      try {
-        final raw = await controller.evaluateJavascript(
-          source: _clearParseStorageScript,
-        );
-        cleared = raw is num
-            ? raw.toInt()
-            : int.tryParse(raw?.toString() ?? '') ?? -1;
-      } catch (error) {
-        AppLogger.instance.webview(LogLevel.warn, '图书馆旧账号 storage 清理失败：$error');
-        return false;
-      }
-    } else {
-      return false;
-    }
-
-    if (cleared < 0) {
-      AppLogger.instance.webview(LogLevel.warn, '图书馆旧账号 storage 清理失败');
-      return false;
-    }
-    _storageResetRequired = false;
-    _storageOwnerAccount = currentAccount;
-    if (prefs != null) {
-      try {
-        if (currentAccount != null && currentAccount.isNotEmpty) {
-          await prefs.setString(_storageOwnerPrefKey, currentAccount);
-        } else {
-          await prefs.remove(_storageOwnerPrefKey);
-        }
-      } catch (_) {}
-    }
-    if (cleared > 0 && controller != null) {
-      AppLogger.instance.webview(
-        LogLevel.info,
-        '已清理上一账号残留的图书馆登录态（$cleared 项），重载页面',
-      );
-      try {
-        await controller.reload();
-      } catch (_) {}
-      return false;
-    }
-    return true;
-  }
-
   Future<void> _capture(InAppWebViewController? controller) async {
     final auth = UnifiedAuthService.instance;
     final startAccount = auth.currentAccount;
     final startEpoch = _authEpoch;
-    final storageReady = await _ensureStorageOwnedByCurrentAccount(
-      controller,
-      startAccount,
-    );
-    if (!storageReady) return;
-    if (startEpoch != _authEpoch || startAccount != auth.currentAccount) {
-      return;
-    }
     final readOverride = debugTokenReadOverride;
     for (var attempt = 1; attempt <= debugMaxAttempts; attempt++) {
       final cached = accessToken;
@@ -286,20 +162,10 @@ class LibrarySession {
     final auth = UnifiedAuthService.instance;
     final account = auth.currentAccount;
     if (trimmed.isEmpty || !auth.isLoggedIn || account == null) return false;
-    if (needsWebStorageReset) return false;
     _accessToken = trimmed;
     _boundAccount = account;
-    _storageOwnerAccount = account;
     _boundEpoch = _authEpoch;
-    unawaited(_persistStorageOwner(account));
     return true;
-  }
-
-  Future<void> _persistStorageOwner(String account) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageOwnerPrefKey, account);
-    } catch (_) {}
   }
 
   /// 清空缓存令牌（401 / 令牌过期等）。
@@ -338,8 +204,6 @@ class LibrarySession {
     }
     _accessToken = value;
     _boundAccount = UnifiedAuthService.instance.currentAccount;
-    _storageOwnerAccount = _boundAccount;
-    _storageResetRequired = false;
     _boundEpoch = _authEpoch;
   }
 
@@ -352,10 +216,7 @@ class LibrarySession {
     _boundAccount = null;
     _boundEpoch = 0;
     _authEpoch = 0;
-    _storageOwnerAccount = null;
-    _storageResetRequired = false;
     debugTokenReadOverride = null;
-    debugStorageClearOverride = null;
     debugMaxAttempts = _maxAttempts;
     debugRetryInterval = _retryInterval;
   }

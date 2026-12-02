@@ -19,6 +19,8 @@ class AppPreferencesStore {
   static const _textScaleKey = 'text_scale_factor';
   static const _homeTextColorModeKey = 'app_theme_home_text_color_mode';
   static const _appIconStyleKey = 'app_icon_style';
+  static const _showNonCurrentWeekCoursesKey =
+      'schedule_show_non_current_week_courses';
 
   /// 已退役的图标偏好键（深浅自动翻转那套已并入资源限定符）。
   static const _retiredIconKeys = [
@@ -124,5 +126,17 @@ class AppPreferencesStore {
   Future<void> saveHomeTextColor(HomeTextColorPreference value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_homeTextColorModeKey, value.index);
+  }
+
+  Future<bool> loadShowNonCurrentWeekCourses() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_showNonCurrentWeekCoursesKey) ?? true;
+  }
+
+  Future<void> saveShowNonCurrentWeekCourses(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_showNonCurrentWeekCoursesKey, value)) {
+      throw StateError('Unable to save schedule display preference');
+    }
   }
 }

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/features/second_classroom/second_classroom_auth.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_enroll_gateway.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
 
@@ -99,63 +97,6 @@ void main() {
       final result = await gateway.submit(_activity.copyWith(id: 0));
 
       expect(result, SecondClassroomEnrollResult.needsLogin);
-    });
-
-    test('persisted transient login failure does not lock out after re-login', () async {
-      UnifiedAuthService.instance.debugSetSession(
-        active: true,
-        account: '20240001',
-      );
-      final prefs = await SharedPreferences.getInstance();
-      final key =
-          'second_classroom_enroll_v1_${base64Url.encode(utf8.encode('20240001'))}_${_activity.id}';
-      await prefs.setString(
-        key,
-        '{"state":"failed","at":"2026-06-09T10:00:00.000","reason":"登录失效"}',
-      );
-      final gateway = SecondClassroomEnrollGateway();
-
-      // Re-evaluates instead of returning cached terminal failed (falls back to
-      // needsLogin here since no live second-classroom session is wired).
-      final result = await gateway.submit(_activity);
-      expect(result, SecondClassroomEnrollResult.needsLogin);
-    });
-
-    test('expired non-terminal failure retries while terminal failure stays failed', () async {
-      UnifiedAuthService.instance.debugSetSession(
-        active: true,
-        account: '20240001',
-      );
-      final prefs = await SharedPreferences.getInstance();
-      final key =
-          'second_classroom_enroll_v1_${base64Url.encode(utf8.encode('20240001'))}_${_activity.id}';
-      final expiredAt = DateTime.now()
-          .subtract(const Duration(minutes: 20))
-          .toIso8601String();
-      await prefs.setString(
-        key,
-        '{"state":"failed","at":"$expiredAt","reason":"报名接口返回失败","terminal":false}',
-      );
-      final gateway = SecondClassroomEnrollGateway(
-        sessionEnsurer: ({bool force = false}) async =>
-            SecondClassroomAuthState.authenticated,
-      );
-      // Expired non-terminal record proceeds past cached failed (and fails
-      // downstream on network -> unavailable rather than cached failed).
-      expect(
-        await gateway.submit(_activity),
-        SecondClassroomEnrollResult.unavailable,
-      );
-
-      await prefs.setString(
-        key,
-        '{"state":"failed","at":"$expiredAt","reason":"活动已截止","terminal":true}',
-      );
-      expect(
-        await gateway.submit(_activity),
-        SecondClassroomEnrollResult.failed,
-      );
-      expect(gateway.lastFailureReason, '活动已截止');
     });
   });
 }

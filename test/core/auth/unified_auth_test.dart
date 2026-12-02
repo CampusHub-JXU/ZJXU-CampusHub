@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
-import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -88,13 +87,13 @@ void main() {
     test('detects CAS service ticket in redirect URL', () {
       expect(
         urlHasCasTicket(
-          'https://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1046&ticket=ST-2264228-QMc7qINDQpzU16ZaFsTy',
+          'https://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1046&ticket=ST-1-test',
         ),
         isTrue,
       );
       expect(
         urlHasCasTicket(
-          'https://newca.zjxu.edu.cn/casClient/login/ydd?ticket=ST-2264230-owrrknxbK93UxDAQZbny',
+          'https://newca.zjxu.edu.cn/casClient/login/ydd?ticket=ST-2-test',
         ),
         isTrue,
       );
@@ -173,71 +172,6 @@ void main() {
           '<span>验证码错误!</span>',
         ),
         '验证码错误或已过期，请刷新后重试',
-      );
-    });
-
-    test('nested tags inside msg are extracted without truncation', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<div id="msg"><span>账号或密码不正确</span></div>',
-        ),
-        '账号或密码不正确',
-      );
-    });
-
-    test('msg content takes priority over generic fallback', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<div id="msg">用户名或密码不正确</div>',
-        ),
-        '用户名或密码不正确',
-      );
-    });
-
-    test('form placeholders do not count as captcha or credential failure', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<html><body><form>'
-          '<input name="captcha" placeholder="请输入验证码" />'
-          '<label>用户名或密码错误时无法登录</label>'
-          '</form></body></html>',
-        ),
-        '统一认证登录失败，请检查账号、密码和验证码',
-      );
-    });
-
-    test('script text mentioning markers does not count', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<html><body><script>'
-          'var errorTip = "用户名或密码错误";'
-          '</script><div>其他错误</div></body></html>',
-        ),
-        '统一认证登录失败，请检查账号、密码和验证码',
-      );
-    });
-
-    test('recognizes 验证码输入错误 as captcha rejection', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<span>验证码输入错误</span>',
-        ),
-        '验证码错误或已过期，请刷新后重试',
-      );
-    });
-
-    test('recognizes 不正确 credential markers', () {
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<span>用户名或密码不正确</span>',
-        ),
-        '一卡通账号或密码错误，请检查后重试',
-      );
-      expect(
-        UnifiedAuthService.instance.extractLoginFailureMessage(
-          '<span>账号或密码不正确</span>',
-        ),
-        '一卡通账号或密码错误，请检查后重试',
       );
     });
   });
@@ -997,36 +931,6 @@ void main() {
         expectedAccount: 'A',
         expectedLoggedIn: true,
       );
-    });
-
-    test('validateSession 失败期间同账号重登：不撤销新持久会话', () async {
-      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
-      final initial = await AuthSessionPersistence.instance.commit(
-        CredentialSessionDomain.unified,
-        account: 'A',
-        expectedEpoch: 0,
-      );
-      expect(initial, isNotNull);
-
-      final gate = Completer<bool?>();
-      UnifiedAuthService.instance.debugSessionValidator = (_) => gate.future;
-      final pending = UnifiedAuthService.instance.validateSession();
-      await Future<void>.delayed(Duration.zero);
-
-      final relogin = await AuthSessionPersistence.instance.commit(
-        CredentialSessionDomain.unified,
-        account: 'A',
-        expectedEpoch: initial!.epoch,
-      );
-      expect(relogin, isNotNull);
-
-      gate.complete(false);
-      expect(await pending, isNull);
-      final envelope = await CredentialStore.instance.readSessionEnvelope(
-        CredentialSessionDomain.unified,
-      );
-      expect(envelope.active, isTrue);
-      expect(envelope.epoch, relogin!.epoch);
     });
   });
 }

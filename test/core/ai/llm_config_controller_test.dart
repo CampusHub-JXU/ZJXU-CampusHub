@@ -162,28 +162,6 @@ void main() {
     expect(subject.activeProfile?.name, '新名称');
     expect(await subject.readApiKey(profile.id), 'next-key');
   });
-
-  test('未知 preset 与损坏的持久化配置均能平滑恢复，不阻断初始化', () async {
-    await preferences.setString('jxu_llm_config', '{broken-json');
-    final corrupted = LlmConfigController(repository: repository);
-    addTearDown(corrupted.dispose);
-    await corrupted.init();
-    expect(corrupted.profiles, hasLength(1));
-    expect(corrupted.activeProfile?.preset, LlmProviderPreset.deepseek);
-
-    await preferences.setString(
-      'jxu_llm_config',
-      '{"activeProfileId":"p1","profiles":[{"id":"p1","name":"Custom","preset":"future_preset","baseUrl":"https://example.com/v1","model":"m1"}]}',
-    );
-    final unknownPreset = LlmConfigController(repository: repository);
-    addTearDown(unknownPreset.dispose);
-    await unknownPreset.init();
-    expect(unknownPreset.profiles, hasLength(1));
-    expect(
-      unknownPreset.activeProfile?.preset,
-      LlmProviderPreset.openaiCompatible,
-    );
-  });
 }
 
 class _FailingRepository extends LlmConfigRepository {

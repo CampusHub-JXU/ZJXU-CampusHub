@@ -68,6 +68,13 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     if (cancelToken?.isCancelled ?? false) {
       return LoginFailure('登录已取消', kind: AuthFailureKind.staleOperation);
     }
+    attempt.context.trace.bindChallenge(attempt.challenge.id);
+    attempt.context.trace.recordEvent(
+      stage: 'challenge_consumed',
+      session: attempt.context.session,
+      classification: 'submit_started',
+      attemptGeneration: attempt.generation,
+    );
     return _performLogin(
       context: attempt.context,
       username: username,
@@ -92,15 +99,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     return (id == null || id.isEmpty) ? null : id;
   }
 
-  /// 所选线路的 Cookie Jar 是否已知归属其它账号或旧清理失败。
-  bool hasUnownedRouteSession(ZhengfangMode mode) {
-    final owner = verifiedStudentId;
-    if (owner == null) return false;
-    if (_staleRouteModes.contains(mode)) return true;
-    final routeOwner = _routeOwners[mode];
-    return routeOwner != null && routeOwner != owner;
-  }
-
   bool get isWebVpnLoggedIn => _webVpnSessionActive;
 
   void markWebVpnLoggedIn() {
@@ -109,9 +107,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
 
   void markWebVpnLoggedOut() {
     _webVpnSessionActive = false;
-    ZhengfangAuth._gatewayRoutes.invalidateTarget(
-      Uri.parse(ZhengfangAuth.directAcademicServiceUrl),
-    );
   }
 
   /// 外部已确认教务会话有效时的标记；条件写入不再 fire-and-forget。
@@ -139,6 +134,12 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     _notifyAuthListeners();
   }
 
+  Future<void> recordExplicitLogout() =>
+      AuthOperationCoordinator.instance.recordLogout(
+        AuthRecoveryDomain.academic,
+        kind: AuthLogoutKind.explicitUserLogout,
+      );
+
   Future<void> markLoggedOut() async {
     _clearSessionInMemory();
     await _revokeDurableAcademicSession();
@@ -149,8 +150,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     _touchSessionRevision();
     _sessionActive = false;
     currentStudentId = null;
-    _routeOwners.clear();
-    _staleRouteModes.clear();
 
     _invalidateAllChallenges();
     _notifyAuthListeners();
@@ -287,8 +286,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     final myRevision = _sessionRevision;
     _sessionActive = false;
     currentStudentId = null;
-    _routeOwners.clear();
-    _staleRouteModes.clear();
 
     _invalidateAllChallenges();
     _notifyAuthListeners();
@@ -315,8 +312,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
       AppLogger.instance.auth(LogLevel.debug, '教务登出清理跳过：revision 已变化');
       return;
     }
-    await _clearAcademicCookiesForMode(ZhengfangMode.direct);
-    await _clearAcademicCookiesForMode(ZhengfangMode.webVpn);
+    await _clearZhengfangCookies();
   }
 
   Future<void> logoutWebVpn() async {
@@ -324,77 +320,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     await _webVpnCookieJar.deleteAll();
     markWebVpnLoggedOut();
     _notifyAuthListeners();
-  }
-
-  Future<bool> _clearAcademicCookiesForMode(ZhengfangMode mode) async {
-    try {
-      await DioClient.instance.ensureInitialized();
-      if (mode == ZhengfangMode.direct) {
-        await _clearZhengfangCookies();
-      } else {
-        await _clearWebVpnAcademicCookies();
-      }
-      return true;
-    } catch (error, stackTrace) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '清理教务线路 Cookie 失败 ($mode)',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-  }
-
-  /// 仅清理 WebVPN jar 内正方教务前缀下的 Cookie，绝不删除根目录网关票据
-  /// （`wengine_vpn_ticket` 等）或 `/login` CAS 会话。
-  Future<void> _clearWebVpnAcademicCookies() async {
-    final baseUri = Uri.parse('${ZhengfangAuth._webVpnBase}/');
-    final host = baseUri.host.toLowerCase();
-    final portalPrefix = ZhengfangAuth._portalPrefix.toLowerCase();
-
-    bool isAcademicProxyPath(String path) {
-      final lower = path.toLowerCase();
-      return lower == portalPrefix || lower.startsWith('$portalPrefix/');
-    }
-
-    final hostExpired = <io.Cookie>[];
-    final hostPaths = _webVpnCookieJar.hostCookies[host];
-    if (hostPaths != null) {
-      for (final pathEntry in hostPaths.entries) {
-        if (!isAcademicProxyPath(pathEntry.key)) continue;
-        for (final name in pathEntry.value.keys) {
-          hostExpired.add(
-            io.Cookie(name, '')
-              ..path = pathEntry.key
-              ..expires = DateTime.fromMillisecondsSinceEpoch(0),
-          );
-        }
-      }
-    }
-    if (hostExpired.isNotEmpty) {
-      await _webVpnCookieJar.saveFromResponse(baseUri, hostExpired);
-    }
-
-    final domainExpired = <io.Cookie>[];
-    for (final domainEntry in _webVpnCookieJar.domainCookies.entries) {
-      final domain = domainEntry.key.toLowerCase();
-      if (host != domain && !host.endsWith('.$domain')) continue;
-      for (final pathEntry in domainEntry.value.entries) {
-        if (!isAcademicProxyPath(pathEntry.key)) continue;
-        for (final name in pathEntry.value.keys) {
-          domainExpired.add(
-            io.Cookie(name, '')
-              ..domain = domainEntry.key
-              ..path = pathEntry.key
-              ..expires = DateTime.fromMillisecondsSinceEpoch(0),
-          );
-        }
-      }
-    }
-    if (domainExpired.isNotEmpty) {
-      await _webVpnCookieJar.saveFromResponse(baseUri, domainExpired);
-    }
   }
 
   Future<void> _clearZhengfangCookies() async {
@@ -407,6 +332,10 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
       Uri.parse(
         '${ZhengfangAuth._directOrigin}/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
       ),
+      Uri.parse(
+        '${ZhengfangAuth._webVpnBase}${ZhengfangAuth._webVpnJwglxtPrefix}/',
+      ),
+      Uri.parse(_loginPageUrl),
     ];
 
     for (final uri in uris) {
@@ -504,23 +433,26 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
 
   @visibleForTesting
   String extractLoginFailureMessage(String html) {
-    // 用 HTML 解析器提取 #tips：正确处理嵌套 <span>/<font>/<i> 标签
-    // （不会截断在第一个闭合标签）并自动解码 HTML 实体。
-    final tipsText = AuthFailureClassifier.normalizeLoginFailureText(
-      parse(html).querySelector('#tips')?.text,
-    );
-    if (tipsText.isNotEmpty) return tipsText;
+    final tipMatch = RegExp(
+      r'''id=["']tips["'][^>]*>([\s\S]*?)</[^>]+>''',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (tipMatch != null) {
+      final message = decodeHtmlEntities(
+        (tipMatch.group(1) ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim(),
+      );
+      if (message.isNotEmpty) return message;
+    }
 
-    // 裸 html.contains 兜底会把表单占位符（如「请输入验证码」）误判成
-    // 验证码错误；统一走分类器：脚本/表单控件不参与分类。
     switch (AuthFailureClassifier.fromLoginHtml(html)) {
       case AuthFailureKind.captchaRejected:
         return '验证码错误或已过期，请刷新后重试';
       case AuthFailureKind.invalidCredentials:
         return '用户名或密码错误';
       default:
-        return '登录失败，请检查用户名、密码和验证码';
+        break;
     }
+    return '登录失败，请检查用户名、密码和验证码';
   }
 
   @visibleForTesting
@@ -559,8 +491,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     currentStudentId = null;
     _mode = ZhengfangMode.direct;
     _sessionRevision = 0;
-    _routeOwners.clear();
-    _staleRouteModes.clear();
     _invalidateAllChallenges();
   }
 }

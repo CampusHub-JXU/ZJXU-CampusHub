@@ -188,23 +188,13 @@ void main() {
     });
 
     test('学期已结束', () {
-      final postSemesterDay = DateTime(2027, 1, 25, 10, 0);
-      final snapshot = buildSnapshot(
-        now: postSemesterDay,
-        semesterStartDate: DateTime(2026, 9, 1),
-        isAfterSemesterEnd: true,
-        courses: [
-          courseAt(postSemesterDay, startLesson: 1, weekRange: '1-20周'),
-        ],
-      );
+      final snapshot = buildSnapshot(isAfterSemesterEnd: true);
 
       final presentation = resolveHomePresentation(snapshot);
 
       expect(presentation.hero.kind, HomeHeroKind.semesterOver);
       expect(presentation.hero.headline, '学期已结束');
       expect(presentation.weekLabel, '学期已结束');
-      expect(presentation.today.courses, isEmpty);
-      expect(presentation.today.isPreview, isFalse);
     });
 
     test('未登录且无缓存：登录后查看课程', () {

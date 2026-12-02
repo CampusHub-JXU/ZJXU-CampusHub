@@ -10,6 +10,8 @@ import 'package:jxu_campus_hub/core/calendar/calendar_event_ledger_store.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_control.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_models.dart';
+import 'package:jxu_campus_hub/core/calendar/course_reminder_channel.dart';
+import 'package:jxu_campus_hub/core/calendar/course_reminder_control.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
 
@@ -23,12 +25,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const calendarChannel = MethodChannel('edu.zjxu.jxucampushub/calendar_sync');
+  const reminderChannel = MethodChannel(CourseReminderChannel.channelName);
 
   /// 单用例硬上限：core 串行队列或原生 mock 一旦挂起，应当在 30 秒内以
   /// TimeoutException 显式失败，而不是拖满 flutter_test 默认的 10 分钟。
   const perTestTimeout = Timeout(Duration(seconds: 30));
 
   late FakeCalendarSyncNative native;
+  late bool reminderEnabledNative;
 
   /// 见 [armCoreQueuesInTestZone]：每个用例只需武装一次。
   late bool coreQueuesArmed;
@@ -42,8 +46,22 @@ void main() {
     coreQueuesArmed = false;
     pendingCreateGate = null;
     native = FakeCalendarSyncNative();
+    reminderEnabledNative = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(calendarChannel, native.handle);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(reminderChannel, (call) async {
+          if (call.method == 'setEnabled') {
+            reminderEnabledNative =
+                (call.arguments as Map<Object?, Object?>)['enabled'] as bool;
+          }
+          return <String, Object?>{
+            'enabled': reminderEnabledNative,
+            'notificationsAllowed': true,
+            'exactAlarmsAllowed': true,
+            'scheduledCount': 0,
+          };
+        });
   });
 
   tearDown(() {
@@ -55,6 +73,8 @@ void main() {
     native.createGate = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(calendarChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(reminderChannel, null);
   });
 
   /// 把 core 单例的串行队列起点重建在**当前（fake-async）zone**内。
@@ -77,6 +97,7 @@ void main() {
     coreQueuesArmed = true;
     CalendarSyncControl.instance.debugReset();
     CalendarEventLedgerStore.instance.debugReset();
+    CourseReminderControl.instance.debugReset();
   }
 
   Future<void> pumpSettingsPage(
@@ -233,9 +254,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('开启课表日历同步'), findsOneWidget);
-    // 对话框如实说明：专属本地日历可能不被系统日历应用显示、手动编辑会被覆盖。
+    // 对话框如实说明：不含提醒（由「课前提醒」负责）、专属本地日历可能不被系统日历应用显示、手动编辑会被覆盖。
     expect(find.textContaining('系统日历应用可能不显示'), findsOneWidget);
-    expect(find.textContaining('课前 20 分钟由系统日历提醒'), findsOneWidget);
+    expect(find.textContaining('不含提醒'), findsOneWidget);
     expect(find.textContaining('下一次课表同步会覆盖'), findsOneWidget);
 
     await tester.tap(find.text('使用专属本地日历'));
@@ -248,6 +269,7 @@ void main() {
     expect(native.createCalendarCalls, 1);
     expect(find.text('课表日历同步已开启，前台校验课表后同步'), findsOneWidget);
     expect(syncSwitchValue(tester), isTrue);
+    expect(find.text('已开启'), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('开启时可选已有可写日历，先申请权限再列出', (tester) async {
@@ -519,12 +541,31 @@ void main() {
     expect(find.text('上次清理结果'), findsNothing);
   }, timeout: perTestTimeout);
 
-  testWidgets('同步未开启时「课前提醒」下拉禁用，开启后恢复', (tester) async {
+  Future<void> seedReminderEnabled() async {
+    armCoreQueuesInTestZone();
+    final result = await CourseReminderControl.instance.setEnabled(true);
+    expect(result, CourseReminderToggleResult.updated);
+    expect(CourseReminderControl.instance.enabled, isTrue);
+  }
+
+  Future<void> revealReminderDropdown(WidgetTester tester) async {
+    final finder = find.byKey(const Key('calendar_reminder_dropdown'));
+    await tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('日历同步不影响「提前提醒」下拉，开启原生课前提醒后恢复', (tester) async {
     await pumpSettingsPage(tester);
-    await revealSyncRow(tester);
+    await revealReminderDropdown(tester);
 
     expect(find.text('课前提醒'), findsOneWidget);
-    expect(find.text('开启日历同步后可设置'), findsOneWidget);
+    expect(find.text('提前提醒'), findsOneWidget);
+    expect(find.text('开启课前提醒后生效'), findsOneWidget);
     expect(
       tester
           .widget<AppDropdown<int>>(
@@ -534,9 +575,22 @@ void main() {
       isNull,
     );
 
+    // 仅开启日历导出不会启用「提前提醒」下拉（两者清晰分离）。
     await seedEnabled();
     await tester.pumpAndSettle();
-    expect(find.text('开启日历同步后可设置'), findsNothing);
+    expect(find.text('开启课前提醒后生效'), findsOneWidget);
+    expect(
+      tester
+          .widget<AppDropdown<int>>(
+            find.byKey(const Key('calendar_reminder_dropdown')),
+          )
+          .onChanged,
+      isNull,
+    );
+
+    await seedReminderEnabled();
+    await tester.pumpAndSettle();
+    expect(find.text('开启课前提醒后生效'), findsNothing);
     expect(
       tester
           .widget<AppDropdown<int>>(
@@ -547,12 +601,12 @@ void main() {
     );
   }, timeout: perTestTimeout);
 
-  testWidgets('课前提醒下拉可改并持久化，不产生任何事件写入', (tester) async {
-    await seedEnabled();
+  testWidgets('提前提醒下拉可改并持久化，不产生任何日历事件写入', (tester) async {
+    await seedReminderEnabled();
     await pumpSettingsPage(tester);
-    await revealSyncRow(tester);
+    await revealReminderDropdown(tester);
 
-    expect(find.text('课前提醒'), findsOneWidget);
+    expect(find.text('提前提醒'), findsOneWidget);
     expect(find.text('提前 20 分钟'), findsWidgets);
     expect(CalendarReminderSettings.instance.reminderMinutes, 20);
 
@@ -583,15 +637,16 @@ void main() {
     );
   }, timeout: perTestTimeout);
 
-  testWidgets('课前提醒预设 0 标注为课程开始时提醒，不谎称可关闭提醒', (tester) async {
+  testWidgets('提前提醒预设 0 标注为课程开始时提醒，日历导出磁贴不混示提醒时间', (tester) async {
     await seedEnabled();
+    await seedReminderEnabled();
     await pumpSettingsPage(tester);
-    await revealSyncRow(tester);
+    await revealReminderDropdown(tester);
 
     await tester.tap(find.byKey(const Key('calendar_reminder_dropdown')));
     await tester.pumpAndSettle();
 
-    // 0 分钟 = 课程开始时提醒（原生固定插入 MINUTES=0 的提醒），不是「不提醒」。
+    // 0 分钟 = 课程开始时提醒（原生固定按 triggerMillis == startMillis 触发），不是「不提醒」。
     expect(find.text('课程开始时提醒'), findsOneWidget);
     expect(find.text('不提醒'), findsNothing);
     expect(find.text('提前 20 分钟'), findsWidgets);
@@ -599,9 +654,10 @@ void main() {
     await tester.tap(find.text('课程开始时提醒').last);
     await tester.pumpAndSettle();
     expect(CalendarReminderSettings.instance.reminderMinutes, 0);
-    // 同步开启时磁贴状态同样如实展示「课程开始时提醒」，不谎称不提醒。
     expect(find.text('课程开始时提醒'), findsWidgets);
     expect(find.text('不提醒'), findsNothing);
+    // 写入系统日历磁贴展示「已开启」，不冒充「课程开始时提醒」。
+    expect(find.text('已开启'), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('开启请求在途时重复点击不会发起第二次调用', (tester) async {

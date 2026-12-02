@@ -100,7 +100,6 @@ class _CampusCardFallbackPaymentPageState
     _requestGeneration++;
     _cancelPolling(resetAttempts: true);
     _qrCode = null;
-    _loading = false;
     if (mounted) setState(() {});
   }
 
@@ -109,7 +108,9 @@ class _CampusCardFallbackPaymentPageState
     _appLifecycleState = state;
     if (state == AppLifecycleState.resumed) {
       if (_canPoll) {
-        _qrCode == null ? _initialize() : _resumePollingIfNeeded();
+        _resumePollingIfNeeded();
+      } else if (_qrCode == null) {
+        _initialize();
       }
     } else {
       _clearStateAndCancel();
@@ -177,13 +178,6 @@ class _CampusCardFallbackPaymentPageState
       return;
     }
 
-    if (mounted && (!_loading || _error != null)) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-
     final creds = await CredentialStore.instance.loadUnifiedAuthCredentials();
 
     // await 边界：读取凭据期间登录态 / 请求代数可能已变化，旧凭据不得继续。
@@ -238,11 +232,8 @@ class _CampusCardFallbackPaymentPageState
 
     if (!mounted ||
         currentGen != _requestGeneration ||
-        currentEpoch != _authEpoch) {
-      return;
-    }
-    if (!_canPoll) {
-      setState(() => _loading = false);
+        currentEpoch != _authEpoch ||
+        !_canPoll) {
       return;
     }
 

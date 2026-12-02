@@ -8,46 +8,13 @@ import 'package:flutter/foundation.dart';
 import '../logging/app_logger.dart';
 
 import 'auth_failure.dart';
+import 'auth_recovery_decision.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
 
-/// 自动恢复的结果判定。[AuthRecoveryDecision.committed] 才是「已成功提交」；
-/// 交换失败与提交被拒是独立结果，不能用同一个 `proceed` 掩盖。
-enum AuthRecoveryDecision {
-  /// 内部资格判定通过（不会作为最终 outcome 返回）。
-  proceed,
-
-  /// 交换成功且 commit 回调完成（唯一 didCommit 为 true 的值）。
-  committed,
-
-  /// 交换执行了但结果不成功或抛错（未提交）。
-  exchangeFailed,
-
-  /// 交换成功但 commit 前持久 ticket 校验失败（被撤销/epoch 变化/人工持有抢占）。
-  ticketRejected,
-
-  /// 取消不合作的交换在 abort 窗口内仍未结束，本次让位（同 isolate 内该
-  /// 交换真正结束前不会再开始第二次交换）。
-  aborted,
-
-  disabled,
-  revoked,
-  cooldown,
-
-  /// 人工验证码持有窗口未过期，本次跳过。
-  manualHoldActive,
-
-  /// 身份失败累计达到阈值，自动登录**已暂停**：guard 侧应提示用户手动登录，
-  /// **不得**静默循环重试。手动成功（`recordSuccess`）后重新武装。
-  manualRequired,
-
-  accountMismatch,
-
-  /// 同 isolate 内该域已有交换在运行，本次跳过。
-  busy,
-}
+export 'auth_recovery_decision.dart' show AuthRecoveryDecision;
 
 /// 取消不合作的交换到达 abort 窗口时抛出的内部信号。
 class _ExchangeHandle {
@@ -211,13 +178,11 @@ class AuthOperationCoordinator {
     required AuthFailureKind kind,
     Duration? cooldown,
   }) async {
-    final attempt = (_transientFailures[domain] ?? 0) + 1;
-    _transientFailures[domain] = attempt;
     await _store.recordTransientFailure(
       domain,
       kind: kind,
       now: DateTime.now(),
-      cooldown: cooldown ?? AuthRecoveryStateStore.transientBackoffFor(attempt),
+      cooldown: _failureCooldown(domain, cooldown),
     );
   }
 
@@ -473,7 +438,7 @@ class AuthOperationCoordinator {
       }
 
       // 交换前校验：不通过则不做任何交换，更不产生副作用。
-      if (!await _store.verifyTicket(ticket, now: now)) {
+      if (!await verifyTicketForCommit(ticket, now: now)) {
         await _store.clearTicket(domain, ticketId: ticket.id);
         return AuthAutomaticOutcome<T>(
           decision: AuthRecoveryDecision.ticketRejected,
@@ -596,7 +561,7 @@ class AuthOperationCoordinator {
       // 被人工接管且没有真实提交：只清 ticket，不把「被取消」记成失败。
       if (receipt == null && handle.preempted) return await abortCaller();
       if (receipt == null) {
-        if (!await _store.verifyTicket(ticket, now: now)) {
+        if (!await verifyTicketForCommit(ticket, now: now)) {
           await _store.clearTicket(domain, ticketId: ticket.id);
           return AuthAutomaticOutcome<T>(
             decision: AuthRecoveryDecision.ticketRejected,
@@ -685,23 +650,14 @@ class AuthOperationCoordinator {
     if (_manualHolders.containsKey(domain)) {
       return AuthRecoveryDecision.manualHoldActive;
     }
-    final record = await _store.read(domain);
-    final effectiveNow = now ?? DateTime.now();
-    if (record.revoked) return AuthRecoveryDecision.revoked;
-    if (!record.optIn) return AuthRecoveryDecision.disabled;
-    if (record.account != account) return AuthRecoveryDecision.accountMismatch;
-    // 身份失败达到阈值：暂停自动登录，必须让用户手动登录（不得静默重试）。
-    if (record.failureCount >=
-        AuthRecoveryStateStore.identityFailurePauseThreshold) {
-      return AuthRecoveryDecision.manualRequired;
-    }
-    if (record.cooldownActiveAt(effectiveNow)) {
-      return AuthRecoveryDecision.cooldown;
-    }
-    if (record.manualHoldActiveAt(effectiveNow)) {
-      return AuthRecoveryDecision.manualHoldActive;
-    }
-    return AuthRecoveryDecision.proceed;
+    final decision = await _store.automaticEligibility(
+      domain,
+      account: account,
+      now: now,
+    );
+    return _manualHolders.containsKey(domain)
+        ? AuthRecoveryDecision.manualHoldActive
+        : decision;
   }
 
   Future<(String, String)?> _loadCredentials(AuthRecoveryDomain domain) async {

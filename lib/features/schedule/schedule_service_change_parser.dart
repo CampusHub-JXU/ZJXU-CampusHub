@@ -1,4 +1,4 @@
-part of 'schedule_service.dart';
+part of 'schedule_remote_source.dart';
 
 /// 调课/换教室/停课/补课提醒消息解析（纯函数）。
 
@@ -130,86 +130,28 @@ List<CourseChangeRule> _parseCourseChangeRules(
   final termContext = _extractTermContext(message);
 
   if (message.contains('调课提醒')) {
-    final hasTargetMarker = message.contains('调课到');
-    final originalLessons = hasTargetMarker
-        ? _extractLessonInfos(message.split('调课到').first)
-        : lessons;
-    final targetLessons = hasTargetMarker
-        ? _extractLessonInfos(message.split('调课到').last)
-        : const <CourseLessonSlot>[];
-    if (originalLessons.isEmpty) return const [];
+    final originalLesson = lessons.isNotEmpty ? lessons.first : null;
+    final targetLesson = lessons.length > 1 ? lessons[1] : null;
+    if (originalLesson == null) return const [];
 
-    final teacherName =
-        _extractAdjustedTeacherName(message) ?? _extractTeacherName(message);
-    final originalClassroom = _extractOriginalClassroom(message);
-    final classroom = _extractAdjustedClassroom(message);
-
-    if (targetLessons.isEmpty) {
-      return [
-        for (final originalLesson in originalLessons)
-          CourseChangeRule(
-            type: CourseChangeType.cancel,
-            originalLesson: originalLesson,
-            courseName: courseName,
-            teacherName: teacherName,
-            originalClassroom: originalClassroom,
-            classroom: classroom,
-            rawMessage: message,
-            publishedAt: publishedAt,
-            termContext: termContext,
-          ),
-      ];
-    }
-
-    final pairCount = originalLessons.length < targetLessons.length
-        ? originalLessons.length
-        : targetLessons.length;
-    final rules = <CourseChangeRule>[
-      for (var i = 0; i < pairCount; i++)
-        CourseChangeRule(
-          type: CourseChangeType.reschedule,
-          originalLesson: originalLessons[i],
-          targetLesson: targetLessons[i],
-          courseName: courseName,
-          teacherName: teacherName,
-          originalClassroom: originalClassroom,
-          classroom: classroom,
-          rawMessage: message,
-          publishedAt: publishedAt,
-          termContext: termContext,
-        ),
+    return [
+      CourseChangeRule(
+        type: targetLesson == null
+            ? CourseChangeType.cancel
+            : CourseChangeType.reschedule,
+        originalLesson: originalLesson,
+        targetLesson: targetLesson,
+        courseName: courseName,
+        teacherName:
+            _extractAdjustedTeacherName(message) ??
+            _extractTeacherName(message),
+        originalClassroom: _extractOriginalClassroom(message),
+        classroom: _extractAdjustedClassroom(message),
+        rawMessage: message,
+        publishedAt: publishedAt,
+        termContext: termContext,
+      ),
     ];
-    for (var i = pairCount; i < originalLessons.length; i++) {
-      rules.add(
-        CourseChangeRule(
-          type: CourseChangeType.cancel,
-          originalLesson: originalLessons[i],
-          courseName: courseName,
-          teacherName: teacherName,
-          originalClassroom: originalClassroom,
-          classroom: classroom,
-          rawMessage: message,
-          publishedAt: publishedAt,
-          termContext: termContext,
-        ),
-      );
-    }
-    for (var i = pairCount; i < targetLessons.length; i++) {
-      rules.add(
-        CourseChangeRule(
-          type: CourseChangeType.makeup,
-          targetLesson: targetLessons[i],
-          courseName: courseName,
-          teacherName: teacherName,
-          originalClassroom: originalClassroom,
-          classroom: classroom,
-          rawMessage: message,
-          publishedAt: publishedAt,
-          termContext: termContext,
-        ),
-      );
-    }
-    return rules;
   }
 
   if (message.contains('换教室提醒')) {
@@ -233,40 +175,38 @@ List<CourseChangeRule> _parseCourseChangeRules(
   }
 
   if (message.contains('停课提醒')) {
-    if (lessons.isEmpty) return const [];
-    final originalClassroom = _extractOriginalClassroom(message);
+    final originalLesson = lessons.isNotEmpty ? lessons.first : null;
+    if (originalLesson == null) return const [];
+
     return [
-      for (final lesson in lessons)
-        CourseChangeRule(
-          type: CourseChangeType.cancel,
-          originalLesson: lesson,
-          courseName: courseName,
-          originalClassroom: originalClassroom,
-          rawMessage: message,
-          publishedAt: publishedAt,
-          termContext: termContext,
-        ),
+      CourseChangeRule(
+        type: CourseChangeType.cancel,
+        originalLesson: originalLesson,
+        courseName: courseName,
+        originalClassroom: _extractOriginalClassroom(message),
+        rawMessage: message,
+        publishedAt: publishedAt,
+        termContext: termContext,
+      ),
     ];
   }
 
   if (message.contains('补课提醒')) {
-    if (lessons.isEmpty) return const [];
-    final teacherName = _extractTeacherName(message);
-    final originalClassroom = _extractOriginalClassroom(message);
-    final classroom = _extractAdjustedClassroom(message);
+    final targetLesson = lessons.isNotEmpty ? lessons.first : null;
+    if (targetLesson == null) return const [];
+
     return [
-      for (final lesson in lessons)
-        CourseChangeRule(
-          type: CourseChangeType.makeup,
-          targetLesson: lesson,
-          courseName: courseName,
-          teacherName: teacherName,
-          originalClassroom: originalClassroom,
-          classroom: classroom,
-          rawMessage: message,
-          publishedAt: publishedAt,
-          termContext: termContext,
-        ),
+      CourseChangeRule(
+        type: CourseChangeType.makeup,
+        targetLesson: targetLesson,
+        courseName: courseName,
+        teacherName: _extractTeacherName(message),
+        originalClassroom: _extractOriginalClassroom(message),
+        classroom: _extractAdjustedClassroom(message),
+        rawMessage: message,
+        publishedAt: publishedAt,
+        termContext: termContext,
+      ),
     ];
   }
 
@@ -349,19 +289,10 @@ String? _extractAdjustedClassroom(String message) {
 
   final segment = message.contains('调课到') ? message.split('调课到').last : message;
   final match = RegExp(
-    r'第\s*[0-9\s,~\-周]+?\s*星期[一二三四五六日天]\s*第\s*\d+(?:\s*[-~]\s*\d+)?\s*节(?:在|于)(.+?)上',
+    r'第\s*\d+\s*周\s*星期[一二三四五六日天]\s*第\s*\d+(?:\s*[-~]\s*\d+)?\s*节(?:在|于)(.+?)上',
   ).firstMatch(segment);
   final classroom = match?.group(1)?.trim() ?? '';
-  if (classroom.isNotEmpty) return classroom;
-
-  if (message.contains('调课到')) {
-    final direct = RegExp(
-      r'第\s*[0-9\s,~\-周]+?\s*星期[一二三四五六日天]\s*第\s*\d+(?:\s*[-~]\s*\d+)?\s*节(?:在|于)?(.+?)上课',
-    ).firstMatch(segment);
-    final value = direct?.group(1)?.trim() ?? '';
-    if (value.isNotEmpty) return value;
-  }
-  return null;
+  return classroom.isEmpty ? null : classroom;
 }
 
 String? _extractOriginalClassroom(String message) {

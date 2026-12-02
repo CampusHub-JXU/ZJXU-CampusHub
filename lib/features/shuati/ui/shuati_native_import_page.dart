@@ -134,10 +134,7 @@ class _ShuatiNativeImportPageState extends State<ShuatiNativeImportPage> {
     final preview = _preview;
     final service = _importService;
     if (preview == null || service == null || _busy) return;
-    setState(() {
-      _busy = true;
-      _failure = null;
-    });
+    setState(() => _busy = true);
     try {
       final overrides = [
         for (final e in _patches.entries)
@@ -156,7 +153,6 @@ class _ShuatiNativeImportPageState extends State<ShuatiNativeImportPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _failure = null;
         _report = report;
       });
     } on ShuatiImportFailure catch (e) {
@@ -175,7 +171,6 @@ class _ShuatiNativeImportPageState extends State<ShuatiNativeImportPage> {
   }
 
   void _restart() {
-    _nameController.clear();
     setState(() {
       _step = 0;
       _busy = false;

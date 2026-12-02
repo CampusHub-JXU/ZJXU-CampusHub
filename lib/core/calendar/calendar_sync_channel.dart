@@ -81,6 +81,14 @@ class MethodChannelCalendarSyncChannel
 
   final MethodChannel _channel;
 
+  /// Remove reminders from verified CampusHub events in place.
+  Future<bool> muteLegacyOwnedReminders() async {
+    final raw = await _invoke(
+      CalendarSyncProtocol.methodMuteLegacyOwnedReminders,
+    );
+    return raw is bool && raw;
+  }
+
   /// 通道参数白名单：只允许协议字段，防止身份/业务键泄漏到 provider。
   static const Set<String> _allowedArgumentKeys = <String>{
     'calendarId',

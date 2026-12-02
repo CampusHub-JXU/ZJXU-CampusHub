@@ -3,16 +3,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'calendar_sync_models.dart';
 
-/// 课表日历同步的「课前提醒提前量」设置（单整数持久化，默认 20 分钟）。
+/// 原生课前提醒的提前量设置（单整数持久化，默认 20 分钟）。
 ///
 /// 语义与边界：
 /// - 只存一个分钟整数，**不存**任何身份 / 凭据 / 账号标识；
 /// - 未手动设置、读盘缺失、类型不符或超出协议上限时一律回退默认 20 分钟，
 ///   不猜测也不崩溃；
-/// - 提醒由系统日历负责（不是 App 闹钟），本设置只决定投影事件写入
-///   `reminderMinutes` 的值；修改后由前台协调器在下一次 diff 中 upsert 生效；
-/// - 默认关闭 / 未登录 / 不在前台时，本设置不触发任何系统日历写入
-///   （协调器仍走既有零写入门禁）。
+/// - 沿用原设置键，升级后继续使用用户已选择的分钟数。
 class CalendarReminderSettings extends ChangeNotifier {
   CalendarReminderSettings._();
 
@@ -24,8 +21,7 @@ class CalendarReminderSettings extends ChangeNotifier {
   /// 未设置时的默认提前量（分钟）。
   static const int defaultReminderMinutes = 20;
 
-  /// 设置页可选项（分钟）；顺序即展示顺序。0 表示**课程开始时**提醒
-  /// （原生对每个归属事件固定插入一条 `MINUTES = 0` 的提醒，不是关闭提醒）。
+  /// 设置页可选项（分钟）；0 表示课程开始时提醒。
   static const List<int> presetMinutes = <int>[0, 5, 10, 15, 20, 30, 60];
 
   int _reminderMinutes = defaultReminderMinutes;

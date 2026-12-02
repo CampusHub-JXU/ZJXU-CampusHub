@@ -20,6 +20,8 @@ abstract final class CalendarSyncProtocol {
   static const String methodQueryOwnedEvents = 'queryOwnedEvents';
   static const String methodUpsertEventBatch = 'upsertEventBatch';
   static const String methodDeleteOwnedEventsByIds = 'deleteOwnedEventsByIds';
+  static const String methodMuteLegacyOwnedReminders =
+      'muteLegacyOwnedReminders';
 
   /// 只读遗留扫描（Issue #48）：列出「当前包名 + 合法 marker」证实的自有日历。
   static const String methodListOwnedEventCalendars = 'listOwnedEventCalendars';
@@ -386,7 +388,9 @@ class CalendarSyncEventDraft {
   final String location;
   final int startMillis;
   final int endMillis;
-  final int reminderMinutes;
+
+  /// Null exports the event without a Calendar Provider alert.
+  final int? reminderMinutes;
 
   /// IANA 时区 ID（如 `Asia/Shanghai`）；原生会再次校验并拒绝静默回退。
   final String timeZone;
@@ -406,8 +410,9 @@ class CalendarSyncEventDraft {
     }
     if (startMillis <= 0) return '开始时间必须为有效毫秒时间戳';
     if (endMillis <= startMillis) return '结束时间必须晚于开始时间';
-    if (reminderMinutes < 0 ||
-        reminderMinutes > CalendarSyncProtocol.maxReminderMinutes) {
+    final minutes = reminderMinutes;
+    if (minutes != null &&
+        (minutes < 0 || minutes > CalendarSyncProtocol.maxReminderMinutes)) {
       return '提醒提前量超出 0–${CalendarSyncProtocol.maxReminderMinutes} 分钟';
     }
     if (!isValidTimeZone(timeZone)) return '时区不是可用的 IANA ID';

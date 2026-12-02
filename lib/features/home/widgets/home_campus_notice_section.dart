@@ -81,73 +81,57 @@ class HomeCampusNoticeSection extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              '今日公告',
-                              style: context.appText.group.copyWith(
-                                color: secondaryTextColor,
-                              ),
-                            ),
-                            if (head.unreadCount > 0)
-                              DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: cs.primary.withValues(
-                                    alpha: isDark ? 0.18 : 0.10,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.tag,
-                                    ),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Text(
-                                    '${head.unreadCount} 条未读',
-                                    style: context.appText.tag.copyWith(
-                                      color: cs.primary,
-                                      letterSpacing: 0,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                      Text(
+                        '今日公告',
+                        style: context.appText.group.copyWith(
+                          color: secondaryTextColor,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        flex: 0,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '查看全部',
-                              style: context.appText.meta.copyWith(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w500,
+                      if (head.unreadCount > 0) ...[
+                        const SizedBox(width: 6),
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: cs.primary.withValues(
+                              alpha: isDark ? 0.18 : 0.10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.tag,
                               ),
                             ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: cs.primary,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
                             ),
-                          ],
+                            child: Text(
+                              '${head.unreadCount} 条未读',
+                              style: context.appText.tag.copyWith(
+                                color: cs.primary,
+                                letterSpacing: 0,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
+                      ],
+                      const Spacer(),
+                      Text(
+                        '查看全部',
+                        style: context.appText.meta.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: cs.primary,
                       ),
                     ],
                   ),

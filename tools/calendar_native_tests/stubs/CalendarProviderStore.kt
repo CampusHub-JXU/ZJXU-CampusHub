@@ -26,6 +26,7 @@ internal class CalendarProviderStore(
     fun scanOwnedEvents(calendarId: Long): Map<String, Any?> = run("scan") {
         mapOf("events" to emptyList<Any>(), "complete" to true, "reason" to null)
     }
+    fun muteLegacyOwnedReminders(): Boolean = run("muteReminders") { true }
     fun upsertEventBatch(calendarId: Long, events: List<CalendarEventInput>): Map<String, Any?> =
         run("upsert") { mapOf("created" to 0, "updated" to 0, "deleted" to 0) }
     fun deleteOwnedEventsByIds(calendarId: Long, items: List<Pair<String, Long>>): Map<String, Any?> =

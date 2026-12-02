@@ -19,14 +19,14 @@ class LibraryTokenReader {
 
   static final LibraryTokenReader instance = LibraryTokenReader._();
 
-  /// 读取超时：超时按「未登录」处理，不长时间阻塞页面。
-  static const Duration timeout = Duration(seconds: 6);
+  /// 读取超时：超时按「未登录」处理，不阻塞页面。
+  static const Duration timeout = Duration(seconds: 30);
 
   /// `onLoadStop` 之后 SPA 才把 Parse 用户对象落到 localStorage（设备实测
   /// 2026-09-12：load stop 那一刻读为空，WebVPN 下首屏更慢），因此读空后
-  /// 做有限次短退避重试。
-  static const int _loadStopAttempts = 4;
-  static const Duration _loadStopRetryInterval = Duration(milliseconds: 1200);
+  /// 带退避重试若干次。
+  static const int _loadStopAttempts = 10;
+  static const Duration _loadStopRetryInterval = Duration(milliseconds: 1500);
 
   /// 测试替身。
   @visibleForTesting

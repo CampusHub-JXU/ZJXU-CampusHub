@@ -79,7 +79,6 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
       context,
       title: '登录统一认证',
       description: '登录后可查看通知公告与校园公告',
-      forceReauth: true,
     );
     if (ok && mounted) await _load();
   }

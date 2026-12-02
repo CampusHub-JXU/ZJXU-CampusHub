@@ -1,15 +1,18 @@
 package edu.zjxu.jxucampushub
 
 import android.content.Intent
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import edu.zjxu.jxucampushub.platform.app_icon.AppIconChannelHandler
 import edu.zjxu.jxucampushub.platform.calendar.CalendarSyncChannelHandler
 import edu.zjxu.jxucampushub.platform.deeplink.DeepLinkChannelHandler
+import edu.zjxu.jxucampushub.platform.reminder.CourseReminderChannelHandler
 import edu.zjxu.jxucampushub.platform.shortcut.ShortcutChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateManager
+import edu.zjxu.jxucampushub.platform.monitor.ForegroundMonitorService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -17,6 +20,12 @@ import io.flutter.embedding.engine.FlutterEngine
  * 只负责平台通道注册与生命周期接线；各通道实现见 platform/ 下对应 handler。
  */
 class MainActivity : FlutterActivity() {
+    override fun provideFlutterEngine(context: Context): FlutterEngine? =
+        ForegroundMonitorService.retainedEngine
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        ForegroundMonitorService.retainedEngine !== flutterEngine
+
     private val shortcutHandler = ShortcutChannelHandler(this)
     private val deepLinkHandler = DeepLinkChannelHandler()
     private val calendarHandler = CalendarSyncChannelHandler(this)
@@ -28,9 +37,8 @@ class MainActivity : FlutterActivity() {
         appUpdateManager = AppUpdateManager.get(applicationContext)
         super.onCreate(savedInstanceState)
         requestHighRefreshRate()
-        if (!deepLinkHandler.captureInitialIntent(intent)) {
-            shortcutHandler.captureInitialIntent(intent)
-        }
+        shortcutHandler.captureInitialIntent(intent)
+        deepLinkHandler.captureInitialIntent(intent)
         shortcutHandler.cleanupLegacyPaymentShortcut()
     }
 
@@ -55,7 +63,9 @@ class MainActivity : FlutterActivity() {
         shortcutHandler.register(messenger)
         deepLinkHandler.register(messenger)
         calendarHandler.register(messenger)
+        CourseReminderChannelHandler(this).register(messenger)
         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
+        ForegroundMonitorService.register(this, flutterEngine)
     }
 
     override fun onResume() {

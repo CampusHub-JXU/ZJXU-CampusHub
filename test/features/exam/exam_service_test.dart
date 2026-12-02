@@ -17,6 +17,7 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -122,6 +123,7 @@ void main() {
     required int epoch,
     required DateTime savedAt,
     Object? items,
+    ScheduleTermContext? term,
   }) async {
     final store = SharedPreferencesPrivateCacheStore(ExamService.cacheKey);
     await store.write(
@@ -130,6 +132,7 @@ void main() {
         updatedAt: savedAt,
         epoch: epoch,
         payload: items ?? sampleItems,
+        scope: (term ?? ScheduleTermContext.current()).key,
       ),
     );
   }
@@ -157,7 +160,7 @@ void main() {
   }
 
   group('ExamService.restoreCache', () {
-    test('restores exams for the current durable epoch + owner', () async {
+    test('restores exams for the verified owner and current term', () async {
       final epoch = await loginAcademic('A');
       await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
 
@@ -199,17 +202,35 @@ void main() {
       expect(ExamService.instance.cachedExams, isNull);
     });
 
-    test('restore with an old durable epoch is not shown', () async {
-      final epoch = await loginAcademic('A');
-      await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
-      expect(await ExamService.instance.restoreCache(), isTrue);
+    test(
+      'different term does not restore even for the verified owner',
+      () async {
+        final epoch = await loginAcademic('A');
+        await seedEnvelope(
+          owner: 'A',
+          epoch: epoch,
+          savedAt: DateTime.now(),
+          term: ScheduleTermContext.current().previous(),
+        );
+        expect(await ExamService.instance.restoreCache(), isFalse);
+        expect(ExamService.instance.cachedExams, isNull);
+      },
+    );
 
-      await CredentialStore.instance.saveZhengfangSession('A');
-      ExamService.instance.debugReset();
+    test(
+      'restore accepts an earlier epoch for the verified owner and term',
+      () async {
+        final epoch = await loginAcademic('A');
+        await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
+        expect(await ExamService.instance.restoreCache(), isTrue);
 
-      expect(await ExamService.instance.restoreCache(), isFalse);
-      expect(ExamService.instance.cachedExams, isNull);
-    });
+        await CredentialStore.instance.saveZhengfangSession('A');
+        ExamService.instance.debugReset();
+
+        expect(await ExamService.instance.restoreCache(), isTrue);
+        expect(ExamService.instance.cachedExams, isNotNull);
+      },
+    );
 
     test('restore completing after same-account re-login does not adopt old record', () async {
       final epoch = await loginAcademic('A');
@@ -244,7 +265,7 @@ void main() {
     );
 
     test(
-      'stale in-memory record is dropped once a new durable epoch is observed',
+      'same-account epoch advance preserves the current term cache',
       () async {
         final epoch = await loginAcademic('A');
         await seedEnvelope(owner: 'A', epoch: epoch, savedAt: DateTime.now());
@@ -252,8 +273,8 @@ void main() {
         expect(ExamService.instance.cachedExams, isNotNull);
 
         await CredentialStore.instance.saveZhengfangSession('A');
-        expect(await ExamService.instance.restoreCache(), isFalse);
-        expect(ExamService.instance.cachedExams, isNull);
+        expect(await ExamService.instance.restoreCache(), isTrue);
+        expect(ExamService.instance.cachedExams, isNotNull);
       },
     );
 
@@ -470,7 +491,7 @@ void main() {
     });
 
     test(
-      'locked write then re-login: new epoch does not read old record',
+      'locked write before re-login remains readable for the same owner',
       () async {
         final epoch = await loginAcademic('A');
 
@@ -486,7 +507,8 @@ void main() {
         await CredentialStore.instance.saveZhengfangSession('A');
         ExamService.instance.debugReset();
 
-        expect(await ExamService.instance.restoreCache(), isFalse);
+        expect(await ExamService.instance.restoreCache(), isTrue);
+        expect(ExamService.instance.updatedAt, record.updatedAt);
       },
     );
 

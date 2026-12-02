@@ -259,7 +259,6 @@ Future<bool> showUnifiedAuthLoginModal(
   String description = '登录后可进入一卡通、服务大厅等服务',
   String serviceUrl = UnifiedAuthService.defaultServiceUrl,
   LoginSessionPreflight? sessionPreflight,
-  bool forceReauth = false,
   bool barrierDismissible = true,
 }) async {
   final result = await showGeneralDialog<bool>(
@@ -282,7 +281,6 @@ Future<bool> showUnifiedAuthLoginModal(
           title: title,
           description: description,
           sessionPreflight: sessionPreflight,
-          forceReauth: forceReauth,
           showHeader: false,
           padding: EdgeInsets.zero,
           onLoginSuccess: () =>
@@ -313,7 +311,6 @@ Future<bool> showUnifiedAuthLoginModal(
 Future<bool> showAcademicSystemLoginModal(
   BuildContext context, {
   bool barrierDismissible = true,
-  bool forceWebVpn = false,
 }) async {
   final result = await showGeneralDialog<bool>(
     context: context,
@@ -333,7 +330,6 @@ Future<bool> showAcademicSystemLoginModal(
         child: LoginWidget(
           showHeader: false,
           padding: EdgeInsets.zero,
-          forceWebVpn: forceWebVpn,
           onLoginSuccess: () =>
               Navigator.of(dialogContext, rootNavigator: true).pop(true),
         ),

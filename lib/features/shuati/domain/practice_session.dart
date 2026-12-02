@@ -229,10 +229,9 @@ class PracticeNavigator {
       ? _findUnanswered(current, 1) == null
       : current >= total - 1;
 
-  /// 考试 / 随机抽题全部可作答题答完后，「下一题」变成「结束」。
-  bool showFinish(PracticeStats stats, {int unreadyCount = 0}) =>
-      (mode == PracticeMode.exam || isRandomSample) &&
-      (stats.isFinished || stats.answered + unreadyCount >= total);
+  /// 考试 / 随机抽题全部答完后，「下一题」变成「结束」。
+  bool showFinish(PracticeStats stats) =>
+      (mode == PracticeMode.exam || isRandomSample) && stats.isFinished;
 }
 
 // ============ 会话 id 与续练 ============

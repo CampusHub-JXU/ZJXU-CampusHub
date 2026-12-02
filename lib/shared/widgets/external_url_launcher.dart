@@ -113,26 +113,6 @@ Uri? upgradeTrustedAcademicHttpUri(Uri uri) {
   );
 }
 
-/// 仅当这是一次「主框架 GET 导航」时才尝试教务 HTTP→HTTPS 升级。
-///
-/// `loadUrl` 重写只能重发 GET 请求：若改写 POST 表单提交会丢失请求体，
-/// 把用户登录/提交表单变成损坏的 GET；子框架（iframe）资源也不应由主框架
-/// 导航重写接管。`method` 为 null 时按 GET 处理（平台未提供方法信息）。
-Uri? upgradeTrustedAcademicNavigationUri(
-  Uri uri, {
-  String? method,
-  bool? isForMainFrame,
-}) {
-  if (isForMainFrame == false) return null;
-  final trimmedMethod = method?.trim();
-  if (trimmedMethod != null &&
-      trimmedMethod.isNotEmpty &&
-      trimmedMethod.toUpperCase() != 'GET') {
-    return null;
-  }
-  return upgradeTrustedAcademicHttpUri(uri);
-}
-
 /// Stable location for logs without userinfo, query values, or fragments.
 String urlLocationForLog(String rawUrl) {
   final uri = Uri.tryParse(rawUrl.trim());

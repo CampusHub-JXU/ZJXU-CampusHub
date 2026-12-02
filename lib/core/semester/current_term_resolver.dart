@@ -34,8 +34,8 @@ class CurrentTermResolution {
 /// 解析失败（未登录、网络异常、页面结构变化）时返回 null，
 /// 由调用方回退到 [ScheduleTermContext.current] 的日期推算。
 ///
-/// 缓存与请求绑定「当前已登录教务账号（owner）+ 身份修订号
-/// [ZhengfangAuth.sessionRevision]」：显式传入的 `studentId` 必须与当前
+/// 缓存绑定已验证教务账号，请求另绑定身份修订号
+/// [ZhengfangAuth.sessionRevision]。显式传入的 `studentId` 必须与当前
 /// 已登录账号一致才允许复用缓存或发起请求；登出 / 切账号后旧 owner 的
 /// 内存与持久缓存一律不可见，await 边界之后身份变化的迟到响应既不落盘
 /// 也不返回。持久 envelope 只做 owner 归属校验（进程内 revision 不跨
@@ -61,7 +61,7 @@ class CurrentTermResolver {
 
   /// 已识别的当前学期（仅内存缓存，同步读取，不触发网络）。
   ///
-  /// 只返回当前已登录账号自身、且身份修订号仍匹配的缓存值：
+  /// 只返回当前已验证账号自身且未过期的缓存值：
   /// 登出 / 切账号后立即返回 null，不会展示旧 owner 的学期。
   ScheduleTermContext? get knownCurrentTerm {
     final identity = _currentIdentity();
@@ -71,7 +71,7 @@ class CurrentTermResolver {
     }
     final entry = _memory;
     if (entry == null) return null;
-    if (entry.owner != identity.owner || entry.revision != identity.revision) {
+    if (entry.owner != identity.owner) {
       _memory = null;
       return null;
     }
@@ -89,10 +89,12 @@ class CurrentTermResolver {
   Future<ScheduleTermContext?> resolve({
     String? studentId,
     bool forceRefresh = false,
+    bool allowNetwork = true,
   }) async {
     final resolution = await resolveWithStatus(
       studentId: studentId,
       forceRefresh: forceRefresh,
+      allowNetwork: allowNetwork,
     );
     return resolution.context;
   }
@@ -111,6 +113,7 @@ class CurrentTermResolver {
   Future<CurrentTermResolution> resolveWithStatus({
     String? studentId,
     bool forceRefresh = false,
+    bool allowNetwork = true,
   }) async {
     final identity = _currentIdentity();
     if (identity == null) return const CurrentTermResolution();
@@ -126,11 +129,12 @@ class CurrentTermResolver {
     final revision = identity.revision;
 
     if (!forceRefresh) {
-      final memory = _memoryCache(owner: owner, revision: revision);
+      final memory = _memoryCache(owner: owner);
       if (memory != null) return CurrentTermResolution(context: memory);
 
       final persisted = await _persistedCache(owner: owner, revision: revision);
       if (persisted != null) return CurrentTermResolution(context: persisted);
+      if (!allowNetwork) return const CurrentTermResolution();
       // 读取持久缓存期间的 await 边界：身份变化后不再复用 / 发请求。
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
         return const CurrentTermResolution();
@@ -144,6 +148,7 @@ class CurrentTermResolver {
       }
     }
 
+    if (!allowNetwork) return const CurrentTermResolution();
     final request = _InFlightTermRequest(
       owner: owner,
       revision: revision,
@@ -172,13 +177,10 @@ class CurrentTermResolver {
         current.revision == revision;
   }
 
-  ScheduleTermContext? _memoryCache({
-    required String owner,
-    required int revision,
-  }) {
+  ScheduleTermContext? _memoryCache({required String owner}) {
     final entry = _memory;
     if (entry == null) return null;
-    if (entry.owner != owner || entry.revision != revision) return null;
+    if (entry.owner != owner) return null;
     if (DateTime.now().difference(entry.resolvedAt) >= _cacheTtl) return null;
     return entry.context;
   }
@@ -199,7 +201,6 @@ class CurrentTermResolver {
         context: persisted.context,
         resolvedAt: persisted.resolvedAt.toLocal(),
         owner: owner,
-        revision: revision,
       );
       return persisted.context;
     } catch (_) {
@@ -363,12 +364,7 @@ class CurrentTermResolver {
     final now = DateTime.now();
     if (!_isIdentityCurrent(owner: owner, revision: revision)) return;
 
-    _memory = _MemoryTermEntry(
-      context: context,
-      resolvedAt: now,
-      owner: owner,
-      revision: revision,
-    );
+    _memory = _MemoryTermEntry(context: context, resolvedAt: now, owner: owner);
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -476,13 +472,11 @@ class _MemoryTermEntry {
     required this.context,
     required this.resolvedAt,
     required this.owner,
-    required this.revision,
   });
 
   final ScheduleTermContext context;
   final DateTime resolvedAt;
   final String owner;
-  final int revision;
 }
 
 class _InFlightTermRequest {

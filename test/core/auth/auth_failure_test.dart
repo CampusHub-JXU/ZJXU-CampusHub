@@ -71,6 +71,25 @@ void main() {
         AuthFailureClassifier.fromLoginHtml('<div>验证码已失效</div>'),
         AuthFailureKind.captchaRejected,
       );
+      expect(
+        AuthFailureClassifier.fromLoginHtml('<div>验证码输入错误</div>'),
+        AuthFailureKind.captchaRejected,
+      );
+    });
+
+    test('ordinary form labels and script values are not failure evidence', () {
+      expect(
+        AuthFailureClassifier.fromLoginHtml(
+          '<label>验证码</label><input placeholder="请输入验证码">',
+        ),
+        AuthFailureKind.unknown,
+      );
+      expect(
+        AuthFailureClassifier.fromLoginHtml(
+          '<script>验证码错误</script><input value="用户名或密码错误">',
+        ),
+        AuthFailureKind.unknown,
+      );
     });
 
     test('recognizes explicit credential markers', () {
@@ -89,114 +108,6 @@ void main() {
         AuthFailureClassifier.fromLoginHtml('<div>登录失败，请检查账号、密码和验证码</div>'),
         AuthFailureKind.unknown,
       );
-    });
-
-    test('recognizes 验证码输入错误 as captcha rejection', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml('<div>验证码输入错误</div>'),
-        AuthFailureKind.captchaRejected,
-      );
-    });
-
-    test('recognizes 不正确 credential variants', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml('<div>用户名或密码不正确</div>'),
-        AuthFailureKind.invalidCredentials,
-      );
-      expect(
-        AuthFailureClassifier.fromLoginHtml('<div>账号或密码不正确</div>'),
-        AuthFailureKind.invalidCredentials,
-      );
-      expect(
-        AuthFailureClassifier.fromLoginHtml('<div>密码不正确</div>'),
-        AuthFailureKind.invalidCredentials,
-      );
-    });
-
-    test('form placeholders do not count as captcha rejection', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<html><body><form>'
-          '<input name="yzm" placeholder="请输入验证码" />'
-          '<label for="yzm">验证码</label>'
-          '</form></body></html>',
-        ),
-        AuthFailureKind.unknown,
-      );
-    });
-
-    test('form labels do not count as credential failure', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<html><body><form>'
-          '<label>用户名或密码错误时无法登录</label>'
-          '</form></body></html>',
-        ),
-        AuthFailureKind.unknown,
-      );
-    });
-
-    test('script text mentioning markers does not count', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<html><body><script>'
-          'var captchaTip = "请输入验证码";'
-          'var errorTip = "用户名或密码错误";'
-          '</script><div>其他错误</div></body></html>',
-        ),
-        AuthFailureKind.unknown,
-      );
-    });
-
-    test('input/textarea/select content does not count', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<html><body>'
-          '<input value="用户名或密码错误" />'
-          '<textarea>验证码错误</textarea>'
-          '<select><option>密码不正确</option></select>'
-          '</body></html>',
-        ),
-        AuthFailureKind.unknown,
-      );
-    });
-
-    test('tips element text takes priority', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<p id="tips"><span class="glyphicon"></span>用户名或密码不正确</p>',
-        ),
-        AuthFailureKind.invalidCredentials,
-      );
-    });
-
-    test('msg element text takes priority', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<div id="msg"><span>账号或密码不正确</span></div>',
-        ),
-        AuthFailureKind.invalidCredentials,
-      );
-    });
-
-    test('nested captcha text inside tips', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml(
-          '<p id="tips"><font color="red"><i>验证码输入错误</i></font></p>',
-        ),
-        AuthFailureKind.captchaRejected,
-      );
-    });
-
-    test('tips with nbsp is normalized before matching', () {
-      expect(
-        AuthFailureClassifier.fromLoginHtml('<p id="tips">验证码 错误</p>'),
-        AuthFailureKind.captchaRejected,
-      );
-    });
-
-    test('empty html stays unknown', () {
-      expect(AuthFailureClassifier.fromLoginHtml(''), AuthFailureKind.unknown);
     });
   });
 

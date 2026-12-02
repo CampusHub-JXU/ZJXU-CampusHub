@@ -987,6 +987,41 @@ void main() {
       expect(gateway.calls, hasLength(1));
     });
 
+    test('automatic failure cools down; manual refresh bypasses it', () async {
+      await loginUnified('A');
+      var calls = 0;
+      service.debugBalanceFetcher = () async => ++calls == 1 ? null : 42.0;
+
+      expect(await service.fetchBalance(scheduled: true), isNull);
+      expect(await service.fetchBalance(scheduled: true), isNull);
+      expect(calls, 1);
+
+      expect(await service.fetchBalance(forceRefresh: true), 42.0);
+      expect(await service.fetchBalance(scheduled: true), 42.0);
+      expect(calls, 2);
+    });
+
+    test('manual refresh shares an in-flight campus refresh', () async {
+      await loginUnified('A');
+      final response = Completer<double?>();
+      var calls = 0;
+      service.debugBalanceFetcher = () {
+        calls++;
+        return response.future;
+      };
+      final automatic = service.fetchBalance(scheduled: true);
+      await waitFor(() => calls == 1);
+      final manualRead = Completer<void>();
+      service.debugDurableReadBarrier = () async => manualRead.complete();
+      final manual = service.fetchBalance(forceRefresh: true);
+      await manualRead.future;
+      await Future<void>.delayed(Duration.zero);
+      response.complete(42.0);
+
+      expect(await Future.wait([automatic, manual]), [42.0, 42.0]);
+      expect(calls, 1);
+    });
+
     test('network failure keeps the same-account balance', () async {
       final epoch = await loginUnified('A');
       await seedEnvelope(

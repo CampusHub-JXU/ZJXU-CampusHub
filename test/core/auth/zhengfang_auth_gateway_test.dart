@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
-import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -39,7 +38,6 @@ void main() {
   });
 
   tearDown(() {
-    UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
     ZhengfangAuth.instance.debugReset();
     ConnectModeResolver.instance.debugReset();
@@ -131,44 +129,6 @@ void main() {
       ZhengfangAuth.instance.mode,
       forced.ready == true ? ZhengfangMode.webVpn : ZhengfangMode.direct,
     );
-  });
-
-  test('ensureWebVpnGatewaySessionResult succeeds when gateway redirects to remembered academic entry', () async {
-    await DioClient.instance.ensureInitialized();
-    UnifiedAuthService.instance.debugSetSession(
-      active: true,
-      account: '20250001',
-    );
-    UnifiedAuthService.instance.debugSessionValidator = (_) async => true;
-    final resolver = ConnectModeResolver.instance;
-    resolver.invalidate();
-    resolver.directReachabilityChecker = () async => true;
-    resolver.webVpnReachabilityChecker = () async => true;
-
-    final adapter = MockHttpClientAdapter()
-      ..registerText(
-        'GET',
-        '/login',
-        '',
-        statusCode: 302,
-        headers: {
-          'location': [
-            '/https/77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
-          ],
-        },
-      );
-    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-    final result = await ZhengfangAuth.instance
-        .ensureWebVpnGatewaySessionResult(
-          syncWebViewCookies: false,
-          forceWebVpn: true,
-        );
-
-    expect(result.ready, isTrue);
-    expect(result.selectedMode, ZhengfangMode.webVpn);
-    expect(ZhengfangAuth.instance.mode, ZhengfangMode.webVpn);
-    expect(adapter.requestLog, ['GET /login']);
   });
 
   test(

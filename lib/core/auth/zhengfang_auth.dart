@@ -8,7 +8,6 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:html/parser.dart' show parse;
 import 'package:pointycastle/export.dart';
 
 import '../logging/app_logger.dart';
@@ -23,6 +22,7 @@ import 'cas_auth_broker.dart';
 import 'cas_routed_access.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
+import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';
@@ -343,8 +343,6 @@ class ZhengfangAuth extends ChangeNotifier {
   bool _sessionActive = false;
   bool _webVpnSessionActive = false;
   String? currentStudentId;
-  final Map<ZhengfangMode, String> _routeOwners = {};
-  final Set<ZhengfangMode> _staleRouteModes = {};
 
   /// 身份修订号：login/logout/切账号/恢复时递增，供调用方丢弃过期结果。
   int _sessionRevision = 0;

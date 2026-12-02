@@ -1,11 +1,11 @@
-part of 'schedule_service.dart';
+part of 'schedule_remote_source.dart';
 
 // 学生课表页的 xskbcx.js / BaseJqGrid 配置：独立的只读分页查询。
 const _labSchedulePath = '/xssygl/sykbcx_cxSykbcxxsIndex.html';
 const _labPageSize = 50; // 教务分页器支持的大小
 const _maxLabPages = 20;
 
-extension on ScheduleService {
+extension on ScheduleRemoteSource {
   /// 附表复用已验证的请求路线，不单独恢复登录或切换线路。
   /// null 表示取数未完成，不等同于教务返回空附表。
   Future<List<CourseEntry>?> _loadLabSchedule({
@@ -24,7 +24,7 @@ extension on ScheduleService {
     var rowsRead = 0;
     try {
       for (var page = 1; page <= _maxLabPages; page++) {
-        if (!_isIdentityCurrent(studentId, revision)) return null;
+        if (!isScheduleIdentityCurrent(studentId, revision)) return null;
         final response = await auth
             .academicDioFor(mode)
             .post<dynamic>(
@@ -47,7 +47,7 @@ extension on ScheduleService {
                 },
               ),
             );
-        if (!_isIdentityCurrent(studentId, revision) ||
+        if (!isScheduleIdentityCurrent(studentId, revision) ||
             response.statusCode != 200 ||
             AcademicAuthGuard.isAuthExpiredResponse(response)) {
           return null;
@@ -138,98 +138,3 @@ CourseEntry? _parseLabRow(Map<String, dynamic> row) {
     fromLabSchedule: true,
   );
 }
-
-List<CourseEntry> _mergeLabSchedule(
-  List<CourseEntry> main,
-  List<CourseEntry> labs,
-) {
-  if (labs.isEmpty) return main;
-  final replacedWeeks = <CourseEntry, Set<int>>{};
-  final additions = <CourseEntry>[];
-  final seen =
-      <
-        (String, String, String, String, int, int, int, String, String, String)
-      >{};
-  for (final lab in labs) {
-    final week = int.parse(lab.weekRange.replaceAll('周', ''));
-    final candidates = main.where((course) {
-      if (course.weekday != lab.weekday ||
-          course.startLesson != lab.startLesson ||
-          course.endLesson != lab.endLesson ||
-          !course.isInWeek(week) ||
-          !const {'◇', '●', '★'}.contains(course.typeSymbol)) {
-        return false;
-      }
-      if (course.courseCode.isNotEmpty && lab.courseCode.isNotEmpty) {
-        return course.courseCode == lab.courseCode;
-      }
-      return course.courseName.replaceAll(RegExp(r'\s'), '') ==
-          lab.courseName.replaceAll(RegExp(r'\s'), '');
-    }).toList();
-    // 只替换同课、同节次的唯一实践类条目，不猜测同名课的归属。
-    final existing = candidates.length == 1 ? candidates.single : null;
-    if (existing != null) (replacedWeeks[existing] ??= {}).add(week);
-    final entry = _copyLabCourse(
-      lab,
-      courseName: existing?.courseName,
-      teacherName: lab.teacherName.isEmpty ? existing?.teacherName : null,
-      classroom: lab.classroom.isEmpty ? existing?.classroom : null,
-      campus: lab.campus.isEmpty ? existing?.campus : null,
-      typeSymbol: existing?.typeSymbol,
-      hasScheduleChange: existing?.hasScheduleChange,
-    );
-    if (seen.add((
-      entry.courseCode,
-      entry.courseName,
-      entry.labProject,
-      entry.weekRange,
-      entry.weekday,
-      entry.startLesson,
-      entry.endLesson,
-      entry.teacherName,
-      entry.classroom,
-      entry.campus,
-    ))) {
-      additions.add(entry);
-    }
-  }
-  final retained = <CourseEntry>[];
-  for (final course in main) {
-    final excluded = replacedWeeks[course];
-    if (excluded == null) {
-      retained.add(course);
-      continue;
-    }
-    // 只裁掉实际匹配的周次，保留主表的其余排课。
-    final remaining = course.weekRangeExcluding(excluded);
-    if (remaining != null) {
-      retained.add(_copyLabCourse(course, weekRange: remaining));
-    }
-  }
-  return [...retained, ...additions];
-}
-
-CourseEntry _copyLabCourse(
-  CourseEntry course, {
-  String? courseName,
-  String? teacherName,
-  String? classroom,
-  String? campus,
-  String? typeSymbol,
-  String? weekRange,
-  bool? hasScheduleChange,
-}) => CourseEntry(
-  courseName: courseName ?? course.courseName,
-  courseCode: course.courseCode,
-  labProject: course.labProject,
-  teacherName: teacherName ?? course.teacherName,
-  weekday: course.weekday,
-  startLesson: course.startLesson,
-  endLesson: course.endLesson,
-  weekRange: weekRange ?? course.weekRange,
-  classroom: classroom ?? course.classroom,
-  campus: campus ?? course.campus,
-  typeSymbol: typeSymbol ?? course.typeSymbol,
-  hasScheduleChange: hasScheduleChange ?? course.hasScheduleChange,
-  fromLabSchedule: course.fromLabSchedule,
-);

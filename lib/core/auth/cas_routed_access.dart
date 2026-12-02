@@ -161,14 +161,10 @@ class CasRoutedAccess {
         // WebVPN 登录页可能带着上一跳未登录资源的重定向记忆（如
         // `/http/.../weixin/login.jsp?ticket=...`）；CAS 换票完成并下发网关
         // Cookie 后若继续跟随该跳转，会重放已失效的 ticket 导致业务端 500。
-        // 只要网关已放行到非 CAS 登录的 `/http/` 或 `/https/` 代理路径，网关会话即已就绪；
-        // 未登录时网关自身第一跳就是 `/http/<newca>/cas/login?...`，绝不能在此截停，
-        // 必须继续交给 CasAuthBroker 还原到真实 CAS 域完成换票。
+        // 只要网关已放行到 `/http/` 或 `/https/` 代理路径，网关会话即已就绪。
         stopAtRedirect: (next) =>
             next.host == 'webvpn.zjxu.edu.cn' &&
-            (next.path.startsWith('/http/') ||
-                next.path.startsWith('/https/')) &&
-            !isCasLoginUrl(next.path),
+            (next.path.startsWith('/http/') || next.path.startsWith('/https/')),
       );
     } on CasAuthExpiredException {
       rethrow;

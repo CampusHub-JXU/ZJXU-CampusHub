@@ -237,12 +237,12 @@ internal object CampusWidgetRenderer {
                     if (plan.kind == MediumKind.TODAY) today else null,
                 )
                 // 预算至少一行：桌面报告的高度异常小时也不能把「有课」显示成「没课」。
-                items = CampusWidgetTimeLogic.fitMedium(
+                items = CampusWidgetTimeLogic.fit(
                     all,
                     maxOf(c.heightDp - MEDIUM_FIXED_DP, CampusWidgetTimeLogic.COURSE_ROW_DP),
                     CampusWidgetSlotIds.MEDIUM.size,
                 )
-                if (items.isEmpty()) message = TEXT_NO_COURSE_SOON
+                if (all.isEmpty()) message = TEXT_NO_COURSE_SOON
             }
         }
 
@@ -301,13 +301,7 @@ internal object CampusWidgetRenderer {
                     views.setViewVisibility(ids.bg, View.GONE)
                 }
             }
-            val timeDisplay = if (item.inlineDayLabel) {
-                "${CampusWidgetTimeLogic.dayLabel(today, course.start.toLocalDate())} " +
-                    CampusWidgetTimeLogic.hhmm(course.start)
-            } else {
-                timeText(course)
-            }
-            views.setTextViewText(ids.time, timeDisplay)
+            views.setTextViewText(ids.time, timeText(course))
             // 有强调底的槽位（中组件）里颜色随「进行中」切换；总览「接下来」从不切换。
             val toggles = ids.bg != 0
             textColor(views, p, ids.time, if (ongoing) p.accent else p.secondary, dynamic = toggles)

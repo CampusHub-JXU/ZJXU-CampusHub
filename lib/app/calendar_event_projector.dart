@@ -82,10 +82,7 @@ class ProjectedCourseOccurrence {
     this.reminderMinutes = defaultReminderMinutes,
   });
 
-  /// 默认课前提醒提前量（分钟）；提醒由系统日历负责，不是 App 闹钟。
-  ///
-  /// 实际写入值由设置页持久化（`CalendarReminderSettings`，默认 20）经
-  /// [projectCurrentTermCalendarEvents] 的 `reminderMinutes` 参数传入。
+  /// 默认课前提醒提前量（分钟）。
   static const int defaultReminderMinutes = 20;
 
   /// 写入系统日历的固定时区 ID（校历作息按北京时间墙钟）。
@@ -126,7 +123,7 @@ class ProjectedCourseOccurrence {
       location: location,
       startMillis: startMillis,
       endMillis: endMillis,
-      reminderMinutes: reminderMinutes,
+      reminderMinutes: null,
       timeZone: timeZoneId,
     );
   }
@@ -182,8 +179,8 @@ class ProjectedCourseOccurrence {
 ///   非周一开学时第 1 周周一的课程不会被丢弃；
 /// - 作息走 `ScheduleSlotTimes`，墙钟固定按 Asia/Shanghai（UTC+8）换算为 UTC
 ///   毫秒，不读取设备时区（旅行改时区不偏移）；
-/// - [reminderMinutes] 由调用方（前台协调器读持久化设置）传入，逐条写入事件
-///   的课前提醒提前量；默认取 [ProjectedCourseOccurrence.defaultReminderMinutes]
+/// - [reminderMinutes] 由原生提醒协调器读取设置后传入，系统日历导出不使用。
+///   默认取 [ProjectedCourseOccurrence.defaultReminderMinutes]
 ///   （20），本函数不读取设置单例、不做范围裁剪（由设置层消毒）；
 /// - 任何无法证明「身份 / 学期 / 开学日 / 快照时效 / 调课规则可信度 / 课程
 ///   时间」的情况一律 **fail closed**：抛 [CalendarProjectionException]，

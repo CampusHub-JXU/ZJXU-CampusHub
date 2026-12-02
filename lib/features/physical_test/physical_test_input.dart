@@ -29,24 +29,11 @@ double? parsePhysicalTestEndurance(String input, PhysicalTestGender gender) {
     final minutes = int.tryParse(match[1]!);
     if (minutes == null) return null;
     final total = minutes * 60.0 + int.parse(match[2]!);
-    return total >= 90 ? total : null;
+    return total > 0 ? total : null;
   }
 
   final parts = input.split(':');
-  if (parts.length == 1) {
-    // 兼容学校原始体测的「分.秒」格式（如 3.56 表示 3 分 56 秒）；避免将
-    // 「3.56」或「4」误判为秒数而给耐力项直接打满分。
-    final decimalMinuteMatch = RegExp(r'^(\d+)\.([0-5]\d)$').firstMatch(input);
-    if (decimalMinuteMatch != null) {
-      final minutes = int.tryParse(decimalMinuteMatch[1]!);
-      if (minutes != null && minutes >= 1 && minutes <= 15) {
-        final total = minutes * 60.0 + int.parse(decimalMinuteMatch[2]!);
-        return total >= 90 ? total : null;
-      }
-    }
-    final total = parsePhysicalTestPositiveNumber(input);
-    return total != null && total >= 90 ? total : null;
-  }
+  if (parts.length == 1) return parsePhysicalTestPositiveNumber(input);
   if (parts.length != 2) return null;
 
   final minutes = int.tryParse(parts[0], radix: 10);
@@ -55,5 +42,5 @@ double? parsePhysicalTestEndurance(String input, PhysicalTestGender gender) {
     return null;
   }
   final total = minutes * 60.0 + seconds;
-  return total >= 90 ? total : null;
+  return total > 0 ? total : null;
 }

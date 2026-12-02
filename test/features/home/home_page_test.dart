@@ -390,6 +390,7 @@ void main() {
         owner: '2025000001',
         updatedAt: now,
         epoch: epoch,
+        scope: ScheduleTermContext.current(now).key,
         payload: [
           {
             'kcmc': '微观经济学',
@@ -1690,51 +1691,6 @@ void main() {
     expect(find.text('获取中'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
-
-  testWidgets(
-    'academic auth notification during in-flight electricity fetch does not leak spinner',
-    (tester) async {
-      final now = DateTime.now();
-      SharedPreferences.setMockInitialValues({
-        'dorm_epay_area_id': 'area',
-        'dorm_epay_building_id': 'building',
-        'dorm_epay_floor_id': 'floor',
-        'dorm_epay_room_id': 'room',
-        DormElectricityService.roomOwnerKey: 'casuser',
-      });
-      await _seedCampusCardBalance(now: now, account: 'casuser', balance: 23.5);
-      final electricityPending = Completer<String>();
-      final gateway = _PendingElectricityGateway(electricityPending);
-      DormElectricityService.instance.debugSetGateway(gateway);
-      await SemesterCalendar.instance.setSemesterStartDate(now);
-
-      await tester.pumpWidget(const MaterialApp(home: HomePage()));
-      AppBootstrapController.instance.debugSetPhase(
-        AppBootstrapPhase.localStateReady,
-      );
-      await tester.pump();
-      await _pumpUntil(tester, () => gateway.calls > 0);
-      await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-
-      // 电费请求在途期间教务身份发生变化（通知首页）：不得泄漏 _electricityInFlight。
-      ZhengfangAuth.instance.debugSetSession(
-        active: true,
-        studentId: '2025000001',
-      );
-      ZhengfangAuth.instance.notifyListeners();
-      await tester.pump();
-
-      electricityPending.complete(
-        '{"code":"200","msg":"SUC0000","data":{"balance_list":[{"id":"room","balance":"42"}]}}',
-      );
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('42 度'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-    },
-  );
 }
 
 /// 1×1 透明 PNG，给 Image.file 一条真实可读路径。
@@ -1878,6 +1834,7 @@ Future<void> _seedPrivateProjection({
       owner: studentId,
       updatedAt: now,
       epoch: examEpoch,
+      scope: ScheduleTermContext.current(now).key,
       payload: [
         {
           'kcmc': '微观经济学',

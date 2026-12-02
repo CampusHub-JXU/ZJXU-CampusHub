@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../logging/app_logger.dart';
 import 'llm_profile.dart';
 
 class LlmConfigRepository {
@@ -24,36 +23,14 @@ class LlmConfigRepository {
     final raw = preferences.getString(_configKey);
     if (raw == null) return null;
 
-    try {
-      final config = jsonDecode(raw);
-      if (config is! Map<String, dynamic>) {
-        throw const FormatException('AI 配置根节点不是对象');
-      }
-      final rawProfiles = config['profiles'];
-      if (rawProfiles is! List<dynamic>) {
-        throw const FormatException('AI 配置缺少 profiles 列表');
-      }
-      final profiles = rawProfiles
-          .map(
-            (item) =>
-                LlmProfile.fromJson(Map<String, dynamic>.from(item as Map)),
-          )
-          .toList();
-      final activeId = config['activeProfileId'];
-      return (
-        profiles: profiles,
-        activeProfileId: activeId is String ? activeId : null,
-      );
-    } catch (error, stackTrace) {
-      AppLogger.instance.log(
-        LogLevel.warn,
-        LogCategory.general,
-        'AI 配置解析失败，将回退默认配置',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return null;
-    }
+    final config = jsonDecode(raw) as Map<String, dynamic>;
+    final profiles = (config['profiles'] as List<dynamic>)
+        .map((item) => LlmProfile.fromJson(item as Map<String, dynamic>))
+        .toList();
+    return (
+      profiles: profiles,
+      activeProfileId: config['activeProfileId'] as String?,
+    );
   }
 
   Future<void> saveConfiguration({

@@ -20,7 +20,7 @@ class ScheduleGrid extends StatefulWidget {
     super.key,
     required this.weekViewModel,
     required this.actualCurrentWeek,
-    this.weekStartDate,
+    this.showNonCurrentWeekCourses = true,
     this.isEditing = false,
     this.editReduced = false,
     this.wiggleListenable,
@@ -33,11 +33,11 @@ class ScheduleGrid extends StatefulWidget {
 
   final ScheduleWeekViewModel weekViewModel;
 
-  /// 真实当前周；null 表示当前不存在"本周"（未开学、学期已结束或非当前学期）。
+  /// 真实当前周；null 表示当前不存在"本周"（未开学或学期已结束）。
   final int? actualCurrentWeek;
 
-  /// 当前展示周的周一日期；缺省按当前学期开学日推算。
-  final DateTime? weekStartDate;
+  /// 是否展示非本周课程（关闭时仅渲染当前周课程）。
+  final bool showNonCurrentWeekCourses;
 
   /// 页面级编辑模式：本周有效课程抖动 / 高亮，且接受长按拖拽改期。
   final bool isEditing;
@@ -263,7 +263,6 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 dayColumnWidth: dayColumnWidth,
                 currentWeek: widget.currentWeek,
                 isCurrentWeek: editableWeek,
-                weekStartDate: widget.weekStartDate,
               ),
               Expanded(
                 child: SingleChildScrollView(
@@ -288,9 +287,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                   currentWeekCourses: widget.weekViewModel
                                       .coursesForDay(day)
                                       .currentWeekCourses,
-                                  otherWeekCourses: widget.weekViewModel
-                                      .coursesForDay(day)
-                                      .otherWeekCourses,
+                                  otherWeekCourses:
+                                      widget.showNonCurrentWeekCourses
+                                      ? widget.weekViewModel
+                                            .coursesForDay(day)
+                                            .otherWeekCourses
+                                      : const [],
                                   dayColumnWidth: dayColumnWidth,
                                   displayWeek: widget.currentWeek,
                                   isEditing: widget.isEditing,

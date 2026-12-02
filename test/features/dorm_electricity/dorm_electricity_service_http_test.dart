@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/cache/json_cache_store.dart';
 import 'package:jxu_campus_hub/features/dorm_electricity/dorm_electricity_service.dart';
+import 'package:jxu_campus_hub/features/dorm_electricity/dorm_usage_history.dart';
 import 'package:jxu_campus_hub/core/epay100/epay100_gateway.dart';
 
 import '../../helpers/test_setup.dart';
@@ -317,7 +318,19 @@ void main() {
 
   test('fetchElectricity parses room balance and persists cache', () async {
     loginAs('A');
-    await DormElectricityService.instance.saveRoomConfig(_configA);
+    final service = DormElectricityService.instance;
+    await service.saveRoomConfig(_configA);
+    final prefs = await SharedPreferences.getInstance();
+    final scope = jsonEncode([
+      'A',
+      _configA.areaId,
+      _configA.buildingId,
+      _configA.floorId,
+      _configA.roomId,
+    ]);
+    final olderHistory = DormUsageHistory()
+      ..record(43.5, DateTime.now().subtract(const Duration(minutes: 30)));
+    await prefs.setString('dorm_usage_history_v2', olderHistory.encode(scope));
     final gateway = _FakeEpayElectricityGateway()
       ..enqueue(
         'app.electric.getRoomBalance',
@@ -338,9 +351,16 @@ void main() {
     expect(DormElectricityService.instance.lastUpdated, isNotNull);
     expect(DormElectricityService.instance.lastError, isNull);
     expect(gateway.calls.single.data['L4_room_id'], '10720');
-    final prefs = await SharedPreferences.getInstance();
     expect(prefs.getDouble('dorm_cached_electricity'), 42.5);
     expect(prefs.getString(DormElectricityService.roomOwnerKey), 'A');
+    expect(service.usagePoints.single.consumedKwh, 1);
+
+    await service.saveRoomConfig(_configB);
+    await service.refreshUsageHistory();
+    expect(service.usagePoints, isEmpty);
+    await service.saveRoomConfig(_configA);
+    await service.refreshUsageHistory();
+    expect(service.usagePoints.single.consumedKwh, 1);
   });
 
   test('fetchAreas throws a friendly error for malformed RPC data', () async {

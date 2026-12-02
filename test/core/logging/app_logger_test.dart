@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
@@ -25,7 +25,7 @@ void main() {
     expect(entry.message, isNot(contains('2025000123')));
   });
 
-  test('scrubs CAS ticket and tokenId query values', () {
+  test('scrubs all query values, including CAS ticket and tokenId', () {
     AppLogger.instance.log(
       LogLevel.info,
       LogCategory.auth,
@@ -35,12 +35,12 @@ void main() {
 
     final message = AppLogger.instance.entries.single.message;
     expect(message, contains('ticket=[REDACTED]'));
-    expect(message, contains('tokenId=[REDACTED]&x=1'));
+    expect(message, contains('tokenId=[REDACTED]&x=[REDACTED]'));
     expect(message, isNot(contains('9f8e7d6c5b4a')));
     expect(message, isNot(contains('zzz')));
   });
 
-  test('scrubs sensitive query keys but preserves diagnostic params', () {
+  test('scrubs WebVPN token and nested SSO query values', () {
     const token = 'one-time-webvpn-token-4c3b2a1f';
     AppLogger.instance.log(
       LogLevel.info,
@@ -52,56 +52,20 @@ void main() {
     AppLogger.instance.log(
       LogLevel.info,
       LogCategory.network,
-      'GET https://newca.zjxu.edu.cn/cas/login?service=https%3A%2F%2Fportal.example%2Fcallback',
-      force: true,
-    );
-    AppLogger.instance.log(
-      LogLevel.info,
-      LogCategory.network,
-      'GET https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html'
-      '?jsdm=xs&page=2&kkxq=2024-1&ticket=ST-9&tokenId=tok123'
-      '&wengine_vpn_ticket=vpn-secret',
+      'GET https://newca.zjxu.edu.cn/cas/login?service='
+      'https%3A%2F%2Fportal.example%2Fcallback%3Fstate%3Done-time-state',
       force: true,
     );
 
     final text = AppLogger.instance.entries
         .map((entry) => entry.message)
         .join('\n');
-    // 敏感键脱敏
     expect(text, contains('cas_login=[REDACTED]'));
     expect(text, contains('ticket=[REDACTED]'));
     expect(text, contains('token=[REDACTED]'));
     expect(text, contains('service=[REDACTED]'));
-    expect(text, contains('tokenId=[REDACTED]'));
-    expect(text, contains('wengine_vpn_ticket=[REDACTED]'));
     expect(text, isNot(contains(token)));
-    expect(text, isNot(contains('vpn-secret')));
-    expect(text, isNot(contains('tok123')));
-    // 无害诊断参数原样保留
-    expect(text, contains('jsdm=xs'));
-    expect(text, contains('page=2'));
-    expect(text, contains('kkxq=2024-1'));
-  });
-
-  test('scrubs additional sensitive keys case-insensitively', () {
-    AppLogger.instance.log(
-      LogLevel.info,
-      LogCategory.network,
-      'GET https://example.com/cb?CODE=abc123&State=st-9&access_token=atok'
-      '&sysDate=2024-01-01&vpn-extra=v1&sid=sess1&yhm=user1',
-      force: true,
-    );
-
-    final message = AppLogger.instance.entries.single.message;
-    expect(message, contains('CODE=[REDACTED]'));
-    expect(message, contains('State=[REDACTED]'));
-    expect(message, contains('access_token=[REDACTED]'));
-    expect(message, contains('sysDate=[REDACTED]'));
-    expect(message, contains('vpn-extra=[REDACTED]'));
-    expect(message, contains('sid=[REDACTED]'));
-    expect(message, contains('yhm=[REDACTED]'));
-    expect(message, isNot(contains('abc123')));
-    expect(message, isNot(contains('sess1')));
+    expect(text, isNot(contains('one-time-state')));
   });
 
   test('formats entries with app prefix for filtering', () {

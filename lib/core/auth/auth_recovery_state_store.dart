@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../logging/app_logger.dart';
 import '../storage/atomic_json_file.dart';
 import 'auth_failure.dart';
+import 'auth_recovery_decision.dart';
 import 'auth_file_lock.dart';
 
 /// 自动恢复状态所属认证域。CAS 与教务**独立** opt-in、独立撤销、独立 epoch。
@@ -401,23 +402,36 @@ class AuthRecoveryStateStore {
     AuthRecoveryDomain domain, {
     required String account,
     DateTime? now,
-  }) async {
-    final record = await read(domain);
-    return _isEligible(record, account: account, now: now ?? DateTime.now());
-  }
+  }) async =>
+      await automaticEligibility(domain, account: account, now: now) ==
+      AuthRecoveryDecision.proceed;
 
-  bool _isEligible(
+  Future<AuthRecoveryDecision> automaticEligibility(
+    AuthRecoveryDomain domain, {
+    required String account,
+    DateTime? now,
+  }) async => _eligibility(
+    await read(domain),
+    account: account,
+    now: now ?? DateTime.now(),
+  );
+
+  AuthRecoveryDecision _eligibility(
     AuthRecoveryRecord record, {
     required String account,
     required DateTime now,
   }) {
-    if (!record.optIn) return false;
-    if (record.revoked) return false;
-    if (record.account != account) return false;
-    if (record.failureCount >= identityFailurePauseThreshold) return false;
-    if (record.cooldownActiveAt(now)) return false;
-    if (record.manualHoldActiveAt(now)) return false;
-    return true;
+    if (record.revoked) return AuthRecoveryDecision.revoked;
+    if (!record.optIn) return AuthRecoveryDecision.disabled;
+    if (record.account != account) return AuthRecoveryDecision.accountMismatch;
+    if (record.failureCount >= identityFailurePauseThreshold) {
+      return AuthRecoveryDecision.manualRequired;
+    }
+    if (record.cooldownActiveAt(now)) return AuthRecoveryDecision.cooldown;
+    if (record.manualHoldActiveAt(now)) {
+      return AuthRecoveryDecision.manualHoldActive;
+    }
+    return AuthRecoveryDecision.proceed;
   }
 
   // ── opt-in / 撤销 / 失败记录 ───────────────────────────────────────
@@ -660,7 +674,8 @@ class AuthRecoveryStateStore {
     return _withLock(() async {
       final snapshot = await _readLocked();
       final record = snapshot.recordFor(domain);
-      if (!_isEligible(record, account: account, now: effectiveNow)) {
+      if (_eligibility(record, account: account, now: effectiveNow) !=
+          AuthRecoveryDecision.proceed) {
         _snapshot = snapshot;
         return null;
       }
@@ -691,19 +706,14 @@ class AuthRecoveryStateStore {
     AuthRecoveryTicket ticket, {
     DateTime? now,
     bool requireNoManualHold = true,
-  }) {
-    final effectiveNow = now ?? DateTime.now();
-    return _withLock(() async {
-      final snapshot = await _readLocked();
-      _snapshot = snapshot;
-      return _ticketMatches(
-        snapshot.recordFor(ticket.domain),
+  }) async =>
+      await withVerifiedTicket(
         ticket,
-        effectiveNow,
-        requireNoManualHold,
-      );
-    });
-  }
+        now: now,
+        requireNoManualHold: requireNoManualHold,
+        action: () async => true,
+      ) ==
+      true;
 
   /// 在**同一次状态锁内**校验 ticket 并执行 [action]。
   ///

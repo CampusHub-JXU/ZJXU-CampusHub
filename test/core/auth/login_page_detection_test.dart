@@ -185,36 +185,6 @@ void main() {
         isNull,
       );
     });
-
-    test('正方登录页内嵌「统一身份认证登录」按钮不误判为 CAS 登录页', () {
-      const zhengfangWithCasButton = '''
-        <html><body>
-          <form action="/jwglxt/xtgl/login_slogin.html" method="post">
-            <input type="hidden" id="csrftoken" name="csrftoken" value="abc" />
-            <input type="text" id="yhm" name="yhm" />
-            <input type="password" id="mm" name="mm" />
-            <input type="text" id="yzm" name="yzm" />
-            <button id="dl">登 录</button>
-            <a href="https://newca.zjxu.edu.cn/cas/login?service=x">统一身份认证登录</a>
-          </form>
-        </body></html>
-      ''';
-
-      expect(looksLikeUnifiedAuthLoginHtml(zhengfangWithCasButton), isFalse);
-      expect(
-        classifyLoginHtml(zhengfangWithCasButton),
-        LoginPageKind.zhengfang,
-      );
-      expect(
-        classifyLoginExchange(
-          realUrl: 'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/login_slogin.html',
-          statusCode: 200,
-          html: zhengfangWithCasButton,
-          kinds: casAndGatewayLoginKinds,
-        ),
-        isNull,
-      );
-    });
   });
 
   group('响应级组合判定', () {

@@ -7,5 +7,6 @@
         <domain includeSubdomains="true">jdxljk.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
     </domain-config>
 </network-security-config>
