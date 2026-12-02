@@ -9,6 +9,7 @@ import '../network/cancel_token_x.dart';
 import 'auth_failure.dart';
 import 'background_auth_context.dart';
 import 'auth_operation_coordinator.dart';
+import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';
@@ -115,7 +116,7 @@ class AutomaticLoginService {
   final CaptchaRecognizer _recognizer;
 
   final _pending =
-      <(AuthRecoveryDomain, String?, int, int), _AutomaticLoginFlight>{};
+      <(AuthRecoveryDomain, String?, int, int, int?), _AutomaticLoginFlight>{};
   final _tokens = <CancelToken>{};
   bool _foreground = true;
 
@@ -180,7 +181,16 @@ class AutomaticLoginService {
     AuthRecoveryDomain domain, {
     String? expectedAccount,
     CancelToken? cancelToken,
+    AcademicSession? academicSession,
   }) async {
+    if (academicSession != null &&
+        (domain != AuthRecoveryDomain.academic ||
+            academicSession.owner != expectedAccount ||
+            !isAcademicIdentityCurrent(academicSession))) {
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.notEligible,
+      );
+    }
     final background = BackgroundAuthContext.current;
     if (background != null && !await background.allowed()) {
       return const AutomaticLoginAttemptResult(
@@ -230,6 +240,7 @@ class AutomaticLoginService {
           ? UnifiedAuthService.instance.sessionRevision
           : ZhengfangAuth.instance.sessionRevision,
       _generation,
+      academicSession?.epoch,
     );
     final flight = _pending.putIfAbsent(key, () {
       final flight = _AutomaticLoginFlight();
@@ -245,6 +256,7 @@ class AutomaticLoginService {
           _attempt(
             domain,
             expectedAccount: expectedAccount,
+            academicSession: academicSession,
             cancelToken: flight.token,
           ).whenComplete(() {
             flight.settled = true;
@@ -296,6 +308,7 @@ class AutomaticLoginService {
   Future<AutomaticLoginAttemptResult> _attempt(
     AuthRecoveryDomain domain, {
     String? expectedAccount,
+    AcademicSession? academicSession,
     required CancelToken cancelToken,
   }) async {
     try {
@@ -329,6 +342,7 @@ class AutomaticLoginService {
           password: password,
           ticket: ticket,
           token: token,
+          academicSession: academicSession,
         ),
         receiptOf: (value) => value.receipt,
         failureOf: (value) => value.ocrUnrecognized
@@ -370,6 +384,7 @@ class AutomaticLoginService {
     required String password,
     required AuthRecoveryTicket ticket,
     required CancelToken token,
+    AcademicSession? academicSession,
   }) async {
     switch (domain) {
       case AuthRecoveryDomain.cas:
@@ -385,6 +400,7 @@ class AutomaticLoginService {
           password: password,
           ticket: ticket,
           token: token,
+          academicSession: academicSession,
         );
     }
   }
@@ -436,6 +452,7 @@ class AutomaticLoginService {
     required String password,
     required AuthRecoveryTicket ticket,
     required CancelToken token,
+    AcademicSession? academicSession,
   }) async {
     final auth = ZhengfangAuth.instance;
     var mode = await ConnectModeResolver.instance.resolve(
@@ -483,6 +500,7 @@ class AutomaticLoginService {
         cancelToken: token,
         mode: mode,
         automatic: true,
+        expectedSession: academicSession,
       );
       final captcha = await _recognize(challenge, academicCaptchaLength);
       token.throwIfCancelled();

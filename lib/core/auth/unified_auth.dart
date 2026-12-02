@@ -503,6 +503,12 @@ class UnifiedAuthService extends ChangeNotifier {
     }
   }
 
+  Future<void> recordExplicitLogout() =>
+      AuthOperationCoordinator.instance.recordLogout(
+        AuthRecoveryDomain.cas,
+        kind: AuthLogoutKind.explicitUserLogout,
+      );
+
   Future<void> markLoggedOut() async {
     // 先改内存并通知；登出也 bump revision，避免 in-flight restore 复活会话。
     _touchSessionRevision();

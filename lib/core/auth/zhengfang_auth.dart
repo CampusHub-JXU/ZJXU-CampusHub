@@ -22,6 +22,7 @@ import 'cas_auth_broker.dart';
 import 'cas_routed_access.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
+import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';

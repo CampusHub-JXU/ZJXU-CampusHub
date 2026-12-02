@@ -5,6 +5,7 @@ import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
 import '../network/route_failure.dart';
 import '../network/route_gate.dart';
+import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'automatic_login.dart';
@@ -60,6 +61,13 @@ class AcademicGuardedResponse<T> {
   final String? account;
   final int revision;
   final int? epoch;
+
+  AcademicSession? get session {
+    final owner = account;
+    final durableEpoch = epoch;
+    if (owner == null || durableEpoch == null || durableEpoch < 0) return null;
+    return (owner: owner, revision: revision, epoch: durableEpoch);
+  }
 }
 
 class _RecoveryLease {
@@ -67,6 +75,13 @@ class _RecoveryLease {
   final String? account;
   final int revision;
   final int? epoch;
+
+  AcademicSession? get session {
+    final owner = account;
+    final durableEpoch = epoch;
+    if (owner == null || durableEpoch == null || durableEpoch < 0) return null;
+    return (owner: owner, revision: revision, epoch: durableEpoch);
+  }
 }
 
 /// 封装教务业务请求的"认证过期识别 + 会话恢复 + 自动重试一次"链路（PRD FR-2）。
@@ -82,6 +97,7 @@ class AcademicAuthGuard {
   static Future<RouteLease> acquireRoute({
     bool tryWebVpn = false,
     bool recoverSession = true,
+    AcademicSession? expectedSession,
   }) async {
     final auth = ZhengfangAuth.instance;
     final owner = auth.verifiedStudentId;
@@ -92,7 +108,7 @@ class AcademicAuthGuard {
     int? settledEpoch;
     final lease = await RouteGate.instance.acquire(
       Uri.parse(ZhengfangAuth.directAcademicServiceUrl),
-      scope: ('academic-query', recoverSession),
+      scope: ('academic-query', recoverSession, expectedSession?.epoch),
       sessionRevision: (owner, revision, unifiedRevision),
       settledSessionRevision: () =>
           (owner, settledRevision, settledUnifiedRevision),
@@ -128,12 +144,25 @@ class AcademicAuthGuard {
             !_isSessionCurrent(auth, revision)) {
           throw const AcademicAuthRecoveryPendingException();
         }
+        if (expectedSession != null &&
+            !await _leaseIsCurrent(
+              _RecoveryLease(
+                expectedSession.owner,
+                expectedSession.revision,
+                expectedSession.epoch,
+              ),
+            )) {
+          throw const AcademicAuthExpiredException();
+        }
         final recovery = await _attemptSilentAutomaticLogin(
           owner,
           cancelToken: token,
+          expectedSession: expectedSession,
         );
         final receipt = recovery.receipt;
         if (receipt == null ||
+            (expectedSession != null &&
+                receipt.epoch != expectedSession.epoch + 1) ||
             !await _receiptProvesCurrentSession(
               receipt,
               ownerAccount: owner,
@@ -267,26 +296,48 @@ class AcademicAuthGuard {
     required String owner,
     required Future<Response<T>> Function(ZhengfangMode mode) request,
     required Object authExpiredException,
+    AcademicSession? expectedSession,
   }) async {
     final auth = ZhengfangAuth.instance;
     if (auth.verifiedStudentId != owner) throw authExpiredException;
-    var route = await acquireRoute();
-    if (auth.verifiedStudentId != owner) throw authExpiredException;
+    if (expectedSession != null &&
+        (expectedSession.owner != owner ||
+            await withCurrentAcademicSession(
+                  expectedSession,
+                  () async => true,
+                ) !=
+                true)) {
+      throw authExpiredException;
+    }
+    var route = await acquireRoute(expectedSession: expectedSession);
+    if (auth.verifiedStudentId != owner || !_routeSessionIsCurrent(route)) {
+      throw authExpiredException;
+    }
+    final routeEpoch = route.sessionEpoch;
+    if (expectedSession != null && routeEpoch != null) {
+      final start = expectedSession;
+      final revision = auth.sessionRevision;
+      if (revision != start.revision) {
+        if (routeEpoch != start.epoch + 1) throw authExpiredException;
+        expectedSession = (owner: owner, revision: revision, epoch: routeEpoch);
+      }
+    }
     var first = true;
     var triedOtherRoute = route.didFallback;
-    return guardWithSession<T>(
+    return _guard<T>(
       authExpiredException: authExpiredException,
+      expectedSession: expectedSession,
       canRetry: () => !triedOtherRoute,
       useRouteGateForMove: true,
-      request: () async {
-        final revision = auth.sessionRevision;
+      request: (session) async {
         final initialAttempt = first;
         if (!initialAttempt && !triedOtherRoute) {
           route = await acquireRoute(recoverSession: false);
+          if (!await _leaseIsCurrent(session)) throw authExpiredException;
         }
         first = false;
         if (auth.verifiedStudentId != owner ||
-            auth.sessionRevision != revision ||
+            auth.sessionRevision != session.revision ||
             !_routeSessionIsCurrent(route)) {
           throw authExpiredException;
         }
@@ -294,7 +345,7 @@ class AcademicAuthGuard {
           return await request(route.mode);
         } on DioException catch (error) {
           if (!isRouteConnectionFailure(error) ||
-              auth.sessionRevision != revision) {
+              auth.sessionRevision != session.revision) {
             rethrow;
           }
           AppLogger.instance.network(
@@ -307,9 +358,10 @@ class AcademicAuthGuard {
             throw RouteFailure(RouteFailureReason.connectionFailed);
           }
           triedOtherRoute = true;
+          if (!await _leaseIsCurrent(session)) throw authExpiredException;
           route = await acquireRoute(tryWebVpn: true, recoverSession: false);
-          if (auth.verifiedStudentId != owner ||
-              auth.sessionRevision != revision) {
+          if (!await _leaseIsCurrent(session) ||
+              !_routeSessionIsCurrent(route)) {
             throw authExpiredException;
           }
           try {
@@ -361,17 +413,37 @@ class AcademicAuthGuard {
   static Future<AcademicGuardedResponse<T>> guardWithSession<T>({
     required Future<Response<T>> Function() request,
     Object authExpiredException = const AcademicAuthExpiredException(),
+    AcademicSession? expectedSession,
+  }) => _guard<T>(
+    request: (_) => request(),
+    authExpiredException: authExpiredException,
+    expectedSession: expectedSession,
+  );
+
+  static Future<AcademicGuardedResponse<T>> _guard<T>({
+    required Future<Response<T>> Function(_RecoveryLease session) request,
+    required Object authExpiredException,
     bool Function()? canRetry,
     bool useRouteGateForMove = false,
+    AcademicSession? expectedSession,
   }) async {
     final auth = ZhengfangAuth.instance;
     final revision = auth.sessionRevision;
     final account = auth.currentStudentId;
-    final epoch = await _knownEpoch(account);
-    if (!_isSessionCurrent(auth, revision)) throw authExpiredException;
-    final first = await _safeRequest(request);
-    if (!_isSessionCurrent(auth, revision)) throw authExpiredException;
+    final epoch = expectedSession?.epoch ?? await _knownEpoch(account);
     var lease = _RecoveryLease(account, revision, epoch);
+    if (expectedSession != null) {
+      if (expectedSession.owner != account ||
+          expectedSession.revision != revision ||
+          await withCurrentAcademicSession(expectedSession, () async => true) !=
+              true) {
+        throw authExpiredException;
+      }
+    } else if (!_isSessionCurrent(auth, revision)) {
+      throw authExpiredException;
+    }
+    final first = await _safeRequest(() => request(lease));
+    if (!await _leaseIsCurrent(lease)) throw authExpiredException;
     final routeMoved = isRouteMovedResponse(first);
     if (routeMoved || isAuthExpiredResponse(first)) {
       // 改道恢复与过期恢复分开去重：前者绝不走撤销终态。
@@ -411,7 +483,7 @@ class AcademicAuthGuard {
         if (identical(_recoveries[key], pending)) _recoveries.remove(key);
       }
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
-      final retry = await _safeRequest(request);
+      final retry = await _safeRequest(() => request(lease));
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
       if (isRouteMovedResponse(retry)) {
         ConnectModeResolver.instance.markWebVpnRedirected(
@@ -436,7 +508,6 @@ class AcademicAuthGuard {
         epoch: lease.epoch,
       );
     }
-    if (!await _leaseIsCurrent(lease)) throw authExpiredException;
     return AcademicGuardedResponse(
       response: first,
       account: account,
@@ -452,13 +523,15 @@ class AcademicAuthGuard {
     }
     final RouteLease route;
     try {
-      route = await acquireRoute();
+      route = await acquireRoute(expectedSession: start.session);
     } on RouteFailure {
       throw const AcademicAuthRecoveryPendingException();
     }
     if (auth.sessionRevision == start.revision) return start;
     final epoch = route.sessionEpoch;
-    if (epoch == null || auth.verifiedStudentId != start.account) {
+    if (epoch == null ||
+        auth.verifiedStudentId != start.account ||
+        !_routeSessionIsCurrent(route)) {
       throw const AcademicAuthExpiredException();
     }
     return _RecoveryLease(start.account, auth.sessionRevision, epoch);
@@ -470,18 +543,9 @@ class AcademicAuthGuard {
         auth.currentStudentId != lease.account) {
       return false;
     }
-    final epoch = lease.epoch;
-    final account = lease.account;
-    if (epoch == null || epoch < 0 || account == null) return true;
-    final current = await AuthSessionPersistence.instance
-        .withCurrentSession<bool>(
-          CredentialSessionDomain.academic,
-          account: account,
-          expectedEpoch: epoch,
-          action: () async =>
-              auth.sessionRevision == lease.revision &&
-              auth.currentStudentId == account,
-        );
+    final session = lease.session;
+    if (session == null) return true;
+    final current = await withCurrentAcademicSession(session, () async => true);
     return current == true;
   }
 
@@ -526,13 +590,20 @@ class AcademicAuthGuard {
   }) async {
     final auth = ZhengfangAuth.instance;
     final recovered = await _attemptRecovery();
-    if (!_isSessionCurrent(auth, start.revision)) throw expired;
+    if (!await _leaseIsCurrent(start)) throw expired;
     if (recovered) return start;
-    final attempt = await _attemptSilentAutomaticLogin(start.account);
+    final attempt = await _attemptSilentAutomaticLogin(
+      start.account,
+      expectedSession: start.session,
+    );
     if (attempt.outcome == AutomaticLoginOutcome.committed) {
       final receipt = attempt.receipt;
       final committedRevision = auth.sessionRevision;
+      final startEpoch = start.epoch;
       if (receipt == null ||
+          (startEpoch != null &&
+              startEpoch >= 0 &&
+              receipt.epoch != startEpoch + 1) ||
           !await _receiptProvesCurrentSession(
             receipt,
             ownerAccount: start.account,
@@ -586,16 +657,12 @@ class AcademicAuthGuard {
     if (auth.sessionRevision == revisionBeforeCommit) return false;
     final capturedRevision = auth.sessionRevision;
     try {
-      final current = await AuthSessionPersistence.instance
-          .withCurrentSession<bool>(
-            CredentialSessionDomain.academic,
-            account: receiptAccount,
-            expectedEpoch: receipt.epoch,
-            action: () async => true,
-          );
-      return current == true &&
-          auth.sessionRevision == capturedRevision &&
-          auth.currentStudentId?.trim() == receiptAccount;
+      return await withCurrentAcademicSession((
+            owner: receiptAccount,
+            revision: capturedRevision,
+            epoch: receipt.epoch,
+          ), () async => true) ==
+          true;
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
@@ -617,6 +684,7 @@ class AcademicAuthGuard {
   static Future<AutomaticLoginAttemptResult> _attemptSilentAutomaticLogin(
     String? expectedAccount, {
     CancelToken? cancelToken,
+    AcademicSession? expectedSession,
   }) async {
     final domain = AuthRecoveryDomain.academic;
     try {
@@ -634,6 +702,7 @@ class AcademicAuthGuard {
         domain,
         expectedAccount: expectedAccount,
         cancelToken: cancelToken,
+        academicSession: expectedSession,
       );
     } catch (error, stackTrace) {
       AppLogger.instance.auth(

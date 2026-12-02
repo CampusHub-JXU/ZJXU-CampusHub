@@ -16,6 +16,7 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_service.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
+import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/grades/grades_service.dart';
 
 import '../helpers/test_setup.dart';
@@ -254,6 +255,7 @@ void main() {
           owner: '2025000001',
           updatedAt: now,
           epoch: academicEpoch,
+          scope: ScheduleTermContext.current(now).key,
           payload: [
             {
               'kcmc': '微观经济学',

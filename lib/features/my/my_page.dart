@@ -4,8 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../../core/auth/auth_operation_coordinator.dart';
-import '../../core/auth/auth_recovery_state_store.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
@@ -39,7 +37,7 @@ typedef AcademicLoginPrompt = Future<bool> Function(BuildContext context);
 /// 登出步骤标识：测试经 [MyPage.logoutStepGate] 按步确定性暂停/放行或注入失败。
 @visibleForTesting
 enum LogoutStep {
-  /// 记统一认证域「显式用户登出」（[AuthRecoveryStateStore.recordLogout]）。
+  /// 记录统一认证域的显式用户登出。
   casRecord,
 
   /// 记教务域「显式用户登出」。
@@ -327,18 +325,18 @@ class _MyPageState extends State<MyPage> {
       () => academicAuth.isLoggedIn ? academicAuth.currentStudentId : null,
     );
 
-    await _logoutStep(LogoutStep.casRecord, '统一认证显式登出记录', failures, () {
-      return AuthOperationCoordinator.instance.recordLogout(
-        AuthRecoveryDomain.cas,
-        kind: AuthLogoutKind.explicitUserLogout,
-      );
-    });
-    await _logoutStep(LogoutStep.academicRecord, '教务显式登出记录', failures, () {
-      return AuthOperationCoordinator.instance.recordLogout(
-        AuthRecoveryDomain.academic,
-        kind: AuthLogoutKind.explicitUserLogout,
-      );
-    });
+    await _logoutStep(
+      LogoutStep.casRecord,
+      '统一认证显式登出记录',
+      failures,
+      campusAuth.recordExplicitLogout,
+    );
+    await _logoutStep(
+      LogoutStep.academicRecord,
+      '教务显式登出记录',
+      failures,
+      academicAuth.recordExplicitLogout,
+    );
 
     if (campusAuth.isLoggedIn) {
       final outcome = await _revokeSessionStep(

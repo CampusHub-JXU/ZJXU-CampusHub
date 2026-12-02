@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/academic/academic_exceptions.dart';
 import '../core/auth/academic_auth_guard.dart';
-import '../core/auth/auth_operation_coordinator.dart';
 import '../core/auth/auth_recovery_state_store.dart';
 import '../core/auth/auth_session_persistence.dart';
 import '../core/auth/automatic_login.dart';
@@ -335,12 +334,7 @@ Future<WidgetRefreshOutcome> _refreshNotices() async {
     final account =
         auth.currentAccount ??
         (await CredentialStore.instance.loadUnifiedAuthCredentials())?.$1;
-    if (account == null ||
-        await AuthOperationCoordinator.instance.automaticEligibility(
-              AuthRecoveryDomain.cas,
-              account: account,
-            ) !=
-            AuthRecoveryDecision.proceed) {
+    if (account == null) {
       return WidgetRefreshOutcome.authFailed;
     }
     // 资源响应已明确过期：直接复用隔离 challenge，保留旧身份直到真实提交。

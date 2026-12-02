@@ -39,6 +39,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     CancelToken? cancelToken,
     ZhengfangMode? mode,
     bool automatic = false,
+    AcademicSession? expectedSession,
   }) async {
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
@@ -56,7 +57,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       CredentialSessionDomain.academic,
     );
     cancelToken.throwIfCancelled();
-    if (revisionAtStart != _sessionRevision) {
+    if (revisionAtStart != _sessionRevision ||
+        (expectedSession != null &&
+            (expectedSession.epoch != expectedEpoch ||
+                !isAcademicIdentityCurrent(expectedSession)))) {
       throw CaptchaException('登录上下文已过期，请重试');
     }
 

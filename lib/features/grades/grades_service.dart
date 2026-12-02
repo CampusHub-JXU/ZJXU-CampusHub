@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/academic/academic_exceptions.dart';
 import '../../core/academic/zhengfang_query_post.dart';
 import '../../core/auth/academic_auth_guard.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/auth/academic_request_identity.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
 import '../../core/network/dio_client.dart';
@@ -41,7 +41,7 @@ class GradesService {
         refreshWindow: refreshWindow,
         encode: (grades) => grades.map((e) => e.toJson()).toList(),
         decode: _decodeEntries,
-        // 旧多 key / 旧无 epoch 格式：无法证明属于哪个持久身份纪元，安全舍弃。
+        // 旧多 key 无法原子证明数据归属。
         legacyKeys: const [
           'grades_cached_data',
           'grades_cached_at',
@@ -65,7 +65,7 @@ class GradesService {
 
   bool get isStale => _cache.isStale;
 
-  /// 只在缓存归属与当前教务账号一致、且 epoch 仍是当前有效持久 epoch 时可见。
+  /// 只向当前已验证账号展示 TTL 内已提交的成绩。
   List<GradeEntry>? get cachedGrades => _cache.cached;
 
   Future<bool> restoreCache() => _cache.restore();
@@ -75,10 +75,9 @@ class GradesService {
     bool forceRefresh = false,
   }) async {
     final owner = studentId.trim();
-    final auth = ZhengfangAuth.instance;
-    if (!auth.isLoggedIn) throw const GradesAuthExpiredException();
-    final current = auth.verifiedStudentId;
-    if (owner.isEmpty || current == null || owner != current) {
+    final current = currentAcademicIdentity.owner;
+    if (current == null) throw const GradesAuthExpiredException();
+    if (owner != current) {
       throw const GradesRequestException('学号与当前登录身份不一致，请重新查询');
     }
 
@@ -94,20 +93,17 @@ class GradesService {
   Future<PrivateCacheFetched<List<GradeEntry>>> _fetchGradesRemote(
     PrivateCacheRun run,
   ) async {
-    final owner = run.owner;
     await DioClient.instance.ensureInitialized();
     final ts = DateTime.now().millisecondsSinceEpoch;
     try {
       final items = <Map<String, dynamic>>[];
-      AcademicGuardedResponse<Object?>? first;
-      AcademicGuardedResponse<Object?> last;
+      AcademicSession? settledSession;
       String? previousPage;
       for (var page = 1; ; page++) {
-        run.ensureCurrent();
         final query = await postZhengfangQuery(
           path: '/cjcx/cjcx_cxDgXscj.html',
           gnmkdm: 'N305005',
-          owner: owner,
+          session: settledSession ?? run.session,
           formBody:
               'xnm=&xqm=&_search=false&nd=$ts'
               '&queryModel.showCount=$pageSize&queryModel.currentPage=$page'
@@ -117,14 +113,11 @@ class GradesService {
             '成绩响应异常，保留上次成功数据',
           ),
         );
-        final guarded = query.guarded;
-        first ??= guarded;
-        last = guarded;
         // 多页必须出自同一会话：中途重登 / 换号则整次作废，不拼接新旧会话的页。
-        if (guarded.revision != first.revision ||
-            guarded.epoch != first.epoch) {
+        if (settledSession != null && settledSession != query.session) {
           throw const GradesRequestException('登录状态已变化，请重新查询');
         }
+        settledSession = query.session;
         final pageItems = query.items.cast<Map<String, dynamic>>();
         // 服务端不认 currentPage 而重复返回同一页时，不重复累计。
         final fingerprint = jsonEncode(pageItems);
@@ -135,11 +128,7 @@ class GradesService {
       }
 
       final grades = items.map(GradeEntry.fromJson).toList();
-      return PrivateCacheFetched(
-        value: grades,
-        revision: last.revision,
-        durableEpoch: last.epoch!,
-      );
+      return (value: grades, session: settledSession);
     } on GradesAuthExpiredException {
       rethrow;
     } on AcademicAuthRecoveryPendingException {

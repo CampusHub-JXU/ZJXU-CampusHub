@@ -11,23 +11,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// [owner] 是明确的账号标识（教务学号 / CAS 账号）；[epoch] 是 auth 层的
 /// **持久身份纪元**（`AuthSessionPersistence` envelope 的 `epoch`），跨
-/// isolate / 跨重启稳定，用于拒绝旧身份写入与旧记录读取。进程内
-/// `sessionRevision` 不落盘。
+/// isolate / 跨重启稳定，是写入时的来源元数据。私有教务缓存用固定存储键
+/// 区分资源类型，并在资源按学期查询时用 [scope] 区分学期。
 class PrivateCacheEnvelope {
   const PrivateCacheEnvelope({
     required this.owner,
     required this.updatedAt,
     required this.epoch,
     required this.payload,
+    this.scope,
   });
 
-  /// 载荷结构版本。v1（无 epoch）无法证明属于哪个身份纪元，整条作废。
+  /// 载荷结构版本。维持既有 owner 已验证的 v2 格式；scope 为可选维度。
   static const int schemaVersion = 2;
 
   final String owner;
   final DateTime updatedAt;
   final int epoch;
   final Object? payload;
+  final String? scope;
+
+  bool matchesSubject(String account, {String? scope}) =>
+      owner == account && this.scope == scope;
 
   bool belongsTo(String account, int durableEpoch) =>
       owner == account && epoch == durableEpoch;
@@ -37,6 +42,7 @@ class PrivateCacheEnvelope {
     'owner': owner,
     'updatedAt': updatedAt.toIso8601String(),
     'epoch': epoch,
+    if (scope != null) 'scope': scope,
     'payload': payload,
   });
 
@@ -48,19 +54,22 @@ class PrivateCacheEnvelope {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
       if (decoded['v'] != schemaVersion) return null;
-      final owner = decoded['owner']?.toString().trim() ?? '';
-      if (owner.isEmpty) return null;
+      final rawOwner = decoded['owner'];
+      if (rawOwner is! String || rawOwner.trim().isEmpty) return null;
       final updatedAt = DateTime.tryParse(
         decoded['updatedAt']?.toString() ?? '',
       );
       if (updatedAt == null) return null;
       final epoch = decoded['epoch'];
-      if (epoch is! int) return null;
+      if (epoch is! int || epoch < 0) return null;
+      final scope = decoded['scope'];
+      if (scope != null && (scope is! String || scope.isEmpty)) return null;
       return PrivateCacheEnvelope(
-        owner: owner,
+        owner: rawOwner.trim(),
         updatedAt: updatedAt,
         epoch: epoch,
         payload: decoded['payload'],
+        scope: scope as String?,
       );
     } catch (_) {
       return null;
