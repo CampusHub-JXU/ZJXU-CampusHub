@@ -9,6 +9,7 @@ import '../../../core/academic/schedule_cache_snapshot.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
+import '../../../core/storage/app_preferences_store.dart';
 import '../schedule_service.dart';
 import '../../../core/semester/schedule_term_context.dart';
 import '../schedule_week_view_model.dart';
@@ -87,6 +88,9 @@ class SchedulePageController extends ChangeNotifier {
   int? _activeAuthRevision;
 
   final Map<int, ScheduleWeekViewModel> _weekViewModels = {};
+  bool _showNonCurrentWeekCourses = true;
+  int _displayPreferenceVersion = 0;
+  Future<void> _preferenceWriteChain = Future<void>.value();
   bool _disposed = false;
 
   @override
@@ -100,6 +104,7 @@ class SchedulePageController extends ChangeNotifier {
   String? get error => _error;
   String? get infoMessage => _infoMessage;
   bool get automaticLoginPaused => _automaticLoginPaused;
+  bool get showNonCurrentWeekCourses => _showNonCurrentWeekCourses;
   List<CourseEntry> get courses => _courses;
   List<ScheduleDateOverride> get dateOverrides =>
       List.unmodifiable(_dateOverrides);
@@ -190,6 +195,49 @@ class SchedulePageController extends ChangeNotifier {
       _adoptCachedSnapshotFor(owner);
     }
     notifyListeners();
+  }
+
+  /// 加载课表视图偏好（是否显示非本周课程）。
+  ///
+  /// 若加载途中用户已显式切换开关或控制器已释放，丢弃迟到的读盘结果。
+  Future<void> loadDisplayPreferences() async {
+    final version = _displayPreferenceVersion;
+    final show = await AppPreferencesStore.instance
+        .loadShowNonCurrentWeekCourses();
+    if (_disposed || version != _displayPreferenceVersion) return;
+    if (_showNonCurrentWeekCourses == show) return;
+    _showNonCurrentWeekCourses = show;
+    notifyListeners();
+  }
+
+  /// 切换并持久化「显示非本周课程」开关。
+  ///
+  /// 先乐观更新界面以保证点击即响应；串行化写盘并校验版本号，避免快速连点
+  /// 时旧写盘覆盖最新选择。若持久化失败且无更新切换，回滚界面态。
+  Future<void> setShowNonCurrentWeekCourses(bool value) {
+    final previous = _showNonCurrentWeekCourses;
+    final version = ++_displayPreferenceVersion;
+    if (previous != value) {
+      _showNonCurrentWeekCourses = value;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
+    final task = _preferenceWriteChain.then((_) async {
+      if (version != _displayPreferenceVersion) return;
+      try {
+        await AppPreferencesStore.instance.saveShowNonCurrentWeekCourses(value);
+      } catch (_) {
+        if (!_disposed &&
+            version == _displayPreferenceVersion &&
+            _showNonCurrentWeekCourses != previous) {
+          _showNonCurrentWeekCourses = previous;
+          notifyListeners();
+        }
+      }
+    });
+    _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
   }
 
   /// 采纳 [owner] 的本地缓存快照；调用方必须已清空旧身份数据。

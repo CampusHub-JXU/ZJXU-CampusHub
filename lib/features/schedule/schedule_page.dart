@@ -31,6 +31,8 @@ typedef ScheduleLoginPromptPresenter = Future<bool> Function(
   BuildContext context,
 );
 
+enum _ScheduleMenuAction { toggleNonCurrentWeek }
+
 class SchedulePage extends StatefulWidget {
   const SchedulePage({super.key, @visibleForTesting this.loginPromptPresenter});
 
@@ -70,6 +72,7 @@ class _SchedulePageState extends State<SchedulePage>
       duration: ScheduleWiggleDriver.period,
     );
     ZhengfangAuth.instance.addListener(_handleAuthChanged);
+    unawaited(_controller.loadDisplayPreferences());
     _controller.restoreCachedSnapshot();
     if (_controller.loggedIn || _controller.courses.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -423,6 +426,7 @@ class _SchedulePageState extends State<SchedulePage>
             actualCurrentWeek: _controller.hasCurrentWeek
                 ? _controller.currentWeek
                 : null,
+            showNonCurrentWeekCourses: _controller.showNonCurrentWeekCourses,
             isEditing: _isEditing,
             editReduced: editReduced,
             wiggleListenable: _isEditing && !editReduced
@@ -487,8 +491,53 @@ class _SchedulePageState extends State<SchedulePage>
                         ],
                       ),
                       IconButton(
+                        tooltip: '刷新课表',
                         icon: const Icon(Icons.refresh),
                         onPressed: _refreshScheduleOrLogin,
+                      ),
+                      PopupMenuButton<_ScheduleMenuAction>(
+                        tooltip: '更多操作',
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (action) {
+                          switch (action) {
+                            case _ScheduleMenuAction.toggleNonCurrentWeek:
+                              unawaited(
+                                _controller.setShowNonCurrentWeekCourses(
+                                  !_controller.showNonCurrentWeekCourses,
+                                ),
+                              );
+                          }
+                        },
+                        itemBuilder: (context) {
+                          final showNonCurrent =
+                              _controller.showNonCurrentWeekCourses;
+                          final cs = Theme.of(context).colorScheme;
+                          return [
+                            PopupMenuItem<_ScheduleMenuAction>(
+                              value: _ScheduleMenuAction.toggleNonCurrentWeek,
+                              child: Semantics(
+                                checked: showNonCurrent,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      showNonCurrent
+                                          ? Icons.check_box_rounded
+                                          : Icons
+                                                .check_box_outline_blank_rounded,
+                                      size: 20,
+                                      color: showNonCurrent
+                                          ? cs.primary
+                                          : cs.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: AppSpacing.md),
+                                    const Text('显示非本周课程'),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ];
+                        },
                       ),
                     ]
                   : null,

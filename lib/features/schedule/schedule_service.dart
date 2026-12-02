@@ -1,14 +1,8 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:html/parser.dart' as html_parser;
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/academic/academic_exceptions.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/zhengfang_auth.dart';
-import '../../core/network/dio_client.dart';
 import '../../core/network/route_failure.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/semester_calendar.dart';
@@ -17,27 +11,16 @@ import '../../core/academic/schedule_cache_snapshot.dart';
 import '../../core/academic/schedule_change_rule.dart';
 import '../../core/academic/schedule_date_override.dart';
 import '../../core/academic/schedule_model.dart';
-import '../../core/academic/schedule_constants.dart';
 import '../../core/semester/schedule_term_context.dart';
+
+import '../../core/academic/schedule_projection.dart';
+import 'schedule_identity.dart';
+import 'schedule_remote_source.dart';
+import 'schedule_store.dart';
 
 export '../../core/academic/schedule_change_rule.dart';
 
-part 'schedule_service_change_parser.dart';
-part 'schedule_service_helpers.dart';
-part 'schedule_service_lab.dart';
-
-class ScheduleRequestException extends AcademicRequestException {
-  const ScheduleRequestException(super.message);
-}
-
-class ScheduleAuthExpiredException extends ScheduleRequestException
-    implements AcademicSessionExpired {
-  const ScheduleAuthExpiredException({this.automaticLoginPaused = false})
-    : super(academicSessionExpiredMessage);
-
-  @override
-  final bool automaticLoginPaused;
-}
+export 'schedule_remote_source.dart' hide ScheduleRemoteSource;
 
 class ScheduleLoadResult {
   const ScheduleLoadResult({
@@ -80,19 +63,9 @@ class ScheduleService {
   static final ScheduleService instance = ScheduleService._();
 
   static const _labRefreshWarning = '实验课表未能完整更新，请稍后刷新';
-  static const _cacheStorageKey = 'zjxu_schedule_cache_snapshots_v1';
-  // Keep a conservative pre-semester window so advance notices are not hidden.
-  // This affects display only; it does not prove a message's term or alter courses.
-  static const _notificationPreSemesterWindow = Duration(days: 60);
-
-  final Map<String, ScheduleCacheSnapshot> _snapshots = {};
+  final _remote = const ScheduleRemoteSource();
+  final _store = ScheduleStore();
   final Map<String, Future<ScheduleLoadResult>> _inflightLoads = {};
-
-  SharedPreferences? _prefs;
-  bool _restored = false;
-
-  /// 同 isolate 内整 map 持久写入的串行链，见 [_persistSnapshot]。
-  Future<void> _persistWriteChain = Future<void>.value();
 
   int getCurrentWeek() {
     return SemesterCalendar.instance.weekForDate(DateTime.now());
@@ -106,37 +79,7 @@ class ScheduleService {
     return _resolveStudentId();
   }
 
-  Future<void> restoreCache() async {
-    _prefs = await SharedPreferences.getInstance();
-    _snapshots.clear();
-
-    final raw = _prefs!.getString(_cacheStorageKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic>) {
-          for (final entry in decoded.entries) {
-            final value = entry.value;
-            if (value is Map<String, dynamic>) {
-              _snapshots[entry.key] = ScheduleCacheSnapshot.fromJson(value);
-            }
-          }
-        }
-      } catch (_) {
-        _snapshots.clear();
-      }
-    }
-
-    // 恢复只把磁盘快照读入内存，**不**据「上次学号」复活任何展示：读取入口
-    // （preferredSnapshot / loadScheduleSnapshot / 网络请求）一律要求当前
-    // 已登录身份。
-    //
-    // 边界：持久缓存是单个 JSON 字符串（整张 map 的 read-modify-write），
-    // 不保证跨 isolate 的原子写入；同步 getter 也只在下次 `restoreCache()`
-    // 或本地写入后才知道别的 isolate 的外部变更。这里不宣称跨 isolate 即时
-    // 一致，只做同 isolate 的 owner 归属与 revision 校验。
-    _restored = true;
-  }
+  Future<void> restoreCache() => _store.restore();
 
   ScheduleCacheSnapshot? preferredSnapshot({
     ScheduleTermContext? termContext,
@@ -148,9 +91,7 @@ class ScheduleService {
         termContext ??
         CurrentTermResolver.instance.knownCurrentTerm ??
         getCurrentTermContext();
-    final snapshot = _snapshots[_cacheKeyFor(resolvedStudentId, context)];
-    if (snapshot == null) return null;
-    return _snapshotForDisplay(snapshot);
+    return _store.read(resolvedStudentId, context);
   }
 
   Future<ScheduleLoadResult> loadScheduleSnapshot({
@@ -158,11 +99,11 @@ class ScheduleService {
     String? studentId,
     bool forceRefresh = false,
   }) async {
-    await _ensureRestored();
+    await _store.ensureRestored();
 
     // 身份是准入前提：无当前已登录身份（或显式学号与当前账号不符）一律
     // requiresLogin，零请求、零私有展示，绝不回退到旧学号快照。
-    final identity = _currentIdentity();
+    final identity = currentScheduleIdentity();
     if (identity == null) {
       return const ScheduleLoadResult(requiresLogin: true, message: '请先登录教务系统');
     }
@@ -190,7 +131,7 @@ class ScheduleService {
     } else {
       context = termContext;
     }
-    if (!_isIdentityCurrent(owner, revision)) {
+    if (!isScheduleIdentityCurrent(owner, revision)) {
       return _identityChangedResult();
     }
 
@@ -206,7 +147,8 @@ class ScheduleService {
     // 必须以本次已被验证的 settled revision 判定，而不是请求开始时的旧值，
     // 否则合法恢复会被当作身份变化而丢弃数据。
     final settledRevision = result.settledRevision ?? revision;
-    if (result.didRefresh && _isIdentityCurrent(owner, settledRevision)) {
+    if (result.didRefresh &&
+        isScheduleIdentityCurrent(owner, settledRevision)) {
       CampusDataChangeBus.instance.notifyChanged();
     }
 
@@ -224,7 +166,7 @@ class ScheduleService {
         (result.snapshot?.hasData ?? false)) {
       return result;
     }
-    if (!_isIdentityCurrent(owner, settledRevision)) {
+    if (!isScheduleIdentityCurrent(owner, settledRevision)) {
       return _identityChangedResult();
     }
     final previousContext = context.previous();
@@ -266,7 +208,7 @@ class ScheduleService {
       final resolution = await CurrentTermResolver.instance.resolveWithStatus(
         studentId: owner,
       );
-      if (!_isIdentityCurrent(owner, revision)) {
+      if (!isScheduleIdentityCurrent(owner, revision)) {
         return (context: getCurrentTermContext(), identityChanged: true);
       }
       if (resolution.authExpired) {
@@ -279,7 +221,7 @@ class ScheduleService {
     } catch (_) {
       // 解析失败时回退到日期推算。
     }
-    if (!_isIdentityCurrent(owner, revision)) {
+    if (!isScheduleIdentityCurrent(owner, revision)) {
       return (context: getCurrentTermContext(), identityChanged: true);
     }
     return (context: getCurrentTermContext(), identityChanged: false);
@@ -293,12 +235,11 @@ class ScheduleService {
     required String owner,
     required int revision,
   }) async {
-    if (!_isIdentityCurrent(owner, revision) || owner != studentId) {
+    if (!isScheduleIdentityCurrent(owner, revision) || owner != studentId) {
       return _identityChangedResult();
     }
-    final cacheKey = _cacheKeyFor(studentId, context);
-    var cachedSnapshot =
-        _snapshots[cacheKey] ??
+    final cachedSnapshot =
+        _store.readRemote(studentId, context) ??
         ScheduleCacheSnapshot.empty(studentId: studentId, termContext: context);
 
     // 升级前的缓存没有附表状态，允许首次打开时刷新，不要求手动清缓存。
@@ -312,7 +253,7 @@ class ScheduleService {
         cachedSnapshot.hasData &&
         !shouldRefreshChangeRules) {
       return ScheduleLoadResult(
-        snapshot: _snapshotForDisplay(cachedSnapshot),
+        snapshot: _store.project(cachedSnapshot),
         usedCache: true,
       );
     }
@@ -326,7 +267,7 @@ class ScheduleService {
     if (!needsRefresh) {
       return ScheduleLoadResult(
         snapshot: cachedSnapshot.hasData
-            ? _snapshotForDisplay(cachedSnapshot)
+            ? _store.project(cachedSnapshot)
             : null,
         usedCache: cachedSnapshot.hasData,
       );
@@ -334,7 +275,7 @@ class ScheduleService {
 
     // 只有当前已登录、且账号与请求一致时才刷新；否则不展示任何历史快照。
     final canRefresh =
-        _isIdentityCurrent(owner, revision) && owner == studentId;
+        isScheduleIdentityCurrent(owner, revision) && owner == studentId;
     if (!canRefresh) {
       return _identityChangedResult();
     }
@@ -369,43 +310,28 @@ class ScheduleService {
     required String owner,
     required int revision,
   }) async {
-    if (!_isIdentityCurrent(owner, revision) || owner != studentId) {
+    if (!isScheduleIdentityCurrent(owner, revision) || owner != studentId) {
       return _identityChangedResult();
     }
-    final cached = _snapshots[_cacheKeyFor(studentId, context)];
-    if (cached != null) {
-      final display = _snapshotForDisplay(cached);
-      if (display.hasData) {
-        return ScheduleLoadResult(
-          snapshot: display,
-          usedCache: true,
-          settledRevision: revision,
-        );
-      }
+    final cached = _store.read(studentId, context);
+    if (cached != null && cached.hasData) {
+      return ScheduleLoadResult(
+        snapshot: cached,
+        usedCache: true,
+        settledRevision: revision,
+      );
     }
 
     try {
-      final route = await AcademicAuthGuard.acquireRoute(recoverSession: false);
-      if (!_isIdentityCurrent(owner, revision)) return _identityChangedResult();
-      final raw = await _postScheduleQuery(
-        mode: route.mode,
+      final (:courses, :labComplete) = await _remote.fetchWithoutRecovery(
         studentId: studentId,
         year: context.academicYear,
         term: context.term,
+        revision: revision,
       );
-      if (!_isIdentityCurrent(owner, revision) || owner != studentId) {
+      if (!isScheduleIdentityCurrent(owner, revision)) {
         return _identityChangedResult();
       }
-      final main = _parseScheduleCourses(raw);
-      final labs = await _loadLabSchedule(
-        mode: route.mode,
-        studentId: studentId,
-        revision: revision,
-        year: context.academicYear,
-        term: context.term,
-      );
-      if (!_isIdentityCurrent(owner, revision)) return _identityChangedResult();
-      final courses = labs == null ? main : _mergeLabSchedule(main, labs);
       if (courses.isEmpty) {
         return const ScheduleLoadResult();
       }
@@ -413,18 +339,19 @@ class ScheduleService {
         studentId: studentId,
         termContext: context,
         courses: courses,
-        labScheduleSynced: labs != null,
+        labScheduleSynced: labComplete,
         scheduleUpdatedAt: DateTime.now(),
       );
-      final persisted = await _persistSnapshot(
+      final persisted = await _store.writeRemote(
         snapshot,
         owner: owner,
         revision: revision,
+        beforeWrite: debugBeforePersistWrite,
       );
       if (!persisted) return _identityChangedResult();
       return ScheduleLoadResult(
-        snapshot: _snapshotForDisplay(snapshot),
-        message: labs == null ? _labRefreshWarning : null,
+        snapshot: _store.project(snapshot),
+        message: labComplete ? null : _labRefreshWarning,
         didRefresh: true,
         settledRevision: revision,
       );
@@ -447,153 +374,12 @@ class ScheduleService {
     }
   }
 
-  /// 主课表查询 POST（当前学期课表）。
-  ///
-  /// 认证链路：请求经 [AcademicAuthGuard.guardWithSession] 执行，guard 闭包每次
-  /// 调用都按当前直连/WebVPN 模式重建 URL 与 Referer；guard 最多做一次会话
-  /// 恢复 / 静默自动登录与一次内部重试，终态 `markLoggedOut` 由 guard 内部
-  /// 完成，本方法不重复标记。manualRequired 的 `automaticLoginPaused` 会透传
-  /// 到 [ScheduleAuthExpiredException]。
-  ///
-  /// 身份修订：只解析 guard 返回的、绑定已验证 account/revision 的响应。
-  /// 自动恢复后的重试使用真实 receipt 证明所属会话；外部重登、换号或登出
-  /// 造成身份变化则拒绝迟到响应。附表查询沿用已验证的身份和路线，不另起 guard。
   Future<List<CourseEntry>> fetchSchedule(
     String studentId,
     int year,
     int term,
   ) async {
-    return (await _fetchScheduleForIdentity(studentId, year, term)).courses;
-  }
-
-  Future<({List<CourseEntry> courses, int revision, bool labComplete})>
-  _fetchScheduleForIdentity(String studentId, int year, int term) async {
-    final identity = _currentIdentity();
-    if (identity == null || identity.owner != studentId) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final startRevision = identity.revision;
-    await DioClient.instance.ensureInitialized();
-    if (!_isIdentityCurrent(studentId, startRevision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-
-    late ZhengfangMode settledMode;
-    AcademicGuardedResponse<dynamic> guarded;
-    try {
-      guarded = await AcademicAuthGuard.guardRoutedQuery<dynamic>(
-        owner: studentId,
-        authExpiredException: const ScheduleAuthExpiredException(),
-        request: (mode) async {
-          final response = await _postScheduleQuery(
-            mode: mode,
-            studentId: studentId,
-            year: year,
-            term: term,
-          );
-          settledMode = mode;
-          return response;
-        },
-      );
-    } on AcademicAuthRecoveryPendingException {
-      rethrow;
-    } on AcademicAuthExpiredException catch (error) {
-      // guard 的 manualRequired 以 AcademicAuthExpiredException 子类抛出，
-      // 透传暂停语义；guard 内部终态已 markLoggedOut，此处不再标记。
-      throw ScheduleAuthExpiredException(
-        automaticLoginPaused: error.automaticLoginPaused,
-      );
-    }
-
-    if (guarded.account != studentId ||
-        !_isIdentityCurrent(studentId, guarded.revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final main = _parseScheduleCourses(guarded.response);
-    final labs = await _loadLabSchedule(
-      mode: settledMode,
-      studentId: studentId,
-      revision: guarded.revision,
-      year: year,
-      term: term,
-    );
-    if (!_isIdentityCurrent(studentId, guarded.revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    return (
-      courses: labs == null ? main : _mergeLabSchedule(main, labs),
-      revision: guarded.revision,
-      labComplete: labs != null,
-    );
-  }
-
-  /// 每次调用都按当前模式重建 URL / Referer（guard 恢复可能切换直连/WebVPN）。
-  Future<Response<dynamic>> _postScheduleQuery({
-    required ZhengfangMode mode,
-    required String studentId,
-    required int year,
-    required int term,
-  }) {
-    final auth = ZhengfangAuth.instance;
-    final referer = _scheduleReferer(auth, mode, studentId);
-    return auth
-        .academicDioFor(mode)
-        .post<dynamic>(
-          auth.buildPortalUrl('/kbcx/xskbcx_cxXsKb.html', mode: mode),
-          queryParameters: {'gnmkdm': 'N2151', 'su': studentId},
-          data: 'xnm=$year&xqm=$term&kzlx=ck',
-          options: Options(
-            contentType: 'application/x-www-form-urlencoded',
-            followRedirects: false,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
-          ),
-        );
-  }
-
-  String _scheduleReferer(
-    ZhengfangAuth auth,
-    ZhengfangMode mode,
-    String studentId,
-  ) => auth.buildPortalUrl(
-    '/kbcx/xskbcx_cxXskbcxIndex.html',
-    mode: mode,
-    queryParameters: {'gnmkdm': 'N2151', 'layout': 'default', 'su': studentId},
-  );
-
-  List<CourseEntry> _parseScheduleCourses(Response<dynamic> resp) {
-    final statusCode = resp.statusCode ?? 0;
-    if (AcademicAuthGuard.isAuthExpiredResponse(resp)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    if (AcademicAuthGuard.responseRouteFailure(resp) case final failure?) {
-      throw failure;
-    }
-    if (statusCode >= 400) {
-      throw ScheduleRequestException('课表接口异常（状态码：$statusCode）');
-    }
-
-    final data = resp.data;
-    if (data is! Map<String, dynamic>) {
-      final raw = data?.toString() ?? '';
-      // 原始文本/HTML 只认严格的正方登录页：正常页面里出现「登录」字样
-      //（教学消息、导航文案）不是会话失效，误判会撤销刚建立的会话。
-      if (looksLikeZhengfangLoginHtml(raw)) {
-        throw const ScheduleAuthExpiredException();
-      }
-      throw const ScheduleRequestException('课表返回数据格式异常');
-    }
-
-    final message = data['message']?.toString() ?? '';
-    if (_looksLikeLoginExpired(message)) {
-      throw const ScheduleAuthExpiredException();
-    }
-
-    final kbList = data['kbList'] as List<dynamic>? ?? [];
-    return kbList
-        .whereType<Map<String, dynamic>>()
-        .map(CourseEntry.fromJson)
-        .toList();
+    return (await _remote.fetchSchedule(studentId, year, term)).courses;
   }
 
   Future<List<CourseChangeRule>> fetchCourseChangeRules(
@@ -601,265 +387,27 @@ class ScheduleService {
     required ScheduleTermContext termContext,
   }) async {
     // 两个消息源都没有学期参数；历史学期直接禁止访问无作用域消息。
-    if (!_canFetchChangeRulesFor(termContext)) {
-      return const [];
-    }
-    final identity = _currentIdentity();
-    if (identity == null || identity.owner != studentId) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final revision = identity.revision;
-
-    await DioClient.instance.ensureInitialized();
-    if (!_isIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final auth = ZhengfangAuth.instance;
-    final route = await AcademicAuthGuard.acquireRoute(recoverSession: false);
-    if (!_isIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final mode = route.mode;
-    final messages = <ScheduleChangeMessage>[
-      ...await _fetchInboxChangeMessages(mode),
-    ];
-    // inbox 过期即停止：不再发 AreaThree（不再套 guard / OCR）。
-    if (!_isIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-
-    final referer = auth.buildPortalUrl(
-      '/xtgl/index_initMenu.html',
-      mode: mode,
-      queryParameters: {'jsdm': 'xs'},
-    );
-    final resp = await auth
-        .academicDioFor(mode)
-        .post<String>(
-          auth.buildPortalUrl('/xtgl/index_cxAreaThree.html', mode: mode),
-          queryParameters: {
-            'localeKey': 'zh_CN',
-            'gnmkdm': 'index',
-            'su': studentId,
-          },
-          options: Options(
-            responseType: ResponseType.plain,
-            followRedirects: false,
-            contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
-          ),
-        );
-
-    if (!_isIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final statusCode = resp.statusCode ?? 0;
-    if (AcademicAuthGuard.isAuthExpiredResponse(resp)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    if (AcademicAuthGuard.responseRouteFailure(resp) case final failure?) {
-      throw failure;
-    }
-    if (statusCode >= 400) {
-      throw ScheduleRequestException('课表调停课接口异常（状态码：$statusCode）');
-    }
-
-    final html = resp.data ?? '';
-    // AreaThree 是含教学消息的整页 HTML：只认严格的正方登录页，不能按
-    // 「登录」「session」等关键字判过期（否则会撤销刚登录成功的会话）。
-    if (looksLikeZhengfangLoginHtml(html)) {
-      throw const ScheduleAuthExpiredException();
-    }
-
-    messages.addAll(extractScheduleChangeMessageEntriesFromAreaThreeHtml(html));
-    return parseScheduleChangeMessageEntries(messages);
+    if (!_canFetchChangeRulesFor(termContext)) return const [];
+    return _remote.fetchCourseChangeRules(studentId);
   }
 
-  Future<List<ScheduleChangeMessage>> _fetchInboxChangeMessages(
-    ZhengfangMode mode,
-  ) async {
-    final auth = ZhengfangAuth.instance;
-    final resp = await auth
-        .academicDioFor(mode)
-        .post<dynamic>(
-          auth.buildPortalUrl('/xtgl/index_cxDbsy.html', mode: mode),
-          queryParameters: {'flag': '1'},
-          options: Options(
-            validateStatus: (status) => status != null && status < 1000,
-            followRedirects: false,
-            headers: {
-              'Referer': auth.buildPortalUrl(
-                '/xtgl/index_initMenu.html',
-                mode: mode,
-                queryParameters: {'jsdm': 'xs'},
-              ),
-              'X-Requested-With': 'XMLHttpRequest',
-            },
-          ),
-        );
-
-    final statusCode = resp.statusCode ?? 0;
-    if (AcademicAuthGuard.isAuthExpiredResponse(resp)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    if (AcademicAuthGuard.responseRouteFailure(resp) case final failure?) {
-      throw failure;
-    }
-    if (statusCode >= 400) {
-      throw ScheduleRequestException('教学消息接口异常（状态码：$statusCode）');
-    }
-
-    final data = resp.data;
-    if (data is String) {
-      return extractScheduleChangeMessageEntriesFromAreaThreeHtml(data);
-    }
-    if (data is! Map<String, dynamic>) {
-      final raw = data?.toString() ?? '';
-      // 原始文本/HTML 只认严格的正方登录页：正常页面里出现「登录」字样
-      //（教学消息、导航文案）不是会话失效，误判会撤销刚建立的会话。
-      if (looksLikeZhengfangLoginHtml(raw)) {
-        throw const ScheduleAuthExpiredException();
-      }
-      return const [];
-    }
-
-    final items = data['items'] as List<dynamic>? ?? const [];
-    return items
-        .whereType<Map<String, dynamic>>()
-        .map(
-          (item) =>
-              item['TKXX']?.toString() ??
-              item['XXNR']?.toString() ??
-              item['XXBT']?.toString() ??
-              '',
-        )
-        .map((message) => _decodeHtmlEntities(message).trim())
-        .where((message) => message.isNotEmpty)
-        .map((message) => ScheduleChangeMessage(message: message))
-        .toList();
-  }
-
-  /// 将按周解析出的规则按原文合并，供通知列表展示。
   List<CourseChangeNotice> buildCourseChangeNotices({
     required List<CourseEntry> courses,
     required List<CourseChangeRule> changeRules,
     required ScheduleTermContext termContext,
     DateTime? now,
-  }) {
-    final grouped = <String, List<CourseChangeRule>>{};
-    for (final rule in changeRules) {
-      if (!_isVisibleCourseChangeRule(
-        rule,
-        termContext,
-        now ?? DateTime.now(),
-      )) {
-        continue;
-      }
-      grouped.putIfAbsent(rule.noticeSignature, () => []).add(rule);
-    }
-
-    return [
-      for (final rules in grouped.values)
-        _buildCourseChangeNotice(rules, courses),
-    ];
-  }
-
-  bool _isVisibleCourseChangeRule(
-    CourseChangeRule rule,
-    ScheduleTermContext termContext,
-    DateTime now,
-  ) {
-    // A message's explicit term always outranks its publication date.
-    if (rule.termContext != null) return rule.termContext == termContext;
-
-    final publishedAt = rule.publishedAt;
-    if (publishedAt == null) return true;
-
-    final currentTerm =
+  }) => projectCourseChangeNotices(
+    courses: courses,
+    changeRules: changeRules,
+    termContext: termContext,
+    currentTerm:
         CurrentTermResolver.instance.knownCurrentTerm ??
-        getCurrentTermContext(now);
-    // Do not use today's date to censor notices while viewing a history term.
-    if (termContext != currentTerm) return true;
-
-    final configuredStart = _normalizeDate(
-      SemesterCalendar.instance.semesterStartDate.value,
-    );
-    // ScheduleTermContext.current is a month-based heuristic only.  It is used
-    // here to reject an unrelated global calendar setting, never as term proof.
-    if (ScheduleTermContext.current(configuredStart) != termContext) {
-      return true;
-    }
-
-    final semesterStart = configuredStart;
-    final earliestVisible = semesterStart.subtract(
-      _notificationPreSemesterWindow,
-    );
-    return !_normalizeDate(publishedAt).isBefore(earliestVisible);
-  }
-
-  static DateTime _normalizeDate(DateTime date) =>
-      DateTime(date.year, date.month, date.day);
-
-  CourseChangeNotice _buildCourseChangeNotice(
-    List<CourseChangeRule> rules,
-    List<CourseEntry> courses,
-  ) {
-    if (rules.isNotEmpty &&
-        rules.every((rule) => _findReflectedCourse(rule, courses) != null)) {
-      return CourseChangeNotice(
-        rule: rules.first,
-        status: CourseChangeNoticeStatus.reflected,
-        effectiveCourse: _findReflectedCourse(rules.first, courses),
-      );
-    }
-    return CourseChangeNotice(
-      rule: rules.first,
-      status: CourseChangeNoticeStatus.unapplied,
-    );
-  }
-
-  CourseEntry? _findReflectedCourse(
-    CourseChangeRule rule,
-    List<CourseEntry> courses,
-  ) {
-    final lesson = rule.targetLesson ?? rule.originalLesson;
-    if (lesson == null) return null;
-
-    for (final course in courses) {
-      if (!course.hasScheduleChange ||
-          course.weekday != lesson.weekday ||
-          course.startLesson != lesson.startLesson ||
-          course.endLesson != lesson.endLesson) {
-        continue;
-      }
-      if (!course.isInWeek(lesson.week)) continue;
-      if (!matchesCourseName(course.courseName, rule.courseName ?? '')) {
-        continue;
-      }
-      final teacher = rule.teacherName?.trim() ?? '';
-      if (teacher.isEmpty || course.teacherName.trim() != teacher) {
-        continue;
-      }
-      final classroom = rule.classroom?.trim() ?? '';
-      if (classroom.isEmpty || course.classroom.trim() != classroom) {
-        continue;
-      }
-      return course;
-    }
-    return null;
-  }
+        getCurrentTermContext(now),
+    semesterStart: SemesterCalendar.instance.semesterStartDate.value,
+  );
 
   @visibleForTesting
-  Future<void> debugClearCache() async {
-    await _ensureRestored();
-    _snapshots.clear();
-    _restored = true;
-    // 测试隔离：丢弃上一条用例可能遗留的写入链，避免被阻塞的写入把后续用例
-    // 永久排队。仅测试入口调用；生产路径不重置。
-    _persistWriteChain = Future<void>.value();
-    await _prefs?.remove(_cacheStorageKey);
-  }
+  Future<void> debugClearCache() => _store.debugClear();
 
   /// 测试注入：在整 map 写入落盘前调用，便于可控阻塞 / 失败注入。
   /// 仅用于测试；null 时走真实 `SharedPreferences`。
@@ -874,16 +422,8 @@ class ScheduleService {
   ) => _loadOrJoin(key, loader);
 
   @visibleForTesting
-  void debugSetSnapshot(ScheduleCacheSnapshot snapshot) {
-    _snapshots[_cacheKeyFor(snapshot.studentId, snapshot.termContext)] =
-        snapshot;
-    _restored = true;
-  }
-
-  Future<void> _ensureRestored() async {
-    if (_restored) return;
-    await restoreCache();
-  }
+  void debugSetSnapshot(ScheduleCacheSnapshot snapshot) =>
+      _store.debugSetSnapshot(snapshot);
 
   Future<ScheduleLoadResult> _loadOrJoin(
     String key,
@@ -923,11 +463,13 @@ class ScheduleService {
     required String owner,
     required int revision,
   }) async {
-    if (!_isIdentityCurrent(owner, revision) || owner != studentId) {
+    if (!isScheduleIdentityCurrent(owner, revision) || owner != studentId) {
       return _identityChangedResult();
     }
 
     var nextSnapshot = existingSnapshot;
+    final hadCachedData =
+        existingSnapshot.hasData || _store.project(existingSnapshot).hasData;
     var didRefresh = false;
     // 后续请求使用的期望 revision；guard 自动登录成功后会被刷新为 settled 值。
     var expectedRevision = revision;
@@ -937,23 +479,23 @@ class ScheduleService {
     /// 先把 expectedRevision 与当前身份对齐，否则合法恢复会被误判为身份变化。
     /// 仅在同一 owner 且 revision 前进时对齐，绝不接受切号或回退。
     bool ownerStillCurrent() {
-      final current = _currentIdentity();
+      final current = currentScheduleIdentity();
       if (current != null &&
           current.owner == owner &&
           current.revision > expectedRevision) {
         expectedRevision = current.revision;
       }
-      return _isIdentityCurrent(owner, expectedRevision);
+      return isScheduleIdentityCurrent(owner, expectedRevision);
     }
 
     if (refreshSchedule) {
       try {
-        final settled = await _fetchScheduleForIdentity(
+        final settled = await _remote.fetchSchedule(
           studentId,
           termContext.academicYear,
           termContext.term,
         );
-        if (!_isIdentityCurrent(owner, settled.revision) ||
+        if (!isScheduleIdentityCurrent(owner, settled.revision) ||
             owner != studentId) {
           return _identityChangedResult();
         }
@@ -980,7 +522,7 @@ class ScheduleService {
         if (!ownerStillCurrent()) {
           return _identityChangedResult();
         }
-        if (!existingSnapshot.hasData) {
+        if (!hadCachedData) {
           return ScheduleLoadResult(
             message: error.message,
             settledRevision: expectedRevision,
@@ -989,7 +531,7 @@ class ScheduleService {
         warnings.add('课表刷新失败，显示的是缓存数据');
       } on RouteFailure catch (failure) {
         if (!ownerStillCurrent()) return _identityChangedResult();
-        if (!existingSnapshot.hasData) {
+        if (!hadCachedData) {
           return ScheduleLoadResult(
             message: failure.reason.message,
             settledRevision: expectedRevision,
@@ -1000,7 +542,7 @@ class ScheduleService {
         if (!ownerStillCurrent()) {
           return _identityChangedResult();
         }
-        if (!existingSnapshot.hasData) {
+        if (!hadCachedData) {
           final code = error.response?.statusCode;
           return ScheduleLoadResult(
             message: code == null ? '网络请求失败，请稍后重试' : '网络请求失败（状态码：$code）',
@@ -1012,7 +554,7 @@ class ScheduleService {
         if (!ownerStillCurrent()) {
           return _identityChangedResult();
         }
-        if (!existingSnapshot.hasData) {
+        if (!hadCachedData) {
           return ScheduleLoadResult(
             message: '获取课表失败，请稍后重试',
             settledRevision: expectedRevision,
@@ -1033,7 +575,7 @@ class ScheduleService {
       final rulesRevision = expectedRevision;
       final rulesEpoch = await ZhengfangAuth.instance
           .durableAcademicEpochOrUnknown();
-      if (!_isIdentityCurrent(owner, rulesRevision)) {
+      if (!isScheduleIdentityCurrent(owner, rulesRevision)) {
         return _identityChangedResult();
       }
       try {
@@ -1041,7 +583,7 @@ class ScheduleService {
           studentId,
           termContext: termContext,
         );
-        if (!_isIdentityCurrent(owner, expectedRevision) ||
+        if (!isScheduleIdentityCurrent(owner, expectedRevision) ||
             owner != studentId) {
           return _identityChangedResult();
         }
@@ -1064,7 +606,7 @@ class ScheduleService {
         }
         didRefresh = true;
       } on ScheduleAuthExpiredException catch (error) {
-        if (!_isIdentityCurrent(owner, rulesRevision)) {
+        if (!isScheduleIdentityCurrent(owner, rulesRevision)) {
           return _identityChangedResult();
         }
         // 仅本次调课发起时的身份/持久 epoch 可被条件撤销。期间同账号
@@ -1088,156 +630,72 @@ class ScheduleService {
       }
     }
 
-    if (!_isIdentityCurrent(owner, expectedRevision) || owner != studentId) {
+    if (!isScheduleIdentityCurrent(owner, expectedRevision) ||
+        owner != studentId) {
       return _identityChangedResult();
     }
     if (didRefresh) {
-      final persisted = await _persistSnapshot(
+      final persisted = await _store.writeRemote(
         nextSnapshot,
         owner: owner,
         revision: expectedRevision,
+        beforeWrite: debugBeforePersistWrite,
       );
       if (!persisted) return _identityChangedResult();
     }
 
-    final visibleNextSnapshot = _snapshotForDisplay(nextSnapshot);
-    final visibleExistingSnapshot = _snapshotForDisplay(existingSnapshot);
+    final visibleNextSnapshot = _store.project(nextSnapshot);
+    final visibleExistingSnapshot = _store.project(existingSnapshot);
     final snapshot = visibleNextSnapshot.hasData
         ? visibleNextSnapshot
         : (visibleExistingSnapshot.hasData ? visibleExistingSnapshot : null);
     return ScheduleLoadResult(
       snapshot: snapshot,
       message: warnings.isEmpty ? null : warnings.join('，'),
-      usedCache: existingSnapshot.hasData,
+      usedCache: hadCachedData,
       didRefresh: didRefresh,
       settledRevision: expectedRevision,
     );
   }
 
-  /// 保存一条特定日期课程编辑：按 [ScheduleDateOverride.sourceSignature]
-  /// 替换同一原课程的既有编辑（重复编辑覆盖更新，绝不叠加），随后落盘。
-  ///
-  /// 返回落盘后的最新快照；当前无已验证 owner / owner-revision 已变化 /
-  /// 持久化被身份复核拒绝时返回 `null`（调用方据此回滚乐观更新）。
-  /// [override].studentId 不属于本模型——归属由 [termContext] + 当前已验证
-  /// owner 共同决定，绝不把编辑写到别的账号的缓存键下。
+  /// Persist a local edit for the current verified account and requested term.
   Future<ScheduleCacheSnapshot?> saveDateOverride({
     required ScheduleTermContext termContext,
     required ScheduleDateOverride override,
   }) {
-    final signature = override.sourceSignature;
-    return _mutateSnapshot(
-      termContext: termContext,
-      mutate: (snapshot) => snapshot.copyWith(
-        dateOverrides: [
-          for (final existing in snapshot.dateOverrides)
-            if (existing.sourceSignature != signature) existing,
-          override,
-        ],
-      ),
-    );
+    if (override.termContext != null && override.termContext != termContext) {
+      return Future.value();
+    }
+    return _editOverrides(termContext, (overrides) {
+      overrides[override.sourceSignature] = override;
+      return true;
+    });
   }
 
-  /// 回退一条特定日期课程编辑（按 [ScheduleDateOverride.id] 删除）并落盘。
-  ///
-  /// 返回落盘后的最新快照；override 不存在、无快照或无已验证 owner /
-  /// owner-revision 已变化 / 持久化被身份复核拒绝时返回 `null`。
+  /// Revert a persisted local edit by ID within the account and term.
   Future<ScheduleCacheSnapshot?> revertDateOverride({
     required ScheduleTermContext termContext,
     required String overrideId,
-  }) {
-    return _mutateSnapshot(
-      termContext: termContext,
-      mutate: (snapshot) {
-        if (!snapshot.dateOverrides.any(
-          (override) => override.id == overrideId,
-        )) {
-          return null;
-        }
-        return snapshot.copyWith(
-          dateOverrides: snapshot.dateOverrides
-              .where((override) => override.id != overrideId)
-              .toList(),
-        );
-      },
-    );
-  }
+  }) => _editOverrides(termContext, (overrides) {
+    final previousSize = overrides.length;
+    overrides.removeWhere((_, override) => override.id == overrideId);
+    return overrides.length != previousSize;
+  });
 
-  /// 在持久写临界区内对「owner + 学期」快照做本地编辑并落盘。
-  ///
-  /// 与 [_persistSnapshot] 共用 [_persistWriteChain]：读-改-写整 map 必须串行，
-  /// mutate 一律读临界区内的最新快照（save / revert 与网络刷新的写交错时，
-  /// 编辑不会在旧基线上被丢掉）。返回最终落盘快照；任一身份复核失败或
-  /// mutate 无效果返回 `null`。
-  Future<ScheduleCacheSnapshot?> _mutateSnapshot({
-    required ScheduleTermContext termContext,
-    required ScheduleCacheSnapshot? Function(ScheduleCacheSnapshot snapshot)
-    mutate,
-  }) async {
-    await _ensureRestored();
-    final identity = _currentIdentity();
+  Future<ScheduleCacheSnapshot?> _editOverrides(
+    ScheduleTermContext term,
+    bool Function(Map<String, ScheduleDateOverride>) edit,
+  ) async {
+    final identity = currentScheduleIdentity();
     if (identity == null) return null;
-    final owner = identity.owner;
-    final revision = identity.revision;
-    final task = _persistWriteChain.then(
-      (_) => _mutateSnapshotSerialized(
-        owner: owner,
-        termContext: termContext,
-        revision: revision,
-        mutate: mutate,
-      ),
+    await _store.ensureRestored();
+    return _store.editOverrides(
+      owner: identity.owner,
+      revision: identity.revision,
+      term: term,
+      edit: edit,
+      beforeWrite: debugBeforePersistWrite,
     );
-    // 链本身必须始终以成功收尾：单次写入失败（含异常）不得永久阻塞后续写入，
-    // 也不得产生未处理异常。
-    _persistWriteChain = task.then<void>((_) {}, onError: (Object _) {});
-    return task;
-  }
-
-  Future<ScheduleCacheSnapshot?> _mutateSnapshotSerialized({
-    required String owner,
-    required ScheduleTermContext termContext,
-    required int revision,
-    required ScheduleCacheSnapshot? Function(ScheduleCacheSnapshot snapshot)
-    mutate,
-  }) async {
-    if (!_isIdentityCurrent(owner, revision)) return null;
-    final cacheKey = _cacheKeyFor(owner, termContext);
-    final previous = _snapshots[cacheKey];
-    if (previous == null) return null;
-    void rollbackMemoryWrite() {
-      _snapshots[cacheKey] = previous;
-    }
-
-    final next = mutate(previous);
-    if (next == null || identical(next, previous)) {
-      return previous;
-    }
-    // mutate 不得偷换归属：防调用方 bug，绝不把编辑写到别 owner / 学期。
-    if (next.studentId != owner || next.termContext != termContext) {
-      return null;
-    }
-    _snapshots[cacheKey] = next;
-    // 在当前临界区内基于最新 map 重新编码，绝不复用临界区外的陈旧 encoded。
-    final encoded = jsonEncode(
-      _snapshots.map((key, value) => MapEntry(key, value.toJson())),
-    );
-    if (!_isIdentityCurrent(owner, revision)) {
-      rollbackMemoryWrite();
-      return null;
-    }
-    final write = debugBeforePersistWrite;
-    if (write != null) {
-      await write();
-      if (!_isIdentityCurrent(owner, revision)) {
-        rollbackMemoryWrite();
-        return null;
-      }
-    }
-    await _prefs?.setString(_cacheStorageKey, encoded);
-    if (!_isIdentityCurrent(owner, revision)) {
-      return null;
-    }
-    return next;
   }
 
   /// 身份 / 账号不一致时的统一结果：不展示任何历史快照、零副作用。
@@ -1248,99 +706,8 @@ class ScheduleService {
     );
   }
 
-  /// 落盘前复核身份：owner / revision 任一变化即拒绝写入。
-  ///
-  /// 同一 isolate 内对同一 storage key 的**整 map** 写入必须串行化：缓存是
-  /// 单个 JSON 字符串，若两次 read-modify-write 交叠，先发起者的旧整 map 可能
-  /// 晚于后来者的写落盘并覆盖新账号数据。这里用 [_persistWriteChain] 把写入
-  /// 排队，且在真正提交前于临界区内重新编码当前 map，避免使用陈旧 encoded。
-  ///
-  /// 边界：仅保证**同 isolate** 的写入顺序；持久层是单个字符串，不保证跨
-  /// isolate 原子写，也不宣称跨 isolate 即时一致。
-  Future<bool> _persistSnapshot(
-    ScheduleCacheSnapshot snapshot, {
-    required String owner,
-    required int revision,
-  }) {
-    final task = _persistWriteChain.then(
-      (_) => _persistSnapshotSerialized(
-        snapshot,
-        owner: owner,
-        revision: revision,
-      ),
-    );
-    // 链本身必须始终以成功收尾：单次写入失败（含异常）不得永久阻塞后续写入，
-    // 也不得产生未处理异常。
-    _persistWriteChain = task.then<void>((_) {}, onError: (Object _) {});
-    return task;
-  }
-
-  Future<bool> _persistSnapshotSerialized(
-    ScheduleCacheSnapshot snapshot, {
-    required String owner,
-    required int revision,
-  }) async {
-    if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
-    }
-    await _ensureRestored();
-    if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
-    }
-    final cacheKey = _cacheKeyFor(snapshot.studentId, snapshot.termContext);
-    final previous = _snapshots[cacheKey];
-    void rollbackMemoryWrite() {
-      if (previous == null) {
-        _snapshots.remove(cacheKey);
-      } else {
-        _snapshots[cacheKey] = previous;
-      }
-    }
-
-    _snapshots[cacheKey] = snapshot;
-    // 在当前临界区内基于最新 map 重新编码，绝不复用临界区外的陈旧 encoded。
-    final encoded = jsonEncode(
-      _snapshots.map((key, value) => MapEntry(key, value.toJson())),
-    );
-    if (!_isIdentityCurrent(owner, revision)) {
-      // 身份在提交边界已变化：回滚本次内存写入并拒绝提交。
-      rollbackMemoryWrite();
-      return false;
-    }
-    final write = debugBeforePersistWrite;
-    if (write != null) {
-      await write();
-      // 阻塞期间身份可能已变化：实际落盘前再复核一次，绝不把旧 map 写入。
-      if (!_isIdentityCurrent(owner, revision)) {
-        rollbackMemoryWrite();
-        return false;
-      }
-    }
-    await _prefs?.setString(_cacheStorageKey, encoded);
-    // await 之后复核：期间切号 / 同账号重登 / 登出则拒绝返回旧可见状态。
-    if (!_isIdentityCurrent(owner, revision) || snapshot.studentId != owner) {
-      return false;
-    }
-    return true;
-  }
-
-  /// 当前已登录教务身份（active + 非空账号）；未登录 / 空白账号返回 null。
-  ({String owner, int revision})? _currentIdentity() {
-    final auth = ZhengfangAuth.instance;
-    final owner = auth.verifiedStudentId;
-    if (owner == null) return null;
-    return (owner: owner, revision: auth.sessionRevision);
-  }
-
-  bool _isIdentityCurrent(String owner, int revision) {
-    final current = _currentIdentity();
-    return current != null &&
-        current.owner == owner &&
-        current.revision == revision;
-  }
-
   String? _resolveStudentId([String? studentId]) {
-    final identity = _currentIdentity();
+    final identity = currentScheduleIdentity();
     if (identity == null) return null;
     final explicit = studentId?.trim();
     if (explicit != null && explicit.isNotEmpty) {
@@ -1350,17 +717,13 @@ class ScheduleService {
     return identity.owner;
   }
 
-  String _cacheKeyFor(String studentId, ScheduleTermContext termContext) {
-    return '$studentId|${termContext.academicYear}|${termContext.term}';
-  }
-
   /// 在途请求键：额外绑定 revision，同账号重登（revision 变化）也不 join。
   String _inflightKeyFor(
     String studentId,
     ScheduleTermContext termContext,
     int revision,
   ) {
-    return '${_cacheKeyFor(studentId, termContext)}|r$revision';
+    return '${scheduleScopeKey(studentId, termContext)}|r$revision';
   }
 
   bool _canFetchChangeRulesFor(ScheduleTermContext context) {
@@ -1368,34 +731,5 @@ class ScheduleService {
         CurrentTermResolver.instance.knownCurrentTerm ??
         getCurrentTermContext();
     return context == current;
-  }
-
-  ScheduleCacheSnapshot _snapshotForDisplay(ScheduleCacheSnapshot snapshot) {
-    final scopedRules = snapshot.changeRules
-        .where(
-          (rule) =>
-              rule.termContext == null ||
-              rule.termContext == snapshot.termContext,
-        )
-        .toList();
-    // 用户的特定日期编辑与调课规则同规则域：`termContext == null` 的本地
-    // 编辑随快照学期生效；显式标记其它学期的不出现在当前学期视图。
-    final scopedOverrides = snapshot.dateOverrides
-        .where(
-          (override) =>
-              override.termContext == null ||
-              override.termContext == snapshot.termContext,
-        )
-        .toList();
-    if (scopedRules.length == snapshot.changeRules.length &&
-        scopedOverrides.length == snapshot.dateOverrides.length &&
-        (scopedRules.isNotEmpty || snapshot.changeRulesUpdatedAt == null)) {
-      return snapshot;
-    }
-    return snapshot.copyWith(
-      changeRules: scopedRules,
-      dateOverrides: scopedOverrides,
-      clearChangeRulesUpdatedAt: scopedRules.isEmpty,
-    );
   }
 }
