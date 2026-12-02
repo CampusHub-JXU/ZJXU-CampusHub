@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/academic/academic_exceptions.dart';
 import '../../../core/auth/academic_auth_guard.dart';
+import '../../../core/auth/academic_request_identity.dart';
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/cache/private_cache_store.dart';
 import '../../../core/cache/private_owner_cache.dart';
@@ -48,12 +49,8 @@ class AcademicProgressService {
   Future<bool> restoreCache() => _cache.restore();
 
   Future<AcademicProgressReport> fetchReport({bool forceRefresh = false}) {
-    final auth = ZhengfangAuth.instance;
-    if (!auth.isLoggedIn) {
-      throw const AcademicProgressAuthExpiredException();
-    }
-    final owner = auth.verifiedStudentId?.trim() ?? '';
-    if (owner.isEmpty) {
+    final owner = currentAcademicIdentity.owner;
+    if (owner == null) {
       throw const AcademicProgressAuthExpiredException();
     }
     return _cache.load(
@@ -72,19 +69,18 @@ class AcademicProgressService {
     final owner = run.owner;
     await DioClient.instance.ensureInitialized();
     try {
-      run.ensureCurrent();
-      final indexUrl = ZhengfangAuth.instance.buildPortalUrl(indexPath);
       final index = await _guard<String>(
         () => ZhengfangAuth.instance.academicDio.get<String>(
-          indexUrl,
+          ZhengfangAuth.instance.buildPortalUrl(indexPath),
           queryParameters: {'gnmkdm': gnmkdm, 'layout': 'default', 'su': owner},
           options: Options(
             responseType: ResponseType.plain,
             headers: {'Referer': ZhengfangAuth.instance.academicServiceUrl},
           ),
         ),
-        owner,
+        run.session,
       );
+      final session = index.session!;
       final html = index.response.data;
       if (index.response.statusCode != 200 || html == null) {
         throw const AcademicProgressRequestException('学业情况页面响应异常');
@@ -95,31 +91,19 @@ class AcademicProgressService {
       }
 
       final courses = <String, List<AcademicProgressCourse>>{};
-      final referer = ZhengfangAuth.instance.buildPortalUrl(
-        indexPath,
-        queryParameters: {'gnmkdm': gnmkdm, 'layout': 'default', 'su': owner},
-      );
       for (final leaf in page.roots.expand((r) => r.leaves)) {
         if (!leaf.needsCourses) continue;
-        run.ensureCurrent();
         courses[leaf.id] = await _fetchCourses(
           leaf,
           page.queryParams,
-          owner: owner,
-          referer: referer,
-          expectedEpoch: index.epoch!,
+          session: session,
         );
       }
-      run.ensureCurrent();
       final report = AcademicProgressReport(
         summary: page.summary,
         roots: [for (final r in page.roots) _attachCourses(r, courses)],
       );
-      return PrivateCacheFetched(
-        value: report,
-        revision: index.revision,
-        durableEpoch: index.epoch!,
-      );
+      return (value: report, session: session);
     } on AcademicProgressAuthExpiredException {
       rethrow;
     } on AcademicAuthRecoveryPendingException {
@@ -134,10 +118,9 @@ class AcademicProgressService {
   Future<List<AcademicProgressCourse>> _fetchCourses(
     RequirementNode leaf,
     Map<String, String> params, {
-    required String owner,
-    required String referer,
-    required int expectedEpoch,
+    required AcademicSession session,
   }) async {
+    final owner = session.owner;
     final path = leaf.usesGroupEndpoint ? groupCoursesPath : planCoursesPath;
     final guarded = await _guard<dynamic>(
       () => ZhengfangAuth.instance.academicDio.post<dynamic>(
@@ -146,13 +129,23 @@ class AcademicProgressService {
         data: buildCourseQueryBody(leaf.id, params),
         options: Options(
           contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
-          headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
+          headers: {
+            'Referer': ZhengfangAuth.instance.buildPortalUrl(
+              indexPath,
+              queryParameters: {
+                'gnmkdm': gnmkdm,
+                'layout': 'default',
+                'su': owner,
+              },
+            ),
+            'X-Requested-With': 'XMLHttpRequest',
+          },
         ),
       ),
-      owner,
+      session,
     );
     // 课程请求中途若发生恢复登录，epoch 推进：整份结果不再属于同一会话。
-    if (guarded.epoch != expectedEpoch) {
+    if (guarded.session != session) {
       throw const AcademicProgressAuthExpiredException();
     }
     var data = guarded.response.data;
@@ -175,13 +168,14 @@ class AcademicProgressService {
 
   Future<AcademicGuardedResponse<T>> _guard<T>(
     Future<Response<T>> Function() request,
-    String owner,
+    AcademicSession session,
   ) async {
     final guarded = await AcademicAuthGuard.guardWithSession<T>(
       authExpiredException: const AcademicProgressAuthExpiredException(),
+      expectedSession: session,
       request: request,
     );
-    if (guarded.account != owner || guarded.epoch == null) {
+    if (guarded.session?.owner != session.owner) {
       throw const AcademicProgressAuthExpiredException();
     }
     return guarded;

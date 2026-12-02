@@ -390,6 +390,7 @@ void main() {
         owner: '2025000001',
         updatedAt: now,
         epoch: epoch,
+        scope: ScheduleTermContext.current(now).key,
         payload: [
           {
             'kcmc': '微观经济学',
@@ -1833,6 +1834,7 @@ Future<void> _seedPrivateProjection({
       owner: studentId,
       updatedAt: now,
       epoch: examEpoch,
+      scope: ScheduleTermContext.current(now).key,
       payload: [
         {
           'kcmc': '微观经济学',

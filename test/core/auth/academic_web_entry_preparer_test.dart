@@ -15,6 +15,7 @@ import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
+import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -932,6 +933,8 @@ void main() {
     });
 
     test('传输异常 -> connectionFailed', () async {
+      debugSystemProxyLookup = (_) => 'DIRECT';
+      addTearDown(() => debugSystemProxyLookup = null);
       final adapter = await prepareDirectAdapter();
       adapter.register('GET', '/jwglxt/xtgl/index_initMenu.html', (
         options,

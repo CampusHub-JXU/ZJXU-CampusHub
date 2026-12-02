@@ -134,6 +134,12 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     _notifyAuthListeners();
   }
 
+  Future<void> recordExplicitLogout() =>
+      AuthOperationCoordinator.instance.recordLogout(
+        AuthRecoveryDomain.academic,
+        kind: AuthLogoutKind.explicitUserLogout,
+      );
+
   Future<void> markLoggedOut() async {
     _clearSessionInMemory();
     await _revokeDurableAcademicSession();

@@ -5,7 +5,7 @@ import '../../core/academic/academic_exceptions.dart';
 import '../../core/academic/exam_model.dart';
 import '../../core/academic/zhengfang_query_post.dart';
 import '../../core/auth/academic_auth_guard.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/auth/academic_request_identity.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
 import '../../core/network/dio_client.dart';
@@ -31,7 +31,8 @@ class ExamService {
         refreshWindow: refreshWindow,
         encode: (exams) => exams.map((e) => e.toJson()).toList(),
         decode: _decodeEntries,
-        // 旧多 key / 旧无 epoch 格式：无法证明属于哪个持久身份纪元，安全舍弃。
+        currentScope: () => _currentTerm.key,
+        // 旧多 key 无法原子证明数据归属。
         legacyKeys: const [
           'exam_cached_data',
           'exam_cached_at',
@@ -54,10 +55,7 @@ class ExamService {
 
   bool get isStale => _cache.isStale;
 
-  /// 只在缓存归属与当前教务账号一致、且 epoch 仍是当前有效持久 epoch 时可见。
-  ///
-  /// 缓存按教务 studentId 隔离；当前考试数据不分学期（`fetchExams` 无 term
-  /// 入参），因此不把 term 写进归属，避免自造维度。
+  /// 只向当前已验证账号展示当前学期、TTL 内已提交的考试。
   List<ExamEntry>? get cachedExams => _cache.cached;
 
   ExamEntry? get nextExam {
@@ -70,7 +68,14 @@ class ExamService {
   }
 
   /// Restore exam cache from disk for the current explicit student identity.
-  Future<bool> restoreCache() => _cache.restore();
+  Future<bool> restoreCache() => _cache.restore(
+    prepareScope: (owner) async {
+      await CurrentTermResolver.instance.resolve(
+        studentId: owner,
+        allowNetwork: false,
+      );
+    },
+  );
 
   /// Fetch exams from network, with cache-first strategy.
   ///
@@ -79,9 +84,7 @@ class ExamService {
     String? studentId,
     bool forceRefresh = false,
   }) async {
-    final auth = ZhengfangAuth.instance;
-    if (!auth.isLoggedIn) throw const ExamAuthExpiredException();
-    final current = auth.verifiedStudentId;
+    final current = currentAcademicIdentity.owner;
     if (current == null) throw const ExamAuthExpiredException();
     final provided = studentId?.trim();
     if (studentId != null && (provided == null || provided.isEmpty)) {
@@ -96,30 +99,27 @@ class ExamService {
       forceRefresh: forceRefresh,
       authExpired: () => const ExamAuthExpiredException(),
       identityChanged: () => const ExamRequestException('登录状态已变化，请重新查询'),
-      fetch: (run) => _fetchExamsRemote(run),
+      prepareScope: () async {
+        await CurrentTermResolver.instance.resolve(studentId: current);
+      },
+      fetch: _fetchExamsRemote,
     );
   }
 
   Future<PrivateCacheFetched<List<ExamEntry>>> _fetchExamsRemote(
     PrivateCacheRun run,
   ) async {
-    final resolvedId = run.owner;
     await DioClient.instance.ensureInitialized();
 
-    // 与课表一致：优先以教务系统解析的当前学期为准，失败时按日期推算。
-    final termContext =
-        await CurrentTermResolver.instance.resolve(studentId: resolvedId) ??
-        ScheduleTermContext.current();
-    final academicYear = termContext.academicYear;
-    final term = termContext.term;
+    final academicYearAndTerm = run.scope!.split('-');
+    final [academicYear, term] = academicYearAndTerm;
     final ts = DateTime.now().millisecondsSinceEpoch;
 
     try {
-      run.ensureCurrent();
       final query = await postZhengfangQuery(
         path: '/kwgl/kscx_cxXsksxxIndex.html',
         gnmkdm: 'N358105',
-        owner: resolvedId,
+        session: run.session,
         formBody:
             'xnm=$academicYear&xqm=$term&ksmcdmb_id=&kch=&kc=&ksrq='
             '&kkbm_id=&ksmc=&_search=false&nd=$ts'
@@ -130,19 +130,13 @@ class ExamService {
           '考试响应异常，保留上次成功数据',
         ),
       );
-      final guarded = query.guarded;
-
       final exams =
           query.items
               .cast<Map<String, dynamic>>()
               .map(ExamEntry.fromJson)
               .toList()
             ..sort(_compareExams);
-      return PrivateCacheFetched(
-        value: exams,
-        revision: guarded.revision,
-        durableEpoch: guarded.epoch!,
-      );
+      return (value: exams, session: query.session);
     } on ExamAuthExpiredException {
       rethrow;
     } on AcademicAuthRecoveryPendingException {
@@ -157,6 +151,10 @@ class ExamService {
       throw ExamRequestException('获取考试信息失败：${e.message}');
     }
   }
+
+  static ScheduleTermContext get _currentTerm =>
+      CurrentTermResolver.instance.knownCurrentTerm ??
+      ScheduleTermContext.current();
 
   static int _compareExams(ExamEntry a, ExamEntry b) {
     if (!a.hasDate && !b.hasDate) return 0;

@@ -14,6 +14,7 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
 import 'package:jxu_campus_hub/features/grades/grades_service.dart';
 
@@ -242,6 +243,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final h in <OwnerCacheHarness>[GradesHarness(), ExamHarness()]) {
+    final scope = h is ExamHarness ? ScheduleTermContext.current().key : null;
     group('private owner cache contract [${h.name}]', () {
       setUp(() async {
         const pathProviderChannel = MethodChannel(
@@ -290,6 +292,7 @@ void main() {
           owner: owner,
           updatedAt: savedAt ?? DateTime.now(),
           epoch: epoch,
+          scope: scope,
           payload: payload ?? [h.item('seeded')],
         ),
       );
@@ -396,8 +399,7 @@ void main() {
           await h.restore();
           expect(h.isFresh, isFalse);
           expect(h.isStale, isTrue);
-          // 过期缓存仍可展示（cache-first），只是需要刷新。
-          expect(h.cachedLabels, ['seeded']);
+          expect(h.cachedLabels, isNull);
 
           final adapter = h.installAdapter(
             (_) async => jsonBody({
@@ -536,7 +538,7 @@ void main() {
         );
 
         test(
-          'durable re-login without notify: next durable read drops memory',
+          'durable re-login without notify preserves the same owner record',
           () async {
             final epoch = await loginAcademic('A');
             await seed(owner: 'A', epoch: epoch);
@@ -545,20 +547,23 @@ void main() {
 
             await CredentialStore.instance.saveZhengfangSession('A');
 
-            expect(await h.restore(), isFalse);
-            expect(h.cachedLabels, isNull);
+            expect(await h.restore(), isTrue);
+            expect(h.cachedLabels, ['seeded']);
           },
         );
 
-        test('old-epoch record is not adopted after re-login', () async {
-          final epoch = await loginAcademic('A');
-          await seed(owner: 'A', epoch: epoch);
-          await CredentialStore.instance.saveZhengfangSession('A');
-          h.reset();
+        test(
+          'the same owner restores a committed record after re-login',
+          () async {
+            final epoch = await loginAcademic('A');
+            await seed(owner: 'A', epoch: epoch);
+            await CredentialStore.instance.saveZhengfangSession('A');
+            h.reset();
 
-          expect(await h.restore(), isFalse);
-          expect(h.cachedLabels, isNull);
-        });
+            expect(await h.restore(), isTrue);
+            expect(h.cachedLabels, ['seeded']);
+          },
+        );
 
         test('restore racing a same-account re-login adopts nothing', () async {
           final epoch = await loginAcademic('A');
@@ -644,18 +649,20 @@ void main() {
           }
           expect(calls, 2);
 
-          slow.complete(
-            jsonBody({
-              'items': [h.item('OLD')],
-            }),
-          );
-          expect(await plain, ['OLD']);
           fast.complete(
             jsonBody({
               'items': [h.item('NEW')],
             }),
           );
           expect(await forced, ['NEW']);
+          slow.complete(
+            jsonBody({
+              'items': [h.item('OLD')],
+            }),
+          );
+          expect(await plain, ['OLD']);
+          expect(h.cachedLabels, ['NEW']);
+          expect(await h.restore(), isTrue);
           expect(h.cachedLabels, ['NEW']);
         });
       });
@@ -815,11 +822,11 @@ void main() {
             expect(record!.owner, 'A');
             expect(record.epoch, epoch);
 
-            // 写完成后同账号重登：旧记录属于旧纪元，不再被采纳。
             await CredentialStore.instance.saveZhengfangSession('A');
             h.reset();
-            expect(await h.restore(), isFalse);
-            expect(h.cachedLabels, isNull);
+            expect(await h.restore(), isTrue);
+            expect(h.cachedLabels, ['default']);
+            expect(h.updatedAt, record.updatedAt);
           },
         );
       });
@@ -827,7 +834,7 @@ void main() {
       // ---- 磁盘格式兼容（现有用户缓存必须仍可读） ----
       group('on-disk format compatibility', () {
         test(
-          'v2 envelope written by the previous implementation loads',
+          'unscoped v2 envelope loads only for a resource without a scope',
           () async {
             final epoch = await loginAcademic('A');
             final savedAt = DateTime.now().subtract(const Duration(minutes: 3));
@@ -842,7 +849,11 @@ void main() {
               }),
             );
 
-            expect(await h.restore(), isTrue);
+            expect(await h.restore(), scope == null);
+            if (scope != null) {
+              expect(h.cachedLabels, isNull);
+              return;
+            }
             expect(h.cachedLabels, ['fixture']);
             expect(h.updatedAt!.toIso8601String(), savedAt.toIso8601String());
             expect(h.isFresh, isTrue);
@@ -862,11 +873,13 @@ void main() {
             'owner',
             'updatedAt',
             'epoch',
+            if (scope != null) 'scope',
             'payload',
           });
           expect(decoded['v'], 2);
           expect(decoded['owner'], 'A');
           expect(decoded['epoch'], epoch);
+          expect(decoded['scope'], scope);
           expect(DateTime.tryParse(decoded['updatedAt'] as String), isNotNull);
           final payload = decoded['payload'] as List<dynamic>;
           expect(payload, hasLength(1));
