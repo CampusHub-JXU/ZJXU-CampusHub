@@ -83,6 +83,7 @@ class ExamService {
   Future<List<ExamEntry>> fetchExams({
     String? studentId,
     bool forceRefresh = false,
+    bool scheduled = false,
   }) async {
     final current = currentAcademicIdentity.owner;
     if (current == null) throw const ExamAuthExpiredException();
@@ -97,6 +98,7 @@ class ExamService {
     return _cache.load(
       owner: current,
       forceRefresh: forceRefresh,
+      scheduled: scheduled,
       authExpired: () => const ExamAuthExpiredException(),
       identityChanged: () => const ExamRequestException('登录状态已变化，请重新查询'),
       prepareScope: () async {

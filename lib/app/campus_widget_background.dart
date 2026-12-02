@@ -307,21 +307,17 @@ Future<bool> _ensureAcademic() async {
 
 Future<WidgetRefreshOutcome> _refreshSchedule() async {
   if (!await _ensureAcademic()) return WidgetRefreshOutcome.authFailed;
-  final service = ScheduleService.instance;
-  final result = await service.loadScheduleSnapshot(
-    termContext: service.getCurrentTermContext(DateTime.now()),
-    forceRefresh: true,
-  );
+  final result = await ScheduleService.instance.refreshCurrentSchedule();
   return result.requiresLogin
       ? WidgetRefreshOutcome.authFailed
-      : result.didRefresh
+      : result.didRefresh || (result.hasData && result.message == null)
       ? WidgetRefreshOutcome.ok
       : WidgetRefreshOutcome.error;
 }
 
 Future<WidgetRefreshOutcome> _refreshExams() async {
   if (!await _ensureAcademic()) return WidgetRefreshOutcome.authFailed;
-  await ExamService.instance.fetchExams(forceRefresh: true);
+  await ExamService.instance.fetchExams(scheduled: true);
   return WidgetRefreshOutcome.ok;
 }
 

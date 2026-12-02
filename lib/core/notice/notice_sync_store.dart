@@ -253,32 +253,32 @@ class NoticeSyncStore {
 
   // ── 写路径（全部锁内 RMW） ─────────────────────────────────────────
 
+  static const automaticAttemptInterval = Duration(minutes: 30);
+
   /// 同步资格领取：锁内原子判定 + 记录尝试时间，并发触发只有一方通过。
   ///
-  /// 节流语义：有成功记录时按 [successInterval]（距上次成功）节奏；从未
-  /// 成功过时按 [attemptInterval] 退避重试（失败不会永久挡住同步）。
-  /// force（手动刷新 / 登录后重试）绕过时间节流但不绕过锁。
+  /// 自动同步同时遵守成功 TTL 和最近一次尝试的冷却。
+  /// force（手动刷新 / 登录后重试）绕过时间节流。
   Future<NoticeSyncClaim> claimSync({
     required DateTime now,
     required bool force,
     Duration successInterval = const Duration(hours: 2),
-    Duration attemptInterval = const Duration(minutes: 30),
+    Duration attemptInterval = automaticAttemptInterval,
   }) {
     return _withLock(() async {
       final file = await _stateFile();
       var state = await _readStateLocked(file);
       if (!force) {
         final lastSuccess = state.lastSuccessfulSyncAt;
-        final bool granted;
-        if (lastSuccess != null) {
-          granted = now.difference(lastSuccess) >= successInterval;
-        } else {
-          final lastAttempt = state.lastAttemptAt;
-          granted =
-              lastAttempt == null ||
-              now.difference(lastAttempt) >= attemptInterval;
+        final lastAttempt = state.lastAttemptAt;
+        bool recent(DateTime? at, Duration window) {
+          if (at == null) return false;
+          final age = now.difference(at);
+          return !age.isNegative && age < window;
         }
-        if (!granted) {
+
+        if (recent(lastSuccess, successInterval) ||
+            recent(lastAttempt, attemptInterval)) {
           return NoticeSyncClaim.blocked;
         }
       }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../async/refresh_backoff.dart';
 import '../auth/academic_request_identity.dart';
 import '../auth/zhengfang_auth.dart';
 import '../system_surface/campus_data_change_bus.dart';
@@ -41,12 +42,21 @@ class PrivateOwnerCache<T extends Object> {
   final List<String> _legacyKeys;
 
   ({String owner, String? scope, DateTime savedAt, T value})? _memory;
-  ({AcademicSession session, String? scope, bool force, Future<T> future})?
+  ({
+    AcademicSession session,
+    String? scope,
+    bool force,
+    bool scheduled,
+    Future<T> future,
+  })?
   _inFlight;
+  final _retry = RefreshBackoff<({Object error, StackTrace stack})>();
   Future<void>? _loadPreparation;
   int _generation = 0;
   AcademicRequestIdentity _lastIdentity = currentAcademicIdentity;
 
+  /// 测试注入：restore 读取持久 epoch 之后、获取同域锁之前的屏障，
+  /// 用于在锁前推进 epoch 以验证 restore 竞态。
   Future<void> Function()? debugRestoreBarrier;
 
   void _onAuthChanged() {
@@ -150,6 +160,7 @@ class PrivateOwnerCache<T extends Object> {
   Future<T> load({
     required String owner,
     required bool forceRefresh,
+    bool scheduled = false,
     required Object Function() authExpired,
     required Object Function() identityChanged,
     required Future<PrivateCacheFetched<T>> Function(PrivateCacheRun run) fetch,
@@ -194,21 +205,44 @@ class PrivateOwnerCache<T extends Object> {
       if (existing != null &&
           existing.session == session &&
           existing.scope == scope &&
-          (!forceRefresh || existing.force)) {
+          (!forceRefresh || existing.force || existing.scheduled)) {
         result = existing.future;
       } else {
+        final retryScope = (session, scope);
+        final deferred = forceRefresh ? null : _retry.recentFailure(retryScope);
+        if (deferred != null) {
+          Error.throwWithStackTrace(
+            deferred.failure.error,
+            deferred.failure.stack,
+          );
+        }
         final generation = ++_generation;
-        final future = _run(
-          PrivateCacheRun._(session, scope),
-          generation: generation,
-          authExpired: authExpired,
-          identityChanged: identityChanged,
-          fetch: fetch,
-        );
+        final future =
+            _run(
+              PrivateCacheRun._(session, scope),
+              generation: generation,
+              authExpired: authExpired,
+              identityChanged: identityChanged,
+              fetch: fetch,
+            ).then(
+              (value) {
+                if (generation == _generation) _retry.succeeded(retryScope);
+                return value;
+              },
+              onError: (Object error, StackTrace stack) {
+                if (generation == _generation &&
+                    isAcademicIdentityCurrent(session) &&
+                    scope == _currentScope?.call()) {
+                  _retry.failed(retryScope, (error: error, stack: stack));
+                }
+                Error.throwWithStackTrace(error, stack);
+              },
+            );
         _inFlight = (
           session: session,
           scope: scope,
           force: forceRefresh,
+          scheduled: scheduled,
           future: future,
         );
         result = future.whenComplete(() {
@@ -276,6 +310,7 @@ class PrivateOwnerCache<T extends Object> {
     _memory = null;
     _inFlight = null;
     _generation++;
+    _retry.clear();
     debugRestoreBarrier = null;
     _lastIdentity = currentAcademicIdentity;
   }

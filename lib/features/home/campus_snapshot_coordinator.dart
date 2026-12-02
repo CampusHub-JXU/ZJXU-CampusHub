@@ -87,10 +87,7 @@ class CampusSnapshotCoordinator {
       isAcademicLoggedIn || hasScheduleCache;
 
   Future<ScheduleRefreshResult> refreshSchedule() async {
-    final now = DateTime.now();
-    final result = await ScheduleService.instance.loadScheduleSnapshot(
-      termContext: ScheduleService.instance.getCurrentTermContext(now),
-    );
+    final result = await ScheduleService.instance.refreshCurrentSchedule();
     final hasScheduleCache = result.snapshot?.hasData ?? false;
     return ScheduleRefreshResult(
       snapshot: result.snapshot,

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/async/refresh_backoff.dart';
+
 import '../../core/academic/schedule_model.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
@@ -90,6 +92,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   final SecondClassroomEnrollGateway _enrollGateway;
   final DateTime Function() _nowProvider;
   DateTime? _lastAutomaticCheckSucceededAt;
+  final _checkRetry = RefreshBackoff<void>();
   Future<SecondClassroomMonitorResult>? _automaticCheckInFlight;
   int _subscriptionGeneration = 0;
   static Future<void>? _pendingRuleWrite;
@@ -265,40 +268,55 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   Future<SecondClassroomMonitorResult> checkRecruitingMatches({
     bool automatic = false,
   }) {
-    if (!automatic) return _checkRecruitingMatches();
+    if (continuousMonitorActive()) {
+      return Future.value(
+        const SecondClassroomMonitorResult(
+          subscriptionCount: 0,
+          checkedActivityCount: 0,
+          notificationCount: 0,
+        ),
+      );
+    }
 
     final inFlight = _automaticCheckInFlight;
     if (inFlight != null) return inFlight;
 
     final now = _nowProvider();
+    final generation = _subscriptionGeneration;
     final lastSuccess = _lastAutomaticCheckSucceededAt;
-    if (lastSuccess != null) {
-      final age = now.difference(lastSuccess);
-      if (!age.isNegative && age < _automaticCheckMinInterval) {
-        return Future.wait([
-          _loadSubscriptionRecords(),
-          loadRuleSubscriptions(),
-        ]).then(
-          (values) => SecondClassroomMonitorResult(
-            subscriptionCount:
-                (values[0] as Map).length + (values[1] as List).length,
-            checkedActivityCount: 0,
-            notificationCount: 0,
-          ),
-        );
-      }
+    final age = lastSuccess == null ? null : now.difference(lastSuccess);
+    if (automatic &&
+        ((age != null && !age.isNegative && age < _automaticCheckMinInterval) ||
+            _checkRetry.recentFailure(generation, now) != null)) {
+      return Future.wait([_loadSubscriptionRecords(), loadRuleSubscriptions()])
+          .then(
+            (values) => SecondClassroomMonitorResult(
+              subscriptionCount:
+                  (values[0] as Map).length + (values[1] as List).length,
+              checkedActivityCount: 0,
+              notificationCount: 0,
+            ),
+          );
     }
 
-    final generation = _subscriptionGeneration;
     late final Future<SecondClassroomMonitorResult> request;
     request = _checkRecruitingMatches()
-        .then((result) {
-          if (generation == _subscriptionGeneration &&
-              result.subscriptionCount > 0) {
-            _lastAutomaticCheckSucceededAt = _nowProvider();
-          }
-          return result;
-        })
+        .then(
+          (result) {
+            if (generation == _subscriptionGeneration &&
+                !continuousMonitorActive()) {
+              _lastAutomaticCheckSucceededAt = _nowProvider();
+              _checkRetry.succeeded(generation);
+            }
+            return result;
+          },
+          onError: (Object error, StackTrace stack) {
+            if (generation == _subscriptionGeneration) {
+              _checkRetry.failed(generation, null, _nowProvider());
+            }
+            Error.throwWithStackTrace(error, stack);
+          },
+        )
         .whenComplete(() {
           if (identical(_automaticCheckInFlight, request)) {
             _automaticCheckInFlight = null;
@@ -309,16 +327,9 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   }
 
   Future<SecondClassroomMonitorResult> _checkRecruitingMatches() async {
-    if (continuousMonitorActive()) {
-      return const SecondClassroomMonitorResult(
-        subscriptionCount: 0,
-        checkedActivityCount: 0,
-        notificationCount: 0,
-      );
-    }
     final records = await _loadSubscriptionRecords();
     final rules = await loadRuleSubscriptions();
-    if (records.isEmpty && rules.isEmpty) {
+    if (continuousMonitorActive() || (records.isEmpty && rules.isEmpty)) {
       return const SecondClassroomMonitorResult(
         subscriptionCount: 0,
         checkedActivityCount: 0,
@@ -664,6 +675,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   void _invalidateAutomaticCheck() {
     _subscriptionGeneration++;
     _lastAutomaticCheckSucceededAt = null;
+    _checkRetry.clear();
     _automaticCheckInFlight = null;
   }
 }

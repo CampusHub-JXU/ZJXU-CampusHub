@@ -73,6 +73,7 @@ class GradesService {
   Future<List<GradeEntry>> fetchGrades(
     String studentId, {
     bool forceRefresh = false,
+    bool scheduled = false,
   }) async {
     final owner = studentId.trim();
     final current = currentAcademicIdentity.owner;
@@ -84,6 +85,7 @@ class GradesService {
     return _cache.load(
       owner: owner,
       forceRefresh: forceRefresh,
+      scheduled: scheduled,
       authExpired: () => const GradesAuthExpiredException(),
       identityChanged: () => const GradesRequestException('登录状态已变化，请重新查询'),
       fetch: (run) => _fetchGradesRemote(run),

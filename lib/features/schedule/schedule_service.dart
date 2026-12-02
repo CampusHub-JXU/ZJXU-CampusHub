@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/network/route_failure.dart';
@@ -62,10 +63,13 @@ class ScheduleService {
 
   static final ScheduleService instance = ScheduleService._();
 
+  static const refreshWindow = Duration(minutes: 15);
   static const _labRefreshWarning = '实验课表未能完整更新，请稍后刷新';
   final _remote = const ScheduleRemoteSource();
   final _store = ScheduleStore();
   final Map<String, Future<ScheduleLoadResult>> _inflightLoads = {};
+  final _scheduleRetry = RefreshBackoff<ScheduleLoadResult>();
+  final _changeRulesRetry = RefreshBackoff<ScheduleLoadResult>();
 
   int getCurrentWeek() {
     return SemesterCalendar.instance.weekForDate(DateTime.now());
@@ -94,10 +98,30 @@ class ScheduleService {
     return _store.read(resolvedStudentId, context);
   }
 
+  /// Periodic current-term sync. A successful empty schedule is also fresh.
+  Future<ScheduleLoadResult> refreshCurrentSchedule({DateTime? now}) {
+    final at = now ?? DateTime.now();
+    final context =
+        CurrentTermResolver.instance.knownCurrentTerm ??
+        getCurrentTermContext(at);
+    return _loadScheduleSnapshot(termContext: context, periodicAt: at);
+  }
+
   Future<ScheduleLoadResult> loadScheduleSnapshot({
     ScheduleTermContext? termContext,
     String? studentId,
     bool forceRefresh = false,
+  }) => _loadScheduleSnapshot(
+    termContext: termContext,
+    studentId: studentId,
+    forceRefresh: forceRefresh,
+  );
+
+  Future<ScheduleLoadResult> _loadScheduleSnapshot({
+    ScheduleTermContext? termContext,
+    String? studentId,
+    bool forceRefresh = false,
+    DateTime? periodicAt,
   }) async {
     await _store.ensureRestored();
 
@@ -139,6 +163,7 @@ class ScheduleService {
       studentId: owner,
       context: context,
       forceRefresh: forceRefresh,
+      periodicAt: periodicAt,
       allowChangeRules: _canFetchChangeRulesFor(context),
       owner: owner,
       revision: revision,
@@ -231,6 +256,7 @@ class ScheduleService {
     required String studentId,
     required ScheduleTermContext context,
     required bool forceRefresh,
+    required DateTime? periodicAt,
     required bool allowChangeRules,
     required String owner,
     required int revision,
@@ -244,24 +270,54 @@ class ScheduleService {
 
     // 升级前的缓存没有附表状态，允许首次打开时刷新，不要求手动清缓存。
     final shouldMigrateLabCache = cachedSnapshot.labScheduleSynced == null;
-    final shouldRefreshChangeRules =
+    final now = periodicAt ?? DateTime.now();
+    final needsSchedule = periodicAt == null
+        ? cachedSnapshot.needsScheduleRefresh(now)
+        : cachedSnapshot.scheduleUpdatedAt == null ||
+              cachedSnapshot.labScheduleSynced != true ||
+              now.difference(cachedSnapshot.scheduleUpdatedAt!) >=
+                  refreshWindow;
+    final scheduleDue = forceRefresh || shouldMigrateLabCache || needsSchedule;
+    final changeRulesDue =
         allowChangeRules &&
         (forceRefresh ||
-            cachedSnapshot.needsChangeRulesRefresh(DateTime.now()));
+            ((periodicAt == null ||
+                    scheduleDue ||
+                    cachedSnapshot.courses.isNotEmpty) &&
+                cachedSnapshot.needsChangeRulesRefresh(
+                  now,
+                  maxAge: periodicAt == null
+                      ? const Duration(days: 1)
+                      : refreshWindow,
+                )));
     if (!forceRefresh &&
+        periodicAt == null &&
         !shouldMigrateLabCache &&
         cachedSnapshot.hasData &&
-        !shouldRefreshChangeRules) {
+        !changeRulesDue) {
       return ScheduleLoadResult(
         snapshot: _store.project(cachedSnapshot),
         usedCache: true,
       );
     }
 
-    final shouldRefreshSchedule =
-        forceRefresh ||
-        shouldMigrateLabCache ||
-        cachedSnapshot.needsScheduleRefresh(DateTime.now());
+    final key = _inflightKeyFor(studentId, context, revision);
+    final existing = _inflightLoads[key];
+    if (existing != null) return existing;
+    final scheduleFailure = forceRefresh || !scheduleDue
+        ? null
+        : _scheduleRetry.recentFailure(key, now);
+    final rulesFailure = forceRefresh || !changeRulesDue
+        ? null
+        : _changeRulesRetry.recentFailure(key, now);
+    if (scheduleFailure?.failure.requiresLogin == true) {
+      return scheduleFailure!.failure;
+    }
+    if (rulesFailure?.failure.requiresLogin == true) {
+      return rulesFailure!.failure;
+    }
+    final shouldRefreshSchedule = scheduleDue && scheduleFailure == null;
+    final shouldRefreshChangeRules = changeRulesDue && rulesFailure == null;
     final needsRefresh = shouldRefreshSchedule || shouldRefreshChangeRules;
 
     if (!needsRefresh) {
@@ -270,6 +326,7 @@ class ScheduleService {
             ? _store.project(cachedSnapshot)
             : null,
         usedCache: cachedSnapshot.hasData,
+        message: (scheduleFailure ?? rulesFailure)?.failure.message,
       );
     }
 
@@ -280,9 +337,8 @@ class ScheduleService {
       return _identityChangedResult();
     }
 
-    return _loadOrJoin(
-      _inflightKeyFor(studentId, context, revision),
-      () => _refreshSnapshot(
+    return _loadOrJoin(key, () async {
+      final result = await _refreshSnapshot(
         existingSnapshot: cachedSnapshot,
         studentId: studentId,
         termContext: context,
@@ -291,8 +347,33 @@ class ScheduleService {
         allowChangeRules: allowChangeRules,
         owner: owner,
         revision: revision,
-      ),
-    );
+      );
+      final settled = result.settledRevision ?? revision;
+      if (isScheduleIdentityCurrent(owner, settled)) {
+        final settledKey = _inflightKeyFor(studentId, context, settled);
+        final snapshot = result.snapshot;
+        if (shouldRefreshSchedule) {
+          if (snapshot?.scheduleUpdatedAt != cachedSnapshot.scheduleUpdatedAt &&
+              snapshot?.labScheduleSynced == true) {
+            _scheduleRetry.succeeded(settledKey);
+          } else {
+            _scheduleRetry.failed(settledKey, result);
+          }
+        }
+        if (shouldRefreshChangeRules &&
+            (snapshot?.courses.isNotEmpty ??
+                cachedSnapshot.courses.isNotEmpty)) {
+          if (snapshot?.changeRulesUpdatedAt !=
+                  cachedSnapshot.changeRulesUpdatedAt &&
+              snapshot?.changeRulesUpdatedAt != null) {
+            _changeRulesRetry.succeeded(settledKey);
+          } else {
+            _changeRulesRetry.failed(settledKey, result);
+          }
+        }
+      }
+      return result;
+    });
   }
 
   /// 上一学期回退：在「整次加载至多一轮 guard/OCR」的预算内取回退数据。
@@ -407,7 +488,11 @@ class ScheduleService {
   );
 
   @visibleForTesting
-  Future<void> debugClearCache() => _store.debugClear();
+  Future<void> debugClearCache() async {
+    _scheduleRetry.clear();
+    _changeRulesRetry.clear();
+    await _store.debugClear();
+  }
 
   /// 测试注入：在整 map 写入落盘前调用，便于可控阻塞 / 失败注入。
   /// 仅用于测试；null 时走真实 `SharedPreferences`。

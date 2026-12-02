@@ -87,6 +87,51 @@ void main() {
     );
   }
 
+  test(
+    'periodic schedule TTL includes empty snapshots and cools down failures',
+    () async {
+      const student = '20230001';
+      final now = DateTime.now();
+      final service = ScheduleService.instance;
+      final context = service.getCurrentTermContext(now);
+      loginAs(student);
+      service.debugSetSnapshot(
+        ScheduleCacheSnapshot(
+          studentId: student,
+          termContext: context,
+          scheduleUpdatedAt: now.subtract(ScheduleService.refreshWindow),
+          changeRulesUpdatedAt: now,
+          labScheduleSynced: true,
+        ),
+      );
+      var requests = 0;
+      final adapter = MockHttpClientAdapter()
+        ..register('POST', '/jwglxt/kbcx/xskbcx_cxXsKb.html', (_) async {
+          requests++;
+          return ResponseBody.fromString('unavailable', 200);
+        });
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.dio.httpClientAdapter = adapter;
+
+      final fresh = await service.refreshCurrentSchedule(
+        now: now.subtract(const Duration(milliseconds: 1)),
+      );
+      expect(fresh.usedCache, isTrue);
+      expect(requests, 0);
+
+      await service.refreshCurrentSchedule();
+      expect(requests, 1);
+      await service.refreshCurrentSchedule();
+      expect(requests, 1);
+
+      await service.loadScheduleSnapshot(
+        termContext: context,
+        forceRefresh: true,
+      );
+      expect(requests, 2);
+    },
+  );
+
   group('实验附表同步', () {
     const context = ScheduleTermContext(academicYear: 2025, term: 12);
     const student = '20230001';
