@@ -514,27 +514,24 @@ void main() {
     expect(scheduler.notifications.single.value, 5);
   });
 
-  test(
-    'electricity worker is delayed while preserving its 8h cadence',
-    () async {
-      DormElectricityBackground.instance.debugReset();
-      addTearDown(DormElectricityBackground.instance.debugReset);
-      // Initialize Workmanager's platform selection before replacing its
-      // platform singleton so this exercises the production scheduler call.
-      Workmanager();
-      final originalPlatform = WorkmanagerPlatform.instance;
-      final platform = _RecordingWorkmanagerPlatform();
-      WorkmanagerPlatform.instance = platform;
-      addTearDown(() => WorkmanagerPlatform.instance = originalPlatform);
+  test('electricity reuses the shared hourly worker', () async {
+    DormElectricityBackground.instance.debugReset();
+    addTearDown(DormElectricityBackground.instance.debugReset);
+    // Initialize Workmanager's platform selection before replacing its
+    // platform singleton so this exercises the production scheduler call.
+    Workmanager();
+    final originalPlatform = WorkmanagerPlatform.instance;
+    final platform = _RecordingWorkmanagerPlatform();
+    WorkmanagerPlatform.instance = platform;
+    addTearDown(() => WorkmanagerPlatform.instance = originalPlatform);
 
-      await DormElectricityBackground.instance.scheduler.registerPeriodicTask();
+    await DormElectricityBackground.instance.scheduler.registerPeriodicTask();
 
-      expect(platform.uniqueName, dormElectricityCheck);
-      expect(platform.taskName, dormElectricityCheck);
-      expect(platform.frequency, const Duration(hours: 8));
-      expect(platform.initialDelay, const Duration(minutes: 15));
-    },
-  );
+    expect(platform.uniqueName, 'campusBackgroundMaintenance');
+    expect(platform.taskName, 'campusBackgroundMaintenance');
+    expect(platform.frequency, const Duration(hours: 1));
+    expect(platform.initialDelay, isNull);
+  });
 
   group('主引擎前台身份对账（登出 / 换号 / 同号重登）', () {
     test(

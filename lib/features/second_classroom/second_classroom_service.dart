@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/auth/login_page_detection.dart';
+import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/util/json_coerce.dart';
@@ -18,9 +19,10 @@ const _secondClassroomReferer =
     'https://twdekt.zjxu.edu.cn/dekt/wx/index?_WXFTL=0';
 
 class SecondClassroomServiceException implements Exception {
-  const SecondClassroomServiceException(this.message);
+  const SecondClassroomServiceException(this.message, {this.statusCode});
 
   final String message;
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -87,17 +89,55 @@ class SecondClassroomService {
   Future<SecondClassroomActivityDetail> fetchActivityDetail(
     int id, {
     bool authenticated = false,
+    CancelToken? cancelToken,
   }) async {
     final payload = await _post(
       'detail',
       queryParameters: {'hdId': '$id', '.me': _secondClassroomMenuToken},
       data: _menuData(),
       authenticated: authenticated,
+      cancelToken: cancelToken,
     );
     return parseSecondClassroomActivityDetailPayload(
       payload,
       authenticated: authenticated,
     );
+  }
+
+  /// Active monitoring reads both preheat and recruiting lists. A cancellation
+  /// token spans every page; anomalous pagination is an error, not partial data.
+  Future<List<SecondClassroomActivity>> fetchEnrollmentCandidates({
+    CancelToken? cancelToken,
+  }) async {
+    final items = <int, SecondClassroomActivity>{};
+    for (final status in [
+      SecondClassroomActivityStatus.warming,
+      SecondClassroomActivityStatus.recruiting,
+    ]) {
+      var totalPages = 1;
+      for (var index = 1; index <= totalPages; index++) {
+        final query = SecondClassroomActivityQuery(
+          status: status,
+          sort: SecondClassroomActivitySort.latest,
+          page: index,
+          limit: 50,
+        );
+        final payload = await _post(
+          'search',
+          data: query.toFormData(menuToken: _secondClassroomMenuToken),
+          cancelToken: cancelToken,
+        );
+        final page = parseSecondClassroomActivityPagePayload(payload);
+        if (page.totalPages > 20) {
+          throw const SecondClassroomServiceException('活动分页过多，稍后重试');
+        }
+        totalPages = page.totalPages <= 0 ? 1 : page.totalPages;
+        for (final activity in page.items) {
+          items[activity.id] = activity;
+        }
+      }
+    }
+    return items.values.toList(growable: false);
   }
 
   Future<SecondClassroomMySummary> fetchMySummary() async {
@@ -236,13 +276,24 @@ class SecondClassroomService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? queryParameters,
     bool authenticated = false,
+    CancelToken? cancelToken,
   }) async {
+    final verifyIdentity =
+        authenticated && (_debugDio == null || _injectedAuth != null);
+    final revision = UnifiedAuthService.instance.sessionRevision;
+    if (verifyIdentity) {
+      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      final state = await _auth.ensureSession();
+      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      if (state != SecondClassroomAuthState.authenticated ||
+          UnifiedAuthService.instance.sessionRevision != revision) {
+        throw const SecondClassroomServiceException('暂时无法确认第二课堂会话，请稍后重试');
+      }
+    }
     final (dio, initialRoute) = await _resolveDio();
     final directUri = SecondClassroomRoute.mobileUri(path, queryParameters);
     var route = initialRoute;
     var uri = route.uriFor(directUri);
-    final verifyIdentity =
-        authenticated && (_debugDio == null || _injectedAuth != null);
     final owner = verifyIdentity ? _auth.currentUserId : null;
     if (verifyIdentity && owner == null) {
       throw const SecondClassroomServiceException('暂时无法确认第二课堂会话，请稍后重试');
@@ -251,6 +302,7 @@ class SecondClassroomService {
     try {
       Future<Response<Object?>> send() => dio.postUri<Object?>(
         uri,
+        cancelToken: cancelToken,
         data: data,
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
@@ -295,12 +347,17 @@ class SecondClassroomService {
         throw const SecondClassroomServiceException('第二课堂会话需要登录');
       }
       if (verifyIdentity &&
-          (_auth.currentUserId != owner || _auth.authenticatedRoute != route)) {
+          (UnifiedAuthService.instance.sessionRevision != revision ||
+              _auth.currentUserId != owner ||
+              _auth.authenticatedRoute != route)) {
         throw const SecondClassroomServiceException('第二课堂会话已变化，请稍后重试');
       }
       final status = response.statusCode ?? 0;
       if (status < 200 || status >= 300) {
-        throw const SecondClassroomServiceException('第二课堂连接失败，请稍后重试');
+        throw SecondClassroomServiceException(
+          '第二课堂连接失败，请稍后重试',
+          statusCode: status,
+        );
       }
 
       final payload = _payloadFromResponse(response.data, route);

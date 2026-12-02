@@ -47,6 +47,7 @@ import '../features/home/models/example_campus_snapshot.dart';
 import '../features/dorm_electricity/dorm_electricity_page.dart';
 import '../features/dorm_electricity/dorm_electricity_settings_page.dart';
 import '../features/second_classroom/second_classroom_page.dart';
+import '../features/second_classroom/second_classroom_rapid_page.dart';
 import '../features/changxing_jiada/changxing_back_school_form_page.dart';
 import '../features/changxing_jiada/changxing_jiada_page.dart';
 import '../features/changxing_jiada/changxing_leave_form_page.dart';
@@ -249,6 +250,11 @@ final GoRouter appRouter = GoRouter(
       name: 'second-classroom',
       builder: (context, state) =>
           SecondClassroomPage(initialActivityId: _parseOptionalId(state)),
+    ),
+    _appRoute(
+      path: '/second-classroom/continuous',
+      name: 'second-classroom-continuous',
+      builder: (context, state) => const SecondClassroomRapidPage(),
     ),
     _appRoute(
       path: '/settings',

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../core/academic/academic_exceptions.dart';
 import '../core/auth/academic_auth_guard.dart';
@@ -70,12 +69,7 @@ class CampusWidgetBackground {
   final Future<int?> Function() _installedWidgets;
 
   Future<void> ensureScheduled() =>
-      BackgroundTaskService.instance.registerPeriodicTask(
-        uniqueName: campusWidgetRefresh,
-        frequency: const Duration(hours: 3),
-        initialDelay: const Duration(hours: 3),
-        constraints: Constraints(networkType: NetworkType.connected),
-      );
+      BackgroundTaskService.instance.ensureMaintenanceScheduled();
 
   /// 整轮共用申领，含 guard 与 WebVPN 嵌套 CAS 登录。缓存补推不联网。
   Future<bool> run({bool cacheOnly = false}) async {

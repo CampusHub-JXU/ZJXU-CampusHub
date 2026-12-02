@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -377,6 +378,7 @@ class _FakeSecondClassroomService extends SecondClassroomService {
   Future<SecondClassroomActivityDetail> fetchActivityDetail(
     int id, {
     bool authenticated = false,
+    CancelToken? cancelToken,
   }) async {
     return SecondClassroomActivityDetail(
       activity: _activity,

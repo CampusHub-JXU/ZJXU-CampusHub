@@ -31,8 +31,10 @@ import 'core/notification/background_task_service.dart';
 import 'core/shortcut/app_shortcut_service.dart';
 import 'core/update/apk_update_controller.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
+import 'features/dorm_electricity/dorm_usage_background.dart';
 import 'features/schedule/schedule_service.dart';
 import 'features/second_classroom/second_classroom_subscription_service.dart';
+import 'features/second_classroom/second_classroom_rapid_service.dart';
 import 'features/home/widget/campus_widget_sync.dart';
 
 /// 二课堂课表冲突检查的课程来源（组合层接线）：从 ScheduleService 当前
@@ -129,6 +131,13 @@ Future<void> main() async {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      SecondClassroomSubscriptionService.continuousMonitorActive = () =>
+          SecondClassroomRapidService.instance.running ||
+          SecondClassroomRapidService.instance.starting;
+      SecondClassroomRapidService.instance.maintenance = () async {
+        await DormUsageBackground.instance.run(onAuthenticatedHost: true);
+        await DormElectricityBackground.instance.executeBackgroundCheck();
+      };
       // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
       unawaited(LiquidGlass.preload());
       await AppLogger.instance.init();
@@ -238,6 +247,12 @@ Future<void> main() async {
       // 时仍能在 resumed 时执行前台检查。
       final lifecycleListener = AppLifecycleListener(
         onStateChange: (state) {
+          final rapid = SecondClassroomRapidService.instance;
+          if (state == AppLifecycleState.resumed) {
+            rapid.setBackground(false);
+          } else if (state != AppLifecycleState.inactive) {
+            rapid.setBackground(true);
+          }
           final generation = ++_lifecycleGeneration;
           if (state == AppLifecycleState.resumed) {
             unawaited(_onAppResumed(generation));
@@ -250,7 +265,9 @@ Future<void> main() async {
             CampusRefreshCoordinator.instance.setForeground(false);
             // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
             // 弹窗）期间应用仍可见，心跳继续。
-            if (state != AppLifecycleState.inactive) {
+            if (state != AppLifecycleState.inactive &&
+                !rapid.running &&
+                !rapid.starting) {
               unawaited(BackgroundSessionGate.instance.leaveForeground());
             }
           }

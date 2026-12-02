@@ -1,6 +1,7 @@
 package edu.zjxu.jxucampushub
 
 import android.content.Intent
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
@@ -10,6 +11,7 @@ import edu.zjxu.jxucampushub.platform.deeplink.DeepLinkChannelHandler
 import edu.zjxu.jxucampushub.platform.shortcut.ShortcutChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateManager
+import edu.zjxu.jxucampushub.platform.monitor.ForegroundMonitorService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -17,6 +19,12 @@ import io.flutter.embedding.engine.FlutterEngine
  * 只负责平台通道注册与生命周期接线；各通道实现见 platform/ 下对应 handler。
  */
 class MainActivity : FlutterActivity() {
+    override fun provideFlutterEngine(context: Context): FlutterEngine? =
+        ForegroundMonitorService.retainedEngine
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        ForegroundMonitorService.retainedEngine !== flutterEngine
+
     private val shortcutHandler = ShortcutChannelHandler(this)
     private val deepLinkHandler = DeepLinkChannelHandler()
     private val calendarHandler = CalendarSyncChannelHandler(this)
@@ -55,6 +63,7 @@ class MainActivity : FlutterActivity() {
         deepLinkHandler.register(messenger)
         calendarHandler.register(messenger)
         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
+        ForegroundMonitorService.register(this, flutterEngine)
     }
 
     override fun onResume() {

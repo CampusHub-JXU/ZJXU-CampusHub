@@ -13,6 +13,7 @@ import '../core/async/run_isolated.dart';
 import '../core/logging/app_logger.dart';
 import '../core/notice/notice_sync_service.dart';
 import '../core/notice/notice_sync_store.dart';
+import '../core/notification/background_task_service.dart';
 import '../core/academic/schedule_model.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_usage_background.dart';
@@ -21,6 +22,7 @@ import '../features/schedule/schedule_service.dart';
 import '../features/second_classroom/second_classroom_background.dart';
 import '../features/second_classroom/second_classroom_subscription_service.dart';
 import 'campus_widget_background.dart';
+import 'campus_background_maintenance.dart';
 
 /// 与 main.dart 同源的二课堂课程来源：供后台 isolate 绑定。
 Future<List<CourseEntry>> _loadSecondClassroomCourses() async {
@@ -47,6 +49,14 @@ void appBackgroundTaskDispatcher() {
         );
         return false;
       }
+    }
+    if (task == campusBackgroundMaintenanceTask) {
+      SecondClassroomSubscriptionService.courseLoader =
+          _loadSecondClassroomCourses;
+      return runBackgroundTaskAndPush(
+        action: CampusBackgroundMaintenance.instance.run,
+        push: () => CampusWidgetBackground.instance.run(cacheOnly: true),
+      );
     }
     Future<bool> Function()? action;
     if (task == dormUsageCollect) {
@@ -136,6 +146,33 @@ Future<void> scheduleFeatureBackgroundTasks({
     '桌面组件周期任务注册',
     scheduleWidget ?? CampusWidgetBackground.instance.ensureScheduled,
   );
+  if (scheduleDormElectricity == null &&
+      scheduleSecondClassroom == null &&
+      scheduleNotice == null &&
+      scheduleWidget == null) {
+    await _runIsolated('合并后台周期任务', scheduleCampusBackgroundMaintenance);
+  }
+}
+
+/// Replace the legacy independent periodic tasks with one hourly maintenance
+/// wakeup. WorkManager is only a best-effort fallback; the continuous monitor
+/// remains responsible for its approximately 25-second enrollment cadence.
+Future<void> scheduleCampusBackgroundMaintenance() async {
+  // Install the replacement before cancelling legacy work. A failed install
+  // keeps the old schedules available for the next startup to retry migration.
+  await BackgroundTaskService.instance.ensureMaintenanceScheduled();
+  for (final name in [
+    dormElectricityCheck,
+    secondClassroomRecruitingMonitor,
+    dormUsageCollect,
+    jwcNoticeSyncCheck,
+    campusWidgetRefresh,
+  ]) {
+    await _runIsolated(
+      '迁移后台任务 $name',
+      () => BackgroundTaskService.instance.cancelTask(name),
+    );
+  }
 }
 
 /// 前台兜底检查 — app resumed 时调用，等价于原

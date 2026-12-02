@@ -9,6 +9,64 @@ import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_service.dart';
 
 void main() {
+  test('continuous monitoring reads preheat and recruiting pages and deduplicates IDs', () async {
+    final adapter = _FormPagingAdapter((data) {
+      final page = int.parse(data['page']!);
+      final warming = data['s1'] == '1';
+      return {
+        'code': 0,
+        'success': true,
+        'totalPages': warming ? 2 : 1,
+        'data': [
+          {'id': warming ? page : 2, 'mc': '虚构活动'},
+          if (!warming) {'id': 3, 'mc': '虚构新招募活动'},
+        ],
+      };
+    });
+    final service = SecondClassroomService(
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    final items = await service.fetchEnrollmentCandidates();
+    expect(items.map((a) => a.id), [1, 2, 3]);
+    expect(adapter.requests.map((r) => '${r['s1']}:${r['page']}'), [
+      '1:1',
+      '1:2',
+      '2:1',
+    ]);
+  });
+
+  test('continuous monitoring rejects an unbounded page count', () async {
+    final adapter = _FormPagingAdapter(
+      (_) => {'code': 0, 'success': true, 'totalPages': 999, 'data': []},
+    );
+    final service = SecondClassroomService(
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    await expectLater(
+      service.fetchEnrollmentCandidates(),
+      throwsA(isA<SecondClassroomServiceException>()),
+    );
+    expect(adapter.requests, hasLength(1));
+  });
+
+  test(
+    'continuous monitoring honors cancellation before a list request',
+    () async {
+      final adapter = _FormPagingAdapter(
+        (_) => {'code': 0, 'success': true, 'data': []},
+      );
+      final service = SecondClassroomService(
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      final token = CancelToken()..cancel('stopped');
+      await expectLater(
+        service.fetchEnrollmentCandidates(cancelToken: token),
+        throwsA(isA<SecondClassroomServiceException>()),
+      );
+      expect(adapter.requests, isEmpty);
+    },
+  );
+
   test('parses second classroom catalog payload', () {
     final catalog = parseSecondClassroomCatalogPayload({
       'extend': {

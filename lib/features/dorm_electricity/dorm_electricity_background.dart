@@ -219,11 +219,7 @@ class _PlatformDormBackgroundScheduler implements DormBackgroundScheduler {
 
   @override
   Future<void> registerPeriodicTask() =>
-      BackgroundTaskService.instance.registerPeriodicTask(
-        uniqueName: dormElectricityCheck,
-        frequency: const Duration(hours: 8),
-        initialDelay: const Duration(minutes: 15),
-      );
+      BackgroundTaskService.instance.ensureMaintenanceScheduled();
 
   @override
   Future<void> cancelPeriodicTask() =>
@@ -676,8 +672,7 @@ class DormElectricityBackground {
     }
   }
 
-  /// 注册寝室电费后台任务：每日 8:00 闹钟提醒（主）+ WorkManager
-  /// 8 小时周期兜底检查（次）。
+  /// 注册寝室电费后台任务：每日 8:00 闹钟提醒与共享每小时维护检查。
   ///
   /// 冷启动时预警关闭、owner 标记缺失或与可信账号不一致（含**内存身份未
   /// 水合**）一律**不注册**，并撤掉可能残留的旧任务/闹钟（已知审计缺陷：

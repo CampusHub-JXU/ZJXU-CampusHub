@@ -5,7 +5,6 @@
 // 统一通过 BackgroundTaskService 的通用 API 注册任务。
 
 import 'package:flutter/foundation.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../../core/auth/background_auth_run.dart';
 import '../../core/auth/background_session_gate.dart';
@@ -104,12 +103,8 @@ class SecondClassroomBackground {
     }
   }
 
-  /// 注册第二课堂后台监控任务：1 小时周期，仅在联网时执行。
+  /// 注册共享每小时维护任务；网络与认证由具体操作检查。
   Future<void> ensureScheduled() async {
-    await BackgroundTaskService.instance.registerPeriodicTask(
-      uniqueName: secondClassroomRecruitingMonitor,
-      frequency: const Duration(hours: 1),
-      constraints: Constraints(networkType: NetworkType.connected),
-    );
+    await BackgroundTaskService.instance.ensureMaintenanceScheduled();
   }
 }
