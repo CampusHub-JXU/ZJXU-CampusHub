@@ -4,7 +4,6 @@
 // WorkManager 回调分发由 app/background_task_dispatcher.dart 组合接线。
 
 import 'package:flutter/foundation.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../../core/auth/background_cas_recovery.dart';
 import '../../core/logging/app_logger.dart';
@@ -90,10 +89,6 @@ class NoticeBackground {
   /// 注册后台同步任务：2 小时周期，仅在联网时执行。不使用精确闹钟
   /// （周期后台工作不适用 alarmClock，见 PRD §4.5）。
   Future<void> ensureScheduled() async {
-    await BackgroundTaskService.instance.registerPeriodicTask(
-      uniqueName: jwcNoticeSyncCheck,
-      frequency: const Duration(hours: 2),
-      constraints: Constraints(networkType: NetworkType.connected),
-    );
+    await BackgroundTaskService.instance.ensureMaintenanceScheduled();
   }
 }

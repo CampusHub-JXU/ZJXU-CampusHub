@@ -67,10 +67,20 @@ class SecondClassroomEnrollGateway {
         '无报名资格',
       ].any(message.contains);
 
-  Future<bool> isAutoEnrollEnabled() async =>
-      (await SharedPreferences.getInstance()).getBool(autoEnrollKey) ?? false;
-  Future<void> setAutoEnrollEnabled(bool enabled) async =>
-      (await SharedPreferences.getInstance()).setBool(autoEnrollKey, enabled);
+  Future<bool> isAutoEnrollEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return prefs.getBool(autoEnrollKey) ?? false;
+  }
+
+  Future<void> setAutoEnrollEnabled(bool enabled) async {
+    if (!await (await SharedPreferences.getInstance()).setBool(
+      autoEnrollKey,
+      enabled,
+    )) {
+      throw StateError('自动报名设置保存失败');
+    }
+  }
 
   Future<SecondClassroomEnrollResult> submit(
     SecondClassroomActivity activity, {

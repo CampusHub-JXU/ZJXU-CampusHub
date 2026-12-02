@@ -1,6 +1,11 @@
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:workmanager/workmanager.dart';
 
+/// Shared low-frequency maintenance task for cache-only checks and ordinary
+/// background subscriptions. Continuous enrollment uses its foreground
+/// service while active and does not need a second periodic WorkManager task.
+const campusBackgroundMaintenanceTask = 'campusBackgroundMaintenance';
+
 /// 通用后台任务调度服务（WorkManager 薄封装）。
 ///
 /// core 层只保留与业务无关的调度能力：初始化时区与 WorkManager、
@@ -11,6 +16,13 @@ class BackgroundTaskService {
   static final instance = BackgroundTaskService._();
 
   bool _initialized = false;
+
+  /// Features share one hourly worker; disabling a feature only cancels its
+  /// legacy worker. Each action still checks its own persisted opt-in/identity.
+  Future<void> ensureMaintenanceScheduled() => registerPeriodicTask(
+    uniqueName: campusBackgroundMaintenanceTask,
+    frequency: const Duration(hours: 1),
+  );
 
   /// 初始化时区数据与 WorkManager。
   ///

@@ -36,6 +36,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
 
   List<SecondClassroomRuleSubscription>? _rules;
   bool _autoEnroll = false;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -60,6 +61,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
   }
 
   Future<void> _addRule() async {
+    if (_saving) return;
     final keywords = secondClassroomKeywords(_inputController.text);
     if (keywords.isEmpty) return;
 
@@ -73,32 +75,36 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
       return;
     }
 
-    await _service.addRuleSubscription(_inputController.text);
-    _inputController.clear();
-    if (!mounted) return;
-    setState(() {
-      _rules = [
-        ...?_rules,
-        SecondClassroomRuleSubscription(
-          keywords: keywords,
-          createdAt: DateTime.now(),
-        ),
-      ];
-    });
-    AppFeedback.toast(context, '已添加，命中活动名将提醒');
+    setState(() => _saving = true);
+    try {
+      await _service.addRuleSubscription(_inputController.text);
+      final rules = await _service.loadRuleSubscriptions();
+      if (!mounted) return;
+      _inputController.clear();
+      setState(() => _rules = rules);
+      AppFeedback.toast(context, '已添加，命中活动名将提醒');
+    } catch (_) {
+      if (mounted) AppFeedback.toast(context, '添加失败，请重试');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _removeRule(SecondClassroomRuleSubscription rule) async {
-    setState(() {
-      _rules = _rules
-          ?.where(
-            (item) =>
-                item.createdAt != rule.createdAt ||
-                item.keywords.join(' ') != rule.keywords.join(' '),
-          )
-          .toList();
-    });
-    await _service.removeRuleSubscription(rule);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _service.removeRuleSubscription(rule);
+      final rules = await _service.loadRuleSubscriptions();
+      if (!mounted) return;
+      setState(() => _rules = rules);
+      AppFeedback.toast(context, '已删除关键词规则');
+    } catch (_) {
+      if (!mounted) return;
+      AppFeedback.toast(context, '删除失败，请重试');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -134,13 +140,15 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
               Column(
                 children: [
                   for (final rule in rules) ...[
-                    _DismissibleRuleTile(
+                    _RuleTile(
                       key: ValueKey(
                         '${rule.createdAt.millisecondsSinceEpoch}:'
                         '${rule.keywords.join(' ')}',
                       ),
                       rule: rule,
-                      onRemoved: () => unawaited(_removeRule(rule)),
+                      onRemoved: _saving
+                          ? null
+                          : () => unawaited(_removeRule(rule)),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                   ],
@@ -165,8 +173,16 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
                   subtitle: '开启后命中活动直接提交报名；关闭则只发提醒，点通知进详情页确认',
                   value: _autoEnroll,
                   onChanged: (v) async {
-                    setState(() => _autoEnroll = v);
-                    await _service.setAutoEnrollEnabled(v);
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await _service.setAutoEnrollEnabled(v);
+                      if (mounted) setState(() => _autoEnroll = v);
+                    } catch (_) {
+                      if (!mounted) return;
+                      messenger.showSnackBar(
+                        const SnackBar(content: Text('设置保存失败，请重试')),
+                      );
+                    }
                   },
                 ),
               ],
@@ -184,43 +200,22 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
   }
 }
 
-/// 一条规则：左滑删除。行本体仍用 `AppListTile` 卡面。
-class _DismissibleRuleTile extends StatelessWidget {
-  const _DismissibleRuleTile({
-    super.key,
-    required this.rule,
-    required this.onRemoved,
-  });
+/// Visible delete action works with touch, mouse and accessibility services.
+class _RuleTile extends StatelessWidget {
+  const _RuleTile({super.key, required this.rule, required this.onRemoved});
 
   final SecondClassroomRuleSubscription rule;
-  final VoidCallback onRemoved;
+  final VoidCallback? onRemoved;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Dismissible(
-      key: key!,
-      direction: DismissDirection.endToStart,
-      background: ClipRRect(
-        borderRadius: AppRadius.cardBorder,
-        child: ColoredBox(
-          color: cs.errorContainer,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 20),
-              child: Icon(
-                Icons.delete_outline_rounded,
-                color: cs.onErrorContainer,
-              ),
-            ),
-          ),
-        ),
-      ),
-      onDismissed: (_) => onRemoved(),
-      child: AppListTile(
-        title: rule.keywords.join(' '),
-        meta: '添加于 ${_formatCreatedAt(rule.createdAt)}',
+    return AppListTile(
+      title: rule.keywords.join(' '),
+      meta: '添加于 ${_formatCreatedAt(rule.createdAt)}',
+      trailing: IconButton(
+        tooltip: '删除规则',
+        icon: const Icon(Icons.delete_outline_rounded),
+        onPressed: onRemoved,
       ),
     );
   }

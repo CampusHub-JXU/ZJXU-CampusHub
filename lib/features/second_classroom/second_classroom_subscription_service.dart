@@ -35,6 +35,11 @@ class SecondClassroomRuleSubscription {
   });
   final List<String> keywords;
   final DateTime createdAt;
+
+  /// Persisted precision is milliseconds; UI and legacy ISO timestamps may
+  /// carry microseconds. Compare the same stable value for deletion.
+  String get storageIdentity =>
+      '${createdAt.millisecondsSinceEpoch}:${keywords.join('\u0000')}';
   Map<String, dynamic> toJson() => {
     'keywords': keywords,
     'createdAt': createdAt.toIso8601String(),
@@ -57,15 +62,17 @@ class SecondClassroomMonitorResult {
 /// ScheduleService 快照，feature 之间不横向依赖；未绑定视为无课表数据。
 typedef SecondClassroomCourseLoader = Future<List<CourseEntry>> Function();
 
-class SecondClassroomSubscriptionService {
+class SecondClassroomSubscriptionService extends ChangeNotifier {
   SecondClassroomSubscriptionService({
     SecondClassroomRecruitingNotifier? notifyRecruitingActivity,
     SecondClassroomService? activityService,
+    SecondClassroomEnrollGateway? enrollGateway,
     DateTime Function()? nowProvider,
   }) : _notifyRecruitingActivity =
            notifyRecruitingActivity ?? _defaultNotifyRecruitingActivity,
        _activityService = activityService ?? SecondClassroomService.instance,
-       _nowProvider = nowProvider ?? DateTime.now;
+       _nowProvider = nowProvider ?? DateTime.now,
+       _enrollGateway = enrollGateway ?? SecondClassroomEnrollGateway.instance;
 
   static final SecondClassroomSubscriptionService instance =
       SecondClassroomSubscriptionService();
@@ -80,10 +87,31 @@ class SecondClassroomSubscriptionService {
 
   final SecondClassroomRecruitingNotifier _notifyRecruitingActivity;
   final SecondClassroomService _activityService;
+  final SecondClassroomEnrollGateway _enrollGateway;
   final DateTime Function() _nowProvider;
   DateTime? _lastAutomaticCheckSucceededAt;
   Future<SecondClassroomMonitorResult>? _automaticCheckInFlight;
   int _subscriptionGeneration = 0;
+  static Future<void>? _pendingRuleWrite;
+
+  static Future<void> _writeRules(Future<void> Function() action) {
+    final previous = _pendingRuleWrite;
+    late final Future<void> request;
+    request =
+        (() async {
+          if (previous != null) {
+            try {
+              await previous;
+            } catch (_) {
+              /* A failed write does not block retry. */
+            }
+          }
+          await action();
+        })().whenComplete(() {
+          if (identical(_pendingRuleWrite, request)) _pendingRuleWrite = null;
+        });
+    return _pendingRuleWrite = request;
+  }
 
   Future<List<SecondClassroomRuleSubscription>> loadRuleSubscriptions() async {
     final prefs = await SharedPreferences.getInstance();
@@ -114,7 +142,7 @@ class SecondClassroomSubscriptionService {
     }
   }
 
-  Future<void> addRuleSubscription(String input) async {
+  Future<void> addRuleSubscription(String input) => _writeRules(() async {
     final keywords = secondClassroomKeywords(input);
     if (keywords.isEmpty) return;
     final rules = await loadRuleSubscriptions();
@@ -131,7 +159,7 @@ class SecondClassroomSubscriptionService {
       ),
     );
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    final saved = await prefs.setString(
       _rulesKey,
       jsonEncode(
         rules
@@ -144,39 +172,41 @@ class SecondClassroomSubscriptionService {
             .toList(),
       ),
     );
+    if (!saved) throw StateError('关键词规则保存失败');
     _invalidateAutomaticCheck();
-  }
+    notifyListeners();
+  });
 
-  Future<void> removeRuleSubscription(
-    SecondClassroomRuleSubscription rule,
-  ) async {
-    final rules = await loadRuleSubscriptions();
-    rules.removeWhere(
-      (item) =>
-          item.createdAt == rule.createdAt &&
-          item.keywords.join('\u0000') == rule.keywords.join('\u0000'),
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _rulesKey,
-      jsonEncode(
-        rules
-            .map(
-              (item) => {
-                'keywords': item.keywords,
-                'createdAt': item.createdAt.millisecondsSinceEpoch,
-              },
-            )
-            .toList(),
-      ),
-    );
-    _invalidateAutomaticCheck();
-  }
+  Future<void> removeRuleSubscription(SecondClassroomRuleSubscription rule) =>
+      _writeRules(() async {
+        final rules = await loadRuleSubscriptions();
+        rules.removeWhere(
+          (item) => item.storageIdentity == rule.storageIdentity,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        final saved = await prefs.setString(
+          _rulesKey,
+          jsonEncode(
+            rules
+                .map(
+                  (item) => {
+                    'keywords': item.keywords,
+                    'createdAt': item.createdAt.millisecondsSinceEpoch,
+                  },
+                )
+                .toList(),
+          ),
+        );
+        if (!saved) throw StateError('关键词规则删除失败');
+        _invalidateAutomaticCheck();
+        notifyListeners();
+      });
 
-  Future<bool> isAutoEnrollEnabled() =>
-      SecondClassroomEnrollGateway.instance.isAutoEnrollEnabled();
-  Future<void> setAutoEnrollEnabled(bool enabled) =>
-      SecondClassroomEnrollGateway.instance.setAutoEnrollEnabled(enabled);
+  Future<bool> isAutoEnrollEnabled() => _enrollGateway.isAutoEnrollEnabled();
+  Future<void> setAutoEnrollEnabled(bool enabled) async {
+    await _enrollGateway.setAutoEnrollEnabled(enabled);
+    notifyListeners();
+  }
 
   Future<List<SecondClassroomActivity>> loadSubscriptions() async {
     final activities = (await _loadSubscriptionRecords()).values
@@ -389,8 +419,9 @@ class SecondClassroomSubscriptionService {
     final prefs = await SharedPreferences.getInstance();
     final seen = (prefs.getStringList(_ruleMatchesKey) ?? []).toSet();
     var count = 0;
+    final matches =
+        <SecondClassroomActivity, List<SecondClassroomRuleSubscription>>{};
     for (final activity in activities) {
-      if (continuousMonitorActive()) return count;
       if (activity.id <= 0 || !activity.isRecruitingAt(now)) continue;
       final matched = rules
           .where(
@@ -398,54 +429,81 @@ class SecondClassroomSubscriptionService {
                 secondClassroomMatchesKeywords(activity.title, rule.keywords),
           )
           .toList();
-      if (matched.isEmpty) continue;
-      if (seen.contains('${activity.id}')) {
-        if (await isAutoEnrollEnabled()) {
-          await SecondClassroomEnrollGateway.instance.submit(activity);
-        }
-        continue;
+      if (matched.isNotEmpty) matches[activity] = matched;
+    }
+    Future<bool> stillAllowed(SecondClassroomActivity activity) async {
+      if (continuousMonitorActive() || !await isAutoEnrollEnabled()) {
+        return false;
       }
-      var suffix = '';
+      final current = await loadRuleSubscriptions();
+      return !continuousMonitorActive() &&
+          current.any(
+            (rule) =>
+                secondClassroomMatchesKeywords(activity.title, rule.keywords),
+          );
+    }
+
+    // Submit every matching activity before optional course diagnostics or
+    // notifications. The gateway rechecks persisted rules immediately before POST.
+    final outcomes = <int, SecondClassroomEnrollResult>{};
+    final reasons = <int, String?>{};
+    for (final activity in matches.keys) {
+      if (continuousMonitorActive()) return count;
+      if (await stillAllowed(activity)) {
+        outcomes[activity.id] = await _enrollGateway.submit(
+          activity,
+          maySubmit: () => stillAllowed(activity),
+        );
+        reasons[activity.id] = _enrollGateway.lastFailureReason;
+      }
+    }
+    List<CourseEntry> courses = const [];
+    DateTime? semesterStart;
+    if (matches.keys.any((activity) => !seen.contains('${activity.id}'))) {
       try {
         await SemesterCalendar.instance.init();
-        final courses = await SecondClassroomSubscriptionService.courseLoader();
-        final conflicts = secondClassroomScheduleConflicts(
-          activityStart: activity.activityStartAt,
-          activityEnd: activity.activityEndAt,
-          semesterStart: SemesterCalendar.instance.semesterStartDate.value,
-          courses: courses,
-        );
-        if (conflicts.isNotEmpty) suffix = '；课表冲突：${conflicts.join('、')}';
+        courses = await SecondClassroomSubscriptionService.courseLoader();
+        semesterStart = SemesterCalendar.instance.semesterStartDate.value;
       } catch (_) {
         AppLogger.instance.storage(LogLevel.warn, '第二课堂课表冲突检查不可用');
       }
-      var action = '点开查看详情';
+    }
+    for (final entry in matches.entries) {
+      final activity = entry.key;
+      final matched = entry.value;
       if (continuousMonitorActive()) return count;
-      if (await isAutoEnrollEnabled()) {
-        final result = await SecondClassroomEnrollGateway.instance.submit(
-          activity,
+      if (seen.contains('${activity.id}')) continue;
+      var suffix = '';
+      if (semesterStart != null) {
+        final conflicts = secondClassroomScheduleConflicts(
+          activityStart: activity.activityStartAt,
+          activityEnd: activity.activityEndAt,
+          semesterStart: semesterStart,
+          courses: courses,
         );
-        action = switch (result) {
-          SecondClassroomEnrollResult.done => '报名成功',
-          SecondClassroomEnrollResult.needsForm => '需手动填表报名',
-          SecondClassroomEnrollResult.needsLogin => '登录失效，请重新登录',
-          SecondClassroomEnrollResult.failed =>
-            SecondClassroomEnrollGateway.instance.lastFailureReason ??
-                '报名失败，请手动查看',
-          SecondClassroomEnrollResult.pending => '报名结果待核验',
-          SecondClassroomEnrollResult.unavailable => '报名暂不可用，请手动查看',
-          SecondClassroomEnrollResult.waiting => '尚未开放报名，等待下次检查',
-          SecondClassroomEnrollResult.retryLater => '接口繁忙，稍后重试',
-        };
-        if (result == SecondClassroomEnrollResult.needsLogin) {
-          await AppNotificationService.instance.showAppNotification(
-            id: secondClassroomRecruitingNotificationId(activity.id) + 1000000,
-            title: '第二课堂登录失效',
-            body: '请重新登录后继续使用活动报名',
-            priority: AppNotificationPriority.high,
-            channel: AppNotificationChannel.auth,
-          );
-        }
+        if (conflicts.isNotEmpty) suffix = '；课表冲突：${conflicts.join('、')}';
+      }
+      final result = outcomes[activity.id];
+      final action = switch (result) {
+        null => '点开查看详情',
+        SecondClassroomEnrollResult.done => '报名成功',
+        SecondClassroomEnrollResult.needsForm => '需手动填表报名',
+        SecondClassroomEnrollResult.needsLogin => '登录失效，请重新登录',
+        SecondClassroomEnrollResult.failed =>
+          reasons[activity.id] ?? '报名失败，请手动查看',
+        SecondClassroomEnrollResult.pending => '报名结果待核验',
+        SecondClassroomEnrollResult.unavailable => '报名暂不可用，请手动查看',
+        SecondClassroomEnrollResult.waiting => '尚未开放报名，等待下次检查',
+        SecondClassroomEnrollResult.retryLater => '接口繁忙，稍后重试',
+      };
+      if (result == SecondClassroomEnrollResult.needsLogin) {
+        await AppNotificationService.instance.showAppNotification(
+          id: secondClassroomRecruitingNotificationId(activity.id) + 1000000,
+          title: '第二课堂登录失效',
+          body: '请重新登录后继续使用活动报名',
+          priority: AppNotificationPriority.high,
+          channel: AppNotificationChannel.auth,
+        );
       }
       try {
         if (continuousMonitorActive()) return count;

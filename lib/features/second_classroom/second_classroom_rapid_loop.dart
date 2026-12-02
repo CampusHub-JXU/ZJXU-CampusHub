@@ -47,6 +47,16 @@ class SecondClassroomRapidLoop {
   Completer<void>? _idle;
   Future<void> get drained => _idle?.future ?? Future<void>.value();
 
+  /// Delay until the next permitted cycle. The service uses this to arm one
+  /// timer per cycle instead of waking every few seconds just to discover that
+  /// the loop is still inside its interval/backoff window.
+  Duration get nextAttemptDelay {
+    final next = _nextAttempt;
+    if (next == null) return Duration.zero;
+    final delay = next.difference(now());
+    return delay.isNegative ? Duration.zero : delay;
+  }
+
   void stop() {
     _stopped = true;
     if (!cancelToken.isCancelled) cancelToken.cancel('后台监测已停止');

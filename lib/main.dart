@@ -31,6 +31,7 @@ import 'core/notification/background_task_service.dart';
 import 'core/shortcut/app_shortcut_service.dart';
 import 'core/update/apk_update_controller.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
+import 'features/dorm_electricity/dorm_usage_background.dart';
 import 'features/schedule/schedule_service.dart';
 import 'features/second_classroom/second_classroom_subscription_service.dart';
 import 'features/second_classroom/second_classroom_rapid_service.dart';
@@ -133,6 +134,10 @@ Future<void> main() async {
       SecondClassroomSubscriptionService.continuousMonitorActive = () =>
           SecondClassroomRapidService.instance.running ||
           SecondClassroomRapidService.instance.starting;
+      SecondClassroomRapidService.instance.maintenance = () async {
+        await DormUsageBackground.instance.run(onAuthenticatedHost: true);
+        await DormElectricityBackground.instance.executeBackgroundCheck();
+      };
       // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
       unawaited(LiquidGlass.preload());
       await AppLogger.instance.init();

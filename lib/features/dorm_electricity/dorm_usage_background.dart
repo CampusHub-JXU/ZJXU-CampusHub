@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../../core/auth/auth_file_lock.dart';
 import '../../core/auth/auth_session_persistence.dart';
@@ -86,12 +85,7 @@ class DormUsageBackground {
   Future<void> _registerPeriodicTask() async {
     final override = debugRegisterTask;
     if (override != null) return override();
-    await BackgroundTaskService.instance.registerPeriodicTask(
-      uniqueName: dormUsageCollect,
-      frequency: interval,
-      initialDelay: interval,
-      constraints: Constraints(networkType: NetworkType.connected),
-    );
+    await BackgroundTaskService.instance.ensureMaintenanceScheduled();
   }
 
   Future<void> _cancelScheduledTask() async {
@@ -425,9 +419,10 @@ class DormUsageBackground {
     return null;
   }
 
-  Future<bool> run() async {
+  Future<bool> run({bool onAuthenticatedHost = false}) async {
     BackgroundLoginClaim? claim;
     HeadlessEpay100Gateway? gateway;
+    final hostRevision = UnifiedAuthService.instance.sessionRevision;
     try {
       if (!available) {
         await _cancelIfInactive();
@@ -447,15 +442,25 @@ class DormUsageBackground {
         await _cancelIfInactive();
         return true;
       }
-      final tryClaim = debugTryClaim ?? BackgroundSessionGate.instance.tryClaim;
-      claim = await tryClaim();
-      if (claim == null) return true;
-      final activeClaim = claim;
+      if (!onAuthenticatedHost) {
+        final tryClaim =
+            debugTryClaim ?? BackgroundSessionGate.instance.tryClaim;
+        claim = await tryClaim();
+        if (claim == null) return true;
+      }
       final stopAt = _now().add(const Duration(seconds: 75));
       final shouldYield =
           debugShouldYield ?? BackgroundSessionGate.instance.shouldYield;
       Future<bool> allowed() async {
-        if (!_now().isBefore(stopAt) || await shouldYield(activeClaim)) {
+        if (!_now().isBefore(stopAt)) return false;
+        if (onAuthenticatedHost) {
+          final auth = UnifiedAuthService.instance;
+          if (!BackgroundSessionGate.instance.isForegroundHost ||
+              auth.sessionRevision != hostRevision ||
+              auth.verifiedAccount != s.owner) {
+            return false;
+          }
+        } else if (await shouldYield(claim!)) {
           return false;
         }
         if (await _scope() != s) return false;
@@ -472,7 +477,8 @@ class DormUsageBackground {
         }
         final now = _now().millisecondsSinceEpoch;
         final last = d['attemptAt'];
-        if (last is int && now - last < minAttemptInterval.inMilliseconds) {
+        final spacing = onAuthenticatedHost ? interval : minAttemptInterval;
+        if (last is int && now >= last && now - last < spacing.inMilliseconds) {
           return false;
         }
         d['attemptAt'] = now;
@@ -481,10 +487,12 @@ class DormUsageBackground {
       });
       if (!attempt || !await allowed()) return true;
       final auth = UnifiedAuthService.instance;
-      await auth.restoreSession(
-        syncWebViewCookies: false,
-        clearIfInactive: true,
-      );
+      if (!onAuthenticatedHost) {
+        await auth.restoreSession(
+          syncWebViewCookies: false,
+          clearIfInactive: true,
+        );
+      }
       if (auth.verifiedAccount != s.owner || !await allowed()) return true;
       // Only this secondary isolate's gateway. Guard checkpoints are
       // cooperative, not a guarantee that an already issued network request cancels.
@@ -499,6 +507,13 @@ class DormUsageBackground {
       late final String body;
       if (testFetch != null) {
         body = await testFetch(arguments);
+      } else if (onAuthenticatedHost) {
+        // Reuse the live host gateway. Never invalidate its WebView/cookies or
+        // install a background-isolate guard over another host request.
+        body = await Epay100Gateway.instance.call(
+          'app.electric.getRoomBalance',
+          arguments,
+        );
       } else {
         gateway = Epay100Gateway.instance as HeadlessEpay100Gateway;
         gateway.backgroundUsageGuard = allowed;

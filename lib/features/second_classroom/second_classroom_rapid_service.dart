@@ -46,6 +46,7 @@ class SecondClassroomRapidService extends ChangeNotifier {
   bool _heartbeatBusy = false;
   int _generation = 0;
   void Function()? _authListener;
+  void Function()? _settingsListener;
   String _message = '尚未开启';
   String? _lastOutcome;
   List<SecondClassroomActivity>? _candidates;
@@ -54,6 +55,11 @@ class SecondClassroomRapidService extends ChangeNotifier {
   String? get lastOutcome => _lastOutcome;
   bool get running => _loop != null;
   bool get starting => _starting || _stopping != null;
+
+  /// App composition supplies low-frequency work to reuse this active engine.
+  Future<void> Function()? maintenance;
+  Future<void>? _maintenanceInFlight;
+  DateTime? _nextMaintenance;
 
   void setBackground(bool value) => _background = value;
 
@@ -79,6 +85,16 @@ class SecondClassroomRapidService extends ChangeNotifier {
     if (!await _subscriptions.isAutoEnrollEnabled()) return false;
     final rules = await _subscriptions.loadRuleSubscriptions();
     return _matching([activity], rules).isNotEmpty;
+  }
+
+  void _armNextTick(int lease, SecondClassroomRapidLoop loop) {
+    _poll?.cancel();
+    if (lease != _generation || !identical(_loop, loop) || !running) return;
+    _poll = Timer(loop.nextAttemptDelay, () async {
+      if (lease != _generation || !identical(_loop, loop)) return;
+      await loop.tick();
+      _armNextTick(lease, loop);
+    });
   }
 
   void _update(String message) {
@@ -158,9 +174,11 @@ class SecondClassroomRapidService extends ChangeNotifier {
           detail.activity,
           preparedDetail: detail,
           maySubmit: () async =>
-              await authorized() &&
+              lease == _generation &&
+              sameIdentity() &&
               await _ruleAllows(detail.activity) &&
-              await authorized(),
+              lease == _generation &&
+              sameIdentity(),
           cancelToken: token,
         ),
         update: (message) {
@@ -184,14 +202,39 @@ class SecondClassroomRapidService extends ChangeNotifier {
         }
       };
       auth.addListener(_authListener!);
+      _settingsListener = () {
+        unawaited(() async {
+          try {
+            final rules = await _subscriptions.loadRuleSubscriptions();
+            final enabled = await _subscriptions.isAutoEnrollEnabled();
+            if (lease != _generation || !running) return;
+            if (rules.isEmpty || !enabled) {
+              await stop('关键词规则或自动报名已关闭，监测已停止');
+            } else {
+              final candidates = _candidates;
+              if (candidates != null) {
+                _candidates = List.unmodifiable(_matching(candidates, rules));
+              }
+              notifyListeners();
+            }
+          } catch (_) {
+            if (lease == _generation) {
+              await stop('无法确认关键词规则，监测已停止');
+            }
+          }
+        }());
+      };
+      _subscriptions.addListener(_settingsListener!);
       _message = '持续监测已开启，每约 25 秒检查命中活动';
-      _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-        unawaited(_loop?.tick());
-      });
-      _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
+      _nextMaintenance = null;
+      final loop = _loop!;
+      _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
         unawaited(_checkService(lease));
       });
-      unawaited(_loop!.tick());
+      unawaited(() async {
+        await loop.tick();
+        _armNextTick(lease, loop);
+      }());
     } catch (error) {
       if (lease == _generation) {
         _message = error is StateError
@@ -223,6 +266,25 @@ class SecondClassroomRapidService extends ChangeNotifier {
       if (!await _platform.heartbeat(lease) && lease == _generation) {
         await stop('后台授权或服务已失效');
       }
+      if (lease == _generation &&
+          running &&
+          maintenance != null &&
+          _maintenanceInFlight == null &&
+          (_nextMaintenance == null ||
+              !DateTime.now().isBefore(_nextMaintenance!))) {
+        _nextMaintenance = DateTime.now().add(const Duration(hours: 1));
+        late final Future<void> work;
+        work = maintenance!()
+            .catchError((Object error) {
+              // Failure must not stop enrollment or renew the native lease less often.
+            })
+            .whenComplete(() {
+              if (identical(_maintenanceInFlight, work)) {
+                _maintenanceInFlight = null;
+              }
+            });
+        _maintenanceInFlight = work;
+      }
     } catch (_) {
       if (lease == _generation) await stop('无法确认系统后台服务状态');
     } finally {
@@ -246,6 +308,10 @@ class SecondClassroomRapidService extends ChangeNotifier {
       UnifiedAuthService.instance.removeListener(_authListener!);
     }
     _authListener = null;
+    if (_settingsListener != null) {
+      _subscriptions.removeListener(_settingsListener!);
+    }
+    _settingsListener = null;
     if (wasRunning || _starting) _message = message;
     late final Future<void> request;
     request =
@@ -254,6 +320,7 @@ class SecondClassroomRapidService extends ChangeNotifier {
           // actually drained, including auth requests without a CancelToken.
           await loop?.drained;
           await startupDone;
+          await _maintenanceInFlight;
           try {
             await _platform.stop(lease);
           } catch (_) {
