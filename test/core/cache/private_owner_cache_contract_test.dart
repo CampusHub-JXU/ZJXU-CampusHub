@@ -649,18 +649,20 @@ void main() {
           }
           expect(calls, 2);
 
-          slow.complete(
-            jsonBody({
-              'items': [h.item('OLD')],
-            }),
-          );
-          expect(await plain, ['OLD']);
           fast.complete(
             jsonBody({
               'items': [h.item('NEW')],
             }),
           );
           expect(await forced, ['NEW']);
+          slow.complete(
+            jsonBody({
+              'items': [h.item('OLD')],
+            }),
+          );
+          expect(await plain, ['OLD']);
+          expect(h.cachedLabels, ['NEW']);
+          expect(await h.restore(), isTrue);
           expect(h.cachedLabels, ['NEW']);
         });
       });

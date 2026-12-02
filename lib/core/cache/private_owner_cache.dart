@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/academic_request_identity.dart';
@@ -41,6 +43,7 @@ class PrivateOwnerCache<T extends Object> {
   ({String owner, String? scope, DateTime savedAt, T value})? _memory;
   ({AcademicSession session, String? scope, bool force, Future<T> future})?
   _inFlight;
+  Future<void>? _loadPreparation;
   int _generation = 0;
   AcademicRequestIdentity _lastIdentity = currentAcademicIdentity;
 
@@ -154,57 +157,71 @@ class PrivateOwnerCache<T extends Object> {
   }) async {
     final identity = currentAcademicIdentity;
     if (identity.owner != owner) throw identityChanged();
-    final session = await captureAcademicSession(identity);
-    if (session == null) {
-      if (currentAcademicIdentity == identity) _memory = null;
-      throw authExpired();
-    }
-    var scope = _currentScope?.call();
+    // Register requests in call order even when a cache read takes longer than
+    // the later force refresh's preparation. Fetches themselves can overlap.
+    final previousPreparation = _loadPreparation;
+    final preparation = Completer<void>();
+    _loadPreparation = preparation.future;
+    final Future<T> result;
+    try {
+      if (previousPreparation != null) await previousPreparation;
+      final session = await captureAcademicSession(identity);
+      if (session == null) {
+        if (currentAcademicIdentity == identity) _memory = null;
+        throw authExpired();
+      }
+      var scope = _currentScope?.call();
 
-    if (!forceRefresh) {
-      final value = await _read(session, scope, _generation);
-      if (value != null) return value;
-      if (!isAcademicIdentityCurrent(session)) throw identityChanged();
-    }
-
-    if (prepareScope != null) {
-      await prepareScope();
-      if (!isAcademicIdentityCurrent(session)) throw identityChanged();
-      final resolvedScope = _currentScope?.call();
-      if (!forceRefresh && scope != resolvedScope) {
-        final value = await _read(session, resolvedScope, _generation);
+      if (!forceRefresh) {
+        final value = await _read(session, scope, _generation);
         if (value != null) return value;
         if (!isAcademicIdentityCurrent(session)) throw identityChanged();
       }
-      scope = resolvedScope;
-    }
 
-    final existing = _inFlight;
-    if (existing != null &&
-        existing.session == session &&
-        existing.scope == scope &&
-        (!forceRefresh || existing.force)) {
-      return existing.future;
-    }
+      if (prepareScope != null) {
+        await prepareScope();
+        if (!isAcademicIdentityCurrent(session)) throw identityChanged();
+        final resolvedScope = _currentScope?.call();
+        if (!forceRefresh && scope != resolvedScope) {
+          final value = await _read(session, resolvedScope, _generation);
+          if (value != null) return value;
+          if (!isAcademicIdentityCurrent(session)) throw identityChanged();
+        }
+        scope = resolvedScope;
+      }
 
-    final generation = ++_generation;
-    final future = _run(
-      PrivateCacheRun._(session, scope),
-      generation: generation,
-      authExpired: authExpired,
-      identityChanged: identityChanged,
-      fetch: fetch,
-    );
-    final inFlight = (
-      session: session,
-      scope: scope,
-      force: forceRefresh,
-      future: future,
-    );
-    _inFlight = inFlight;
-    return future.whenComplete(() {
-      if (identical(_inFlight?.future, future)) _inFlight = null;
-    });
+      final existing = _inFlight;
+      if (existing != null &&
+          existing.session == session &&
+          existing.scope == scope &&
+          (!forceRefresh || existing.force)) {
+        result = existing.future;
+      } else {
+        final generation = ++_generation;
+        final future = _run(
+          PrivateCacheRun._(session, scope),
+          generation: generation,
+          authExpired: authExpired,
+          identityChanged: identityChanged,
+          fetch: fetch,
+        );
+        _inFlight = (
+          session: session,
+          scope: scope,
+          force: forceRefresh,
+          future: future,
+        );
+        result = future.whenComplete(() {
+          if (identical(_inFlight?.future, future)) _inFlight = null;
+        });
+      }
+    } finally {
+      if (identical(_loadPreparation, preparation.future)) {
+        _loadPreparation = null;
+      }
+      preparation.complete();
+    }
+    return result;
   }
 
   Future<T> _run(
