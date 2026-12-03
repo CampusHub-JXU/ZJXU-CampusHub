@@ -695,13 +695,16 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     String? targetUrl,
     bool mobile = false,
   }) async {
+    final preferDesktopContent = targetUrl == null && !mobile;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UnifiedAuthProtectedWebViewPage(
           title: title,
           url: targetUrl ?? _service.portalWebUrl(mobile: mobile),
           serviceUrl: CasService.secondClassroom.serviceUrl,
-          loginDescription: '使用统一认证免登进入第二课堂网页端',
+          loginDescription: '使用统一认证进入学校二课平台',
+          emulateDingTalkEnvironment: !preferDesktopContent,
+          preferDesktopContent: preferDesktopContent,
           preserveSessionOnAuthBounce: true,
           showWebViewBottomBackButton: true,
           prepareAuthenticatedUrl: () async {
@@ -868,7 +871,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               itemBuilder: (context) => const [
                 PopupMenuItem(
                   value: _SecondClassroomAction.webPortal,
-                  child: Text('社会实践与申请（网页端）'),
+                  child: Text('社会实践与学分申请（校方平台）'),
                 ),
                 PopupMenuItem(
                   value: _SecondClassroomAction.rules,
@@ -942,9 +945,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('社会实践与学分申请（网页端）'),
+                      Text('社会实践与学分申请（校方平台）'),
                       SizedBox(height: 2),
-                      Text('使用统一认证免登访问 PC 网页端'),
+                      Text('打开学校二课平台'),
                     ],
                   ),
                 ),
