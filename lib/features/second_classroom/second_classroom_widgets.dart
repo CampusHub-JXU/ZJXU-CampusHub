@@ -1266,13 +1266,13 @@ class _MyClassroomView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '社会实践与学分申请（网页端）',
+                      '社会实践与学分申请（校方平台）',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text('免登进入 PC 网页端办理实践申报与认定申请', style: context.appText.meta),
+                    Text('打开学校二课平台', style: context.appText.meta),
                   ],
                 ),
               ),
