@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/actions/campus_action_executor.dart';
@@ -861,6 +862,10 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     unawaited(_openProtectedPortalWebView());
                   case _SecondClassroomAction.rules:
                     _openRuleManager();
+                  case _SecondClassroomAction.continuous:
+                    unawaited(
+                      context.pushNamed<void>('second-classroom-continuous'),
+                    );
                   case _SecondClassroomAction.wechat:
                     _openInWeChat(_wechatPageUrl);
                 }
@@ -873,6 +878,10 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 PopupMenuItem(
                   value: _SecondClassroomAction.rules,
                   child: Text('关键词订阅规则'),
+                ),
+                PopupMenuItem(
+                  value: _SecondClassroomAction.continuous,
+                  child: Text('持续后台报名'),
                 ),
                 PopupMenuItem(
                   value: _SecondClassroomAction.wechat,
@@ -1134,7 +1143,7 @@ class _SubscriptionActionButton extends StatelessWidget {
 }
 
 /// AppBar ⋮ 菜单里的动作。
-enum _SecondClassroomAction { webPortal, rules, wechat }
+enum _SecondClassroomAction { webPortal, rules, continuous, wechat }
 
 /// 页面顶部二段切换。
 enum _SecondClassroomTab { discover, mine }
