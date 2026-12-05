@@ -130,4 +130,49 @@ void main() {
     expect(prefs.getString(DauTelemetryService.secretStorageKey), isNull);
     expect(prefs.getString(DauTelemetryService.lastDayStorageKey), isNull);
   });
+
+  test('首次弹窗选择暂不开启或允许统计后均标记不再重复弹窗', () async {
+    final adapter = _RecordingAdapter();
+    final dio = Dio()..httpClientAdapter = adapter;
+    final service = DauTelemetryService(
+      dio: dio,
+      endpointUrl: 'https://telemetry.fhfanshu.xyz/api/v1/dau',
+      clock: () => DateTime.utc(2026, 12, 5, 12, 0),
+      versionProvider: () async => '1.2.0',
+    );
+
+    await service.init();
+    expect(service.shouldShowConsentPrompt, isTrue);
+
+    await service.respondToConsentPrompt(false);
+    expect(service.shouldShowConsentPrompt, isFalse);
+    expect(service.enabled, isFalse);
+    expect(adapter.requests, isEmpty);
+
+    // 重新 init 也不会再弹窗
+    final reloaded = DauTelemetryService(
+      dio: dio,
+      endpointUrl: 'https://telemetry.fhfanshu.xyz/api/v1/dau',
+      clock: () => DateTime.utc(2026, 12, 5, 12, 0),
+      versionProvider: () async => '1.2.0',
+    );
+    await reloaded.init();
+    expect(reloaded.shouldShowConsentPrompt, isFalse);
+
+    // 清空后选择允许统计
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final allowService = DauTelemetryService(
+      dio: dio,
+      endpointUrl: 'https://telemetry.fhfanshu.xyz/api/v1/dau',
+      clock: () => DateTime.utc(2026, 12, 5, 12, 0),
+      versionProvider: () async => '1.2.0',
+    );
+    await allowService.init();
+    expect(allowService.shouldShowConsentPrompt, isTrue);
+    await allowService.respondToConsentPrompt(true);
+    await allowService.reportIfNeeded();
+    expect(allowService.shouldShowConsentPrompt, isFalse);
+    expect(allowService.enabled, isTrue);
+    expect(adapter.requests, hasLength(1));
+  });
 }

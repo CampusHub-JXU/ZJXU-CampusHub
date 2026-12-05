@@ -9,6 +9,7 @@ import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/system_surface/campus_widget_bridge.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
+import '../../core/telemetry/dau_telemetry_service.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -23,6 +24,13 @@ import '../../shared/widgets/plain_list.dart';
 /// `SharedPreferences.setMockInitialValues({})` 统一复位。
 const String welcomeCompletedPrefsKey = 'welcome_completed';
 
+/// 已阅读的迎新 / 新版本特性修订号；随版本新增重要特性或确认项递增，
+/// 老版本升级用户也会在首帧后看到对应版本的「本次更新」与确认项。
+const String welcomeSeenRevisionPrefsKey = 'welcome_seen_revision';
+
+/// 迎新页展示模式：首次引导全量清单 vs. 老用户升级新特性/确认页。
+enum WelcomePresentationMode { onboarding, whatsNew }
+
 /// 欢迎引导内动作落点：拿到当前全屏路由所在的导航栈，由调用方决定去向
 /// （首启与「设置 → 重放」共用同一组目标，见 `app.dart` 默认注入）。
 typedef WelcomeAction = void Function(NavigatorState navigator);
@@ -32,22 +40,38 @@ typedef WelcomeAction = void Function(NavigatorState navigator);
 class WelcomeFlow {
   WelcomeFlow._();
 
+  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性 + 匿名活跃统计确认）。
+  static const int currentRevision = 2;
+
   /// 当前在途 / 已完成的欢迎路由；用于去重并让调用方能 await 关闭。
   static Future<void>? _activeFlow;
 
   /// 当前是否有欢迎路由在屏上（含正在关闭的）。
   static bool get isShowing => _activeFlow != null;
 
-  /// 首次启动是否应当展示（未持久化完成标记即视为新用户）。
-  static Future<bool> shouldShow() async {
+  /// 判断本次启动应当展示的迎新模式；无需展示时返回 null。
+  static Future<WelcomePresentationMode?> resolveMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(welcomeCompletedPrefsKey) != true;
+    final completed = prefs.getBool(welcomeCompletedPrefsKey) == true;
+    final seenRevision = prefs.getInt(welcomeSeenRevisionPrefsKey) ?? 0;
+    if (!completed && seenRevision == 0) {
+      return WelcomePresentationMode.onboarding;
+    }
+    if (seenRevision < currentRevision) {
+      return WelcomePresentationMode.whatsNew;
+    }
+    return null;
   }
 
-  /// 写入完成标记；跳过、点「开始使用」与系统返回都算「完成」。
+  /// 是否应当展示迎新或版本更新提示页。
+  static Future<bool> shouldShow() async => (await resolveMode()) != null;
+
+  /// 写入完成标记与最新修订号；跳过、点「开始使用 / 继续使用」与系统返回都算完成。
   static Future<void> markCompleted() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(welcomeCompletedPrefsKey, true);
+    await prefs.setInt(welcomeSeenRevisionPrefsKey, currentRevision);
+    await DauTelemetryService.instance.markPromptHandled();
   }
 
   /// 打开欢迎页；已在屏上时直接复用在途 Future，不重复 push。
@@ -59,6 +83,7 @@ class WelcomeFlow {
   /// [onCalendarShortcut] / [onAiShortcut] 为可选的外部跳转落点。
   static Future<void> show(
     BuildContext context, {
+    WelcomePresentationMode mode = WelcomePresentationMode.onboarding,
     WelcomeAction? onLoginShortcut,
     WelcomeAction? onNotificationsShortcut,
     WelcomeAction? onCalendarShortcut,
@@ -66,6 +91,7 @@ class WelcomeFlow {
   }) {
     return showOnNavigator(
       Navigator.of(context),
+      mode: mode,
       onLoginShortcut: onLoginShortcut,
       onNotificationsShortcut: onNotificationsShortcut,
       onCalendarShortcut: onCalendarShortcut,
@@ -76,6 +102,7 @@ class WelcomeFlow {
   /// 在指定导航栈上打开欢迎页（首启传根导航，可盖在 shell 与 dock 之上）。
   static Future<void> showOnNavigator(
     NavigatorState navigator, {
+    WelcomePresentationMode mode = WelcomePresentationMode.onboarding,
     WelcomeAction? onLoginShortcut,
     WelcomeAction? onNotificationsShortcut,
     WelcomeAction? onCalendarShortcut,
@@ -87,6 +114,7 @@ class WelcomeFlow {
     final route = MaterialPageRoute<void>(
       fullscreenDialog: true,
       builder: (_) => WelcomePage(
+        mode: mode,
         onLoginShortcut: onLoginShortcut,
         onNotificationsShortcut: onNotificationsShortcut,
         onCalendarShortcut: onCalendarShortcut,
@@ -107,7 +135,7 @@ class WelcomeFlow {
   }
 }
 
-/// 单页清单式迎新页：核心权限就地授权 + 桌面组件添加 + 账号/AI 快捷入口。
+/// 单页清单式迎新页：支持首次全量引导（onboarding）与升级新特性/确认（whatsNew）。
 ///
 /// 使用独立 [ScaffoldMessenger] 包裹内部 [Scaffold]，避免根
 /// `ScaffoldMessenger` 把启动代理提示 SnackBar 复制一份到本全屏页，同时让本页
@@ -115,6 +143,7 @@ class WelcomeFlow {
 class WelcomePage extends StatefulWidget {
   const WelcomePage({
     super.key,
+    this.mode = WelcomePresentationMode.onboarding,
     this.onLoginShortcut,
     this.onNotificationsShortcut,
     this.onCalendarShortcut,
@@ -128,6 +157,8 @@ class WelcomePage extends StatefulWidget {
     this.isCampusLoggedIn,
     this.isAcademicLoggedIn,
   });
+
+  final WelcomePresentationMode mode;
 
   /// 「校园账号登录」行点击落点：关闭迎新页后导航到「我的」页。
   final WelcomeAction? onLoginShortcut;
@@ -199,7 +230,12 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       ZhengfangAuth.instance.addListener(_onAuthChanged);
     }
     _syncAccountStatus(notify: false);
-    unawaited(_refreshStatus());
+    unawaited(DauTelemetryService.instance.init());
+    if (widget.mode == WelcomePresentationMode.onboarding) {
+      unawaited(_refreshStatus());
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -449,8 +485,24 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     return '未登录';
   }
 
+  Widget _buildTelemetryOptInRow(BuildContext context) {
+    final telemetry = DauTelemetryService.instance;
+    return ListenableBuilder(
+      listenable: telemetry,
+      builder: (context, _) => PlainSwitchRow(
+        key: const Key('welcome_dau_telemetry_row'),
+        switchKey: const Key('welcome_dau_telemetry_switch'),
+        title: '匿名活跃统计',
+        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可在设置关闭',
+        value: telemetry.enabled,
+        onChanged: (value) => unawaited(telemetry.setEnabled(value)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isWhatsNew = widget.mode == WelcomePresentationMode.whatsNew;
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
 
@@ -518,7 +570,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 AppIconBadge(
-                                  icon: Icons.school_outlined,
+                                  icon: isWhatsNew
+                                      ? Icons.auto_awesome_outlined
+                                      : Icons.school_outlined,
                                   accentColor: cs.primary,
                                   size: AppIconBadgeSize.large,
                                 ),
@@ -530,7 +584,10 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                     spacing: AppSpacing.sm,
                                     runSpacing: AppSpacing.xs,
                                     children: [
-                                      Text('欢迎使用嘉兴大学', style: text.title),
+                                      Text(
+                                        isWhatsNew ? '欢迎来到 v1.2.0' : '欢迎使用嘉兴大学',
+                                        style: text.title,
+                                      ),
                                       Padding(
                                         padding: const EdgeInsets.only(
                                           bottom: 3,
@@ -547,154 +604,221 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
                                 Text(
-                                  '按需完成基础授权与配置，即可顺畅使用课表、提醒与桌面组件',
+                                  isWhatsNew
+                                      ? '看看本次更新的新功能，并按需确认隐私选项'
+                                      : '按需完成基础授权与配置，即可顺畅使用课表、提醒与桌面组件',
                                   style: text.body.copyWith(
                                     color: cs.onSurfaceVariant,
                                   ),
                                 ),
                                 const SizedBox(height: AppSpacing.xl),
-                                const PlainSectionHeader('核心权限'),
-                                PlainListGroup(
-                                  children: [
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: _notificationsEnabled
-                                            ? Icons
-                                                  .notifications_active_outlined
-                                            : Icons.notifications_outlined,
-                                        accentColor: _notificationsEnabled
-                                            ? cs.secondary
-                                            : cs.primary,
-                                        semantic: _notificationsEnabled,
-                                        size: AppIconBadgeSize.small,
+                                if (isWhatsNew) ...[
+                                  const PlainSectionHeader('本次更新'),
+                                  PlainListGroup(
+                                    children: [
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons
+                                              .notifications_active_outlined,
+                                          accentColor: cs.primary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '课前实时通知（Live Updates）',
+                                        subtitle: '支持课前倒计时通知与横幅 / 悬浮设置引导',
+                                        onTap: widget.onCalendarShortcut == null
+                                            ? null
+                                            : () => _runAction(
+                                                widget.onCalendarShortcut!,
+                                              ),
                                       ),
-                                      title: '通知提醒',
-                                      subtitle: '接收课前提醒、成绩与校务公告',
-                                      value: _loading
-                                          ? '检查中…'
-                                          : (_notificationsEnabled
-                                                ? '已开启'
-                                                : '未开启'),
-                                      valueKey: const Key(
-                                        'welcome_notification_status',
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.bolt_outlined,
+                                          accentColor: cs.secondary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '第二课堂直达与桌面端入口',
+                                        subtitle: '首页卡片直达活动详情，学分申请单独使用桌面视图',
                                       ),
-                                      emphasizeValue:
-                                          !_loading && !_notificationsEnabled,
-                                      onTap: _handleNotificationsTap,
-                                    ),
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: _calendarGranted
-                                            ? Icons.event_available_outlined
-                                            : Icons.calendar_month_outlined,
-                                        accentColor: _calendarGranted
-                                            ? cs.secondary
-                                            : cs.primary,
-                                        semantic: _calendarGranted,
-                                        size: AppIconBadgeSize.small,
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.search_outlined,
+                                          accentColor: cs.tertiary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '设置页常驻搜索栏',
+                                        subtitle: '滚动设置页时顶部搜索栏吸顶常驻',
                                       ),
-                                      title: '日历同步权限',
-                                      subtitle: '把课表写入系统日历并自动提醒',
-                                      value: _loading
-                                          ? '检查中…'
-                                          : (_calendarGranted ? '已允许' : '未开启'),
-                                      valueKey: const Key(
-                                        'welcome_calendar_status',
+                                    ],
+                                  ),
+                                  const SizedBox(
+                                    height: AppSpacing.listGroupGap,
+                                  ),
+                                  const PlainSectionHeader('需要你确认'),
+                                  PlainListGroup(
+                                    children: [
+                                      _buildTelemetryOptInRow(context),
+                                    ],
+                                  ),
+                                ] else ...[
+                                  const PlainSectionHeader('核心权限'),
+                                  PlainListGroup(
+                                    children: [
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: _notificationsEnabled
+                                              ? Icons
+                                                    .notifications_active_outlined
+                                              : Icons.notifications_outlined,
+                                          accentColor: _notificationsEnabled
+                                              ? cs.secondary
+                                              : cs.primary,
+                                          semantic: _notificationsEnabled,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '通知提醒',
+                                        subtitle: '接收课前提醒、成绩与校务公告',
+                                        value: _loading
+                                            ? '检查中…'
+                                            : (_notificationsEnabled
+                                                  ? '已开启'
+                                                  : '未开启'),
+                                        valueKey: const Key(
+                                          'welcome_notification_status',
+                                        ),
+                                        emphasizeValue:
+                                            !_loading && !_notificationsEnabled,
+                                        onTap: _handleNotificationsTap,
                                       ),
-                                      emphasizeValue:
-                                          !_loading && !_calendarGranted,
-                                      onTap: _handleCalendarTap,
-                                    ),
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: _batteryIgnoring == true
-                                            ? Icons.verified_user_outlined
-                                            : Icons.battery_saver_outlined,
-                                        accentColor: _batteryIgnoring == true
-                                            ? cs.secondary
-                                            : cs.primary,
-                                        semantic: _batteryIgnoring == true,
-                                        size: AppIconBadgeSize.small,
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: _calendarGranted
+                                              ? Icons.event_available_outlined
+                                              : Icons.calendar_month_outlined,
+                                          accentColor: _calendarGranted
+                                              ? cs.secondary
+                                              : cs.primary,
+                                          semantic: _calendarGranted,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '日历同步权限',
+                                        subtitle: '可选把课表导出到系统日历',
+                                        value: _loading
+                                            ? '检查中…'
+                                            : (_calendarGranted
+                                                  ? '已允许'
+                                                  : '未开启'),
+                                        valueKey: const Key(
+                                          'welcome_calendar_status',
+                                        ),
+                                        emphasizeValue:
+                                            !_loading && !_calendarGranted,
+                                        onTap: _handleCalendarTap,
                                       ),
-                                      title: '后台保活',
-                                      subtitle: '允许应用在后台更新课表与桌面组件',
-                                      value: _loading
-                                          ? '检查中…'
-                                          : switch (_batteryIgnoring) {
-                                              true => '无限制',
-                                              false => '受系统限制',
-                                              null => '未知',
-                                            },
-                                      valueKey: const Key(
-                                        'welcome_battery_status',
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: _batteryIgnoring == true
+                                              ? Icons.verified_user_outlined
+                                              : Icons.battery_saver_outlined,
+                                          accentColor: _batteryIgnoring == true
+                                              ? cs.secondary
+                                              : cs.primary,
+                                          semantic: _batteryIgnoring == true,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '后台保活',
+                                        subtitle: '允许应用在后台更新课表与桌面组件',
+                                        value: _loading
+                                            ? '检查中…'
+                                            : switch (_batteryIgnoring) {
+                                                true => '无限制',
+                                                false => '受系统限制',
+                                                null => '未知',
+                                              },
+                                        valueKey: const Key(
+                                          'welcome_battery_status',
+                                        ),
+                                        emphasizeValue:
+                                            !_loading &&
+                                            _batteryIgnoring == false,
+                                        onTap: _handleBatteryTap,
                                       ),
-                                      emphasizeValue:
-                                          !_loading &&
-                                          _batteryIgnoring == false,
-                                      onTap: _handleBatteryTap,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppSpacing.listGroupGap),
-                                const PlainSectionHeader('桌面组件与快捷功能'),
-                                PlainListGroup(
-                                  children: [
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: Icons.widgets_outlined,
-                                        accentColor: cs.primary,
-                                        size: AppIconBadgeSize.small,
+                                    ],
+                                  ),
+                                  const SizedBox(
+                                    height: AppSpacing.listGroupGap,
+                                  ),
+                                  const PlainSectionHeader('桌面组件与快捷功能'),
+                                  PlainListGroup(
+                                    children: [
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.widgets_outlined,
+                                          accentColor: cs.primary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '添加桌面课表组件',
+                                        subtitle: '在桌面直接查看今日课表与下一节课',
+                                        onTap: _handlePinWidgetTap,
                                       ),
-                                      title: '添加桌面课表组件',
-                                      subtitle: '在桌面直接查看今日课表与下一节课',
-                                      onTap: _handlePinWidgetTap,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppSpacing.listGroupGap),
-                                const PlainSectionHeader('账号与进阶'),
-                                PlainListGroup(
-                                  children: [
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: _allAccountsLoggedIn
-                                            ? Icons.verified_outlined
-                                            : Icons.badge_outlined,
-                                        accentColor: _allAccountsLoggedIn
-                                            ? cs.secondary
-                                            : cs.primary,
-                                        semantic: _allAccountsLoggedIn,
-                                        size: AppIconBadgeSize.small,
+                                    ],
+                                  ),
+                                  const SizedBox(
+                                    height: AppSpacing.listGroupGap,
+                                  ),
+                                  const PlainSectionHeader('账号与进阶'),
+                                  PlainListGroup(
+                                    children: [
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: _allAccountsLoggedIn
+                                              ? Icons.verified_outlined
+                                              : Icons.badge_outlined,
+                                          accentColor: _allAccountsLoggedIn
+                                              ? cs.secondary
+                                              : cs.primary,
+                                          semantic: _allAccountsLoggedIn,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '校园账号登录',
+                                        subtitle: '去「我的」页登录教务与统一认证',
+                                        value: _accountStatusValue,
+                                        valueKey: const Key(
+                                          'welcome_account_status',
+                                        ),
+                                        emphasizeValue: !_allAccountsLoggedIn,
+                                        onTap: widget.onLoginShortcut == null
+                                            ? null
+                                            : () => _runAction(
+                                                widget.onLoginShortcut!,
+                                              ),
                                       ),
-                                      title: '校园账号登录',
-                                      subtitle: '去「我的」页登录教务与统一认证',
-                                      value: _accountStatusValue,
-                                      valueKey: const Key(
-                                        'welcome_account_status',
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.auto_awesome_outlined,
+                                          accentColor: cs.tertiary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: 'AI 助手配置',
+                                        subtitle: '课表问答与成绩解读（可选）',
+                                        onTap: widget.onAiShortcut == null
+                                            ? null
+                                            : () => _runAction(
+                                                widget.onAiShortcut!,
+                                              ),
                                       ),
-                                      emphasizeValue: !_allAccountsLoggedIn,
-                                      onTap: widget.onLoginShortcut == null
-                                          ? null
-                                          : () => _runAction(
-                                              widget.onLoginShortcut!,
-                                            ),
-                                    ),
-                                    PlainListRow(
-                                      leading: AppIconBadge(
-                                        icon: Icons.auto_awesome_outlined,
-                                        accentColor: cs.tertiary,
-                                        size: AppIconBadgeSize.small,
-                                      ),
-                                      title: 'AI 助手配置',
-                                      subtitle: '课表问答与成绩解读（可选）',
-                                      onTap: widget.onAiShortcut == null
-                                          ? null
-                                          : () => _runAction(
-                                              widget.onAiShortcut!,
-                                            ),
-                                    ),
-                                  ],
-                                ),
+                                    ],
+                                  ),
+                                  const SizedBox(
+                                    height: AppSpacing.listGroupGap,
+                                  ),
+                                  const PlainSectionHeader('隐私与体验'),
+                                  PlainListGroup(
+                                    children: [
+                                      _buildTelemetryOptInRow(context),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -721,7 +845,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                             width: double.infinity,
                             child: FilledButton(
                               onPressed: _finish,
-                              child: const Text('开始使用'),
+                              child: Text(isWhatsNew ? '继续使用' : '开始使用'),
                             ),
                           ),
                         ),

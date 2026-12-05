@@ -37,14 +37,15 @@ class JXUCampusHubApp extends StatefulWidget {
   final Duration startupProxyWarningDuration;
   final VoidCallback? onStartupProxyWarningShown;
 
-  /// 首启欢迎向导闸门；测试注入以禁用（避免遮罩挡住被测页面）。
+  /// 首启 / 版本更新迎新闸门；测试注入以禁用（避免遮罩挡住被测页面）。
   final Future<void> Function(NavigatorState rootNavigator) welcomeGate;
 
   static Future<void> _defaultWelcomeGate(NavigatorState rootNavigator) async {
-    if (!await WelcomeFlow.shouldShow()) return;
-    if (!rootNavigator.mounted) return;
+    final mode = await WelcomeFlow.resolveMode();
+    if (mode == null || !rootNavigator.mounted) return;
     await WelcomeFlow.showOnNavigator(
       rootNavigator,
+      mode: mode,
       onLoginShortcut: (_) => appRouter.goNamed('my'),
       onNotificationsShortcut: (_) => appRouter.pushNamed('desktop-background'),
       onCalendarShortcut: (_) => appRouter.pushNamed('settings'),

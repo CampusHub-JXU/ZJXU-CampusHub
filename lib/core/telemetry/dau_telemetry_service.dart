@@ -34,6 +34,7 @@ class DauTelemetryService extends ChangeNotifier {
   static const enabledStorageKey = 'dau_telemetry_enabled_v1';
   static const secretStorageKey = 'dau_telemetry_secret_v1';
   static const lastDayStorageKey = 'dau_telemetry_last_day_v1';
+  static const promptHandledStorageKey = 'dau_telemetry_prompt_handled_v1';
 
   final Dio _dio;
   final String _endpointUrl;
@@ -42,11 +43,13 @@ class DauTelemetryService extends ChangeNotifier {
 
   bool _loaded = false;
   bool _enabled = false;
+  bool _promptHandled = false;
   String? _lastReportedDay;
   Future<void>? _inFlightReport;
 
   bool get isLoaded => _loaded;
   bool get enabled => _enabled;
+  bool get shouldShowConsentPrompt => _loaded && !_promptHandled && !_enabled;
 
   @visibleForTesting
   String? get lastReportedDay => _lastReportedDay;
@@ -100,6 +103,7 @@ class DauTelemetryService extends ChangeNotifier {
   void debugReset() {
     _loaded = false;
     _enabled = false;
+    _promptHandled = false;
     _lastReportedDay = null;
     _inFlightReport = null;
   }
@@ -108,12 +112,15 @@ class DauTelemetryService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final nextEnabled = prefs.getBool(enabledStorageKey) ?? false;
+      final nextPromptHandled = prefs.getBool(promptHandledStorageKey) ?? false;
       final nextLastDay = prefs.getString(lastDayStorageKey);
       final changed =
           !_loaded ||
           _enabled != nextEnabled ||
+          _promptHandled != nextPromptHandled ||
           _lastReportedDay != nextLastDay;
       _enabled = nextEnabled;
+      _promptHandled = nextPromptHandled;
       _lastReportedDay = nextLastDay;
       _loaded = true;
       if (changed) notifyListeners();
@@ -122,11 +129,28 @@ class DauTelemetryService extends ChangeNotifier {
     }
   }
 
+  Future<void> markPromptHandled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(promptHandledStorageKey, true);
+      _promptHandled = true;
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  Future<void> respondToConsentPrompt(bool allow) async {
+    await markPromptHandled();
+    await setEnabled(allow);
+  }
+
   Future<void> setEnabled(bool value) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final written = await prefs.setBool(enabledStorageKey, value);
       if (!written) return;
+      await prefs.setBool(promptHandledStorageKey, true);
+      _promptHandled = true;
       if (!value) {
         await prefs.remove(secretStorageKey);
         await prefs.remove(lastDayStorageKey);
