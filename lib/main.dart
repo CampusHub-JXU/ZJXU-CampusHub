@@ -29,6 +29,7 @@ import 'core/theme/glass_refraction.dart';
 import 'core/notification/app_notification_service.dart';
 import 'core/notification/background_task_service.dart';
 import 'core/shortcut/app_shortcut_service.dart';
+import 'core/telemetry/dau_telemetry_service.dart';
 import 'core/update/apk_update_controller.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
 import 'features/dorm_electricity/dorm_usage_background.dart';
@@ -125,6 +126,7 @@ Future<void> _onAppResumed(int generation) async {
   CalendarSyncCoordinator.instance.onAppResumed();
   CourseReminderCoordinator.instance.onAppResumed();
   CampusWidgetSync.instance.requestSync();
+  unawaited(DauTelemetryService.instance.reportIfNeeded());
 }
 
 Future<void> main() async {
@@ -184,6 +186,8 @@ Future<void> main() async {
       // 以便身份/课表恢复后立即评估；不注册后台引擎、不触发自动登录。
       // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
       await CalendarReminderSettings.instance.load();
+      await DauTelemetryService.instance.init();
+      unawaited(DauTelemetryService.instance.reportIfNeeded());
       CalendarSyncCoordinator.instance.start();
       CourseReminderCoordinator.instance.start();
       SecondClassroomSubscriptionService.courseLoader =

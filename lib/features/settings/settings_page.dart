@@ -16,6 +16,7 @@ import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
+import '../../core/telemetry/dau_telemetry_service.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
@@ -269,6 +270,21 @@ class _SettingsPageState extends State<SettingsPage>
     setState(() => _searchQuery = '');
   }
 
+  Widget _buildDauTelemetryRow(BuildContext context) {
+    final telemetry = DauTelemetryService.instance;
+    return ListenableBuilder(
+      listenable: telemetry,
+      builder: (context, _) => PlainSwitchRow(
+        key: const Key('dau_telemetry_switch_row'),
+        switchKey: const Key('dau_telemetry_switch'),
+        title: '匿名活跃统计',
+        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可关',
+        value: telemetry.enabled,
+        onChanged: (value) => unawaited(telemetry.setEnabled(value)),
+      ),
+    );
+  }
+
   Widget _buildCheckUpdateRow(BuildContext context) {
     return ValueListenableBuilder<AppRelease?>(
       valueListenable: UpdateChecker.instance.availableRelease,
@@ -520,6 +536,10 @@ class _SettingsPageState extends State<SettingsPage>
         builder: (_) => const _UpdateRouteRow(),
       ),
       _SettingsSearchEntry(
+        keywords: '匿名活跃统计 遥测 统计 隐私 活跃 dau telemetry',
+        builder: _buildDauTelemetryRow,
+      ),
+      _SettingsSearchEntry(
         keywords: '清除离线缓存 清除 离线 缓存 清理',
         builder: (context) => PlainListRow(
           title: '清除离线缓存',
@@ -643,6 +663,7 @@ class _SettingsPageState extends State<SettingsPage>
                   children: [
                     _buildCheckUpdateRow(context),
                     const _UpdateRouteRow(),
+                    _buildDauTelemetryRow(context),
                     PlainListRow(
                       title: '清除离线缓存',
                       onTap: () => _clearOfflineCache(context),

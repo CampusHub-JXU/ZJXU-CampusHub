@@ -1,0 +1,16 @@
+# CampusHub 匿名活跃统计 Worker (DAU)
+name = "jxuc-dau-worker"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+routes = [
+  { pattern = "telemetry.fhfanshu.xyz", custom_domain = true }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jxuc-dau-db"
+database_id = "cac0a098-1040-4ac9-b0d8-6c83df3c7675"
+
+# ── 密钥（不写入本文件，通过 cf workers secrets update 注入）────────
+#   TELEMETRY_ADMIN_TOKEN: 用于 GET /api/v1/dau/summary 汇总查询的 Bearer Token

@@ -44,6 +44,19 @@ abstract final class AppConfig {
 
   static String get feedbackClientKey => _feedbackClientKeyDefine.trim();
 
+  /// 匿名活跃统计（DAU）上报接口；支持编译期 `--dart-define=JXU_TELEMETRY_URL=...`
+  /// 覆盖，便于本地联调。
+  static const String defaultTelemetryEndpointUrl =
+      'https://telemetry.fhfanshu.xyz/api/v1/dau';
+  static const String _telemetryEndpointDefine = String.fromEnvironment(
+    'JXU_TELEMETRY_URL',
+  );
+
+  static String get telemetryEndpointUrl {
+    final custom = _telemetryEndpointDefine.trim();
+    return custom.isNotEmpty ? custom : defaultTelemetryEndpointUrl;
+  }
+
   /// 调试端到端专用本地更新源（编译期定义 `JXU_UPDATE_TEST_ORIGIN`，值形如
   /// `http://10.0.2.2:8080`，经 `--dart-define` 传入）。release / profile 构建里编译期 `kDebugMode`
   /// 为 false，[updateTestOrigin] 恒为 null，分支不可达。

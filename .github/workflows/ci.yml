@@ -68,6 +68,21 @@ jobs:
       - run: npm test
       - run: npx cf build
 
+  telemetry-worker:
+    name: Telemetry Worker Tests And Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: workers/telemetry
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+      - run: npm run check
+      - run: npm test
+
   checks:
     name: Format, Analyze And Diagnostics
     runs-on: ubuntu-latest
