@@ -371,6 +371,55 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   }, timeout: perTestTimeout);
+
+  testWidgets('已开启课前提醒时可直达课前提醒通知渠道与实时通知权限页', (tester) async {
+    reminderNative.enabled = true;
+    reminderNative.notificationsAllowed = true;
+    reminderNative.exactAlarmsAllowed = true;
+    reminderNative.promotedNotificationsSupported = true;
+    reminderNative.promotedNotificationsAllowed = false;
+
+    await pumpSettingsPage(tester);
+    await revealCourseReminder(tester);
+
+    final channelRow = find.byKey(
+      const Key('course_reminder_channel_settings'),
+    );
+    await tester.scrollUntilVisible(
+      channelRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(channelRow);
+    await tester.pumpAndSettle();
+    await tester.tap(channelRow);
+    await tester.pumpAndSettle();
+
+    expect(systemSettingsGateway.opens, [
+      SystemSettingsTarget.notificationChannel,
+    ]);
+    expect(systemSettingsGateway.channelIds, [
+      CourseReminderChannel.notificationChannelId,
+    ]);
+
+    final liveUpdateRow = find.byKey(
+      const Key('course_reminder_live_update_warning'),
+    );
+    await tester.scrollUntilVisible(
+      liveUpdateRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(liveUpdateRow);
+    await tester.pumpAndSettle();
+    await tester.tap(liveUpdateRow);
+    await tester.pumpAndSettle();
+
+    expect(systemSettingsGateway.opens, [
+      SystemSettingsTarget.notificationChannel,
+      SystemSettingsTarget.promotedNotifications,
+    ]);
+  }, timeout: perTestTimeout);
 }
 
 class _FakeCourseReminderNative {
@@ -378,6 +427,8 @@ class _FakeCourseReminderNative {
   bool notificationsAllowed = true;
   bool exactAlarmsAllowed = true;
   int scheduledCount = 0;
+  bool promotedNotificationsSupported = false;
+  bool promotedNotificationsAllowed = false;
   bool throwOnSetEnabled = false;
 
   final List<bool> setEnabledCalls = <bool>[];
@@ -422,11 +473,14 @@ class _FakeCourseReminderNative {
     'notificationsAllowed': notificationsAllowed,
     'exactAlarmsAllowed': exactAlarmsAllowed,
     'scheduledCount': enabled && notificationsAllowed ? scheduledCount : 0,
+    'promotedNotificationsSupported': promotedNotificationsSupported,
+    'promotedNotificationsAllowed': promotedNotificationsAllowed,
   };
 }
 
 class _FakeSystemSettingsGateway implements SystemSettingsGateway {
   final List<SystemSettingsTarget> opens = <SystemSettingsTarget>[];
+  final List<String?> channelIds = <String?>[];
   SystemSettingsOpenResult openResult = SystemSettingsOpenResult.target;
 
   @override
@@ -435,6 +489,7 @@ class _FakeSystemSettingsGateway implements SystemSettingsGateway {
     String? channelId,
   }) async {
     opens.add(target);
+    channelIds.add(channelId);
     return openResult;
   }
 

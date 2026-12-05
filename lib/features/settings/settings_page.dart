@@ -10,6 +10,7 @@ import '../../core/calendar/calendar_reminder_settings.dart';
 import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/calendar/calendar_sync_models.dart';
+import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
@@ -732,6 +733,12 @@ class _SettingsPageState extends State<SettingsPage>
     final reminderEnabled = reminderStatus.enabled;
     final missingNotifications =
         reminderEnabled && !reminderStatus.notificationsAllowed;
+    final showChannelGuidance =
+        reminderEnabled && reminderStatus.notificationsAllowed;
+    final missingPromotedNotifications =
+        showChannelGuidance &&
+        reminderStatus.promotedNotificationsSupported &&
+        !reminderStatus.promotedNotificationsAllowed;
     final degradedExactAlarms =
         reminderEnabled &&
         reminderStatus.notificationsAllowed &&
@@ -750,6 +757,22 @@ class _SettingsPageState extends State<SettingsPage>
             emphasizeValue: true,
             titleColor: cs.error,
             onTap: () => unawaited(_openNotificationSettings(context)),
+          ),
+        if (showChannelGuidance)
+          PlainListRow(
+            key: const Key('course_reminder_channel_settings'),
+            title: '通知横幅与悬浮设置',
+            subtitle: '前往「课前提醒」渠道开启横幅 / 悬浮通知',
+            onTap: () => unawaited(_openCourseReminderChannelSettings(context)),
+          ),
+        if (missingPromotedNotifications)
+          PlainListRow(
+            key: const Key('course_reminder_live_update_warning'),
+            title: '实时通知（超级岛）未开启',
+            subtitle: '开启后可在状态栏与锁屏显示课前倒计时',
+            value: '去开启',
+            emphasizeValue: true,
+            onTap: () => unawaited(_openPromotedNotificationSettings(context)),
           ),
         if (degradedExactAlarms)
           PlainListRow(
@@ -1019,6 +1042,35 @@ class _SettingsPageState extends State<SettingsPage>
       SystemSettingsOpenResult.target => null,
       SystemSettingsOpenResult.appDetails => '未能直达通知设置，已打开应用详情页，请在「通知」中手动开启',
       SystemSettingsOpenResult.settings => '未能直达通知设置，已打开系统设置首页，请在「通知管理」中手动开启',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
+
+  Future<void> _openCourseReminderChannelSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.notificationChannel,
+      channelId: CourseReminderChannel.notificationChannelId,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达该通知渠道，已打开应用详情页，请在「通知」中手动查找',
+      SystemSettingsOpenResult.settings => '未能直达该通知渠道，已打开系统设置首页，请手动查找',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
+
+  Future<void> _openPromotedNotificationSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.promotedNotifications,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达实时通知设置，已打开应用详情页，请在「通知」中手动开启',
+      SystemSettingsOpenResult.settings => '未能直达实时通知设置，已打开系统设置首页，请手动查找',
       SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
     };
     if (message != null) _showSnack(message);

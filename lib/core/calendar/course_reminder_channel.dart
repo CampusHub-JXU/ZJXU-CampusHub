@@ -8,12 +8,16 @@ class CourseReminderStatus {
     this.notificationsAllowed = false,
     this.exactAlarmsAllowed = false,
     this.scheduledCount = 0,
+    this.promotedNotificationsSupported = false,
+    this.promotedNotificationsAllowed = false,
   });
 
   final bool enabled;
   final bool notificationsAllowed;
   final bool exactAlarmsAllowed;
   final int scheduledCount;
+  final bool promotedNotificationsSupported;
+  final bool promotedNotificationsAllowed;
 }
 
 @immutable
@@ -45,6 +49,7 @@ class CourseReminderChannel {
   const CourseReminderChannel();
 
   static const channelName = 'edu.zjxu.jxucampushub/course_reminders';
+  static const notificationChannelId = 'course_reminders';
   static const _channel = MethodChannel(channelName);
 
   Future<CourseReminderStatus> getStatus() => _invoke('getStatus');
@@ -83,6 +88,10 @@ class CourseReminderChannel {
         notificationsAllowed: notificationsAllowed,
         exactAlarmsAllowed: exactAlarmsAllowed,
         scheduledCount: scheduledCount,
+        promotedNotificationsSupported:
+            result['promotedNotificationsSupported'] as bool? ?? false,
+        promotedNotificationsAllowed:
+            result['promotedNotificationsAllowed'] as bool? ?? false,
       );
     }
     throw const FormatException('Invalid course reminder status');

@@ -95,6 +95,7 @@ class SystemSettingsChannelHandler(private val activity: Activity) {
     private fun tryOpenTarget(target: String, channelId: String?): Boolean {
         return when (target) {
             "notifications" -> openNotificationSettings()
+            "promotedNotifications" -> openPromotedNotificationSettings()
             // 渠道页（Android 8.0+）；channelId 缺失 / 渠道不存在时返回 false，
             // 由降级链退回应用详情页，绝不伪造渠道页。
             "notificationChannel" -> openNotificationChannelSettings(channelId)
@@ -118,6 +119,19 @@ class SystemSettingsChannelHandler(private val activity: Activity) {
             putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
         }
         return tryOpen(intent)
+    }
+
+    /** Android 16+ 实时通知权限页；失败或低版本退回应用通知设置。 */
+    private fun openPromotedNotificationSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            }
+            if (tryOpen(intent)) {
+                return true
+            }
+        }
+        return openNotificationSettings()
     }
 
     /**

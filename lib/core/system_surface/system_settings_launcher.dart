@@ -10,6 +10,9 @@ enum SystemSettingsTarget {
   /// 应用通知设置（Android 8.0+）。
   notifications,
 
+  /// 实时通知 / 超级岛权限设置（Android 16+；低版本或不支持时回落应用通知设置）。
+  promotedNotifications,
+
   /// 单个通知渠道设置页（Android 8.0+，需在 [SystemSettingsLauncher.open] 里传
   /// [SystemSettingsLauncher.channelId]）。渠道不存在 / 系统不支持时按降级链处理。
   notificationChannel,
