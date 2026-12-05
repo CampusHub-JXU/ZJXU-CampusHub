@@ -595,90 +595,112 @@ class _SettingsPageState extends State<SettingsPage>
           constraints: const BoxConstraints(
             maxWidth: SettingsPage._contentMaxWidth,
           ),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              kPlainListGutter,
-              AppSpacing.md,
-              kPlainListGutter,
-              32,
-            ),
-            children: [
-              _SettingsSearchField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                onClear: _clearSearch,
-              ),
-              const SizedBox(height: SettingsPage._groupGap),
-              if (trimmedQuery.isNotEmpty) ...[
-                if (searchResults.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 48),
-                    child: Center(
-                      child: Text('未找到相关设置', style: context.appText.meta),
+          child: CustomScrollView(
+            slivers: [
+              PinnedHeaderSliver(
+                child: ColoredBox(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      kPlainListGutter,
+                      AppSpacing.md,
+                      kPlainListGutter,
+                      AppSpacing.sm,
                     ),
-                  )
-                else
-                  _SettingsListGroup(children: searchResults),
-              ] else ...[
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _ThemeBentoTile(
-                          onTap: () => context.pushNamed('appearance-theme'),
-                        ),
-                      ),
-                      const SizedBox(width: SettingsPage._bentoGap),
-                      Expanded(
-                        child: _PersonalizationBentoTile(
-                          onTap: () =>
-                              context.pushNamed('appearance-personalization'),
-                        ),
-                      ),
-                    ],
+                    child: _SettingsSearchField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      onClear: _clearSearch,
+                    ),
                   ),
                 ),
-                const SizedBox(height: SettingsPage._groupGap),
-                _buildSemesterAndCalendarSection(context, isAndroid),
-                const SizedBox(height: SettingsPage._groupGap),
-                _SettingsListGroup(
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  kPlainListGutter,
+                  SettingsPage._groupGap - AppSpacing.sm,
+                  kPlainListGutter,
+                  32,
+                ),
+                sliver: SliverList.list(
                   children: [
-                    PlainListRow(
-                      title: '桌面组件',
-                      onTap: () => context.pushNamed('desktop-background'),
-                    ),
-                    PlainListRow(
-                      title: '权限与后台',
-                      onTap: () => context.pushNamed('permissions'),
-                    ),
-                    PlainListRow(
-                      title: 'AI 模型与接口',
-                      onTap: () => context.pushNamed('ai-settings'),
-                    ),
+                    if (trimmedQuery.isNotEmpty) ...[
+                      if (searchResults.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 48),
+                          child: Center(
+                            child: Text('未找到相关设置', style: context.appText.meta),
+                          ),
+                        )
+                      else
+                        _SettingsListGroup(children: searchResults),
+                    ] else ...[
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _ThemeBentoTile(
+                                onTap: () =>
+                                    context.pushNamed('appearance-theme'),
+                              ),
+                            ),
+                            const SizedBox(width: SettingsPage._bentoGap),
+                            Expanded(
+                              child: _PersonalizationBentoTile(
+                                onTap: () => context.pushNamed(
+                                  'appearance-personalization',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: SettingsPage._groupGap),
+                      _buildSemesterAndCalendarSection(context, isAndroid),
+                      const SizedBox(height: SettingsPage._groupGap),
+                      _SettingsListGroup(
+                        children: [
+                          PlainListRow(
+                            title: '桌面组件',
+                            onTap: () =>
+                                context.pushNamed('desktop-background'),
+                          ),
+                          PlainListRow(
+                            title: '权限与后台',
+                            onTap: () => context.pushNamed('permissions'),
+                          ),
+                          PlainListRow(
+                            title: 'AI 模型与接口',
+                            onTap: () => context.pushNamed('ai-settings'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: SettingsPage._groupGap),
+                      _SettingsListGroup(
+                        children: [
+                          _buildCheckUpdateRow(context),
+                          const _UpdateRouteRow(),
+                          _buildDauTelemetryRow(context),
+                          PlainListRow(
+                            title: '清除离线缓存',
+                            onTap: () => _clearOfflineCache(context),
+                          ),
+                          PlainListRow(
+                            title: '重放新手引导',
+                            onTap: () => _replayWelcome(context),
+                          ),
+                          PlainListRow(
+                            title: '关于与诊断',
+                            onTap: () => context.pushNamed('about'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: SettingsPage._groupGap),
-                _SettingsListGroup(
-                  children: [
-                    _buildCheckUpdateRow(context),
-                    const _UpdateRouteRow(),
-                    _buildDauTelemetryRow(context),
-                    PlainListRow(
-                      title: '清除离线缓存',
-                      onTap: () => _clearOfflineCache(context),
-                    ),
-                    PlainListRow(
-                      title: '重放新手引导',
-                      onTap: () => _replayWelcome(context),
-                    ),
-                    PlainListRow(
-                      title: '关于与诊断',
-                      onTap: () => context.pushNamed('about'),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ],
           ),
         ),

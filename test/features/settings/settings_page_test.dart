@@ -463,4 +463,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(WelcomePage), findsNothing);
   });
+
+  testWidgets('设置页向下滚动时顶部搜索栏保持常驻吸顶', (tester) async {
+    await pumpPage(tester, const SettingsPage());
+
+    final searchField = find.byType(TextField);
+    expect(searchField, findsOneWidget);
+    final beforeTopLeft = tester.getTopLeft(searchField);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(searchField, findsOneWidget);
+    expect(tester.getTopLeft(searchField), equals(beforeTopLeft));
+  });
 }
