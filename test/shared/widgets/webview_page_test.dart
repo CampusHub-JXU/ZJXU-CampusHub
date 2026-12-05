@@ -641,4 +641,60 @@ void main() {
       },
     );
   });
+
+  group('desktop WebView mobile adaptation controls', () {
+    testWidgets(
+      'preferDesktopContent exposes orientation toggle and desktop layout switch',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: WebViewPage(
+              title: '社会实践与学分申请',
+              url: 'https://twdekt.zjxu.edu.cn/dekt/admin',
+              preferDesktopContent: true,
+              emulateDingTalkEnvironment: false,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byTooltip('横屏查看'), findsOneWidget);
+        await tester.tap(find.byTooltip('横屏查看'));
+        await tester.pump();
+        expect(find.byTooltip('切回竖屏'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('切换原始桌面排版'), findsOneWidget);
+
+        await tester.tap(find.text('切换原始桌面排版'));
+        await tester.pumpAndSettle();
+        expect(find.text('已切换为原始桌面排版，可双指缩放'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('恢复手机适配排版'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'standard WebView hides orientation toggle and desktop layout switch',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: WebViewPage(title: '普通网页', url: 'https://jwzx.zjxu.edu.cn/'),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byTooltip('横屏查看'), findsNothing);
+        expect(find.byTooltip('切回竖屏'), findsNothing);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('切换原始桌面排版'), findsNothing);
+        expect(find.text('恢复手机适配排版'), findsNothing);
+      },
+    );
+  });
 }
