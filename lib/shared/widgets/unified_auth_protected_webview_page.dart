@@ -25,6 +25,7 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
     this.onLoadStop,
     this.onNavigationRequest,
     this.emulateDingTalkEnvironment = true,
+    this.preferDesktopContent = false,
     this.showWebViewBottomBackButton = false,
     this.onHomePressed,
     this.appBarActions = const [],
@@ -43,6 +44,7 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   final WebViewLoadStopCallback? onLoadStop;
   final WebViewNavigationRequestCallback? onNavigationRequest;
   final bool emulateDingTalkEnvironment;
+  final bool preferDesktopContent;
   final bool showWebViewBottomBackButton;
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
@@ -564,6 +566,7 @@ class UnifiedAuthProtectedWebViewPageState
         onLoadStop: _handleLoadStop,
         onNavigationRequest: _handleNavigationRequest,
         emulateDingTalkEnvironment: widget.emulateDingTalkEnvironment,
+        preferDesktopContent: widget.preferDesktopContent,
         showWebViewBottomBackButton: widget.showWebViewBottomBackButton,
         onHomePressed: widget.onHomePressed,
         appBarActions: widget.appBarActions,

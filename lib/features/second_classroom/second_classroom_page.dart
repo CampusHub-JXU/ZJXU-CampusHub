@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/actions/campus_action_executor.dart';
@@ -695,13 +696,16 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     String? targetUrl,
     bool mobile = false,
   }) async {
+    final preferDesktopContent = targetUrl == null && !mobile;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UnifiedAuthProtectedWebViewPage(
           title: title,
           url: targetUrl ?? _service.portalWebUrl(mobile: mobile),
           serviceUrl: CasService.secondClassroom.serviceUrl,
-          loginDescription: '使用统一认证免登进入第二课堂网页端',
+          loginDescription: '使用统一认证进入学校二课平台',
+          emulateDingTalkEnvironment: !preferDesktopContent,
+          preferDesktopContent: preferDesktopContent,
           preserveSessionOnAuthBounce: true,
           showWebViewBottomBackButton: true,
           prepareAuthenticatedUrl: () async {
@@ -861,6 +865,10 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     unawaited(_openProtectedPortalWebView());
                   case _SecondClassroomAction.rules:
                     _openRuleManager();
+                  case _SecondClassroomAction.continuous:
+                    unawaited(
+                      context.pushNamed<void>('second-classroom-continuous'),
+                    );
                   case _SecondClassroomAction.wechat:
                     _openInWeChat(_wechatPageUrl);
                 }
@@ -868,11 +876,15 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               itemBuilder: (context) => const [
                 PopupMenuItem(
                   value: _SecondClassroomAction.webPortal,
-                  child: Text('社会实践与申请（网页端）'),
+                  child: Text('社会实践与学分申请（校方平台）'),
                 ),
                 PopupMenuItem(
                   value: _SecondClassroomAction.rules,
                   child: Text('关键词订阅规则'),
+                ),
+                PopupMenuItem(
+                  value: _SecondClassroomAction.continuous,
+                  child: Text('持续后台报名'),
                 ),
                 PopupMenuItem(
                   value: _SecondClassroomAction.wechat,
@@ -942,9 +954,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('社会实践与学分申请（网页端）'),
+                      Text('社会实践与学分申请（校方平台）'),
                       SizedBox(height: 2),
-                      Text('使用统一认证免登访问 PC 网页端'),
+                      Text('打开学校二课平台'),
                     ],
                   ),
                 ),
@@ -1134,7 +1146,7 @@ class _SubscriptionActionButton extends StatelessWidget {
 }
 
 /// AppBar ⋮ 菜单里的动作。
-enum _SecondClassroomAction { webPortal, rules, wechat }
+enum _SecondClassroomAction { webPortal, rules, continuous, wechat }
 
 /// 页面顶部二段切换。
 enum _SecondClassroomTab { discover, mine }

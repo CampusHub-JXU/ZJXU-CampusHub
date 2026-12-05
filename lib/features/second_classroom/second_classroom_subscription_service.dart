@@ -389,7 +389,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
         await _notifyRecruitingActivity(
           id: secondClassroomRecruitingNotificationId(match.id),
           title: '订阅活动开始招募',
-          body: '《${_compactTitle(match.title)}》正在招募，点开后可在微信中报名',
+          body: '《${_compactTitle(match.title)}》正在招募，点开查看活动报名',
           payload: 'second-classroom?id=${match.id}',
         );
         records[entry.key] = record.copyWith(

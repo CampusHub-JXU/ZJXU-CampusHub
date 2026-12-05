@@ -193,6 +193,7 @@ void main() {
       required HomeTodayAgenda agenda,
       VoidCallback? onOpenExam,
       VoidCallback? onOpenSecondClassroom,
+      ValueChanged<int>? onOpenSecondClassroomActivity,
       double textScale = 1.0,
       double width = 390,
     }) async {
@@ -210,6 +211,8 @@ void main() {
                   agenda: agenda,
                   onOpenExam: onOpenExam ?? () {},
                   onOpenSecondClassroom: onOpenSecondClassroom ?? () {},
+                  onOpenSecondClassroomActivity:
+                      onOpenSecondClassroomActivity ?? (_) {},
                 ),
               ),
             ),
@@ -228,7 +231,7 @@ void main() {
       'renders side-by-side Bento cards when both exams and activities exist',
       (tester) async {
         var examTapped = false;
-        var activityTapped = false;
+        int? openedActivityId;
         const agenda = HomeTodayAgenda(
           upcomingExams: [
             HomeUpcomingExamItem(
@@ -262,7 +265,7 @@ void main() {
           tester,
           agenda: agenda,
           onOpenExam: () => examTapped = true,
-          onOpenSecondClassroom: () => activityTapped = true,
+          onOpenSecondClassroomActivity: (id) => openedActivityId = id,
         );
 
         expect(find.text('近期考试'), findsOneWidget);
@@ -284,7 +287,7 @@ void main() {
         await tester.tap(find.text('微观经济学'));
         expect(examTapped, isTrue);
         await tester.tap(find.text('学术前沿讲座'));
-        expect(activityTapped, isTrue);
+        expect(openedActivityId, 1);
       },
     );
 
@@ -379,6 +382,7 @@ void main() {
       tester,
     ) async {
       var activityTapped = false;
+      final openedActivityIds = <int>[];
       const agenda = HomeTodayAgenda(
         upcomingActivities: [
           HomeUpcomingActivityItem(
@@ -404,6 +408,7 @@ void main() {
         tester,
         agenda: agenda,
         onOpenSecondClassroom: () => activityTapped = true,
+        onOpenSecondClassroomActivity: openedActivityIds.add,
       );
 
       expect(find.text('二课日程'), findsOneWidget);
@@ -411,6 +416,11 @@ void main() {
       expect(find.text('学术前沿讲座'), findsOneWidget);
       expect(find.text('创新创业沙龙'), findsOneWidget);
       expect(find.text('近期考试'), findsNothing);
+
+      await tester.tap(find.text('学术前沿讲座'));
+      await tester.tap(find.text('创新创业沙龙'));
+      expect(openedActivityIds, [1, 2]);
+      expect(activityTapped, isFalse);
 
       await tester.tap(find.text('全部活动'));
       expect(activityTapped, isTrue);

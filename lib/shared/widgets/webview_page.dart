@@ -91,6 +91,7 @@ class WebViewPage extends StatefulWidget {
     this.enableLoginQuickFill = false,
     this.emulateDingTalkEnvironment = true,
     this.emulateWeChatEnvironment = false,
+    this.preferDesktopContent = false,
     this.showWebViewBottomBackButton = false,
     this.onHomePressed,
     this.appBarActions = const [],
@@ -110,6 +111,7 @@ class WebViewPage extends StatefulWidget {
   final bool enableLoginQuickFill;
   final bool emulateDingTalkEnvironment;
   final bool emulateWeChatEnvironment;
+  final bool preferDesktopContent;
   final bool showWebViewBottomBackButton;
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
@@ -747,6 +749,9 @@ class _WebViewPageState extends State<WebViewPage> {
                             ])
                           : null,
                       initialSettings: InAppWebViewSettings(
+                        preferredContentMode: widget.preferDesktopContent
+                            ? UserPreferredContentMode.DESKTOP
+                            : null,
                         javaScriptEnabled: true,
                         domStorageEnabled: true,
                         useShouldOverrideUrlLoading: true,

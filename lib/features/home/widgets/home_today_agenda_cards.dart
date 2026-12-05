@@ -20,11 +20,13 @@ class HomeTodayAgendaCards extends StatelessWidget {
     required this.agenda,
     required this.onOpenExam,
     required this.onOpenSecondClassroom,
+    required this.onOpenSecondClassroomActivity,
   });
 
   final HomeTodayAgenda agenda;
   final VoidCallback onOpenExam;
   final VoidCallback onOpenSecondClassroom;
+  final ValueChanged<int> onOpenSecondClassroomActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +50,9 @@ class HomeTodayAgendaCards extends StatelessWidget {
             Expanded(
               child: _ActivityBentoCard(
                 activities: agenda.upcomingActivities,
-                onTap: onOpenSecondClassroom,
+                onTap: () => onOpenSecondClassroomActivity(
+                  agenda.upcomingActivities.first.id,
+                ),
               ),
             ),
           ],
@@ -73,8 +77,10 @@ class HomeTodayAgendaCards extends StatelessWidget {
       actionSemanticsLabel: '查看全部二课活动',
       onActionTap: onOpenSecondClassroom,
       items: agenda.upcomingActivities,
-      itemBuilder: (item) =>
-          _ActivityAgendaRow(item: item, onTap: onOpenSecondClassroom),
+      itemBuilder: (item) => _ActivityAgendaRow(
+        item: item,
+        onTap: () => onOpenSecondClassroomActivity(item.id),
+      ),
     );
   }
 }

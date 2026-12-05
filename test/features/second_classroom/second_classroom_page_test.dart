@@ -318,7 +318,8 @@ void main() {
       await tester.tap(find.text('我的二课'));
       await tester.pumpAndSettle();
       expect(find.text('已修总学时'), findsOneWidget);
-      expect(find.text('社会实践与学分申请（网页端）'), findsOneWidget);
+      expect(find.text('社会实践与学分申请（校方平台）'), findsOneWidget);
+      expect(find.text('打开学校二课平台'), findsOneWidget);
 
       // 切回「活动广场」打开详情并手动报名
       await tester.tap(find.text('活动广场'));
