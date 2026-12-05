@@ -550,11 +550,12 @@ void main() {
 
   Future<void> revealReminderDropdown(WidgetTester tester) async {
     final finder = find.byKey(const Key('calendar_reminder_dropdown'));
-    await tester.scrollUntilVisible(
-      finder,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    if (finder.evaluate().isEmpty) {
+      final scrollable = find.byType(Scrollable).first;
+      tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(finder, 200, scrollable: scrollable);
+    }
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
   }
@@ -578,6 +579,7 @@ void main() {
     // 仅开启日历导出不会启用「提前提醒」下拉（两者清晰分离）。
     await seedEnabled();
     await tester.pumpAndSettle();
+    await revealReminderDropdown(tester);
     expect(find.text('开启课前提醒后生效'), findsOneWidget);
     expect(
       tester
