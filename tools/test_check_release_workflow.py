@@ -168,6 +168,71 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "minimum of 2",
         )
 
+    # --- Delta pipeline guards ---
+
+    def test_hdiffpatch_sha256_pin_is_required(self) -> None:
+        self.assertRejected(
+            _mutate("      HDIFFPATCH_SHA256: 628963bf2ee9108a97260fa5eef44acd9ec94369b76090a957c9182b3abbb558\n", ""),
+            "HDiffPatch download SHA-256",
+        )
+
+    def test_hdiffpatch_zip_must_be_verified(self) -> None:
+        self.assertRejected(
+            _mutate('echo "${HDIFFPATCH_SHA256}  ${hdiff_zip}" | sha256sum -c -', 'unzip -o -q'),
+            "sha256sum -c",
+        )
+
+    def test_delta_generation_must_not_block_release(self) -> None:
+        anchor = "      - name: Generate and verify APK delta patches\n        continue-on-error: true\n"
+        self.assertRejected(
+            _mutate(anchor, anchor.replace("        continue-on-error: true\n", "")),
+            "Delta generation step must be continue-on-error",
+        )
+
+    def test_delta_publish_step_must_exist_and_upload(self) -> None:
+        self.assertRejected(
+            _mutate("      - name: Publish delta assets to GitHub release\n", "      - name: Publish delta artifacts\n"),
+            "lost the step: Publish delta assets to GitHub release",
+        )
+        self.assertRejected(
+            _mutate("            ${DELTA_ASSETS} \\\n            --repo", "            --repo"),
+            "must upload ${DELTA_ASSETS}",
+        )
+
+    def test_delta_steps_must_run_after_release_publish(self) -> None:
+        # Move the delta publish step BEFORE the GitHub release publish step.
+        header = "      - name: Publish delta assets to GitHub release\n"
+        start = REAL.index(header)
+        next_step = REAL.index("\n      - name: Verify published delta assets", start)
+        publish_block = REAL[start:next_step + 1]
+        removed = REAL[:start] + REAL[next_step + 1:]
+        insert_at = removed.index("      - name: Ensure tag exists in public repository\n")
+        reordered = removed[:insert_at] + publish_block + removed[insert_at:]
+        self.assertRejected(reordered, "must run after the GitHub release publish step")
+
+    def test_base_tag_selection_must_sort_versions(self) -> None:
+        self.assertRejected(
+            _mutate("              | sort -V -r \\\n", ""),
+            "sort -V -r",
+        )
+
+    def test_silent_base_download_is_rejected(self) -> None:
+        self.assertRejected(
+            _mutate("if ! gh release download", "gh release download"),
+            "if ! gh release download",
+        )
+        self.assertRejected(
+            _mutate('echo "::warning::missing base APK ${base_name} for ${base_tag}"',
+                    'echo "::warning::missing base APK ${base_name} for ${base_tag}"\n                gh release download "${base_tag}" || true # silent'),
+            "must not silently discard errors",
+        )
+
+    def test_max_bases_must_be_passed(self) -> None:
+        self.assertRejected(
+            _mutate("            --max-bases 3\n", ""),
+            "--max-bases",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

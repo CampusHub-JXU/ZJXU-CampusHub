@@ -42,6 +42,7 @@ jobs:
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
       EXPECTED_RELEASE_CERT_SHA256: 751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980
       HDIFFPATCH_VERSION: v5.1.3
+      HDIFFPATCH_SHA256: 628963bf2ee9108a97260fa5eef44acd9ec94369b76090a957c9182b3abbb558
     steps:
       - name: Validate secrets
         shell: bash
@@ -326,64 +327,6 @@ jobs:
             echo "APK_ASSETS=${apk_assets}"
           } >> "${GITHUB_ENV}"
 
-      - name: Generate and verify APK delta patches
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
-          tools_dir="${RUNNER_TEMP}/hdiffpatch"
-          bases_dir="${RUNNER_TEMP}/delta-bases"
-          out_dir="${RUNNER_TEMP}/delta-out"
-          mkdir -p "${tools_dir}" "${bases_dir}" "${out_dir}"
-
-          hdiff_zip="${tools_dir}/hdiffpatch.zip"
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
-            "https://github.com/sisong/HDiffPatch/releases/download/${HDIFFPATCH_VERSION}/hdiffpatch_${HDIFFPATCH_VERSION}_bin_linux64.zip" \
-            -o "${hdiff_zip}"
-          unzip -o -q "${hdiff_zip}" -d "${tools_dir}"
-          hdiffz_bin="$(find "${tools_dir}" -type f -name hdiffz | head -n 1)"
-          hpatchz_bin="$(find "${tools_dir}" -type f -name hpatchz | head -n 1)"
-          [ -n "${hdiffz_bin}" ] && [ -n "${hpatchz_bin}" ] || {
-            echo "Failed to locate hdiffz/hpatchz in HDiffPatch ${HDIFFPATCH_VERSION} archive" >&2
-            exit 1
-          }
-          chmod +x "${hdiffz_bin}" "${hpatchz_bin}"
-
-          base_tags="${INPUT_BASE_TAGS}"
-          if [ -z "${base_tags}" ]; then
-            base_tags="$(gh release list --repo "${public_repo}" --limit 10 --json tagName \
-              --jq ".[] | select(.tagName != \"${RELEASE_TAG}\") | .tagName" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 3 | tr '\n' ' ' || true)"
-          fi
-
-          for base_tag in ${base_tags}; do
-            mkdir -p "${bases_dir}/${base_tag}"
-            for abi in arm64-v8a armeabi-v7a; do
-              base_name="JXU-CampusHub-${base_tag}-${abi}.apk"
-              gh release download "${base_tag}" --repo "${public_repo}" \
-                --pattern "${base_name}" --dir "${bases_dir}/${base_tag}" >/dev/null 2>&1 || true
-            done
-            rmdir "${bases_dir}/${base_tag}" 2>/dev/null || true
-          done
-
-          python3 _pipeline/tools/apk_delta/generate_deltas.py \
-            --target-tag "${RELEASE_TAG}" \
-            --target-dir "${RUNNER_TEMP}/delta-targets" \
-            --bases-dir "${bases_dir}" \
-            --output-dir "${out_dir}" \
-            --hdiffz "${hdiffz_bin}" \
-            --hpatchz "${hpatchz_bin}"
-
-          delta_assets=""
-          for f in "${out_dir}"/*.hdiff "${out_dir}/delta-manifest.json"; do
-            [ -f "$f" ] || continue
-            fname="$(basename "$f")"
-            delta_assets="${delta_assets}${f}#${fname} "
-          done
-          echo "DELTA_ASSETS=${delta_assets}" >> "${GITHUB_ENV}"
-          echo "Generated delta assets: ${delta_assets}"
-
       - name: Ensure tag exists in public repository
         if: env.DRY_RUN != 'true'
         shell: bash
@@ -441,13 +384,151 @@ jobs:
 
           gh release upload "${RELEASE_TAG}" \
             ${APK_ASSETS} \
-            ${DELTA_ASSETS} \
             --repo "${public_repo}" \
             --clobber
 
           {
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
           } >> "${GITHUB_ENV}"
+
+      # Delta generation is fully independent of the full-APK release: the
+      # release above is already published, and every delta step is
+      # continue-on-error, so a delta failure can never block the release.
+      - name: Generate and verify APK delta patches
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "DELTA_STATUS=failed" >> "${GITHUB_ENV}"
+          echo "DELTA_ASSETS=" >> "${GITHUB_ENV}"
+          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
+          tools_dir="${RUNNER_TEMP}/hdiffpatch"
+          bases_dir="${RUNNER_TEMP}/delta-bases"
+          out_dir="${RUNNER_TEMP}/delta-out"
+          mkdir -p "${tools_dir}" "${bases_dir}" "${out_dir}"
+
+          hdiff_zip="${tools_dir}/hdiffpatch.zip"
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
+            "https://github.com/sisong/HDiffPatch/releases/download/${HDIFFPATCH_VERSION}/hdiffpatch_${HDIFFPATCH_VERSION}_bin_linux64.zip" \
+            -o "${hdiff_zip}"
+          echo "${HDIFFPATCH_SHA256}  ${hdiff_zip}" | sha256sum -c -
+          unzip -o -q "${hdiff_zip}" -d "${tools_dir}"
+          hdiffz_bin="$(find "${tools_dir}" -type f -name hdiffz | head -n 1)"
+          hpatchz_bin="$(find "${tools_dir}" -type f -name hpatchz | head -n 1)"
+          [ -n "${hdiffz_bin}" ] && [ -n "${hpatchz_bin}" ] || {
+            echo "Failed to locate hdiffz/hpatchz in HDiffPatch ${HDIFFPATCH_VERSION} archive" >&2
+            exit 1
+          }
+          chmod +x "${hdiffz_bin}" "${hpatchz_bin}"
+
+          base_tags="${INPUT_BASE_TAGS}"
+          if [ -z "${base_tags}" ]; then
+            base_tags="$(gh release list --repo "${public_repo}" --limit 30 --json tagName \
+              --jq ".[] | select(.tagName != \"${RELEASE_TAG}\") | .tagName" \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V -r \
+              | head -n 3 \
+              | tr '\n' ' ' || true)"
+          fi
+
+          base_count=0
+          for base_tag in ${base_tags}; do
+            mkdir -p "${bases_dir}/${base_tag}"
+            for abi in arm64-v8a armeabi-v7a; do
+              base_name="JXU-CampusHub-${base_tag}-${abi}.apk"
+              if ! gh release download "${base_tag}" --repo "${public_repo}" \
+                --pattern "${base_name}" --dir "${bases_dir}/${base_tag}" >/dev/null 2>&1; then
+                echo "::warning::missing base APK ${base_name} for ${base_tag}"
+              else
+                base_count=$((base_count + 1))
+              fi
+            done
+            rmdir "${bases_dir}/${base_tag}" 2>/dev/null || true
+          done
+          echo "DELTA_BASE_COUNT=${base_count}" >> "${GITHUB_ENV}"
+          if [ "${base_count}" -eq 0 ]; then
+            echo "::warning::no base APKs available; delta generation will emit an empty manifest"
+          fi
+
+          python3 _pipeline/tools/apk_delta/generate_deltas.py \
+            --target-tag "${RELEASE_TAG}" \
+            --target-dir "${RUNNER_TEMP}/delta-targets" \
+            --bases-dir "${bases_dir}" \
+            --output-dir "${out_dir}" \
+            --hdiffz "${hdiffz_bin}" \
+            --hpatchz "${hpatchz_bin}" \
+            --max-bases 3
+
+          delta_assets=""
+          for f in "${out_dir}"/*.hdiff "${out_dir}/delta-manifest.json"; do
+            [ -f "$f" ] || continue
+            fname="$(basename "$f")"
+            delta_assets="${delta_assets}${f}#${fname} "
+          done
+          echo "DELTA_ASSETS=${delta_assets}" >> "${GITHUB_ENV}"
+          echo "DELTA_STATUS=generated" >> "${GITHUB_ENV}"
+          echo "Generated delta assets: ${delta_assets}"
+
+      - name: Publish delta assets to GitHub release
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
+          if [ -z "${DELTA_ASSETS:-}" ] || [ -z "${DELTA_ASSETS// /}" ]; then
+            echo "::notice::No delta assets generated; nothing to publish."
+            exit 0
+          fi
+          gh release upload "${RELEASE_TAG}" \
+            ${DELTA_ASSETS} \
+            --repo "${public_repo}" \
+            --clobber
+          echo "Published delta assets to ${public_repo}@${RELEASE_TAG}"
+
+      - name: Verify published delta assets
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
+          if [ -z "${DELTA_ASSETS:-}" ] || [ -z "${DELTA_ASSETS// /}" ]; then
+            echo "No delta assets to verify."
+            exit 0
+          fi
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "${verify_dir}"' EXIT
+          failures=0
+          for entry in ${DELTA_ASSETS}; do
+            local_path="${entry%%#*}"
+            asset_name="${entry#*#}"
+            if ! gh release download "${RELEASE_TAG}" --repo "${public_repo}" \
+              --pattern "${asset_name}" --dir "${verify_dir}" --clobber >/dev/null 2>&1; then
+              echo "::warning::Could not re-download published delta asset ${asset_name}"
+              failures=$((failures + 1))
+              continue
+            fi
+            local_sha="$(sha256sum "${local_path}" | cut -d' ' -f1)"
+            remote_sha="$(sha256sum "${verify_dir}/${asset_name}" | cut -d' ' -f1)"
+            rm -f "${verify_dir}/${asset_name}"
+            if [ "${local_sha}" != "${remote_sha}" ]; then
+              echo "::warning::Published delta asset ${asset_name} sha256 does not match the local file"
+              failures=$((failures + 1))
+              continue
+            fi
+            echo "Verified published delta asset ${asset_name} (${local_sha})"
+          done
+          if [ "${failures}" -ne 0 ]; then
+            echo "::warning::${failures} published delta asset(s) failed verification; the full APK release is unaffected."
+            exit 1
+          fi
 
       # Best-effort Cloudflare R2 mirror of the SAME signed APKs and verified
       # delta patches/manifest that were published to the public GitHub release.
@@ -514,7 +595,7 @@ jobs:
           assets_json='[]'
 
           # Upload only the already-built APKs and generated delta artifacts.
-          for entry in ${APK_ASSETS} ${DELTA_ASSETS}; do
+          for entry in ${APK_ASSETS} ${DELTA_ASSETS:-}; do
             apk_path="${entry%%#*}"
             apk_name="${entry#*#}"
             if [[ "${apk_name}" =~ ^JXU-CampusHub-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.apk$ ]]; then

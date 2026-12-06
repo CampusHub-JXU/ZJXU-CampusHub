@@ -71,6 +71,9 @@ internal object AppUpdateContract {
     /** 差分合成额外预留的安全磁盘余量（32 MiB）。 */
     const val DELTA_FREE_SPACE_HEADROOM_BYTES = 32L * 1024 * 1024
 
+    /** 完整 APK 入队前的安全磁盘余量（与差分同档，32 MiB）。 */
+    const val FULL_APK_FREE_SPACE_HEADROOM_BYTES = DELTA_FREE_SPACE_HEADROOM_BYTES
+
     /** 应用外部私有目录下的受管子目录（DownloadManager 目标）。 */
     const val MANAGED_SUBDIR = "updates"
 

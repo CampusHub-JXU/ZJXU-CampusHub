@@ -36,6 +36,8 @@ REQUIRED = [
     (r"repository:\s*CampusHub-JXU/ZJXU-CampusHub", "Release workflow does not checkout CampusHub-JXU/ZJXU-CampusHub"),
     (r"ref:\s*\$\{\{\s*env\.PUBLIC_COMMIT_SHA\s*\}\}", "Release workflow does not pin checkout to env.PUBLIC_COMMIT_SHA"),
     (r"generate_deltas\.py", "Release workflow does not generate verified APK delta patches"),
+    (r"HDIFFPATCH_SHA256:", "Release workflow does not pin the HDiffPatch download SHA-256"),
+    (r"sha256sum -c -", "Release workflow does not verify the HDiffPatch zip with sha256sum -c"),
 ]
 
 # (pattern, failure message) - none of these may match the workflow.
@@ -47,6 +49,9 @@ FORBIDDEN = [
 
 
 PUBLISH_STEP = "Publish GitHub release to public repository"
+DELTA_GENERATE_STEP = "Generate and verify APK delta patches"
+DELTA_PUBLISH_STEP = "Publish delta assets to GitHub release"
+DELTA_VERIFY_STEP = "Verify published delta assets"
 R2_UPLOAD_STEP = "Upload APKs to Cloudflare R2 (best effort)"
 R2_MARKER_STEP = "Reconcile R2 mirror marker on public release"
 R2_PRUNE_STEP = "Prune old R2 versions (best effort)"
@@ -213,6 +218,78 @@ def check_r2_mirror(content: str) -> list[str]:
     return errors
 
 
+def check_delta_pipeline(content: str) -> list[str]:
+    """Guards keeping the delta pipeline independent of the full APK release.
+
+    The full APKs must be published before any delta work starts, and every
+    delta step must be unable to block the rest of the release.
+    """
+    errors: list[str] = []
+    steps = split_steps(content)
+    names = [name for name, _ in steps]
+    bodies = dict(steps)
+
+    for required in (PUBLISH_STEP, DELTA_GENERATE_STEP, DELTA_PUBLISH_STEP, DELTA_VERIFY_STEP):
+        if required not in bodies:
+            errors.append(f"Release workflow lost the step: {required}")
+    if errors:
+        return errors
+
+    publish_at = names.index(PUBLISH_STEP)
+    # Delta publish/verify must run strictly after the GitHub release publish
+    # step so APK publication never waits for (or can be broken by) deltas.
+    if not publish_at < names.index(DELTA_PUBLISH_STEP):
+        errors.append("Delta publish step must run after the GitHub release publish step")
+    if not publish_at < names.index(DELTA_VERIFY_STEP):
+        errors.append("Delta verify step must run after the GitHub release publish step")
+
+    generate = bodies[DELTA_GENERATE_STEP]
+    publish_delta = bodies[DELTA_PUBLISH_STEP]
+    verify = bodies[DELTA_VERIFY_STEP]
+
+    if not re.search(r"^        continue-on-error: true\s*$", generate, re.MULTILINE):
+        errors.append("Delta generation step must be continue-on-error so it can never block the release")
+    if not re.search(r"^        continue-on-error: true\s*$", publish_delta, re.MULTILINE):
+        errors.append("Delta publish step must be continue-on-error so it can never block the release")
+    if not re.search(r"^        continue-on-error: true\s*$", verify, re.MULTILINE):
+        errors.append("Delta verify step must be continue-on-error so it can never block the release")
+
+    # Delta publish is a separate step that uploads exactly DELTA_ASSETS and
+    # never runs in dry runs.
+    if not re.search(r"^        if: env\.DRY_RUN != 'true'\s*$", publish_delta, re.MULTILINE):
+        errors.append("Delta publish step must be skipped for dry runs (if: env.DRY_RUN != 'true')")
+    if "gh release upload" not in publish_delta or "${DELTA_ASSETS}" not in publish_delta:
+        errors.append("Delta publish step must upload ${DELTA_ASSETS} with gh release upload")
+    if "--clobber" not in publish_delta:
+        errors.append("Delta publish step must upload with --clobber")
+
+    # Delta generation still runs in dry runs (it validates the pipeline) but
+    # must never publish anything there.
+    if "if: env.DRY_RUN" in generate:
+        errors.append("Delta generation step must run in dry runs to validate the pipeline")
+
+    # Base tag selection must prefer the newest semver tags.
+    if "sort -V -r" not in generate:
+        errors.append("Delta base tag selection must sort releases with sort -V -r")
+
+    # Base APK downloads must warn instead of silently swallowing errors.
+    if "if ! gh release download" not in generate:
+        errors.append("Delta base APK downloads must use `if ! gh release download` with an explicit warning")
+    if "::warning::missing base APK" not in generate:
+        errors.append("Delta base APK downloads must print ::warning::missing base APK on failure")
+    if re.search(r"gh release download[^\n]*\|\| true", generate):
+        errors.append("Delta base APK downloads must not silently discard errors with `|| true`")
+
+    # The generator invocation must cap the number of base versions.
+    if "--max-bases" not in generate:
+        errors.append("generate_deltas invocation must pass --max-bases")
+
+    # Delta status tracking for downstream steps and the summary.
+    if "DELTA_STATUS" not in generate or "DELTA_ASSETS" not in generate:
+        errors.append("Delta generation must report DELTA_ASSETS and DELTA_STATUS")
+    return errors
+
+
 def check(content: str) -> list[str]:
     """Return every guard failure for the given workflow text."""
     errors: list[str] = []
@@ -223,6 +300,7 @@ def check(content: str) -> list[str]:
         if re.search(pattern, content):
             errors.append(message)
     errors.extend(check_r2_mirror(content))
+    errors.extend(check_delta_pipeline(content))
     return errors
 
 

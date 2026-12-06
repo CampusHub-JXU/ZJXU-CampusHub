@@ -16,3 +16,9 @@ internal object AppUpdateNotifications {
     var posts = 0
     fun postCompletion(context: Context, requestKey: String) { posts++ }
 }
+
+/** 宿主可控的磁盘余量：null = 读真实 usableSpace，非 null 覆盖（测试入队前闸门）。 */
+internal object AppUpdateStorage {
+    @Volatile var usableSpaceOverride: Long? = null
+    fun usableSpaceBytes(dir: File): Long = usableSpaceOverride ?: dir.usableSpace
+}

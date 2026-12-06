@@ -99,7 +99,11 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
 
     fun startDownload(params: StartParams): Map<String, Any?> {
         val checked = validate(params)
-        val eligibleDelta = isDeltaEligibleOnDevice(checked)
+        // 差分取舍是静默的设备侧决策：每次 start 恰记一行，便于现场诊断；
+        // 绝不含路径 / 摘要 / URL。
+        val skipReason = deltaSkipReason(checked)
+        if (skipReason != null) Log.i(TAG, "delta skipped: $skipReason") else Log.i(TAG, "delta eligible")
+        val eligibleDelta = skipReason == null
         val effective = checked.copy(preferDelta = eligibleDelta)
         return synchronized(mutationLock) {
             enter()
@@ -231,14 +235,25 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                         allowTestOrigin,
                         allowDeltaPatch = t.isDelta,
                     )
-                    val id = try {
-                        check(canReenqueue(t) && asset != null)
-                        enqueue(asset!!, effect.managedFileName, isDelta = t.isDelta)
-                    } catch (error: Exception) {
-                        Log.e(TAG, "enqueue failed: " + error.message)
-                        null
+                    // 预入队磁盘闸门：空间不足永不调用 DownloadManager（避免走到
+                    // ERROR_INSUFFICIENT_SPACE 才发现），直接按 storageInsufficient 失败。
+                    val requiredSpace = requiredFreeSpaceBytes(t)
+                    var failureReason = AppUpdateReason.NATIVE_ERROR
+                    val id = when {
+                        requiredSpace > 0L && !hasEnoughSpaceFor(requiredSpace) -> {
+                            failureReason = AppUpdateReason.STORAGE_INSUFFICIENT
+                            Log.e(TAG, "enqueue blocked: insufficient space (gen ${effect.gen})")
+                            null
+                        }
+                        else -> try {
+                            check(canReenqueue(t) && asset != null)
+                            enqueue(asset!!, effect.managedFileName, isDelta = t.isDelta)
+                        } catch (error: Exception) {
+                            Log.e(TAG, "enqueue failed: " + error.message)
+                            null
+                        }
                     }
-                    if (id == null) dispatch(Event.EnqueueFailed(effect.gen)) else try {
+                    if (id == null) dispatch(Event.EnqueueFailed(effect.gen, failureReason)) else try {
                         dispatch(Event.Enqueued(effect.gen, id))
                     } catch (error: AppUpdateException) {
                         // pending 日志仍可恢复；尽力移除刚创建的精确 id，绝不继续入队。
@@ -504,23 +519,41 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
         )
     }
 
-    private fun isDeltaEligibleOnDevice(p: StartParams): Boolean {
+    /** 差分不可用的原因（null = 可用）；取值集合固定，只进诊断日志。 */
+    private fun deltaSkipReason(p: StartParams): String? {
         if (p.deltaSources.isEmpty() || p.deltaFileName.isNullOrEmpty() || p.deltaSizeBytes <= 0L) {
-            return false
+            return "no_sources"
         }
         if (p.sizeBytes > 0L && p.deltaSizeBytes >= p.sizeBytes) {
-            return false
+            return "size_not_smaller"
         }
-        if (isSplitApk()) return false
-        val baseFile = installedBaseApkFile() ?: return false
-        val actualBaseSha = sha256File(baseFile) ?: return false
+        if (isSplitApk()) return "split_apk"
+        val baseFile = installedBaseApkFile() ?: return "no_base_apk"
+        val actualBaseSha = sha256File(baseFile) ?: return "no_base_apk"
         if (!actualBaseSha.equals(p.baseSha256, ignoreCase = true)) {
-            return false
+            return "base_sha_mismatch"
         }
-        return hasEnoughSpaceFor(
-            p.deltaSizeBytes + p.sizeBytes + AppUpdateContract.DELTA_FREE_SPACE_HEADROOM_BYTES,
-        )
+        if (!hasEnoughSpaceFor(
+                p.deltaSizeBytes + p.sizeBytes + AppUpdateContract.DELTA_FREE_SPACE_HEADROOM_BYTES,
+            )) {
+            return "insufficient_space"
+        }
+        return null
     }
+
+    /**
+     * 入队前的磁盘余量闸门：完整 APK 只在清单带了 sizeBytes 时校验（未知大小无法预估，
+     * 交给 DownloadManager 的 ERROR_INSUFFICIENT_SPACE）；差分始终按「补丁 + 完整包 + 余量」
+     * 校验，与设备侧差分资格判定同源。返回 0 表示无需闸门。
+     */
+    private fun requiredFreeSpaceBytes(t: Task): Long =
+        if (t.isDelta) {
+            t.sizeBytes + t.fullSizeBytes + AppUpdateContract.DELTA_FREE_SPACE_HEADROOM_BYTES
+        } else if (t.sizeBytes > 0L) {
+            t.sizeBytes + AppUpdateContract.FULL_APK_FREE_SPACE_HEADROOM_BYTES
+        } else {
+            0L
+        }
 
     /** 投影不读写任务；每个 map（包含 canceled）均带 releaseTag。 */
     private fun stateMap(view: View): Map<String, Any?>? {
@@ -822,7 +855,8 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
     private fun hasEnoughSpaceFor(requiredBytes: Long): Boolean {
         val dir = if (managedDir().exists()) managedDir()
         else appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return true
-        val usable = dir.usableSpace
+        // 读不到余量（<= 0）时保持放行，由 DownloadManager 自行裁决。
+        val usable = AppUpdateStorage.usableSpaceBytes(dir)
         if (usable <= 0L) return true
         return usable >= requiredBytes
     }

@@ -83,6 +83,7 @@ class MandatoryUpdateLifecycleGate {
       return true;
     }
     await startNormalServicesIfAllowed();
+    if (controller.isBlocked) return true;
     if (generation != currentGeneration()) return false;
     await onAllowedForegroundWork();
     return false;
@@ -92,6 +93,7 @@ class MandatoryUpdateLifecycleGate {
     if (controller.isBlocked || _normalServicesStarted) return;
     await startNormalServices();
     _normalServicesStarted = true;
+    if (controller.isBlocked) await _suspendSafely();
   }
 
   Future<void> _suspendSafely() async {

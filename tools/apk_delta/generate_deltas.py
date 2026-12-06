@@ -35,6 +35,14 @@ def parse_apk_name(name: str):
     return match.group(1), match.group(2)
 
 
+def version_key(tag: str) -> tuple:
+    """Numeric sort key for a vX.Y.Z tag."""
+    match = TAG_PATTERN.match(tag)
+    if not match:
+        raise ValueError(f"Invalid tag: {tag}")
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
 def generate_deltas(
     *,
     target_tag: str,
@@ -44,6 +52,7 @@ def generate_deltas(
     hdiffz: str = "hdiffz",
     hpatchz: str = "hpatchz",
     max_ratio: float = 0.7,
+    max_bases: int = 3,
     timeout: int = 300,
 ) -> dict:
     tag_match = TAG_PATTERN.match(target_tag)
@@ -51,6 +60,9 @@ def generate_deltas(
         raise ValueError(f"Invalid target tag: {target_tag}")
     if not 0 < max_ratio <= 1:
         raise ValueError(f"Invalid max_ratio: {max_ratio}")
+    if max_bases < 1:
+        raise ValueError(f"Invalid max_bases: {max_bases}")
+    target_major = version_key(target_tag)[0]
 
     output_dir.mkdir(parents=True, exist_ok=True)
     targets = {}
@@ -78,6 +90,19 @@ def generate_deltas(
             if apk.stat().st_size <= 0:
                 continue
             base_apks.append((base_tag, abi, apk))
+
+    # Keep only base tags whose major version matches the target (e.g. never
+    # patch v1.x -> v2.x) and cap the selection at the newest `max_bases`
+    # distinct base tags.
+    distinct_tags = sorted({tag for tag, _, _ in base_apks}, key=version_key, reverse=True)
+    selected_tags = [
+        tag for tag in distinct_tags if version_key(tag)[0] == target_major
+    ][:max_bases]
+    selected_set = set(selected_tags)
+    base_apks = [entry for entry in base_apks if entry[0] in selected_set]
+    # Deterministic order: newest base tag first, then ABI.
+    base_apks.sort(key=lambda entry: entry[1])
+    base_apks.sort(key=lambda entry: version_key(entry[0]), reverse=True)
 
     patches = []
     seen_pairs = set()
@@ -152,6 +177,7 @@ def generate_deltas(
             }
             for abi, info in targets.items()
         },
+        "baseTags": selected_tags,
         "patches": patches,
     }
     manifest_path = output_dir / "delta-manifest.json"
@@ -171,6 +197,7 @@ def main() -> int:
     parser.add_argument("--hdiffz", default="hdiffz")
     parser.add_argument("--hpatchz", default="hpatchz")
     parser.add_argument("--max-ratio", type=float, default=0.7)
+    parser.add_argument("--max-bases", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
 
@@ -182,6 +209,7 @@ def main() -> int:
         hdiffz=args.hdiffz,
         hpatchz=args.hpatchz,
         max_ratio=args.max_ratio,
+        max_bases=args.max_bases,
         timeout=args.timeout,
     )
     print(
