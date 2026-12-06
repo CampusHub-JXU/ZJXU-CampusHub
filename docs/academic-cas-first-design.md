@@ -1,4 +1,4 @@
-# 教务直连 CAS 优先认证：分阶段实施设计（Draft）
+# Core Auth & Network：CAS-first 与校园原生直连（Draft）
 
 日期：2026-12-06。依据维护者提供的脱敏实测报告；本 PR 未独立复现线上登录。
 
@@ -22,8 +22,8 @@
 2. 使用受限逐跳状态机处理 CAS client 桥接、教务回调与首页；仅允许已知可信 HTTPS origin/path，限制跳数，未知重定向失败关闭；已知教务 HTTP 回调在发送前升级 HTTPS。
 3. 保持 unifiedAuthCookieJar 和 zhengfangCookieJar 独立，按目标域分发 Cookie；不复制整库，不跨域发送 TGC。临时教务会话经验证后在账号 revision/epoch 未变化的前提下原子提交。
 4. 教务首页与可信个人信息接口正向验证身份；回调 userName 只作候选；账号不一致或未知身份时拒绝提交，不覆盖缓存。
-5. 教务静默恢复优先 CAS 换票；同账号并发调用共享 flight，限制重试；CAS 本身过期才进入统一认证，保留原生正方及 WebVPN 兼容路径。
-6. 通过本地 feature flag 灰度，默认保持既有登录 UX 直到真机验收；然后 Starting Wizard 一卡通优先，评估逐步退休教务独立密码、OCR 与旧分流逻辑。
+5. 教务静默恢复优先 CAS 换票；同账号并发调用共享 flight，限制重试；CAS 本身过期才进入统一认证，原生正方仅作为明确兼容入口，教务默认不再自动切换 WebVPN。
+6. 本次 Core 重构内完成 Starting Wizard 一卡通优先及旧路径收敛，完成真机验收后统一发布；不拆成多个用户侧迁移版本。
 7. 所有日志、遥测、测试 fixture 不记录密码、票据、Cookie、学号或回调 query 值。
 
 ## 验收门槛
@@ -35,4 +35,24 @@
 - [ ] 真机国内宽带、移动网络、校园网、IPv4/IPv6、网络切换、晚间测试；确认原生正方和 WebVPN 兼容链路。
 - [ ] 不以未证实的境外封锁假设删除兼容逻辑。
 
-当前 Draft 不启用新登录流程，不删除旧凭据或兼容链路，不宣称真机验收完成。
+当前提交仍未实现新登录流程或原生传输，不宣称真机验收完成。
+
+## 2026-12-06 范围更新：原生网络与 WebVPN 退出教务默认路径
+
+以下为当前有效的新增要求；若与上文旧兼容策略冲突，以本节及 Issue #124 为准。
+
+## 背景与目标
+维护者反馈 v1.2.2 在校外教务无法登录，即使 mihomo/Clash 客户端已将 CampusHub 排除仍失败。2026-12-06 实测国内电信校外 IPv4/IPv6 直连及官方 CAS→教务 SSO 成功。WebVPN 体系缺乏维护；本次直接进行 Core Auth & Network 重构，不再把 WebVPN 作为教务默认路径，也不将核心迁移拆成多次对用户发布。实际境外限制、移动网络及具体故障归因尚未证实。
+
+## 实施与验收清单
+- [ ] CAS-first：一卡通统一登录、教务独立会话、官方 ticket 交换、HTTPS 回调、学号正向验证、双 CookieJar 隔离、revision/epoch 守卫、静默恢复、Starting Wizard 单入口。
+- [ ] 教务默认直接走公网，不主动探测或回退 WebVPN；删除不再被调用的教务 WebVPN 路由/恢复/UI 状态机。逐项审计其他服务的 WebVPN 依赖，仍确需的服务保留独立兼容层；原生正方作为明确的兼容入口，不自动循环切换。迁移已有账号和缓存，不强制清除用户数据。
+- [ ] Android Native Direct Transport：Kotlin/OkHttp 或等价原生传输，ConnectivityManager 选择可用非 VPN 网络，使用 Network.getAllByName 与 Network.getSocketFactory（或 bindSocket）使 DNS 与 socket 同路；显式禁用应用层代理，保持 TLS/SNI/证书校验。仅校园业务使用；外部 AI、更新及外部网站遵循各自网络策略。禁止全局 bindProcessToNetwork 影响其他业务。
+- [ ] 尊重系统 VPN 策略：仅在系统允许、用户已授权的校园直连模式下使用非 VPN 网络；always-on/lockdown 或不允许 bypass 时明确提示，禁止尝试突破限制；不承诺对所有 VPN/路由器代理彻底隔离。iOS 与不支持的平台保持明确能力降级。
+- [ ] 网络切换：按 Network handle/generation 重建连接池与 DNS/路由状态，取消过期请求并避免旧连接复用；并发认证和探测 single-flight、退避与熔断复用 #122 / #121；禁止重复提交及认证风暴。
+- [ ] WebView：ProxyController DIRECT 只解决应用层代理；独立验证 WebView 网络进程、Cookie 同步与出口一致性，无法保证时明确降级，不宣称原生 Socket 绑定能覆盖 WebView。
+- [ ] 诊断：对照 VPN 关闭、App 排除、学校域名 DIRECT、允许的原生非 VPN 绑定四组，记录网络 capability/transport、DNS 类型和结果、路由代次、HTTP 状态、脱敏重定向 host/path、认证分类；定位 Fake-IP、DNS、UID 排除、会话误判或缓存问题。不得记录账号、票据、Cookie、verify/query 或凭据。
+- [ ] 真机验收：校园网、校外 Wi-Fi、蜂窝、IPv4/IPv6、切网、mihomo/Clash 分流、VPN 拒绝绕行、外部 AI/更新不受影响；Flutter analyze / 全仓测试、原生网络测试、认证及 WebView 回归。实际无会话与登录成功均需正向验证。
+- [ ] 完成后单次 Core 版本发布，暂不指定版本号；不把未实现或未经真机验证的能力标记为完成。
+
+关联 Draft PR #123、认证风暴 Issue #121 / PR #122、Starting Wizard #111。
