@@ -11,10 +11,9 @@ class WebVpnRoutes {
 
   static const String host = 'webvpn.zjxu.edu.cn';
 
-  /// 教务 `jwzx.zjxu.edu.cn` 的加密段（2026-12 夜间实测）。
+  /// 教务 `jwzx.zjxu.edu.cn` 的加密段（2026-12-06 夜间直连 302 Location 实测）。
   static const String academicHostPrefix =
-      '77726476706e69737468656265737421'
-      'fae05b84692a62486b468ca88d1b203b';
+      '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b';
 
   /// 学校 WebVPN 的逐 host 加密段（实测抓取；新增 host 只改这里）。
   static const Map<String, String> hostPrefixes = <String, String>{

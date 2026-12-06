@@ -22,6 +22,7 @@ import '../../helpers/mock_http_client_adapter.dart';
 import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_routes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,9 +33,19 @@ void main() {
     final direct = Uri.parse('https://jwzx.zjxu.edu.cn/jwglxt/');
     const observed =
         'https://webvpn.zjxu.edu.cn/https/'
-        '77726476706e69737468656265737421'
-        'fae05b84692a62486b468ca88d1b203b//jwglxt/';
+        '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b'
+        '//jwglxt/xtgl/index_initMenu.html?jsdm=xs';
     expect(WebVpnCompat.isAcademicProxy(Uri.parse(observed)), isTrue);
+    expect(
+      WebVpnCompat.instance.buildProxyUrl(
+        'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+      ),
+      startsWith(
+        'https://webvpn.zjxu.edu.cn/https/'
+        '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b/',
+      ),
+    );
+    expect(WebVpnRoutes.isProxyUrlForOrigin(direct, observed), isTrue);
     for (final code in [301, 302, 303, 307, 308]) {
       expect(
         WebVpnCompat.requiresAcademicProxy(direct, code, observed),
