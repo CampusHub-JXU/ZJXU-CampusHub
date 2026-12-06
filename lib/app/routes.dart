@@ -243,6 +243,11 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/library',
       name: 'library',
+      builder: (context, state) => const LibraryPortalPage(),
+    ),
+    _appRoute(
+      path: '/library/reader',
+      name: 'library-reader',
       builder: (context, state) => const LibraryPage(),
     ),
     _appRoute(
