@@ -587,6 +587,9 @@ class PhysicalTestService {
   }
 
   String _decodeHtml(Response<List<int>> response) {
+    if (_isWebVpnGatewayPage(response)) {
+      throw const CasAuthExpiredException();
+    }
     final html = _responseHtml(response);
     if (html.trim().isEmpty) {
       throw _PhysicalTestFailure(_PhysicalTestFailureKind.empty);
@@ -643,12 +646,44 @@ class PhysicalTestService {
   static void _checkAuthResponse(Response<dynamic> response, Uri? next) {
     final html = _responseHtml(response);
     if (response.statusCode == 401 ||
+        _isWebVpnGatewayPage(response) ||
         _isLoginTarget(response.realUri) ||
         (next != null && _isLoginTarget(next)) ||
         classifyLoginHtml(html, kinds: casAndGatewayLoginKinds) != null ||
         isPhysicalTestSessionExpiredPage(html)) {
       throw const CasAuthExpiredException();
     }
+    // 200 只能说明传输成功：最终地址必须仍是体测站点或其登记的 WebVPN
+    // 代理前缀，否则是网关 / 未知跳转，不能把内容当成绩解析。
+    if (!_isBusinessResponseUrl(response.realUri)) {
+      throw RouteFailure(RouteFailureReason.unknownRedirect);
+    }
+  }
+
+  /// WebVPN 网关自身的页面（登录页、门户、`/wengine-vpn/*` 拒绝 / cookie
+  /// 检查页）。这些页面可能以 200 返回，绝不能当作体测业务内容。
+  static bool _isWebVpnGatewayPage(Response<dynamic> response) {
+    final uri = response.realUri;
+    if (uri.host.toLowerCase() == 'webvpn.zjxu.edu.cn') {
+      final path = uri.path.toLowerCase();
+      if (path.startsWith('/wengine-vpn') ||
+          path == '/login' ||
+          path == '/m/portal' ||
+          path == '/') {
+        return true;
+      }
+    }
+    final html = _responseHtml(response).toLowerCase();
+    return html.contains('/wengine-vpn/') ||
+        html.contains('wengine-vpn-token-login');
+  }
+
+  /// 最终响应地址是否仍是体测站点：直连源站，或本 App 为 `jkjy` 登记的
+  /// WebVPN 代理前缀（`/http/<hash>/...`）。
+  static bool _isBusinessResponseUrl(Uri uri) {
+    if (_sameOrigin(uri, Uri.parse(siteOrigin))) return true;
+    final proxyRoot = Uri.parse(buildResourceUrl('/', ZhengfangMode.webVpn));
+    return _sameOrigin(uri, proxyRoot) && uri.path.startsWith(proxyRoot.path);
   }
 
   _SessionGuard _captureGuard() =>
