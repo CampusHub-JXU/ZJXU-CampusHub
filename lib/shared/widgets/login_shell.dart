@@ -324,7 +324,7 @@ Future<bool> showAcademicSystemLoginModal(
     pageBuilder: (dialogContext, animation0, secondaryAnimation0) {
       return LoginShell(
         title: '登录教务系统',
-        description: '推荐通过校园一卡通统一登录，也可切换学号兼容模式',
+        description: '使用一卡通统一身份认证，无需单独输入教务密码',
         badgeText: '教务系统',
         onClose: barrierDismissible
             ? () => Navigator.of(dialogContext, rootNavigator: true).pop(false)

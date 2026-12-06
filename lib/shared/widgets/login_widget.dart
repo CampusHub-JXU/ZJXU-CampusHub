@@ -318,7 +318,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   }
 
   Future<void> _returnToCasFlow() async {
-    if (_loading || _captchaLoading || _ssoBusy || _cooldownSeconds > 0) return;
+    if (_loading || _ssoBusy || _cooldownSeconds > 0) return;
     if (UnifiedAuthService.instance.isLoggedIn) {
       await _runCasAutoSso();
     } else {
@@ -763,7 +763,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
+    final form = Padding(
       padding: widget.padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -800,6 +800,7 @@ class _LoginWidgetState extends State<LoginWidget> {
         ],
       ),
     );
+    return widget.showHeader ? SingleChildScrollView(child: form) : form;
   }
 
   Widget _buildCasAutoSsoStage(ColorScheme colorScheme) {
@@ -878,6 +879,11 @@ class _LoginWidgetState extends State<LoginWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '返回一卡通统一登录（推荐）',
+          onTap: _returnToCasFlow,
+        ),
         TextField(
           controller: _usernameCtrl,
           focusNode: _usernameFocusNode,
@@ -895,6 +901,8 @@ class _LoginWidgetState extends State<LoginWidget> {
           focusNode: _passwordFocusNode,
           decoration: InputDecoration(
             hintText: '教务系统密码',
+            helperText: '初始密码为证件号后 6 位，末位 X 须大写',
+            helperMaxLines: 2,
             prefixIcon: const Icon(Icons.lock_outline),
             suffixIcon: IconButton(
               tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
@@ -969,11 +977,6 @@ class _LoginWidgetState extends State<LoginWidget> {
           url: kAcademicForgotPasswordUrl,
           logPrefix: '教务登录',
         ),
-        _buildRouteSwitchLink(
-          colorScheme,
-          label: '返回一卡通统一登录（推荐）',
-          onTap: _returnToCasFlow,
-        ),
       ],
     );
   }
@@ -984,8 +987,7 @@ class _LoginWidgetState extends State<LoginWidget> {
     required String label,
     required VoidCallback onTap,
   }) {
-    final enabled =
-        !_loading && !_captchaLoading && !_ssoBusy && _cooldownSeconds == 0;
+    final enabled = !_loading && !_ssoBusy && _cooldownSeconds == 0;
     return Align(
       alignment: Alignment.center,
       child: InkWell(
