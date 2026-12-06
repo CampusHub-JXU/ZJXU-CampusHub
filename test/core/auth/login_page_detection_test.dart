@@ -468,11 +468,11 @@ void main() {
       );
       expect(
         entry(302, location: _wrappedCas),
-        AcademicEntrySessionStatus.unifiedLoginRequired,
+        AcademicEntrySessionStatus.webVpnRequired,
       );
       expect(
         entry(302, location: 'https://webvpn.zjxu.edu.cn/login'),
-        AcademicEntrySessionStatus.unifiedLoginRequired,
+        AcademicEntrySessionStatus.webVpnRequired,
       );
       expect(
         entry(200, html: _casLoginHtml),

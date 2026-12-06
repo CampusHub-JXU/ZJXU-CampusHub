@@ -403,6 +403,7 @@ class CasAuthBroker {
     var retriedResource = false;
     var retainedServiceCookie = false;
     final sentTickets = <String>{};
+    Uri? lastTicketUri;
     final budgetEnds = deadline ?? DateTime.now().add(timeout);
     final token = cancelToken ?? CancelToken();
     Timer? budgetTimer;
@@ -439,9 +440,21 @@ class CasAuthBroker {
                     expectedService.toString())) {
           throw StateError('CAS 签票入口与请求的服务不匹配');
         }
-        if (urlHasCasTicket(current.toString()) &&
-            !sentTickets.add(current.queryParameters['ticket']!)) {
-          throw StateError('认证回调票据重复');
+        if (urlHasCasTicket(current.toString())) {
+          final ticket = current.queryParameters['ticket']!;
+          final isSchemeUpgrade =
+              lastTicketUri != null &&
+              lastTicketUri.scheme == 'http' &&
+              current.scheme == 'https' &&
+              lastTicketUri.host == current.host &&
+              lastTicketUri.path == current.path &&
+              lastTicketUri.query == current.query;
+          if (!isSchemeUpgrade && !sentTickets.add(ticket)) {
+            throw StateError('认证回调票据重复');
+          }
+          lastTicketUri = current;
+        } else {
+          lastTicketUri = null;
         }
         Future<Response<List<int>>> getHop(
           Dio transport,
@@ -483,7 +496,7 @@ class CasAuthBroker {
           retainedServiceCookie = await _retainsCookie(
             response,
             current,
-            requiredName: gatewayExchange ? 'wengine_vpn_ticket' : null,
+            requiredPrefix: gatewayExchange ? 'wengine_vpn_ticket' : null,
           );
         }
         if ([301, 302, 303, 307, 308].contains(status)) {
@@ -568,6 +581,15 @@ class CasAuthBroker {
           }
           throw const CasAuthExpiredException();
         }
+        if (gatewayExchange &&
+            expectedService != null &&
+            !retainedServiceCookie &&
+            _isServiceLanding(current, expectedService)) {
+          retainedServiceCookie = await _hasSavedCookie(
+            current,
+            requiredPrefix: 'wengine_vpn_ticket',
+          );
+        }
         if (expectedService != null &&
             (!retainedServiceCookie ||
                 !_isServiceLanding(current, expectedService))) {
@@ -628,13 +650,14 @@ class CasAuthBroker {
   static Future<bool> _retainsCookie(
     Response<List<int>> response,
     Uri uri, {
-    String? requiredName,
+    String? requiredPrefix,
   }) async {
     final now = DateTime.now();
     for (final header in response.headers['set-cookie'] ?? const <String>[]) {
       try {
         final cookie = Cookie.fromSetCookieValue(header);
-        if ((requiredName != null && cookie.name != requiredName) ||
+        if ((requiredPrefix != null &&
+                !cookie.name.startsWith(requiredPrefix)) ||
             cookie.value.isEmpty ||
             (cookie.maxAge ?? 1) <= 0 ||
             !(cookie.expires?.isAfter(now) ?? true)) {
@@ -656,6 +679,19 @@ class CasAuthBroker {
       }
     }
     return false;
+  }
+
+  static Future<bool> _hasSavedCookie(
+    Uri uri, {
+    required String requiredPrefix,
+  }) async {
+    final saved = await DioClient.instance.unifiedAuthCookieJar.loadForRequest(
+      uri,
+    );
+    return saved.any(
+      (entry) =>
+          entry.name.startsWith(requiredPrefix) && entry.value.isNotEmpty,
+    );
   }
 
   static bool _isWebVpnProxiedCasLoginUri(Uri uri) {
