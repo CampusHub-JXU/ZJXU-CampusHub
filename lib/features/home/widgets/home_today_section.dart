@@ -41,6 +41,7 @@ class HomeTodaySection extends StatelessWidget {
   /// 时间列基准宽度，随系统字号倍率适度放大以维持等宽对齐。
   static const double _baseTimeColumnWidth = 44;
   static const double _railColumnWidth = 12;
+  static const double _railGap = 8;
 
   /// 最多展示的行数（考试 + 课程合计），超出部分折叠进「查看全部」。
   static const int _maxRows = 3;
@@ -83,8 +84,8 @@ class HomeTodaySection extends StatelessWidget {
         blurred: false,
         borderRadius: AppRadius.cardBorder,
         padding: today.isCollapsed
-            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
-            : EdgeInsets.fromLTRB(12, today.title != '今天' ? 8 : 2, 12, 2),
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+            : EdgeInsets.fromLTRB(14, today.title != '今天' ? 10 : 6, 14, 6),
         onTap: onOpenSchedule,
         child: section,
       ),
@@ -267,7 +268,7 @@ class HomeTodaySection extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final compact = today.isPreview;
-    final verticalPad = compact ? 7.0 : 9.0;
+    final verticalPad = compact ? 7.0 : 8.0;
 
     final isExam = entry.exam != null;
     final course = entry.course;
@@ -338,10 +339,12 @@ class HomeTodaySection extends StatelessWidget {
       nodeKind = _TimelineNodeKind.upcoming;
     }
 
-    final railColor = cs.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.78);
-    final upcomingRingColor = cs.outline.withValues(
-      alpha: isDark ? 0.75 : 0.85,
-    );
+    final railColor = cs.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.72);
+    final isNextHighlight =
+        isFirst && !today.isPreview && !isDone && !isOngoing && !isExam;
+    final upcomingRingColor = isNextHighlight
+        ? cs.primary.withValues(alpha: isDark ? 0.90 : 0.85)
+        : cs.outline.withValues(alpha: isDark ? 0.72 : 0.82);
     final doneDotColor = secondaryTextColor.withValues(alpha: 0.35);
 
     // 「进行中」不打胶囊：强调色时间 + 实心节点已足够表达状态。
@@ -357,7 +360,7 @@ class HomeTodaySection extends StatelessWidget {
       children: [
         if (!isSingle)
           PositionedDirectional(
-            start: timeColumnWidth + 4,
+            start: timeColumnWidth + _railGap,
             top: 0,
             bottom: 0,
             width: _railColumnWidth,
@@ -386,12 +389,12 @@ class HomeTodaySection extends StatelessWidget {
                   bottom: verticalPad,
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
+                      alignment: Alignment.centerRight,
                       child: Text(
                         primaryTime,
                         maxLines: 1,
@@ -399,10 +402,10 @@ class HomeTodaySection extends StatelessWidget {
                       ),
                     ),
                     if (secondaryTime.isNotEmpty) ...[
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 3),
                       FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
+                        alignment: Alignment.centerRight,
                         child: Text(
                           secondaryTime,
                           maxLines: 1,
@@ -421,7 +424,7 @@ class HomeTodaySection extends StatelessWidget {
               ),
             ),
             // 单条时不渲染时间轴：孤立的节点圆点没有意义，直接用留白分隔。
-            SizedBox(width: isSingle ? 10 : 10 + _railColumnWidth),
+            SizedBox(width: isSingle ? 12 : _railColumnWidth + _railGap * 2),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1096,7 +1096,7 @@ class _TodayZoneHeader extends StatelessWidget {
             onTap: onOpenSchedule,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
