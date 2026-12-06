@@ -196,4 +196,97 @@ void main() {
       captured!.primary,
     );
   });
+
+  testWidgets('course row shows chevron only when onTap is provided', (
+    tester,
+  ) async {
+    ColorScheme? captured;
+    var tapped = false;
+    await pumpApp(
+      tester,
+      Builder(
+        builder: (context) {
+          captured = Theme.of(context).colorScheme;
+          return Column(
+            children: [
+              GradesCourseRow(
+                key: const ValueKey('static_row'),
+                grade: _entry(course: '静态课程', score: '88'),
+              ),
+              GradesCourseRow(
+                key: const ValueKey('tappable_row'),
+                grade: _entry(course: '可点课程', score: '95'),
+                onTap: () => tapped = true,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    final cs = captured!;
+    final staticChevron = find.descendant(
+      of: find.byKey(const ValueKey('static_row')),
+      matching: find.byIcon(Icons.chevron_right_rounded),
+    );
+    final tappableChevron = find.descendant(
+      of: find.byKey(const ValueKey('tappable_row')),
+      matching: find.byIcon(Icons.chevron_right_rounded),
+    );
+
+    expect(staticChevron, findsNothing);
+    expect(tappableChevron, findsOneWidget);
+
+    final icon = tester.widget<Icon>(tappableChevron);
+    expect(icon.size, 18);
+    expect(icon.color, cs.onSurfaceVariant.withValues(alpha: 0.45));
+
+    await tester.tap(find.byKey(const ValueKey('tappable_row')));
+    expect(tapped, isTrue);
+  });
+
+  testWidgets(
+    'tappable course row with long name renders without overflow at 360px and 2.0x text',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF8B1A2D),
+              brightness: Brightness.dark,
+            ),
+          ),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  GradesCourseRow(
+                    grade: _entry(
+                      course: '一门名字非常非常长的专业核心课程实验与实践',
+                      score: '95',
+                      credits: 4.5,
+                    ),
+                    termLabel: '2025–26 春',
+                    onTap: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+    },
+  );
 }

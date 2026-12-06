@@ -147,6 +147,50 @@ void main() {
       },
     );
 
+    test(
+      'missing term codes reports missing params instead of no-data',
+      () async {
+        ZhengfangAuth.instance.debugSetSession(
+          active: true,
+          studentId: '20250001',
+        );
+        await CredentialStore.instance.saveZhengfangSession('20250001');
+
+        var hits = 0;
+        final adapter = MockHttpClientAdapter();
+        adapter.register('POST', '/jwglxt/cjcx/cjcx_cxCjxqGjh.html', (
+          options,
+        ) async {
+          hits++;
+          return ResponseBody.fromString('', 200);
+        });
+        DioClient.instance.dio.httpClientAdapter = adapter;
+
+        const entry = GradeEntry(
+          courseName: '无学期课程',
+          grade: '85',
+          percentageScore: '85',
+          gpaPoints: 3.5,
+          credits: 2.0,
+          academicYear: '',
+          semester: '',
+          examType: '',
+          assessmentMethod: '',
+          courseRequirement: '',
+          teachingClassId: 'JXB_NO_TERM',
+        );
+
+        final result = await GradesService.instance.fetchGradeDetail(
+          '20250001',
+          entry,
+        );
+        expect(result.items, isEmpty);
+        expect(result.unavailableReason, contains('学年学期'));
+        // 缺参数时不发请求，更不能把「没查到」说成「教务未公开」。
+        expect(hits, 0);
+      },
+    );
+
     test('posts cjcx_cxCjxqGjh.html and caches detail result', () async {
       ZhengfangAuth.instance.debugSetSession(
         active: true,
