@@ -388,6 +388,9 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
       studentId: studentId,
       forceRevision: forceRevision,
     );
+    // 与真实登录/登出路径对齐：会话身份变化必须通知监听者，
+    // 否则测试里依赖认证监听重建的 UI（如「我的」页子系统弹层）不会更新。
+    _notifyAuthListeners();
   }
 
   @visibleForTesting
