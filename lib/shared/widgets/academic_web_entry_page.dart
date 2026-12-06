@@ -7,6 +7,7 @@ import '../../core/auth/academic_web_entry_preparer.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
+import '../../core/network/campus_network_controller.dart';
 import '../../core/network/webview_direct_route.dart';
 import 'app_app_bar.dart';
 import 'app_error_view.dart';
@@ -100,6 +101,9 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   Future<WebViewDirectLease?>? _directLeaseFuture;
   bool _directRouteHintPending = false;
   bool _directRouteHintShown = false;
+  bool _vpnBannerDismissed = false;
+  int _activeNetworkGeneration = 0;
+  bool _networkHandoverPending = false;
 
   WebViewDirectRoute get _directRoute =>
       widget.webViewDirectRoute ?? WebViewDirectRoute.instance;
@@ -107,8 +111,26 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   @override
   void initState() {
     super.initState();
+    _activeNetworkGeneration = CampusNetworkController.instance.generation;
+    CampusNetworkController.instance.snapshot.addListener(
+      _onNetworkSnapshotChanged,
+    );
     _directLeaseFuture = _acquireDirectRoute();
     unawaited(_prepare());
+  }
+
+  void _onNetworkSnapshotChanged() {
+    if (!mounted) return;
+    final snap = CampusNetworkController.instance.snapshot.value;
+    if (snap != null &&
+        _status == AcademicEntryPageStatus.ready &&
+        snap.generation > _activeNetworkGeneration) {
+      setState(() {
+        _networkHandoverPending = true;
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   Future<WebViewDirectLease?> _acquireDirectRoute() async {
@@ -161,6 +183,9 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
   @override
   void dispose() {
+    CampusNetworkController.instance.snapshot.removeListener(
+      _onNetworkSnapshotChanged,
+    );
     _cancelInflight('academic web entry page disposed');
     _releaseDirectRoute();
     super.dispose();
@@ -231,6 +256,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
   void _activateEntry(AcademicWebEntryReady ready) {
     _generation++;
+    _activeNetworkGeneration = CampusNetworkController.instance.generation;
+    _networkHandoverPending = false;
     _readyUrl = ready.url;
     _readyHeaders = ready.headers;
     _webViewKey = UniqueKey();
@@ -354,12 +381,73 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       case AcademicEntryPageStatus.preparing:
         return _scaffold(const Center(child: CircularProgressIndicator()));
       case AcademicEntryPageStatus.ready:
-        return WebViewPage(
+        final netSnap = CampusNetworkController.instance.snapshot.value;
+        final showVpnNotice =
+            !_vpnBannerDismissed &&
+            (netSnap?.vpnActive == true || _networkHandoverPending);
+        final webView = WebViewPage(
           key: _webViewKey,
           title: widget.title,
           url: _readyUrl!,
           initialHeaders: _readyHeaders,
           onHomePressed: widget.onHomePressed,
+        );
+        if (!showVpnNotice) return webView;
+        final noticeText = _networkHandoverPending
+            ? '检测到网络切换，如网页加载异常请点右侧重连'
+            : '当前检测到系统 VPN/代理，原生通道已直连物理网络；WebView 网页流量仍可能受系统 VPN/TUN 路由影响';
+        return Column(
+          children: [
+            Material(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 18,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          noticeText,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSecondaryContainer,
+                              ),
+                        ),
+                      ),
+                      if (_networkHandoverPending)
+                        TextButton(
+                          onPressed: _onManualRetry,
+                          child: const Text('重连'),
+                        )
+                      else
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: '关闭提示',
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: () =>
+                              setState(() => _vpnBannerDismissed = true),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: webView),
+          ],
         );
       case AcademicEntryPageStatus.needsUnifiedLogin:
         return _scaffold(

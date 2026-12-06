@@ -23,6 +23,7 @@ import 'core/calendar/calendar_reminder_settings.dart';
 import 'core/deep_link/campus_deep_link_service.dart';
 import 'core/logging/app_logger.dart';
 import 'core/notice/notice_sync_service.dart';
+import 'core/network/campus_network_controller.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/webview_direct_route.dart';
 import 'core/theme/glass_refraction.dart';
@@ -184,6 +185,7 @@ Future<void> main() async {
       final mandatoryBlocked = await MandatoryUpdateController.instance
           .ensureEvaluatedBeforeNetwork();
       if (!mandatoryBlocked) {
+        unawaited(CampusNetworkController.instance.start());
         ConnectModeResolver.instance.start();
         // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
         // 即使系统开了代理，本 App 的 WebView 也直连。

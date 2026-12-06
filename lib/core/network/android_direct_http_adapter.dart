@@ -1,0 +1,263 @@
+import 'dart:async';
+import 'dart:io' show HttpClient, Platform;
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'campus_network_controller.dart';
+import 'campus_transport_exception.dart';
+
+typedef CampusChannelInvoker = Future<Object?> Function(
+  String method,
+  Object? arguments,
+);
+
+/// Android 校园直连 [HttpClientAdapter]：
+/// - 仅在 Android 平台且目标为 `*.zjxu.edu.cn` 时经由
+///   `edu.zjxu.jxucampushub/campus_network` 走绑定物理网络的 OkHttp；
+/// - 非校园域（外部 AI、更新、图书馆汇图等）与非 Android 平台，或测试未注册通道时，
+///   透明回落到内嵌 [IOHttpClientAdapter]；
+/// - 保留多值 `Set-Cookie` 响应头，支持流式字节体与 `CancelToken` 取消，
+///   并将原生结构化错误映射为 [CampusTransportException]（挂在 [DioException.error] 上）。
+class AndroidDirectHttpAdapter implements HttpClientAdapter {
+  AndroidDirectHttpAdapter({
+    HttpClientAdapter? fallbackAdapter,
+    this.channelInvoker,
+    this.isAndroidProvider,
+    this.forceNativeChannelOnTests = false,
+  }) : _fallbackAdapter =
+           fallbackAdapter ??
+           IOHttpClientAdapter(
+             createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
+           );
+
+  static const MethodChannel _channel = MethodChannel(
+    CampusNetworkController.channelName,
+  );
+
+  final HttpClientAdapter _fallbackAdapter;
+  final CampusChannelInvoker? channelInvoker;
+  final bool Function()? isAndroidProvider;
+  final bool forceNativeChannelOnTests;
+
+  bool _pluginMissing = false;
+  int _requestCounter = 0;
+
+  static bool isCampusUri(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return false;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    return host == 'zjxu.edu.cn' || host.endsWith('.zjxu.edu.cn');
+  }
+
+  bool get _isAndroid {
+    final override = isAndroidProvider;
+    if (override != null) return override();
+    return Platform.isAndroid;
+  }
+
+  bool _shouldUseNative(Uri uri) {
+    if (_pluginMissing) return false;
+    if (!isCampusUri(uri)) return false;
+    if (forceNativeChannelOnTests) return true;
+    return _isAndroid;
+  }
+
+  Future<Object?> _invoke(String method, Object? arguments) {
+    final custom = channelInvoker;
+    if (custom != null) return custom(method, arguments);
+    return _channel.invokeMethod<Object?>(method, arguments);
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!_shouldUseNative(options.uri)) {
+      return _fallbackAdapter.fetch(options, requestStream, cancelFuture);
+    }
+
+    final Uint8List? bodyBytes;
+    if (requestStream == null) {
+      bodyBytes = null;
+    } else {
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in requestStream) {
+        builder.add(chunk);
+      }
+      final collected = builder.takeBytes();
+      bodyBytes = collected.isEmpty ? null : collected;
+    }
+
+    final requestId = 'cd-${++_requestCounter}';
+    var finished = false;
+    if (cancelFuture != null) {
+      unawaited(
+        cancelFuture.then((_) async {
+          if (finished) return;
+          try {
+            await _invoke('cancel', {'requestId': requestId});
+          } catch (_) {}
+        }),
+      );
+    }
+
+    final headersMap = <String, List<String>>{};
+    options.headers.forEach((key, value) {
+      if (value == null) return;
+      if (value is List) {
+        final items = value
+            .where((e) => e != null)
+            .map((e) => e.toString())
+            .toList(growable: false);
+        if (items.isNotEmpty) {
+          headersMap[key] = items;
+        }
+      } else {
+        headersMap[key] = <String>[value.toString()];
+      }
+    });
+
+    final connectMs =
+        (options.connectTimeout ?? const Duration(seconds: 15)).inMilliseconds;
+    final receiveMs =
+        (options.receiveTimeout ?? const Duration(seconds: 15)).inMilliseconds;
+
+    try {
+      final raw = await _invoke('send', <String, Object?>{
+        'requestId': requestId,
+        'method': options.method,
+        'url': options.uri.toString(),
+        'headers': headersMap,
+        'body': bodyBytes,
+        'connectTimeoutMs': connectMs,
+        'receiveTimeoutMs': receiveMs,
+      });
+      finished = true;
+
+      if (raw is! Map<Object?, Object?>) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Invalid native transport response',
+          error: const CampusTransportException(
+            kind: CampusTransportErrorKind.connectFailed,
+            message: '原生直连响应格式异常',
+          ),
+        );
+      }
+
+      final statusCode = (raw['statusCode'] as num?)?.toInt() ?? 0;
+      final rawRespHeaders = raw['headers'];
+      final respHeaders = <String, List<String>>{};
+      if (rawRespHeaders is Map<Object?, Object?>) {
+        rawRespHeaders.forEach((key, value) {
+          final name = key?.toString();
+          if (name == null || name.isEmpty) return;
+          if (value is List) {
+            respHeaders[name] = value
+                .where((e) => e != null)
+                .map((e) => e.toString())
+                .toList(growable: false);
+          } else if (value != null) {
+            respHeaders[name] = <String>[value.toString()];
+          }
+        });
+      }
+      final respBody = switch (raw['body']) {
+        final Uint8List bytes => bytes,
+        final List<int> list => Uint8List.fromList(list),
+        _ => Uint8List(0),
+      };
+      return ResponseBody.fromBytes(respBody, statusCode, headers: respHeaders);
+    } on MissingPluginException {
+      finished = true;
+      _pluginMissing = true;
+      return _fallbackAdapter.fetch(
+        options,
+        bodyBytes == null ? null : Stream<Uint8List>.value(bodyBytes),
+        cancelFuture,
+      );
+    } on PlatformException catch (error) {
+      finished = true;
+      final transportError = _toCampusTransportException(error);
+      throw _wrapDioException(options, transportError);
+    } catch (error) {
+      finished = true;
+      if (error is DioException) rethrow;
+      rethrow;
+    }
+  }
+
+  @override
+  void close({bool force = false}) {
+    _fallbackAdapter.close(force: force);
+  }
+
+  static CampusTransportException _toCampusTransportException(
+    PlatformException error,
+  ) {
+    final details = error.details is Map<Object?, Object?>
+        ? error.details as Map<Object?, Object?>
+        : const <Object?, Object?>{};
+    final generation = (details['generation'] as num?)?.toInt();
+    final transportType = details['transportType']?.toString();
+
+    final kind = switch (error.code) {
+      'vpn_policy_blocked' => CampusTransportErrorKind.vpnPolicyBlocked,
+      'dns_failed' => CampusTransportErrorKind.dnsFailed,
+      'fake_ip_detected' => CampusTransportErrorKind.fakeIpDetected,
+      'network_unavailable' => CampusTransportErrorKind.networkUnavailable,
+      'connect_failed' => CampusTransportErrorKind.connectFailed,
+      'tls_failed' => CampusTransportErrorKind.tlsFailed,
+      'timeout' => CampusTransportErrorKind.timeout,
+      'generation_changed' => CampusTransportErrorKind.networkChanged,
+      'cancelled' => CampusTransportErrorKind.cancelled,
+      _ => CampusTransportErrorKind.connectFailed,
+    };
+
+    return CampusTransportException(
+      kind: kind,
+      message: error.message?.trim().isNotEmpty == true
+          ? error.message!.trim()
+          : '校园直连请求失败',
+      networkGeneration: generation,
+      routeMode: transportType,
+      detail: error.code,
+    );
+  }
+
+  static DioException _wrapDioException(
+    RequestOptions options,
+    CampusTransportException error,
+  ) {
+    return switch (error.kind) {
+      CampusTransportErrorKind.timeout => DioException.connectionTimeout(
+        timeout: options.connectTimeout ?? const Duration(seconds: 15),
+        requestOptions: options,
+        error: error,
+      ),
+      CampusTransportErrorKind.tlsFailed => DioException.badCertificate(
+        requestOptions: options,
+        error: error,
+      ),
+      CampusTransportErrorKind.cancelled => DioException.requestCancelled(
+        requestOptions: options,
+        reason: error,
+      ),
+      _ => DioException.connectionError(
+        requestOptions: options,
+        reason: error.message,
+        error: error,
+      ),
+    };
+  }
+
+  @visibleForTesting
+  bool get debugPluginMissing => _pluginMissing;
+}

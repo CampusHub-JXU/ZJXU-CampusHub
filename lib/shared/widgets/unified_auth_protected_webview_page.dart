@@ -9,6 +9,7 @@ import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
+import '../../core/network/campus_network_controller.dart';
 import 'auth_required_view.dart';
 import 'app_error_view.dart';
 import 'login_shell.dart';
@@ -95,11 +96,18 @@ class UnifiedAuthProtectedWebViewPageState
   Key _webViewKey = UniqueKey();
   CancelToken? _resourceWarmUpToken;
   int _resourceWarmUpGeneration = 0;
+  int _activeNetworkGeneration = 0;
+  bool _networkHandoverPending = false;
+  bool _vpnBannerDismissed = false;
 
   @override
   void initState() {
     super.initState();
     _webViewUrl = widget.url;
+    _activeNetworkGeneration = CampusNetworkController.instance.generation;
+    CampusNetworkController.instance.snapshot.addListener(
+      _onNetworkSnapshotChanged,
+    );
     // 目标本身就是 CAS 登录页时不预置已登录：否则 WebView 会把 H5 登录页
     // 直接渲染给用户。登录引导走原生 AuthRequiredView/登录弹窗。
     _authenticated =
@@ -126,8 +134,24 @@ class UnifiedAuthProtectedWebViewPageState
 
   @override
   void dispose() {
+    CampusNetworkController.instance.snapshot.removeListener(
+      _onNetworkSnapshotChanged,
+    );
     _cancelResourceWarmUp();
     super.dispose();
+  }
+
+  void _onNetworkSnapshotChanged() {
+    if (!mounted) return;
+    final snap = CampusNetworkController.instance.snapshot.value;
+    if (snap != null &&
+        _authenticated &&
+        _authResolved &&
+        snap.generation > _activeNetworkGeneration) {
+      setState(() => _networkHandoverPending = true);
+    } else {
+      setState(() {});
+    }
   }
 
   @visibleForTesting
@@ -223,6 +247,9 @@ class UnifiedAuthProtectedWebViewPageState
             _preparationFailed = false;
           });
         } else {
+          _activeNetworkGeneration =
+              CampusNetworkController.instance.generation;
+          _networkHandoverPending = false;
           setState(() {
             _webViewUrl = url;
             _webViewKey = UniqueKey();
@@ -559,7 +586,7 @@ class UnifiedAuthProtectedWebViewPageState
           ),
         );
       }
-      return WebViewPage(
+      final page = WebViewPage(
         key: _webViewKey,
         title: widget.title,
         url: _webViewUrl,
@@ -570,6 +597,65 @@ class UnifiedAuthProtectedWebViewPageState
         showWebViewBottomBackButton: widget.showWebViewBottomBackButton,
         onHomePressed: widget.onHomePressed,
         appBarActions: widget.appBarActions,
+      );
+      final netSnap = CampusNetworkController.instance.snapshot.value;
+      final showNotice =
+          !_vpnBannerDismissed &&
+          (netSnap?.vpnActive == true || _networkHandoverPending);
+      if (!showNotice) return page;
+      final text = _networkHandoverPending
+          ? '检测到网络切换，若页面状态异常请刷新重连'
+          : '当前检测到系统 VPN/代理，原生请求走物理直连；WebView 网页流量仍可能经由系统 VPN/TUN';
+      return Column(
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        text,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                    if (_networkHandoverPending)
+                      TextButton(
+                        onPressed: () =>
+                            unawaited(_resolveInitialAuthentication()),
+                        child: const Text('重连'),
+                      )
+                    else
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: '关闭提示',
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: () =>
+                            setState(() => _vpnBannerDismissed = true),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: page),
+        ],
       );
     }
 

@@ -161,10 +161,14 @@ class _WebViewPageState extends State<WebViewPage> {
   @override
   void initState() {
     super.initState();
-    _currentUrl = widget.url;
+    final initialUri = Uri.tryParse(widget.url);
+    final upgraded = initialUri == null
+        ? null
+        : upgradeTrustedAcademicHttpUri(initialUri);
+    _currentUrl = upgraded?.toString() ?? widget.url;
     if (widget.enableLoginQuickFill) {
       _restoreSavedCredentials();
-      _quickFillAvailable = isZhengfangQuickFillTarget(widget.url);
+      _quickFillAvailable = isZhengfangQuickFillTarget(_currentUrl);
     }
   }
 

@@ -15,6 +15,7 @@ import 'package:jxu_campus_hub/core/calendar/calendar_event_ledger_store.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_control.dart';
 import 'package:jxu_campus_hub/core/calendar/course_reminder_control.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
@@ -76,6 +77,7 @@ Future<void> resetTestEnvironment() async {
   CalendarReminderSettings.instance.debugReset();
   CourseReminderControl.instance.debugReset();
   NetworkSettings.instance.debugReset();
+  CampusNetworkController.instance.debugReset();
   DioClient.instance.debugReset();
   // widget 测试跑在 fake-async 区：文件 Cookie 存储的读盘不会完成，请求会卡在
   // CookieManager 拦截器里（adapter 收不到请求 + pumpAndSettle 超时）。统一改用

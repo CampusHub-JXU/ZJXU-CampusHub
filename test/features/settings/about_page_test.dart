@@ -203,4 +203,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(AppLogger.instance.loggingEnabled.value, !beforeEnabled);
   });
+
+  testWidgets('关于页显示校园直连诊断入口并可打开底部诊断面板', (tester) async {
+    await pumpPage(tester, const AboutPage());
+
+    await tester.scrollUntilVisible(find.text('校园直连诊断'), 200);
+    await tester.ensureVisible(find.text('校园直连诊断'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('校园直连诊断'), findsOneWidget);
+    await tester.tap(find.text('校园直连诊断'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('原生网络快照不可用'), findsOneWidget);
+  });
 }
