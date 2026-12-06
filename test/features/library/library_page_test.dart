@@ -489,6 +489,7 @@ void main() {
             synced.add(url);
           };
       var libraryResourceCalls = 0;
+      var libraryServiceCalls = 0;
       CasAuthBroker.debugGetResourceOverride =
           (
             url, {
@@ -498,7 +499,9 @@ void main() {
             Duration? timeout,
             deadline,
           }) async {
-            if (url != CasService.webVpnGateway.serviceUrl) {
+            if (url == CasService.librarySso.serviceUrl) {
+              libraryServiceCalls++;
+            } else if (url != CasService.webVpnGateway.serviceUrl) {
               libraryResourceCalls++;
             }
             return Response<List<int>>(
@@ -520,10 +523,12 @@ void main() {
       expect(url, _proxiedSiteRoot);
       expect(url, isNot(_proxiedSsoEntry));
       // service URL 是 ticket 消费者而不是业务资源：业务会话由 ensure 的
-      // ticket 回调建立，绝不再对它跑一次 getResource（真实日志里那次
-      // 「统一认证登录已失效」误判的来源）。
-      expect(libraryResourceCalls, 0);
-      // ensure 成功后 Cookie 必须已同步，才把 URL 交给 WebView。
+      // ticket 回调建立，绝不对它再跑一次 getResource。
+      expect(libraryServiceCalls, 0);
+      // 但准备结果本身必须做一次真实落地校验（否则可能把 WebView 送进
+      // SSO 回跳）；只请求站点根，不碰 service URL。
+      expect(libraryResourceCalls, 1);
+      // ensure + 落地校验后 Cookie 必须已同步，才把 URL 交给 WebView。
       expect(synced, isNotEmpty);
       expect(synced.last, url);
     });
