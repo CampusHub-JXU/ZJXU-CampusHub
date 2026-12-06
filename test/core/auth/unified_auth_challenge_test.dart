@@ -66,8 +66,8 @@ class _ChallengeCasAdapter extends MockHttpClientAdapter {
     register('GET', '/cas/login', (options) async {
       final n = 'n${nonce++}';
       return ResponseBody.fromString(
-        '<html><form id="fm1" action="/cas/login">'
-        '<input type="hidden" name="lt" value="LT-$n" />'
+        '<html><form action="/cas/login" id="fm1">'
+        '<input type="hidden" value="LT-$n" name="lt" />'
         '<input type="hidden" name="execution" value="e1s1" />'
         '</form></html>',
         200,
@@ -161,6 +161,51 @@ void main() {
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
     if (await lockDir.exists()) await lockDir.delete(recursive: true);
+  });
+
+  test('issued TGC survives downstream connection failure', () async {
+    final adapter = _ChallengeCasAdapter()
+      ..register(
+        'POST',
+        '/cas/login',
+        (_) async => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://mobilehall.zjxu.edu.cn/callback?ticket=ST-fixture',
+            ],
+            'set-cookie': ['TGC=fixture; Path=/cas'],
+          },
+        ),
+      )
+      ..register(
+        'GET',
+        '/callback',
+        (options) async => throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        ),
+      );
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    auth.debugProxyFallbackAdapter = adapter;
+    final challenge = await auth.prepareCaptchaChallenge();
+    final result = await auth.submitCaptchaChallenge(
+      challengeId: challenge.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1234',
+      syncWebViewCookies: false,
+    );
+    expect(result, isA<UnifiedAuthLoginSuccess>());
+    expect(auth.verifiedAccount, 'A');
+    final saved = await DioClient.instance.unifiedAuthCookieJar.loadForRequest(
+      Uri.parse('https://newca.zjxu.edu.cn/cas/login'),
+    );
+    expect(
+      saved.any((cookie) => cookie.name == 'TGC' && cookie.value == 'fixture'),
+      isTrue,
+    );
   });
 
   test('captcha HTML cannot count as rejected credentials', () async {

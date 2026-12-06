@@ -13,6 +13,19 @@ DioException _dioError(DioExceptionType type) => DioException(
 );
 
 void main() {
+  test(
+    'locked accounts, maintenance and expired flows are not bad credentials',
+    () {
+      for (final (message, expected) in [
+        ('密码错误次数过多，账户已被锁定', AuthFailureKind.accountLocked),
+        ('夜间维护中', AuthFailureKind.serverError),
+        ('登录流程已过期', AuthFailureKind.staleOperation),
+      ]) {
+        expect(AuthFailureClassifier.fromLoginHtml(message), expected);
+        expect(expected.isIdentityError, isFalse);
+      }
+    },
+  );
   group('AuthFailureClassifier.fromTransport', () {
     test('maps timeout transports', () {
       expect(

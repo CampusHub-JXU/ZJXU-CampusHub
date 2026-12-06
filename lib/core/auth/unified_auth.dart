@@ -6,6 +6,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import '../crypto/auth_crypto.dart';
 import '../logging/app_logger.dart';
@@ -30,6 +31,19 @@ export 'login_page_detection.dart'
     show isUnifiedAuthLoginEntryUrl, looksLikeUnifiedAuthLoginHtml;
 
 part 'unified_auth_challenge.dart';
+
+bool confirmsCasSessionRejection(Response<dynamic> response, String html) {
+  final uri = response.realUri;
+  if (response.statusCode != 200 ||
+      uri.origin != 'https://newca.zjxu.edu.cn' ||
+      !isUnifiedAuthLoginEntryUrl(uri.toString())) {
+    return false;
+  }
+  final cookie = response.requestOptions.headers[io.HttpHeaders.cookieHeader];
+  return cookie is String &&
+      RegExp(r'(?:^|;\s*)(?:TGC|CASTGC)=[^;\s]+').hasMatch(cookie) &&
+      looksLikeUnifiedAuthLoginHtml(html);
+}
 
 bool urlHasCasTicket(String location) {
   if (location.isEmpty) return false;
@@ -350,15 +364,7 @@ class UnifiedAuthService extends ChangeNotifier {
               ));
 
       if (!hasActiveSession) {
-        final explicitlyExpired =
-            statusCode == 401 ||
-            statusCode == 901 ||
-            (statusCode == 200 && looksLikeUnifiedAuthLoginHtml(html)) ||
-            ((statusCode == 302 || statusCode == 303) &&
-                isUnifiedAuthLoginEntryUrl(
-                  _resolveUri(loginUri, location).toString(),
-                ));
-        if (!explicitlyExpired) return null;
+        if (!confirmsCasSessionRejection(response, html)) return null;
         if (revisionAtStart != _sessionRevision) return null;
         AppLogger.instance.auth(LogLevel.warn, '统一认证会话已失效，标记登出');
         await _markLoggedOutBestEffort();
@@ -805,14 +811,12 @@ class UnifiedAuthService extends ChangeNotifier {
         throw UnifiedAuthIncompleteSessionException('统一认证登录页加载失败，请重试');
       }
       final html = casResp.data ?? '';
-      final lt = _extractHiddenField(html, 'lt');
-      final execution = _extractHiddenField(html, 'execution');
-      final action = _extractFormAction(html);
+      final (lt, execution, action) = _parseLoginForm(html);
       final context = _UnifiedAuthLoginContext(
         serviceUrl: serviceUrl,
         lt: lt,
         execution: execution,
-        actionUri: _resolveUri(loginUri, action),
+        actionUri: _resolveUri(redirectUri, action),
       );
 
       return context;
@@ -822,9 +826,7 @@ class UnifiedAuthService extends ChangeNotifier {
       throw UnifiedAuthIncompleteSessionException('统一认证登录页加载失败，请重试');
     }
     final html = response.data ?? '';
-    final lt = _extractHiddenField(html, 'lt');
-    final execution = _extractHiddenField(html, 'execution');
-    final action = _extractFormAction(html);
+    final (lt, execution, action) = _parseLoginForm(html);
     final context = _UnifiedAuthLoginContext(
       serviceUrl: serviceUrl,
       lt: lt,
@@ -920,20 +922,20 @@ class UnifiedAuthService extends ChangeNotifier {
     };
   }
 
-  String _extractHiddenField(String html, String fieldName) {
-    final pattern = RegExp(
-      'name=["\']$fieldName["\'][^>]*value=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    );
-    return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
-  }
-
-  String _extractFormAction(String html) {
-    final pattern = RegExp(
-      r'''<form[^>]+id=["']fm1["'][^>]+action=["']([^"']+)["']''',
-      caseSensitive: false,
-    );
-    return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
+  (String, String, String) _parseLoginForm(String html) {
+    final forms = html_parser.parse(html).querySelectorAll('form');
+    final form =
+        forms.where((f) => f.id == 'fm1').firstOrNull ??
+        forms
+            .where((f) => f.querySelector('input[name="execution"]') != null)
+            .firstOrNull;
+    String value(String name) =>
+        form
+            ?.querySelector('input[name="$name"]')
+            ?.attributes['value']
+            ?.trim() ??
+        '';
+    return (value('lt'), value('execution'), form?.attributes['action'] ?? '');
   }
 
   String _decodeHtmlEntities(String value) {

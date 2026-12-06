@@ -14,7 +14,6 @@ import 'auth_session_persistence.dart';
 import 'cas_auth_broker.dart';
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
-import 'login_page_detection.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -660,13 +659,13 @@ class AcademicCasSsoAdapter {
             );
           }
 
-          // CAS 未签发 ST 而直接回到 CAS 登录入口：CAS 会话已过期。
+          // 登录跳转本身不证明 CAS 拒绝了已发送的 TGC。
           if (nextHost == newcaHost &&
               nextPath.startsWith('/cas/login') &&
               !urlHasCasTicket(nextUri.toString())) {
             return const AcademicCasSsoFailure(
-              '统一认证会话已过期，请重新登录',
-              kind: AuthFailureKind.casSessionExpired,
+              '统一认证未完成教务换票，请重试',
+              kind: AuthFailureKind.sessionNotRetained,
             );
           }
           if (nextHost == jwzxHost &&
@@ -684,7 +683,7 @@ class AcademicCasSsoAdapter {
         if (status == 200) {
           final html = response.data ?? '';
           if (host == newcaHost) {
-            if (looksLikeUnifiedAuthLoginHtml(html)) {
+            if (confirmsCasSessionRejection(response, html)) {
               return const AcademicCasSsoFailure(
                 '统一认证会话已过期，请重新登录',
                 kind: AuthFailureKind.casSessionExpired,
