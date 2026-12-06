@@ -8,6 +8,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../auth/cas_auth_broker.dart';
 import '../auth/cas_routed_access.dart';
 import '../auth/unified_auth.dart';
+import '../auth/webview_cookie_bridge.dart';
+import '../auth/webview_cookie_sync.dart';
 import '../auth/zhengfang_auth.dart';
 import '../logging/app_logger.dart';
 import 'dio_client.dart';
@@ -278,10 +280,35 @@ class WebVpnCompat {
   Future<void> clearWebViewCookies() async {
     try {
       final cookieManager = CookieManager.instance();
-      await cookieManager.deleteCookies(
-        url: WebUri(webVpnBase),
-        domain: Uri.parse(webVpnBase).host,
-      );
+      final webVpnHost = Uri.parse(webVpnBase).host;
+      final origins = ['$webVpnBase/', '$webVpnBase$_webVpnCasPath'];
+      for (final origin in origins) {
+        final existing = await cookieManager.getCookies(url: WebUri(origin));
+        for (final cookie in existing) {
+          final rawDomain = (cookie.domain ?? '').trim();
+          final cookiePath = (cookie.path ?? '').trim().isNotEmpty
+              ? cookie.path!.trim()
+              : '/';
+          final domains = <String?>{
+            null,
+            webVpnHost,
+            '.$webVpnHost',
+            if (rawDomain.isNotEmpty) ...[
+              rawDomain,
+              WebViewCookieSync.normalizeDomain(rawDomain),
+            ],
+          };
+          for (final domain in domains) {
+            await cookieManager.deleteCookie(
+              url: WebUri(origin),
+              name: cookie.name,
+              domain: domain,
+              path: cookiePath,
+            );
+          }
+        }
+      }
+      await WebViewCookieBridge.instance.flush(probeUrls: origins);
     } catch (_) {}
   }
 

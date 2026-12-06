@@ -123,6 +123,7 @@ class AuthRecoveryRecord {
     this.epoch = 0,
     this.revoked = false,
     this.cooldownUntil,
+    this.cooldownFailureKind,
     this.lastFailure,
     this.lastFailureAt,
     this.failureCount = 0,
@@ -146,6 +147,7 @@ class AuthRecoveryRecord {
   final bool revoked;
 
   final DateTime? cooldownUntil;
+  final AuthFailureKind? cooldownFailureKind;
   final AuthFailureKind? lastFailure;
   final DateTime? lastFailureAt;
 
@@ -188,6 +190,7 @@ class AuthRecoveryRecord {
     int? epoch,
     bool? revoked,
     DateTime? cooldownUntil,
+    AuthFailureKind? cooldownFailureKind,
     bool clearCooldown = false,
     AuthFailureKind? lastFailure,
     bool clearLastFailure = false,
@@ -207,6 +210,9 @@ class AuthRecoveryRecord {
       cooldownUntil: clearCooldown
           ? null
           : (cooldownUntil ?? this.cooldownUntil),
+      cooldownFailureKind: clearCooldown
+          ? null
+          : (cooldownFailureKind ?? this.cooldownFailureKind),
       lastFailure: clearLastFailure ? null : (lastFailure ?? this.lastFailure),
       lastFailureAt: clearLastFailure
           ? null
@@ -228,6 +234,7 @@ class AuthRecoveryRecord {
     'epoch': epoch,
     'revoked': revoked,
     'cooldownUntil': cooldownUntil?.toIso8601String(),
+    'cooldownFailureKind': cooldownFailureKind?.name,
     'lastFailure': lastFailure?.name,
     'lastFailureAt': lastFailureAt?.toIso8601String(),
     'failureCount': failureCount,
@@ -257,6 +264,11 @@ class AuthRecoveryRecord {
       epoch: epoch is int ? epoch : 0,
       revoked: raw['revoked'] == true,
       cooldownUntil: DateTime.tryParse(raw['cooldownUntil']?.toString() ?? ''),
+      cooldownFailureKind: _parseFailureKind(
+        raw.containsKey('cooldownFailureKind')
+            ? raw['cooldownFailureKind']
+            : raw['lastFailure'],
+      ),
       lastFailure: _parseFailureKind(raw['lastFailure']),
       lastFailureAt: DateTime.tryParse(raw['lastFailureAt']?.toString() ?? ''),
       failureCount: !legacySchema && failureCount is int ? failureCount : 0,
@@ -512,6 +524,7 @@ class AuthRecoveryStateStore {
         cooldownUntil: cooldown == null
             ? record.cooldownUntil
             : now.add(cooldown),
+        cooldownFailureKind: cooldown == null ? null : kind,
         clearActiveAttempt: true,
       );
     });
@@ -539,6 +552,7 @@ class AuthRecoveryStateStore {
         cooldownUntil: cooldown == null
             ? record.cooldownUntil
             : now.add(cooldown),
+        cooldownFailureKind: cooldown == null ? null : kind,
         clearActiveAttempt: true,
       );
     });
@@ -548,8 +562,12 @@ class AuthRecoveryStateStore {
   ///
   /// 手动登录成功后同样应调用本方法，使 [identityFailurePauseThreshold] 的
   /// 暂停状态解除；人工持有窗口需调用方另行 [endManualHold]。
-  Future<AuthRecoveryRecord> recordSuccess(AuthRecoveryDomain domain) {
+  Future<AuthRecoveryRecord> recordSuccess(
+    AuthRecoveryDomain domain, {
+    String? account,
+  }) {
     return _mutate(domain, (record, now) {
+      if (account != null && record.account != account.trim()) return record;
       return record.copyWith(
         clearLastFailure: true,
         failureCount: 0,
@@ -600,10 +618,31 @@ class AuthRecoveryStateStore {
         cooldownUntil: cooldown == null
             ? record.cooldownUntil
             : effectiveNow.add(cooldown),
+        cooldownFailureKind: cooldown == null
+            ? null
+            : failureKind ?? AuthFailureKind.unknown,
         clearActiveAttempt: true,
       );
     });
   }
+
+  Future<void> clearNetworkCooldowns() => _withLock(() async {
+    var snapshot = await _readLocked();
+    var changed = false;
+    for (final domain in AuthRecoveryDomain.values) {
+      final record = snapshot.recordFor(domain);
+      if (record.cooldownUntil != null &&
+          record.cooldownFailureKind?.isNetworkRelated == true) {
+        snapshot = snapshot.withRecord(
+          domain,
+          record.copyWith(clearCooldown: true),
+        );
+        changed = true;
+      }
+    }
+    if (changed) await _writeLocked(snapshot);
+    _snapshot = snapshot;
+  });
 
   /// 凭据 save/change/clear：推进 credentialRevision、撤销旧许可、epoch++。
   Future<AuthRecoveryRecord> onCredentialsChanged(AuthRecoveryDomain domain) {

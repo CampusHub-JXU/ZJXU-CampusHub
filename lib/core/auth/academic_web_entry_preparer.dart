@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
 import 'academic_cas_sso_adapter.dart';
@@ -69,13 +70,16 @@ class AcademicWebEntryDenied extends AcademicWebEntryResult {
   String toString() => 'AcademicWebEntryDenied($message)';
 }
 
-/// 本次准备已作废：被调用方取消、超出预算或准备期间身份已变化。
+/// 本次准备已作废：被调用方取消、超出预算或准备期间身份/网络已变化。
 enum AcademicWebEntryStaleReason {
   /// 调用方取消或整体预算耗尽，传输已被真实取消。
   cancelled,
 
   /// 准备期间账号 / auth revision 变化，旧 owner 的结果必须丢弃。
   identityChanged,
+
+  /// 准备期间物理网络世代变化，需要重新按新网络准备。
+  networkChanged,
 }
 
 class AcademicWebEntryStale extends AcademicWebEntryResult {
@@ -200,6 +204,7 @@ class AcademicWebEntryPreparer {
     var zfAccount = zhengfang.currentStudentId?.trim() ?? '';
     final uaRevision = unified.sessionRevision;
     final uaAccount = unified.currentAccount?.trim() ?? '';
+    final networkGenAtStart = CampusNetworkController.instance.generation;
 
     bool casCurrent() =>
         unified.sessionRevision == uaRevision &&
@@ -212,11 +217,20 @@ class AcademicWebEntryPreparer {
       return zfCurrent && casCurrent();
     }
 
+    bool networkCurrent() =>
+        CampusNetworkController.instance.generation == networkGenAtStart;
+
     AcademicWebEntryResult? afterAwait({bool allowAcademicUpdate = false}) {
       if (!(allowAcademicUpdate ? casCurrent() : identityCurrent())) {
         budget.cancel('identity changed during academic entry preparation');
         return const AcademicWebEntryStale(
           AcademicWebEntryStaleReason.identityChanged,
+        );
+      }
+      if (!networkCurrent()) {
+        budget.cancel('network changed during academic entry preparation');
+        return const AcademicWebEntryStale(
+          AcademicWebEntryStaleReason.networkChanged,
         );
       }
       if (budget.exhausted) {
@@ -295,7 +309,7 @@ class AcademicWebEntryPreparer {
     try {
       await _cookieSyncer(
         ZhengfangMode.direct,
-        () => identityCurrent() && !budget.exhausted,
+        () => identityCurrent() && networkCurrent() && !budget.exhausted,
       );
     } catch (error, stackTrace) {
       AppLogger.instance.auth(

@@ -63,12 +63,21 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
   required String location,
   required String html,
 }) {
+  if (status == 401 || status == 901) {
+    return AcademicEntrySessionStatus.academicLoginRequired;
+  }
+  if (status >= 500 && status < 600) {
+    return AcademicEntrySessionStatus.schoolBackendError;
+  }
+  if (status != 200 && status != 302 && status != 303) {
+    return AcademicEntrySessionStatus.unknown;
+  }
   final redirect = Uri.tryParse(location);
-  if (redirect == null) return AcademicEntrySessionStatus.unknown;
-  final resolvedLocation = requestUri.resolveUri(redirect).toString();
 
   switch (classifyLoginExchange(
-    realUrl: resolvedLocation,
+    requestUri: requestUri,
+    statusCode: status,
+    location: location,
     html: status == 200 ? html : null,
   )) {
     case LoginPageKind.unifiedAuth || LoginPageKind.webVpnGateway:
@@ -80,7 +89,11 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
   }
 
   if (status == 302 || status == 303) {
-    if (_isAuthenticatedAcademicLocation(resolvedLocation)) {
+    if (redirect != null &&
+        location.isNotEmpty &&
+        _isAuthenticatedAcademicLocation(
+          requestUri.resolveUri(redirect).toString(),
+        )) {
       return AcademicEntrySessionStatus.authenticated;
     }
     return AcademicEntrySessionStatus.unknown;
@@ -89,13 +102,6 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
     if (looksLikeAuthenticatedAcademicHtml(html)) {
       return AcademicEntrySessionStatus.authenticated;
     }
-    return AcademicEntrySessionStatus.unknown;
-  }
-  // 401 属于未认证；403 属于权限/业务拒绝，不判会话失效。
-  if (status == 401) {
-    return AcademicEntrySessionStatus.academicLoginRequired;
-  }
-  if (status == 403) {
     return AcademicEntrySessionStatus.unknown;
   }
   return AcademicEntrySessionStatus.unknown;
@@ -202,99 +208,18 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
       ),
     ];
 
-    var loadedAnyCookie = false;
-
-    for (final uri in uris) {
-      if (isIdentityCurrent != null && !isIdentityCurrent()) {
-        if (strict) {
-          throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-        }
-        return;
-      }
-      try {
-        final cookies = await cookieJar.loadForRequest(uri);
-        if (cookies.isNotEmpty) loadedAnyCookie = true;
-        if (isIdentityCurrent != null && !isIdentityCurrent()) {
-          if (strict) {
-            throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-          }
-          return;
-        }
-        await _clearWebViewCookiesForUri(
-          cookieManager,
-          uri,
-          cookies,
-          isIdentityCurrent: isIdentityCurrent,
-          strict: strict,
-        );
-        for (final cookie in cookies) {
-          if (isIdentityCurrent != null && !isIdentityCurrent()) {
-            if (strict) {
-              throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-            }
-            return;
-          }
-          final domain = (cookie.domain ?? '').trim();
-          await cookieManager.setCookie(
-            url: WebUri('${uri.scheme}://${uri.host}/'),
-            name: cookie.name,
-            value: cookie.value,
-            domain: domain.isNotEmpty ? domain : uri.host,
-            path: (cookie.path ?? '').trim().isNotEmpty
-                ? cookie.path!.trim()
-                : '/',
-            isSecure: cookie.secure,
-            isHttpOnly: cookie.httpOnly,
-            expiresDate: cookie.expires?.millisecondsSinceEpoch,
-          );
-        }
-
-        final syncedCookies = await cookieManager.getCookies(
-          url: WebUri('${uri.scheme}://${uri.host}${uri.path}'),
-        );
-        if (isIdentityCurrent != null && !isIdentityCurrent()) {
-          if (strict) {
-            throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-          }
-          return;
-        }
-        final expectedValues = {
-          for (final cookie in cookies) cookie.name: cookie.value,
-        };
-        final syncedValues = {
-          for (final cookie in syncedCookies) cookie.name: cookie.value,
-        };
-        final mismatchCount = expectedValues.entries
-            .where((entry) => syncedValues[entry.key] != entry.value)
-            .length;
-        if (mismatchCount > 0) {
-          if (strict) {
-            throw AcademicCookieSyncException(
-              '教务 Cookie 同步校验不完整: ${uri.host}${uri.path} '
-              '($mismatchCount 项未更新)',
-            );
-          }
-          AppLogger.instance.auth(
-            LogLevel.warn,
-            '教务 Cookie 同步不完整: ${uri.host}${uri.path} '
-            '($mismatchCount 项未更新)',
-          );
-        }
-      } on AcademicCookieSyncException {
-        rethrow;
-      } catch (e) {
-        if (strict) {
-          throw AcademicCookieSyncException(
-            '同步教务 Cookie 失败: ${uri.host}${uri.path}',
-          );
-        }
-        AppLogger.instance.auth(LogLevel.error, '同步教务 Cookie 失败: $e');
-      }
-    }
-
-    if (strict && !loadedAnyCookie) {
-      throw const AcademicCookieSyncException('已认证会话未读到任何可同步的教务 Cookie');
-    }
+    await WebViewCookieSync.syncFromJar(
+      cookieManager: cookieManager,
+      cookieJar: cookieJar,
+      uris: uris,
+      isIdentityCurrent: isIdentityCurrent,
+      strict: strict,
+      requireAnyCookie: strict,
+      allowParentDomainCleanup: false,
+      onStrictError: (message) => throw AcademicCookieSyncException(message),
+      onBestEffortError: (message, error) =>
+          AppLogger.instance.auth(LogLevel.error, '$message: $error'),
+    );
   }
 
   /// 探测受信教务入口的直连业务会话（fail closed）。

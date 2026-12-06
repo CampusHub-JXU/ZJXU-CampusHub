@@ -108,6 +108,26 @@ class AuthOperationCoordinator {
 
   final AuthRecoveryStateStore _store;
   final AuthRateLimiter _rateLimiter;
+  Future<void>? _networkRecovery;
+
+  void onNetworkChanged(int generation) {
+    final previous = _rateLimiter.networkGeneration;
+    if (previous != null && generation <= previous) return;
+    final priorRecovery = _networkRecovery;
+    final limiterRecovery = _rateLimiter.onNetworkChanged(generation);
+    _networkRecovery = () async {
+      try {
+        await priorRecovery;
+        await limiterRecovery;
+        await _store.clearNetworkCooldowns();
+      } catch (error) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '清理认证网络冷却失败: ${error.runtimeType}',
+        );
+      }
+    }();
+  }
 
   /// 同 isolate 内正在运行的交换域；用于「取消不合作的交换真正结束前不得
   /// 开始第二次交换」的保证。这是**唯一**的运行时非重入机制（跨 isolate 由
@@ -132,6 +152,7 @@ class AuthOperationCoordinator {
     debugCredentialLoader = null;
     _runningExchanges.clear();
     _activeExchanges.clear();
+    _networkRecovery = null;
     // ignore: invalid_use_of_visible_for_testing_member
     _rateLimiter.debugReset();
     for (final timer in _manualTimers.values) {
@@ -181,6 +202,7 @@ class AuthOperationCoordinator {
     String? account,
     Duration? cooldown,
   }) async {
+    if (kind == AuthFailureKind.staleOperation) return;
     final effectiveCooldown =
         cooldown ??
         await _rateLimiter.recordFailure(
@@ -195,7 +217,7 @@ class AuthOperationCoordinator {
       domain,
       kind: kind,
       now: DateTime.now(),
-      cooldown: effectiveCooldown,
+      cooldown: kind.isNetworkRelated ? null : effectiveCooldown,
     );
   }
 
@@ -221,7 +243,14 @@ class AuthOperationCoordinator {
     String? account,
   }) async {
     await _rateLimiter.reset(domain, account: account);
-    await _store.recordSuccess(domain);
+    try {
+      await _store.recordSuccess(domain, account: account);
+    } catch (error) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '登录成功后重置自动恢复状态失败: ${error.runtimeType}',
+      );
+    }
   }
 
   Future<void> onCredentialsChanged(
@@ -487,6 +516,12 @@ class AuthOperationCoordinator {
       if (callerCancelToken?.isCancelled ?? false) return await abortCaller();
 
       final cancelToken = CancelToken();
+      final networkGeneration = _rateLimiter.networkGeneration;
+      var deadlineExceeded = false;
+      bool staleFailure(AuthFailureKind kind) =>
+          (kind.isNetworkRelated &&
+              networkGeneration != _rateLimiter.networkGeneration) ||
+          kind == AuthFailureKind.staleOperation && !deadlineExceeded;
       final handle = _ExchangeHandle(cancelToken);
       _activeExchanges[domain] = handle;
       // 调用方取消或被人工接管：都只清 ticket，不计失败、不冷却。
@@ -509,6 +544,7 @@ class AuthOperationCoordinator {
       if (exchangeDeadline > Duration.zero) {
         deadlineTimer = Timer(exchangeDeadline, () {
           if (!cancelToken.isCancelled) {
+            deadlineExceeded = true;
             cancelToken.cancel('automatic exchange deadline exceeded');
           }
         });
@@ -545,7 +581,9 @@ class AuthOperationCoordinator {
           },
         );
       } on _ExchangeAborted {
-        if (abandoned()) return await abortCaller();
+        if (abandoned() || staleFailure(AuthFailureKind.timeout)) {
+          return await abortCaller();
+        }
         final cooldown =
             recoveryCooldown ??
             await _rateLimiter.recordFailure(
@@ -554,6 +592,7 @@ class AuthOperationCoordinator {
               reason: 'exchange_aborted_timeout',
               origin: AuthRequestOrigin.automatic,
               failureKind: AuthFailureKind.timeout,
+              networkGeneration: networkGeneration,
             );
         await _store.completeAttempt(
           domain,
@@ -562,7 +601,7 @@ class AuthOperationCoordinator {
           scope: AuthFailureScope.transient,
           failureKind: AuthFailureKind.timeout,
           now: now,
-          cooldown: cooldown,
+          cooldown: recoveryCooldown == null ? null : cooldown,
         );
         return AuthAutomaticOutcome<T>(
           decision: AuthRecoveryDecision.aborted,
@@ -571,22 +610,28 @@ class AuthOperationCoordinator {
         );
       } catch (error) {
         if (abandoned()) return await abortCaller();
-        final failureKind = error is AuthRateLimitException
-            ? error.failureKind
+        if (error is AuthRateLimitException) {
+          await _store.clearTicket(domain, ticketId: ticket.id);
+          if (rethrowExchangeErrors) rethrow;
+          return AuthAutomaticOutcome<T>(
+            decision: AuthRecoveryDecision.cooldown,
+            ticket: ticket,
+            error: error,
+          );
+        }
+        final failureKind = deadlineExceeded
+            ? AuthFailureKind.timeout
             : AuthFailureClassifier.fromTransport(error);
-        final specifiedCooldown = error is AuthRateLimitException
-            ? (recoveryCooldown != null && recoveryCooldown > error.remaining
-                  ? recoveryCooldown
-                  : error.remaining)
-            : recoveryCooldown;
+        if (staleFailure(failureKind)) return await abortCaller();
         final cooldown =
-            specifiedCooldown ??
+            recoveryCooldown ??
             await _rateLimiter.recordFailure(
               domain,
               account: account,
               reason: 'exchange_error_${failureKind.name}',
               origin: AuthRequestOrigin.automatic,
               failureKind: failureKind,
+              networkGeneration: networkGeneration,
               serverRateLimited:
                   failureKind == AuthFailureKind.serverRateLimited,
             );
@@ -597,7 +642,9 @@ class AuthOperationCoordinator {
           scope: AuthFailureScope.transient,
           failureKind: failureKind,
           now: now,
-          cooldown: cooldown,
+          cooldown: failureKind.isNetworkRelated && recoveryCooldown == null
+              ? null
+              : cooldown,
         );
         if (rethrowExchangeErrors) rethrow;
         return AuthAutomaticOutcome<T>(
@@ -627,7 +674,10 @@ class AuthOperationCoordinator {
             ticket: ticket,
           );
         }
-        final kind = failureOf?.call(value) ?? AuthFailureKind.unknown;
+        final kind = deadlineExceeded
+            ? AuthFailureKind.timeout
+            : failureOf?.call(value) ?? AuthFailureKind.unknown;
+        if (staleFailure(kind)) return await abortCaller();
         final identityFailure = kind == AuthFailureKind.invalidCredentials;
         final cooldown =
             recoveryCooldown ??
@@ -637,6 +687,7 @@ class AuthOperationCoordinator {
               reason: 'exchange_failed_${kind.name}',
               origin: AuthRequestOrigin.automatic,
               failureKind: kind,
+              networkGeneration: networkGeneration,
               serverRateLimited: kind == AuthFailureKind.serverRateLimited,
             );
         await _store.completeAttempt(
@@ -648,7 +699,9 @@ class AuthOperationCoordinator {
               : AuthFailureScope.transient,
           failureKind: kind,
           now: now,
-          cooldown: cooldown,
+          cooldown: kind.isNetworkRelated && recoveryCooldown == null
+              ? null
+              : cooldown,
         );
         return AuthAutomaticOutcome<T>(
           decision: AuthRecoveryDecision.exchangeFailed,
@@ -711,6 +764,7 @@ class AuthOperationCoordinator {
     required String account,
     DateTime? now,
   }) async {
+    await _networkRecovery;
     if (_manualHolders.containsKey(domain)) {
       return AuthRecoveryDecision.manualHoldActive;
     }
@@ -719,6 +773,13 @@ class AuthOperationCoordinator {
       account: account,
       now: now,
     );
+    if (decision == AuthRecoveryDecision.proceed) {
+      try {
+        await _rateLimiter.check(domain, account: account);
+      } on AuthRateLimitException {
+        return AuthRecoveryDecision.cooldown;
+      }
+    }
     return _manualHolders.containsKey(domain)
         ? AuthRecoveryDecision.manualHoldActive
         : decision;

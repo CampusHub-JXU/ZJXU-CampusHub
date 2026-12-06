@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show SocketException;
+import 'dart:io' show SocketException, TlsException;
 
 import 'package:dio/dio.dart';
 
@@ -10,6 +10,9 @@ import '../network/campus_transport_exception.dart';
 /// 分类严格区分网络、VPN、服务端、限流、凭据、验证码、协议、误判与
 /// 业务会话过期，防止把网络或协议误判当成密码错误或错误清会话。
 enum AuthFailureKind {
+  /// 验证码图片未成功加载，尚未提交验证码或凭据。
+  captchaLoadFailed,
+
   /// 验证码错误/失效，明确可提示用户刷新验证码。
   captchaRejected,
 
@@ -90,18 +93,27 @@ enum AuthFailureKind {
   };
 }
 
+abstract interface class AuthFailureException implements Exception {
+  AuthFailureKind get failureKind;
+}
+
 /// 共享失败分类器。纯函数，无副作用、无网络、无日志（避免敏感串外泄）。
 class AuthFailureClassifier {
   const AuthFailureClassifier._();
 
   /// 仅凭传输层错误对象的类型分类；不是网络语义的错误返回 [AuthFailureKind.unknown]。
   static AuthFailureKind fromTransport(Object? error) {
+    if (error is AuthFailureException) return error.failureKind;
     if (error is CampusTransportException) {
       return _fromCampusTransport(error.kind);
     }
     if (error is TimeoutException) return AuthFailureKind.timeout;
     if (error is SocketException) return AuthFailureKind.dnsOrConnectionFailed;
+    if (error is TlsException) return AuthFailureKind.networkUnavailable;
     if (error is DioException) {
+      if (error.type == DioExceptionType.cancel) {
+        return AuthFailureKind.staleOperation;
+      }
       if (error.error is CampusTransportException) {
         return _fromCampusTransport(
           (error.error as CampusTransportException).kind,
@@ -111,6 +123,7 @@ class AuthFailureClassifier {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
         case DioExceptionType.receiveTimeout:
+        case DioExceptionType.transformTimeout:
           return AuthFailureKind.timeout;
         case DioExceptionType.connectionError:
           final inner = error.error;
@@ -128,19 +141,26 @@ class AuthFailureClassifier {
         case DioExceptionType.badCertificate:
           return AuthFailureKind.networkUnavailable;
         case DioExceptionType.badResponse:
-          final status = error.response?.statusCode ?? 0;
-          if (status == 429 || status == 503) {
-            return AuthFailureKind.serverRateLimited;
-          }
-          if (status >= 500 && status < 600) {
-            return AuthFailureKind.serverError;
-          }
-          return AuthFailureKind.unknown;
+          return fromHttpResponse(
+            error.response?.statusCode,
+            retryAfter: error.response?.headers.value('retry-after'),
+          );
         case DioExceptionType.cancel:
           return AuthFailureKind.staleOperation;
-        default:
-          return AuthFailureKind.unknown;
+        case DioExceptionType.unknown:
+          return fromTransport(error.error);
       }
+    }
+    return AuthFailureKind.unknown;
+  }
+
+  static AuthFailureKind fromHttpResponse(int? status, {String? retryAfter}) {
+    if (status == 429 ||
+        (status == 503 && retryAfter?.trim().isNotEmpty == true)) {
+      return AuthFailureKind.serverRateLimited;
+    }
+    if (status != null && status >= 500 && status < 600) {
+      return AuthFailureKind.serverError;
     }
     return AuthFailureKind.unknown;
   }

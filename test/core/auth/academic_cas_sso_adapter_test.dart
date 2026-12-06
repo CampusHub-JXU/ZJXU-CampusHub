@@ -374,6 +374,8 @@ void main() {
     await seedActiveCas();
     final gate = Completer<void>();
     var casHits = 0;
+    var bridgeHits = 0;
+    var callbackHits = 0;
     final casAdapter = MockHttpClientAdapter()
       ..register('GET', '/cas/login', (options) async {
         casHits++;
@@ -389,6 +391,7 @@ void main() {
         );
       })
       ..register('GET', '/casClient/login/jw', (options) async {
+        bridgeHits++;
         return ResponseBody.fromString(
           '',
           302,
@@ -401,6 +404,7 @@ void main() {
       });
     final academicAdapter = MockHttpClientAdapter()
       ..register('GET', '/jwglxt/zfssologin', (options) async {
+        callbackHits++;
         return ResponseBody.fromString(
           '<input id="sessionUserKey" value="2025000555" />'
           '<a href="/kbcx/xskbcx_cxXskbcxIndex.html">课表</a>',
@@ -419,8 +423,57 @@ void main() {
     gate.complete();
     final results = await Future.wait([f1, f2]);
     expect(casHits, 1);
+    expect(bridgeHits, 1);
+    expect(callbackHits, 1);
     expect(results[0], isA<AcademicCasSsoSuccess>());
     expect(results[1], isA<AcademicCasSsoSuccess>());
+    expect(
+      (results[0] as AcademicCasSsoSuccess).receipt,
+      same((results[1] as AcademicCasSsoSuccess).receipt),
+    );
+  });
+
+  test('CAS 签票期间切网，旧 flight 停在桥接之前', () async {
+    await seedActiveCas();
+    final adapter = AcademicCasSsoAdapter.instance;
+    final reachedCas = Completer<void>();
+    final casResponse = Completer<ResponseBody>();
+    var generation = 1;
+    adapter.networkGenerationProvider = () => generation;
+    final casTransport = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (_) {
+        reachedCas.complete();
+        return casResponse.future;
+      });
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = casTransport;
+    final academicTransport = MockHttpClientAdapter();
+    DioClient.instance.dio.httpClientAdapter = academicTransport;
+
+    final flight = adapter.establishAcademicSession(syncWebViewCookies: false);
+    await reachedCas.future;
+    generation++;
+    casResponse.complete(
+      ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [
+            'https://newca.zjxu.edu.cn/casClient/login/jw?ticket=ST-fake',
+          ],
+        },
+      ),
+    );
+
+    expect(
+      await flight,
+      isA<AcademicCasSsoFailure>().having(
+        (result) => result.kind,
+        'kind',
+        AuthFailureKind.staleOperation,
+      ),
+    );
+    expect(casTransport.requestLog, ['GET /cas/login']);
+    expect(academicTransport.requestLog, isEmpty);
   });
 
   test('HTTP 429 遵循 Retry-After 且不误杀 CAS 会话', () async {

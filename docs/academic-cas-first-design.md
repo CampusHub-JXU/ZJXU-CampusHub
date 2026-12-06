@@ -56,3 +56,15 @@
 - [x] 本次重构已收口至 `refactor/core-auth-network`，未修改 `pubspec.yaml` 版本、未合入 `master`、未推送远端及未激活 `update-policy.json`。
 
 关联 Draft PR #123、认证风暴 Issue #121 / PR #122、Starting Wizard #111；详细网络与强更审计见 `docs/network-architecture.md`。
+
+## 业务管线与个人页如何使用认证证据
+
+| 需要回答的问题 | 证据与有效范围 |
+|---|---|
+| 本机能否发起一卡通凭据登录？ | `CredentialStore.loadUnifiedAuthCredentials()` 取得的是已保存的一卡通凭据。个人页可显示“已保存凭据”，无需展示或传递密码。 |
+| CAS 会话现在是否有效？ | `UnifiedAuthService.isLoggedIn` 表示本机持有会话记录。需要在线确认时使用 `validateSession`，保留 `null`（未能确认）与 `false`（无有效会话）的区别。 |
+| 原生教务 HTTP 会话属于谁？ | 用教务已登录业务响应验证学号。`currentAcademicIdentity` 与 `captureAcademicSession` 提供本机已验证身份的 revision 和持久化 epoch，供异步请求检查换号、登出。 |
+| 内嵌网页是否已登录？ | 以当前 WebView 的可信教务主文档及其业务证据为准。Cookie 准备完毕仅表示可以导航，页面回到登录表单或明确提示过期时，应在网页入口处理。 |
+| 某业务 API 是否可用？ | 由调用方验证目标端点的响应结构、业务结果和身份。用 `AcademicGuardedResponse.session` 关联身份，用 `withCurrentAcademicSession` 接受本地结果。单个端点超时、异常内容或权限不足只影响该端点的结论。 |
+
+个人页分别展示已有的证据，缺少在线结果时显示“未验证”。避免为了绘制页面同时发起各业务系统的探测。业务模块取得一次会话后，仍需在每个端点按业务协议判断成功。

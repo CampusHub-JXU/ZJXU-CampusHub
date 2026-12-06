@@ -13,6 +13,7 @@ import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
@@ -991,6 +992,47 @@ void main() {
 
       expect(result, isNot(isA<AcademicWebEntryReady>()));
       expect(result, isA<AcademicWebEntryUnavailable>());
+    });
+
+    test('准备期间物理网络世代变化 -> 返回 networkChanged stale', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+      final gate = Completer<AcademicEntrySessionStatus>();
+
+      final preparer = AcademicWebEntryPreparer(
+        academicSessionProber: (_, _, _) => gate.future,
+        cookieSyncer: (_, _) async {},
+      );
+
+      final future = preparer.prepare();
+      await Future<void>.delayed(Duration.zero);
+      CampusNetworkController.instance.debugApplySnapshot(
+        CampusNetworkSnapshot(
+          generation: CampusNetworkController.instance.generation + 1,
+          hasPhysicalNetwork: true,
+          transportType: 'wifi',
+          validated: true,
+          vpnActive: false,
+          defaultNetworkIsVpn: false,
+          hasIpv4: true,
+          hasIpv6: false,
+          privateDnsActive: false,
+          privateDnsServerName: null,
+          vpnBypassPolicyStatus: 'allowed',
+        ),
+      );
+      gate.complete(AcademicEntrySessionStatus.authenticated);
+
+      final result = await future;
+      expect(
+        result,
+        isA<AcademicWebEntryStale>().having(
+          (r) => r.reason,
+          'reason',
+          AcademicWebEntryStaleReason.networkChanged,
+        ),
+      );
+      CampusNetworkController.instance.debugReset();
     });
   });
 }

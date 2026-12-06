@@ -1115,6 +1115,7 @@ class _WebVpnPortalAdapter implements HttpClientAdapter {
       '<html><body>webvpn portal</body></html>',
       200,
       headers: {
+        'set-cookie': ['wengine_vpn_ticket=test-only; Path=/; Secure'],
         Headers.contentTypeHeader: ['text/html; charset=utf-8'],
       },
     );

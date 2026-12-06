@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
+import 'package:jxu_campus_hub/core/auth/auth_rate_limiter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
@@ -44,6 +45,7 @@ void main() {
   late Directory dir;
   late AuthRecoveryStateStore store;
   late AuthOperationCoordinator coordinator;
+  late Duration limiterElapsed;
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -52,9 +54,16 @@ void main() {
       ..debugDisableFileLock = true;
     dir = await _tempDir();
     store = AuthRecoveryStateStore.debugNew(directoryProvider: () async => dir);
+    limiterElapsed = Duration.zero;
+    final wall = DateTime.now();
     coordinator = AuthOperationCoordinator.debugNew(
       store: store,
       directoryProvider: () async => dir,
+      rateLimiter: AuthRateLimiter(
+        directoryProvider: () async => dir,
+        elapsed: () => limiterElapsed,
+        now: () => wall.add(limiterElapsed),
+      ),
     );
   });
 
@@ -65,6 +74,64 @@ void main() {
 
   Future<void> enable() =>
       store.enable(AuthRecoveryDomain.cas, account: 'A', credentialRevision: 0);
+
+  test('generation recovery releases persisted network cooldown, retaining identity lock', () async {
+    final now = DateTime.now();
+    await enable();
+    await store.recordTransientFailure(
+      AuthRecoveryDomain.cas,
+      kind: AuthFailureKind.dnsOrConnectionFailed,
+      now: now,
+      cooldown: const Duration(minutes: 5),
+    );
+    await store.enable(
+      AuthRecoveryDomain.academic,
+      account: 'A',
+      credentialRevision: 0,
+    );
+    for (
+      var i = 0;
+      i < AuthRecoveryStateStore.identityFailurePauseThreshold;
+      i++
+    ) {
+      await store.recordIdentityFailure(
+        AuthRecoveryDomain.academic,
+        kind: AuthFailureKind.invalidCredentials,
+        now: now,
+      );
+    }
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.cas,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.cooldown,
+    );
+    coordinator.onNetworkChanged(2);
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.cas,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.proceed,
+    );
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.academic,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.manualRequired,
+    );
+    expect((await store.read(AuthRecoveryDomain.cas)).cooldownUntil, isNull);
+    await coordinator.recordSuccess(AuthRecoveryDomain.academic, account: 'B');
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.academic,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.manualRequired,
+    );
+  });
 
   Future<SessionCommitResult?> commitViaExchange(
     AuthRecoveryTicket ticket,
@@ -277,6 +344,7 @@ void main() {
       expect(outcome.error, isA<StateError>());
       expect((await store.read(AuthRecoveryDomain.cas)).activeAttempt, isNull);
 
+      limiterElapsed += const Duration(minutes: 6);
       await expectLater(
         coordinator.runAutomatic<SessionCommitResult?>(
           domain: AuthRecoveryDomain.cas,
@@ -575,6 +643,7 @@ void main() {
       gate.complete();
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
+      limiterElapsed += const Duration(minutes: 6);
       final third = await coordinator.runAutomatic<SessionCommitResult?>(
         domain: AuthRecoveryDomain.cas,
         account: 'A',

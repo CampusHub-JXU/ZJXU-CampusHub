@@ -114,12 +114,12 @@ class AcademicAuthGuard {
     final code = response.statusCode ?? 0;
     if (code == 901 || code == 401) return true;
     if (code == 302 || code == 303) {
-      final location = response.headers.value('location') ?? '';
-      final requestUri = response.requestOptions.uri;
-      final resolved = location.isNotEmpty && requestUri.hasScheme
-          ? requestUri.resolve(location).toString()
-          : location;
-      return classifyLoginUrl(resolved) != null;
+      return classifyLoginExchange(
+            statusCode: code,
+            location: response.headers.value('location'),
+            requestUri: response.requestOptions.uri,
+          ) !=
+          null;
     }
     if (code == 200) {
       final data = response.data;

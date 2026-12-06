@@ -410,4 +410,112 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  group('WebView 正向校验、有界恢复与路由不匹配', () {
+    testWidgets('导航跳转到 WebVPN 代理时：先有界重准备 1 次，仍不匹配则如实报错', (tester) async {
+      final preparer = _FakePreparer([
+        () async => _ready(_directUrl),
+        () async => _ready(_directUrl),
+      ]);
+      await _pumpPage(tester, preparer: preparer);
+      expect(preparer.calls, 1);
+
+      final shouldOverride = _boundParams(tester).shouldOverrideUrlLoading;
+      expect(shouldOverride, isNotNull);
+
+      final policy1 = await shouldOverride!(
+        _testController(),
+        NavigationAction(
+          request: URLRequest(
+            url: WebUri(
+              'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fa/jwglxt/',
+            ),
+          ),
+          isForMainFrame: true,
+        ),
+      );
+      expect(policy1, NavigationActionPolicy.CANCEL);
+      await _settle(tester);
+      expect(preparer.calls, 2);
+
+      // 第二次仍被重定向到 WebVPN：有界恢复耗尽，如实提示直连路由不一致。
+      final shouldOverride2 = _boundParams(tester).shouldOverrideUrlLoading;
+      final policy2 = await shouldOverride2!(
+        _testController(),
+        NavigationAction(
+          request: URLRequest(
+            url: WebUri(
+              'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fa/jwglxt/',
+            ),
+          ),
+          isForMainFrame: true,
+        ),
+      );
+      expect(policy2, NavigationActionPolicy.CANCEL);
+      await _settle(tester);
+      expect(preparer.calls, 2);
+      expect(find.byType(AppErrorView), findsOneWidget);
+      expect(find.textContaining('直连路由不一致'), findsOneWidget);
+    });
+
+    testWidgets('导航跳到正方登录页：有界重准备 1 次后仍回跳则切回原生教务登录引导', (tester) async {
+      final preparer = _FakePreparer([
+        () async => _ready(_directUrl),
+        () async => _ready(_directUrl),
+      ]);
+      await _pumpPage(tester, preparer: preparer);
+
+      final policy1 = await _boundParams(tester).shouldOverrideUrlLoading!(
+        _testController(),
+        NavigationAction(
+          request: URLRequest(
+            url: WebUri(
+              'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/login_slogin.html',
+            ),
+          ),
+          isForMainFrame: true,
+        ),
+      );
+      expect(policy1, NavigationActionPolicy.CANCEL);
+      await _settle(tester);
+      expect(preparer.calls, 2);
+
+      final policy2 = await _boundParams(tester).shouldOverrideUrlLoading!(
+        _testController(),
+        NavigationAction(
+          request: URLRequest(
+            url: WebUri(
+              'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/login_slogin.html',
+            ),
+          ),
+          isForMainFrame: true,
+        ),
+      );
+      expect(policy2, NavigationActionPolicy.CANCEL);
+      await _settle(tester);
+      expect(preparer.calls, 2);
+      expect(find.byType(AuthRequiredView), findsOneWidget);
+    });
+
+    testWidgets('已认证业务页 onLoadStop 落地后确认正向证据并揭开遮罩', (tester) async {
+      final boot = await _bootReady(tester);
+      final state = tester.state<AcademicWebEntryPageState>(
+        find.byType(AcademicWebEntryPage),
+      );
+      expect(state.debugWebViewPositiveConfirmed, isFalse);
+
+      final loadStop = _boundParams(tester).onLoadStop;
+      expect(loadStop, isNotNull);
+      loadStop!(
+        _testController(),
+        WebUri(
+          'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+        ),
+      );
+      await _settle(tester);
+
+      expect(boot.preparer.calls, 1);
+      expect(state.debugWebViewPositiveConfirmed, isTrue);
+    });
+  });
 }

@@ -1,11 +1,12 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../auth/academic_cas_sso_adapter.dart';
+import '../auth/auth_operation_coordinator.dart';
 import '../auth/auth_rate_limiter.dart';
+import '../auth/connect_mode_resolver.dart';
 import '../logging/app_logger.dart';
 
 /// 脱敏后的 Android 校园直连网络快照。
@@ -114,7 +115,7 @@ class CampusNetworkController {
       final raw = await _invoke<Object?>('getNetworkSnapshot');
       if (raw is Map<Object?, Object?>) {
         final next = CampusNetworkSnapshot.fromMap(raw);
-        _applySnapshot(next, notifyRateLimiter: false);
+        _applySnapshot(next);
         return next;
       }
     } on MissingPluginException {
@@ -152,10 +153,7 @@ class CampusNetworkController {
     if (raw is Map<Object?, Object?>) {
       final snapRaw = raw['snapshot'];
       if (snapRaw is Map<Object?, Object?>) {
-        _applySnapshot(
-          CampusNetworkSnapshot.fromMap(snapRaw),
-          notifyRateLimiter: false,
-        );
+        _applySnapshot(CampusNetworkSnapshot.fromMap(snapRaw));
       }
       return raw;
     }
@@ -167,7 +165,7 @@ class CampusNetworkController {
       final args = call.arguments;
       if (args is Map<Object?, Object?>) {
         final next = CampusNetworkSnapshot.fromMap(args);
-        _applySnapshot(next, notifyRateLimiter: true);
+        _applySnapshot(next, isNetworkEvent: true);
       }
     }
     return null;
@@ -175,28 +173,30 @@ class CampusNetworkController {
 
   void _applySnapshot(
     CampusNetworkSnapshot next, {
-    required bool notifyRateLimiter,
+    bool isNetworkEvent = false,
   }) {
     final prevGen = _generation;
-    snapshot.value = next;
-    if (next.generation > 0) {
-      _generation = next.generation;
-    }
-    if (notifyRateLimiter && next.generation > prevGen) {
+    if (next.generation < prevGen) return;
+    _generation = next.generation;
+    if (next.generation > prevGen && (prevGen > 0 || isNetworkEvent)) {
       AppLogger.instance.network(
         LogLevel.info,
         '校园物理网络变化 gen=$prevGen->${next.generation} '
         'transport=${next.transportType} vpnActive=${next.vpnActive}',
       );
-      unawaited(AuthRateLimiter.instance.onNetworkChanged(next.generation));
+      ConnectModeResolver.instance.invalidate();
+      AuthOperationCoordinator.instance.onNetworkChanged(next.generation);
+    } else if (next.generation > 0) {
+      AuthRateLimiter.instance.initializeNetworkGeneration(next.generation);
     }
+    snapshot.value = next;
   }
 
   @visibleForTesting
   void debugApplySnapshot(
     CampusNetworkSnapshot next, {
     bool notifyRateLimiter = true,
-  }) => _applySnapshot(next, notifyRateLimiter: notifyRateLimiter);
+  }) => _applySnapshot(next, isNetworkEvent: notifyRateLimiter);
 
   @visibleForTesting
   void debugReset() {

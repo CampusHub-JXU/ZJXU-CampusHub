@@ -188,16 +188,6 @@ class AutomaticLoginService {
         outcome: AutomaticLoginOutcome.notEligible,
       );
     }
-    if (AuthRateLimiter.instance.remainingFor(
-          domain,
-          account: expectedAccount,
-          origin: AuthRequestOrigin.automatic,
-        ) >
-        Duration.zero) {
-      return const AutomaticLoginAttemptResult(
-        outcome: AutomaticLoginOutcome.cooldown,
-      );
-    }
     if (academicSession != null &&
         (domain != AuthRecoveryDomain.academic ||
             academicSession.owner != expectedAccount ||
@@ -430,7 +420,11 @@ class AutomaticLoginService {
     for (var attempt = 1; attempt <= maxCaptchaChallenges; attempt++) {
       token.throwIfCancelled();
       final challenge = await UnifiedAuthService.instance
-          .prepareCaptchaChallenge(cancelToken: token, automatic: true);
+          .prepareCaptchaChallenge(
+            cancelToken: token,
+            automatic: true,
+            account: account,
+          );
       final captcha = await _recognize(challenge, casCaptchaLength);
       token.throwIfCancelled();
       if (captcha == null) {
@@ -477,7 +471,9 @@ class AutomaticLoginService {
         cancelToken: token,
         mode: ZhengfangMode.direct,
         automatic: true,
+        account: account,
         expectedSession: academicSession,
+        recoveryTicket: ticket,
       );
       final captcha = await _recognize(challenge, academicCaptchaLength);
       token.throwIfCancelled();

@@ -50,6 +50,7 @@ class AuthRateLimitException
   final int attempt;
   final bool circuitOpen;
   final bool serverRateLimited;
+  @override
   final AuthFailureKind failureKind;
 
   @override
@@ -187,6 +188,8 @@ class AuthRateLimiter {
   final Map<String, _RateLimitBucketState> _buckets = {};
   final Map<String, Future<dynamic>> _inflight = {};
   Future<void> _ioChain = Future<void>.value();
+  int? _networkGeneration;
+  int? get networkGeneration => _networkGeneration;
 
   static String bucketKey(AuthRecoveryDomain domain, {String? account}) {
     final normalized = account?.trim();
@@ -199,6 +202,9 @@ class AuthRateLimiter {
   /// 服务端真实限流（HTTP 429/503 Retry-After）独立桶：同时约束自动与人工请求。
   static String serverBucketKey(AuthRecoveryDomain domain, {String? account}) =>
       'server_rl:${bucketKey(domain, account: account)}';
+
+  static String _networkBucketKey(AuthRecoveryDomain domain, String? account) =>
+      'network:${bucketKey(domain, account: account)}';
 
   static bool isRateLimitStatus(int? statusCode) =>
       statusCode == 429 || statusCode == 503;
@@ -229,26 +235,60 @@ class AuthRateLimiter {
   static Duration? extractRetryAfter(Headers headers, {DateTime? now}) =>
       parseRetryAfter(headers.value('retry-after'), now: now);
 
+  Future<void> enforceResponseRateLimit(
+    Response<dynamic>? response, {
+    required AuthRecoveryDomain domain,
+    required String? account,
+    required AuthRequestOrigin origin,
+    required String stage,
+  }) async {
+    if (response == null ||
+        AuthFailureClassifier.fromHttpResponse(
+              response.statusCode,
+              retryAfter: response.headers.value('retry-after'),
+            ) !=
+            AuthFailureKind.serverRateLimited) {
+      return;
+    }
+    final reason = '${stage}_http_${response.statusCode}';
+    await recordFailure(
+      domain,
+      account: account,
+      reason: reason,
+      retryAfter: extractRetryAfter(response.headers, now: _now()),
+      origin: origin,
+      serverRateLimited: true,
+    );
+    throw buildException(
+      domain,
+      account: account,
+      reason: reason,
+      serverRateLimited: true,
+    );
+  }
+
   Duration remainingFor(
     AuthRecoveryDomain domain, {
     String? account,
     AuthRequestOrigin origin = AuthRequestOrigin.automatic,
   }) {
-    final serverWait = _remainingForKey(
-      serverBucketKey(domain, account: account),
-    );
-    if (origin == AuthRequestOrigin.manual) {
-      return serverWait;
+    var remaining = Duration.zero;
+    for (final key in _keysToCheck(domain, account: account, origin: origin)) {
+      final wait = _remainingForKey(key);
+      if (wait > remaining) remaining = wait;
     }
-    final autoWait = _remainingForKey(bucketKey(domain, account: account));
-    return autoWait >= serverWait ? autoWait : serverWait;
+    return remaining;
   }
 
   bool isAutoCircuitOpen(AuthRecoveryDomain domain, {String? account}) {
-    final key = bucketKey(domain, account: account);
-    final bucket = _buckets[key];
-    if (bucket == null || !bucket.circuitOpen) return false;
-    return _remainingFromBucket(bucket) > Duration.zero;
+    return [
+      bucketKey(domain, account: account),
+      _networkBucketKey(domain, account),
+    ].any(
+      (key) =>
+          _buckets[key]?.circuitOpen == true &&
+          _remainingForKey(key) > Duration.zero,
+    );
   }
 
   Duration _remainingForKey(String key) {
@@ -320,11 +360,14 @@ class AuthRateLimiter {
     String? account,
     required AuthRequestOrigin origin,
   }) {
-    final serverKey = serverBucketKey(domain, account: account);
-    if (origin == AuthRequestOrigin.manual) {
-      return [serverKey];
-    }
-    return [bucketKey(domain, account: account), serverKey];
+    return [
+      serverBucketKey(domain, account: account),
+      if (account?.trim().isNotEmpty == true) serverBucketKey(domain),
+      if (origin == AuthRequestOrigin.automatic) ...[
+        bucketKey(domain, account: account),
+        _networkBucketKey(domain, account),
+      ],
+    ];
   }
 
   void _checkKeysSync(List<String> keys) {
@@ -373,17 +416,28 @@ class AuthRateLimiter {
     AuthRequestOrigin origin = AuthRequestOrigin.automatic,
   }) async {
     final keys = _keysToCheck(domain, account: account, origin: origin);
-    _checkKeysSync(keys);
-    if (debugDisableFilePersistence) return;
+    if (debugDisableFilePersistence) return _checkKeysSync(keys);
+    final generation = _networkGeneration;
+    final persistedBuckets = await _readPersistedBuckets();
+    if (generation != _networkGeneration) {
+      return check(domain, account: account, origin: origin);
+    }
+    if (persistedBuckets == null) return _checkKeysSync(keys);
     for (final key in keys) {
-      final persisted = await _readPersistedBucket(key);
-      if (persisted == null) continue;
-      final persistedWait = _remainingFromBucket(persisted);
       final existing = _buckets[key];
+      final value = persistedBuckets[key];
+      if (value is! Map<String, dynamic>) {
+        if (existing?.hasMonotonic == false) _buckets.remove(key);
+        continue;
+      }
+      final persisted = _RateLimitBucketState.fromJson(value);
+      final persistedWait = _remainingFromBucket(persisted);
       final existingWait = existing == null
           ? Duration.zero
           : _remainingFromBucket(existing);
-      if (existing == null || persistedWait > existingWait) {
+      if (existing == null ||
+          !existing.hasMonotonic ||
+          persistedWait > existingWait) {
         _buckets[key] = persisted;
       }
     }
@@ -449,8 +503,17 @@ class AuthRateLimiter {
     final effectiveKind = serverRateLimited
         ? AuthFailureKind.serverRateLimited
         : failureKind;
+    final generation = networkGeneration ?? _networkGeneration;
+    final networkFailure = effectiveKind.isNetworkRelated;
+    if (networkFailure &&
+        _networkGeneration != null &&
+        generation != _networkGeneration) {
+      return Duration.zero;
+    }
     final key = serverRateLimited
         ? serverBucketKey(domain, account: account)
+        : networkFailure
+        ? _networkBucketKey(domain, account)
         : bucketKey(domain, account: account);
 
     final bucket = _buckets.putIfAbsent(key, _RateLimitBucketState.new);
@@ -477,7 +540,7 @@ class AuthRateLimiter {
     bucket.circuitOpen = bucket.circuitOpen || circuitOpen;
     bucket.lastReason = reason;
     bucket.lastFailureKind = effectiveKind;
-    bucket.networkGeneration = networkGeneration ?? bucket.networkGeneration;
+    bucket.networkGeneration = networkFailure ? generation : null;
 
     AppLogger.instance.auth(
       LogLevel.warn,
@@ -496,37 +559,41 @@ class AuthRateLimiter {
   /// 网络切换后清除「仅由网络/DNS/VPN 引起」的客户端自动退避，
   /// 严格保留服务端 429/503 限流与非网络失败状态。
   Future<void> onNetworkChanged(int newGeneration) async {
-    final keysToClear = <String>[];
-    _buckets.removeWhere((key, bucket) {
-      if (key.startsWith('server_rl:')) return false;
-      if (!bucket.lastFailureKind.isNetworkRelated) return false;
-      if (bucket.networkGeneration != null &&
-          bucket.networkGeneration == newGeneration) {
-        return false;
-      }
-      keysToClear.add(key);
-      return true;
-    });
-    if (!debugDisableFilePersistence && keysToClear.isNotEmpty) {
-      await _deletePersistedBuckets(keysToClear);
+    if (_networkGeneration != null && newGeneration <= _networkGeneration!) {
+      return;
+    }
+    _networkGeneration = newGeneration;
+    bool isOldNetworkFailure(String key, _RateLimitBucketState bucket) =>
+        (key.startsWith('network:') ||
+            (!key.startsWith('server_rl:') &&
+                bucket.failures == 1 &&
+                bucket.lastFailureKind.isNetworkRelated)) &&
+        bucket.networkGeneration != newGeneration;
+    _buckets.removeWhere(isOldNetworkFailure);
+    if (!debugDisableFilePersistence) {
+      await _deletePersistedBuckets(
+        (key, value) =>
+            value is Map<String, dynamic> &&
+            isOldNetworkFailure(key, _RateLimitBucketState.fromJson(value)),
+      );
     }
   }
 
-  /// 认证或 SSO 成功恢复后重置对应域+账号桶（含 `anonymous` 桶与服务端限流桶）。
+  void initializeNetworkGeneration(int generation) {
+    _networkGeneration ??= generation;
+  }
+
+  /// 认证成功或凭据更新后重置对应域和账号的客户端退避。
   Future<void> reset(AuthRecoveryDomain domain, {String? account}) async {
     final keys = <String>{
       bucketKey(domain, account: account),
-      serverBucketKey(domain, account: account),
-      if (account != null && account.trim().isNotEmpty) ...{
-        bucketKey(domain, account: null),
-        serverBucketKey(domain, account: null),
-      },
+      _networkBucketKey(domain, account),
     };
     for (final key in keys) {
       _buckets.remove(key);
     }
     if (!debugDisableFilePersistence) {
-      await _deletePersistedBuckets(keys.toList(growable: false));
+      await _deletePersistedBuckets((key, _) => keys.contains(key));
     }
   }
 
@@ -576,6 +643,7 @@ class AuthRateLimiter {
   void debugReset() {
     _buckets.clear();
     _inflight.clear();
+    _networkGeneration = null;
     _ioChain = Future<void>.value();
     debugDirectoryProvider = null;
     debugDisableFilePersistence = false;
@@ -601,21 +669,16 @@ class AuthRateLimiter {
     return completer.future;
   }
 
-  Future<_RateLimitBucketState?> _readPersistedBucket(String key) {
+  Future<Map<String, dynamic>?> _readPersistedBuckets() {
     return _serializedIo(() async {
       try {
         final dir = await _resolveDir();
         final file = File(
           '${dir.path}${Platform.pathSeparator}$_stateFileName',
         );
-        if (!await file.exists()) return null;
-        final raw = await file.readAsString();
-        if (raw.trim().isEmpty) return null;
-        final decoded = jsonDecode(raw);
-        if (decoded is! Map<String, dynamic>) return null;
-        final entry = decoded[key];
-        if (entry is! Map<String, dynamic>) return null;
-        return _RateLimitBucketState.fromJson(entry);
+        if (!await file.exists()) return <String, dynamic>{};
+        final decoded = jsonDecode(await file.readAsString());
+        return decoded is Map<String, dynamic> ? decoded : null;
       } catch (_) {
         return null;
       }
@@ -647,7 +710,9 @@ class AuthRateLimiter {
     });
   }
 
-  Future<void> _deletePersistedBuckets(List<String> keys) {
+  Future<void> _deletePersistedBuckets(
+    bool Function(String key, dynamic value) shouldDelete,
+  ) {
     return _serializedIo(() async {
       try {
         final dir = await _resolveDir();
@@ -661,11 +726,9 @@ class AuthRateLimiter {
         );
         await lock.withLock(() async {
           final map = await _readMapUnlocked(file);
-          var removedAny = false;
-          for (final key in keys) {
-            if (map.remove(key) != null) removedAny = true;
-          }
-          if (removedAny) {
+          final previousLength = map.length;
+          map.removeWhere(shouldDelete);
+          if (map.length != previousLength) {
             await _writeMapAtomicUnlocked(dir, file, map);
           }
         });

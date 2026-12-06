@@ -26,6 +26,7 @@ import 'captcha_challenge.dart';
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
 import 'login_page_detection.dart';
+import 'webview_cookie_sync.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'zhengfang_auth.dart'` 调用点不变。
@@ -81,9 +82,14 @@ class LoginFailure extends LoginResult {
 }
 
 /// Thrown when captcha loading fails due to network or server issues.
-class CaptchaException implements Exception {
+class CaptchaException implements AuthFailureException {
   final String message;
-  CaptchaException(this.message);
+  @override
+  final AuthFailureKind failureKind;
+  CaptchaException(
+    this.message, {
+    this.failureKind = AuthFailureKind.captchaLoadFailed,
+  });
 
   @override
   String toString() => message;

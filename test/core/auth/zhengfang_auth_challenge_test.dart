@@ -16,6 +16,7 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
+import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/credential_store_test_ext.dart';
@@ -316,19 +317,23 @@ void main() {
   });
 
   test('verification network error fails closed without committing', () async {
-    DioClient.instance.dio.httpClientAdapter = _ChallengeZfAdapter(
+    debugSystemProxyLookup = (_) => 'DIRECT';
+    addTearDown(() => debugSystemProxyLookup = null);
+    final adapter = _ChallengeZfAdapter(
       menuHandler: (options) async => throw DioException(
         requestOptions: options,
         type: DioExceptionType.connectionError,
         error: 'down',
       ),
     );
+    DioClient.instance.dio.httpClientAdapter = adapter;
 
     final result = await submitFresh();
 
     final failure = result as LoginFailure;
     expect(failure.kind, AuthFailureKind.networkUnavailable);
     expect(failure.message, contains('无法确认'));
+    expect(adapter.menuChecks, 1);
     expect(auth.isLoggedIn, isFalse);
     expect(await envelopeActive(), isFalse);
   });
@@ -371,15 +376,20 @@ void main() {
     },
   );
 
-  test('verification 5xx / 404 cannot be confirmed: network failure, not committed', () async {
+  test('verification 5xx / 404 preserves HTTP failure attribution', () async {
     for (final status in <int>[500, 503, 404]) {
       auth.debugReset();
       AuthSessionPersistence.instance.debugReset();
       AuthSessionPersistence.instance.debugDirectoryProvider = () async =>
           lockDir;
       DioClient.instance.dio.httpClientAdapter = _ChallengeZfAdapter(
-        menuHandler: (_) async =>
-            ResponseBody.fromString('<html>error</html>', status),
+        menuHandler: (_) async => ResponseBody.fromString(
+          '<html>用户名或密码错误</html>',
+          status,
+          headers: {
+            'location': ['https://newca.zjxu.edu.cn/cas/login'],
+          },
+        ),
       );
 
       final result = await submitFresh();
@@ -387,7 +397,9 @@ void main() {
       final failure = result as LoginFailure;
       expect(
         failure.kind,
-        AuthFailureKind.networkUnavailable,
+        status >= 500
+            ? AuthFailureKind.serverError
+            : AuthFailureKind.protocolParseError,
         reason: '$status',
       );
       expect(failure.message, contains('登录结果无法确认'), reason: '$status');

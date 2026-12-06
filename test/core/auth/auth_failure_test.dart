@@ -25,6 +25,12 @@ void main() {
         AuthFailureClassifier.fromTransport(TimeoutException('slow')),
         AuthFailureKind.timeout,
       );
+      expect(
+        AuthFailureClassifier.fromTransport(
+          _dioError(DioExceptionType.transformTimeout),
+        ),
+        AuthFailureKind.timeout,
+      );
     });
 
     test('maps connection errors to networkUnavailable', () {
@@ -61,6 +67,17 @@ void main() {
         AuthFailureKind.unknown,
       );
     });
+  });
+
+  test('503 with Retry-After is rate limited and a bare 503 is an outage', () {
+    expect(
+      AuthFailureClassifier.fromHttpResponse(503, retryAfter: '35'),
+      AuthFailureKind.serverRateLimited,
+    );
+    expect(
+      AuthFailureClassifier.fromHttpResponse(503),
+      AuthFailureKind.serverError,
+    );
   });
 
   group('AuthFailureClassifier.fromLoginHtml', () {
