@@ -28,6 +28,7 @@ class ScheduleGrid extends StatefulWidget {
     this.onCourseLongPress,
     this.onCourseEditRequested,
     this.onCourseRevertRequested,
+    this.onCustomCourseDeleteRequested,
     this.onCourseMoved,
   });
 
@@ -63,6 +64,10 @@ class ScheduleGrid extends StatefulWidget {
   final Future<bool> Function(ScheduleDateOverride override)?
   onCourseRevertRequested;
 
+  /// 详情弹层删除自定义课程。返回是否删除成功（false 时弹层保持打开）。
+  final Future<bool> Function(CourseEntry course)?
+  onCustomCourseDeleteRequested;
+
   /// 拖拽落点变更：把课程移到 `(targetWeekday, targetStartLesson)`（保持原
   /// 节数跨度）。返回保存是否成功。
   final Future<bool> Function(
@@ -84,11 +89,11 @@ class ScheduleGrid extends StatefulWidget {
   static List<CourseEntry> mergeAdjacentCourses(List<CourseEntry> courses) {
     if (courses.length <= 1) return courses;
 
-    // 实验附表按项目给出明确的节次，不应与同名课或相邻项目拼接。
+    // 实验附表按项目给出明确的节次，自定义课程保留独立条目，不与相邻课拼接。
     final groups = <(String, String), List<CourseEntry>>{};
     final merged = <CourseEntry>[];
     for (final c in courses) {
-      if (c.fromLabSchedule) {
+      if (c.fromLabSchedule || c.isCustom) {
         merged.add(c);
       } else {
         (groups[(c.courseName, c.typeSymbol)] ??= []).add(c);
@@ -306,6 +311,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                       widget.onCourseEditRequested,
                                   onCourseRevertRequested:
                                       widget.onCourseRevertRequested,
+                                  onCustomCourseDeleteRequested:
+                                      widget.onCustomCourseDeleteRequested,
                                   onDragStart: _gesturesEnabled
                                       ? _beginDrag
                                       : null,
@@ -489,6 +496,7 @@ class _DayColumn extends StatelessWidget {
     required this.onCourseLongPress,
     required this.onCourseEditRequested,
     required this.onCourseRevertRequested,
+    required this.onCustomCourseDeleteRequested,
     required this.onDragStart,
     required this.onDragUpdate,
     required this.onDragEnd,
@@ -510,6 +518,8 @@ class _DayColumn extends StatelessWidget {
   final void Function(int week, CourseEntry course)? onCourseEditRequested;
   final Future<bool> Function(ScheduleDateOverride override)?
   onCourseRevertRequested;
+  final Future<bool> Function(CourseEntry course)?
+  onCustomCourseDeleteRequested;
   final void Function(_PlacedCourse placement, LongPressStartDetails details)?
   onDragStart;
   final void Function(LongPressMoveUpdateDetails details)? onDragUpdate;
@@ -576,6 +586,10 @@ class _DayColumn extends StatelessWidget {
           : null,
       onRequestRevert: override != null && onCourseRevertRequested != null
           ? () => onCourseRevertRequested!(override)
+          : null,
+      onRequestCustomDelete:
+          course.isCustom && onCustomCourseDeleteRequested != null
+          ? () => onCustomCourseDeleteRequested!(course)
           : null,
     );
     if (!editable || onDragStart == null) return cell;

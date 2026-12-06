@@ -8,6 +8,7 @@ import 'package:jxu_campus_hub/core/calendar/calendar_sync_channel.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_models.dart';
 import 'package:jxu_campus_hub/core/system_surface/campus_widget_bridge.dart';
 import 'package:jxu_campus_hub/core/system_surface/system_settings_launcher.dart';
+import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
 import '../../helpers/test_setup.dart';
@@ -17,6 +18,7 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+    DauTelemetryService.instance.debugReset();
   });
 
   tearDown(() {
@@ -41,15 +43,24 @@ void main() {
     return prefs.getBool(welcomeCompletedPrefsKey) ?? false;
   }
 
-  testWidgets('未完成的用户在 shouldShow 处返回 true', (tester) async {
+  testWidgets('未完成与旧版本升级用户在 resolveMode/shouldShow 处返回对应模式', (tester) async {
+    expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.onboarding);
     expect(await WelcomeFlow.shouldShow(), isTrue);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(welcomeCompletedPrefsKey, true);
+    expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.whatsNew);
+    expect(await WelcomeFlow.shouldShow(), isTrue);
+
+    await prefs.setInt(
+      welcomeSeenRevisionPrefsKey,
+      WelcomeFlow.currentRevision,
+    );
+    expect(await WelcomeFlow.resolveMode(), isNull);
     expect(await WelcomeFlow.shouldShow(), isFalse);
   });
 
-  testWidgets('单页清单结构完整展示三组配置与主操作按钮', (tester) async {
+  testWidgets('单页清单结构完整展示分组配置、隐私开关与主操作按钮', (tester) async {
     await pumpHost(tester);
 
     final context = tester.element(find.text('宿主页面'));
@@ -70,6 +81,8 @@ void main() {
     expect(find.text('账号与进阶'), findsOneWidget);
     expect(find.text('校园账号登录'), findsOneWidget);
     expect(find.text('AI 助手配置'), findsOneWidget);
+    expect(find.text('隐私与体验'), findsOneWidget);
+    expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('开始使用'), findsOneWidget);
 
     await tester.tap(find.text('开始使用'));
@@ -77,6 +90,39 @@ void main() {
 
     expect(find.byType(WelcomePage), findsNothing);
     expect(await completedFlag(), isTrue);
+  });
+
+  testWidgets('版本更新模式展示新特性与匿名统计开关并写入修订号', (tester) async {
+    SharedPreferences.setMockInitialValues({'welcome_completed': true});
+    await pumpHost(tester);
+
+    final context = tester.element(find.text('宿主页面'));
+    unawaited(
+      WelcomeFlow.show(context, mode: WelcomePresentationMode.whatsNew),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('需要你确认'), findsOneWidget);
+    expect(find.text('匿名活跃统计'), findsOneWidget);
+    expect(find.text('继续使用'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
+    await tester.pumpAndSettle();
+    expect(DauTelemetryService.instance.enabled, isTrue);
+
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WelcomePage), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getInt(welcomeSeenRevisionPrefsKey),
+      WelcomeFlow.currentRevision,
+    );
+    expect(await WelcomeFlow.shouldShow(), isFalse);
   });
 
   testWidgets('跳过同样写完成标记', (tester) async {
@@ -91,6 +137,39 @@ void main() {
 
     expect(find.byType(WelcomePage), findsNothing);
     expect(await completedFlag(), isTrue);
+  });
+
+  testWidgets('版本更新模式展示新特性与匿名统计开关并写入修订号', (tester) async {
+    SharedPreferences.setMockInitialValues({'welcome_completed': true});
+    await pumpHost(tester);
+
+    final context = tester.element(find.text('宿主页面'));
+    unawaited(
+      WelcomeFlow.show(context, mode: WelcomePresentationMode.whatsNew),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('需要你确认'), findsOneWidget);
+    expect(find.text('匿名活跃统计'), findsOneWidget);
+    expect(find.text('继续使用'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
+    await tester.pumpAndSettle();
+    expect(DauTelemetryService.instance.enabled, isTrue);
+
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WelcomePage), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getInt(welcomeSeenRevisionPrefsKey),
+      WelcomeFlow.currentRevision,
+    );
+    expect(await WelcomeFlow.shouldShow(), isFalse);
   });
 
   testWidgets('在途时再次 show 不重复 push', (tester) async {
@@ -116,6 +195,39 @@ void main() {
 
     expect(find.byType(WelcomePage), findsNothing);
     expect(await completedFlag(), isTrue);
+  });
+
+  testWidgets('版本更新模式展示新特性与匿名统计开关并写入修订号', (tester) async {
+    SharedPreferences.setMockInitialValues({'welcome_completed': true});
+    await pumpHost(tester);
+
+    final context = tester.element(find.text('宿主页面'));
+    unawaited(
+      WelcomeFlow.show(context, mode: WelcomePresentationMode.whatsNew),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('需要你确认'), findsOneWidget);
+    expect(find.text('匿名活跃统计'), findsOneWidget);
+    expect(find.text('继续使用'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
+    await tester.pumpAndSettle();
+    expect(DauTelemetryService.instance.enabled, isTrue);
+
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WelcomePage), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getInt(welcomeSeenRevisionPrefsKey),
+      WelcomeFlow.currentRevision,
+    );
+    expect(await WelcomeFlow.shouldShow(), isFalse);
   });
 
   testWidgets('通知权限：就地请求成功立即刷新；被拒则跳系统设置并在 resumed 自动刷新', (tester) async {

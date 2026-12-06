@@ -1,0 +1,307 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../logging/app_logger.dart';
+import 'apk_update_controller.dart';
+import 'mandatory_update_policy.dart';
+import 'mandatory_update_service.dart';
+import 'mandatory_update_store.dart';
+import 'update_model.dart';
+import 'update_service.dart';
+
+enum MandatoryUpdateCheckStatus { unknown, allowed, blocked }
+
+class InstalledBuildIdentity {
+  const InstalledBuildIdentity({required this.versionCode, this.abi});
+
+  final int versionCode;
+  final String? abi;
+}
+
+/// 强制更新全局闸门控制器。
+///
+/// 核心不变量：
+/// 1. 在启动阶段先于认证初始化、教务/校园网络请求与后台任务求值；
+/// 2. 已确认需要强更的版本会落盘锁存，断网重启后仍维持拦截；
+/// 3. 远端更新服务器故障 / 404 / 畸形 JSON 对**未曾拦截**的正常版本保持
+///    fail-open，绝不因策略服务不可用误封用户；
+/// 4. 若后续拉取到 `updatedAt >= cached.updatedAt` 且已降低阈值的撤回策略，
+///    自动解除拦截恢复业务；
+/// 5. 一旦进入拦截态，关闭弹窗、取消下载或取消安装均不可解除闸门。
+class MandatoryUpdateController {
+  MandatoryUpdateController._({
+    MandatoryUpdateStore? store,
+    MandatoryUpdateService? service,
+    Future<InstalledBuildIdentity> Function()? buildIdentityProvider,
+    Future<AppRelease> Function()? latestReleaseLoader,
+  }) : _store = store ?? MandatoryUpdateStore(),
+       _service = service ?? MandatoryUpdateService(),
+       _buildIdentityProvider =
+           buildIdentityProvider ?? _defaultBuildIdentityProvider,
+       _latestReleaseLoader =
+           latestReleaseLoader ?? UpdateService.instance.fetchLatestRelease;
+
+  static final MandatoryUpdateController instance =
+      MandatoryUpdateController._();
+
+  @visibleForTesting
+  factory MandatoryUpdateController.test({
+    MandatoryUpdateStore? store,
+    MandatoryUpdateService? service,
+    Future<InstalledBuildIdentity> Function()? buildIdentityProvider,
+    Future<AppRelease> Function()? latestReleaseLoader,
+  }) => MandatoryUpdateController._(
+    store: store,
+    service: service,
+    buildIdentityProvider: buildIdentityProvider,
+    latestReleaseLoader: latestReleaseLoader,
+  );
+
+  static const Duration policyRefreshTtl = Duration(hours: 6);
+
+  MandatoryUpdateStore _store;
+  MandatoryUpdateService _service;
+  Future<InstalledBuildIdentity> Function() _buildIdentityProvider;
+  Future<AppRelease> Function() _latestReleaseLoader;
+
+  /// 测试环境（`test_setup.dart`）可跳过无 mock 时的真实网络请求，防止日志刷屏。
+  @visibleForTesting
+  bool debugSkipRemoteRefresh = false;
+
+  /// 测试注入当前时钟。
+  @visibleForTesting
+  DateTime Function() nowProvider = () => DateTime.now().toUtc();
+
+  final ValueNotifier<MandatoryUpdateCheckStatus> status =
+      ValueNotifier<MandatoryUpdateCheckStatus>(
+        MandatoryUpdateCheckStatus.unknown,
+      );
+  final ValueNotifier<bool> blocked = ValueNotifier<bool>(false);
+  final ValueNotifier<MandatoryUpdatePolicy?> activePolicy =
+      ValueNotifier<MandatoryUpdatePolicy?>(null);
+  final ValueNotifier<AppRelease?> availableRelease =
+      ValueNotifier<AppRelease?>(null);
+  final ValueNotifier<bool> isRefreshingRelease = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> releaseLoadError = ValueNotifier<String?>(null);
+  final ValueNotifier<InstalledBuildIdentity?> currentIdentity =
+      ValueNotifier<InstalledBuildIdentity?>(null);
+
+  bool get isBlocked => blocked.value;
+
+  Future<bool>? _inFlightEvaluation;
+
+  static Future<InstalledBuildIdentity> _defaultBuildIdentityProvider() async {
+    final pkg = await PackageInfo.fromPlatform();
+    final pkgCode = int.tryParse(pkg.buildNumber.trim()) ?? 0;
+    final nativeInfo = await defaultApkUpdateTransport.getInstalledApkInfo();
+    final code = (nativeInfo?.versionCode ?? 0) > 0
+        ? nativeInfo!.versionCode!
+        : pkgCode;
+    return InstalledBuildIdentity(versionCode: code, abi: nativeInfo?.abi);
+  }
+
+  /// 仅基于本地可信缓存与锁存状态评估（不发网络请求；适用于同步门控或后台 isolate）。
+  Future<bool> evaluateCacheOnly({bool forceReloadPrefs = false}) async {
+    final identity = await _buildIdentityProvider();
+    currentIdentity.value = identity;
+    final snapshot = await _store.load(forceReload: forceReloadPrefs);
+    final evaluated = await _applySnapshot(snapshot, identity);
+    return evaluated;
+  }
+
+  /// 在启动 / 回前台 / 业务动作之前完成评估：
+  /// 先检查本地可信缓存与阻断锁存；若仍需要（首次/TTL 过期/已阻断待确认
+  /// 是否有维护者撤回策略），则执行一次短超时远端校验。
+  Future<bool> ensureEvaluatedBeforeNetwork({bool forceRefresh = false}) {
+    final inFlight = _inFlightEvaluation;
+    if (inFlight != null && !forceRefresh) return inFlight;
+
+    final future = _evaluateWithRemote(forceRefresh: forceRefresh);
+    _inFlightEvaluation = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightEvaluation, future)) {
+        _inFlightEvaluation = null;
+      }
+    });
+  }
+
+  Future<bool> _evaluateWithRemote({required bool forceRefresh}) async {
+    final identity = await _buildIdentityProvider();
+    currentIdentity.value = identity;
+
+    final snapshot = await _store.load();
+    final cachedBlocked = await _applySnapshot(snapshot, identity);
+
+    final now = nowProvider();
+    final fetchedAt = snapshot.fetchedAt;
+    final cacheExpired =
+        fetchedAt == null || now.difference(fetchedAt) >= policyRefreshTtl;
+    final shouldFetch =
+        !debugSkipRemoteRefresh &&
+        (forceRefresh || cachedBlocked || cacheExpired);
+
+    if (shouldFetch) {
+      try {
+        final remotePolicy = await _service.fetchPolicy(
+          maxAttemptsPerUrl: forceRefresh ? 2 : 1,
+        );
+        final cachedPolicy = snapshot.policy;
+        // 防止 CDN 旧节点把刚发布的较高阈值覆盖回滚为旧策略：
+        // 仅当远端 updatedAt >= 缓存 updatedAt 时采纳更新；若已更新版本且策略相同
+        // 也允许直接采纳。
+        final acceptRemote =
+            cachedPolicy == null ||
+            !remotePolicy.updatedAt.isBefore(cachedPolicy.updatedAt);
+        if (acceptRemote) {
+          final nowBlocked = remotePolicy.isVersionBlocked(
+            versionCode: identity.versionCode,
+            abi: identity.abi,
+          );
+          await _store.savePolicy(
+            remotePolicy,
+            fetchedAt: now,
+            blockedForCurrentVersion: nowBlocked,
+            currentVersionCode: identity.versionCode,
+          );
+          activePolicy.value = remotePolicy;
+          _setBlockedState(nowBlocked);
+          if (nowBlocked) {
+            AppLogger.instance.log(
+              LogLevel.warn,
+              LogCategory.general,
+              '命中强制更新策略：versionCode=${identity.versionCode} < ${remotePolicy.thresholdForAbi(identity.abi)}',
+            );
+            unawaited(loadLatestRelease());
+          }
+          return nowBlocked;
+        }
+      } catch (_) {
+        // 策略请求失败：
+        // - 若本机已被缓存策略 / 锁存阻断，继续维持阻断（断网不可绕过）；
+        // - 若本机原本未阻断，保持 fail-open（服务器异常不封禁正常版本）。
+      }
+    }
+
+    if (cachedBlocked) {
+      unawaited(loadLatestRelease());
+    }
+    return cachedBlocked;
+  }
+
+  Future<bool> _applySnapshot(
+    MandatoryUpdateCacheSnapshot snapshot,
+    InstalledBuildIdentity identity,
+  ) async {
+    final policy = snapshot.policy;
+    activePolicy.value = policy;
+
+    final policyBlocks =
+        policy != null &&
+        policy.isVersionBlocked(
+          versionCode: identity.versionCode,
+          abi: identity.abi,
+        );
+
+    final latchedCode = snapshot.blockedVersionCode;
+    final latchStillApplies =
+        latchedCode != null &&
+        identity.versionCode > 0 &&
+        identity.versionCode <= latchedCode;
+
+    if (latchedCode != null &&
+        identity.versionCode > latchedCode &&
+        !policyBlocks) {
+      // 用户已升级到更高 versionCode 且不再受策略阻断：清理旧阻断锁存。
+      await _store.clearBlockedLatch();
+    }
+
+    final shouldBlock = policyBlocks || latchStillApplies;
+    _setBlockedState(shouldBlock);
+    return shouldBlock;
+  }
+
+  void _setBlockedState(bool value) {
+    status.value = value
+        ? MandatoryUpdateCheckStatus.blocked
+        : MandatoryUpdateCheckStatus.allowed;
+    if (blocked.value != value) {
+      blocked.value = value;
+    }
+  }
+
+  /// 供强更页拉取目标安装包的 Release 元数据（带防并发）。
+  Future<void> loadLatestRelease({bool force = false}) async {
+    if (isRefreshingRelease.value && !force) return;
+    if (availableRelease.value != null && !force) return;
+
+    isRefreshingRelease.value = true;
+    releaseLoadError.value = null;
+    try {
+      final release = await _latestReleaseLoader();
+      availableRelease.value = release;
+    } catch (error) {
+      releaseLoadError.value = error.toString();
+    } finally {
+      isRefreshingRelease.value = false;
+    }
+  }
+
+  /// 用户点击强制更新页「重试检查」：重新检查远端策略并刷新安装包元数据。
+  Future<void> retryFromMandatoryPage() async {
+    final stillBlocked = await ensureEvaluatedBeforeNetwork(forceRefresh: true);
+    if (stillBlocked) {
+      await loadLatestRelease(force: true);
+    }
+  }
+
+  /// 后台 isolate（WorkManager）执行业务请求前的硬性闸门：
+  /// 从磁盘重载持久化策略，已被标记强更或缓存策略命中时立即跳过后台业务任务，
+  /// 避免旧版本继续向教务 / 学校服务器发包。
+  Future<bool> shouldBlockBackgroundWork() async {
+    if (await evaluateCacheOnly(forceReloadPrefs: true)) {
+      return true;
+    }
+    return false;
+  }
+
+  @visibleForTesting
+  void debugConfigure({
+    MandatoryUpdateStore? store,
+    MandatoryUpdateService? service,
+    Future<InstalledBuildIdentity> Function()? buildIdentityProvider,
+    Future<AppRelease> Function()? latestReleaseLoader,
+    bool? skipRemoteRefresh,
+  }) {
+    if (store != null) _store = store;
+    if (service != null) _service = service;
+    if (buildIdentityProvider != null) {
+      _buildIdentityProvider = buildIdentityProvider;
+    }
+    if (latestReleaseLoader != null) {
+      _latestReleaseLoader = latestReleaseLoader;
+    }
+    if (skipRemoteRefresh != null) {
+      debugSkipRemoteRefresh = skipRemoteRefresh;
+    }
+  }
+
+  @visibleForTesting
+  void debugReset() {
+    _inFlightEvaluation = null;
+    debugSkipRemoteRefresh = false;
+    nowProvider = () => DateTime.now().toUtc();
+    _store = MandatoryUpdateStore();
+    _service = MandatoryUpdateService();
+    _buildIdentityProvider = _defaultBuildIdentityProvider;
+    _latestReleaseLoader = UpdateService.instance.fetchLatestRelease;
+    status.value = MandatoryUpdateCheckStatus.unknown;
+    blocked.value = false;
+    activePolicy.value = null;
+    availableRelease.value = null;
+    isRefreshingRelease.value = false;
+    releaseLoadError.value = null;
+    currentIdentity.value = null;
+  }
+}

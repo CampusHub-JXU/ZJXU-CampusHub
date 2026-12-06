@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/app/app.dart';
 import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
+import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
 import '../helpers/test_setup.dart';
@@ -19,6 +20,7 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+    DauTelemetryService.instance.debugReset();
     debugSystemProxyLookup = null;
     router = GoRouter(
       routes: [
@@ -89,8 +91,11 @@ void main() {
     expect(find.text('首页内容'), findsOneWidget);
   });
 
-  testWidgets('已写 welcome_completed 时不再弹出欢迎向导', (tester) async {
-    SharedPreferences.setMockInitialValues({'welcome_completed': true});
+  testWidgets('已读当前迎新修订号时不再弹出欢迎向导', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'welcome_completed': true,
+      welcomeSeenRevisionPrefsKey: WelcomeFlow.currentRevision,
+    });
     await pumpApp(
       tester,
       systemProxyDetector: ({testUrl = 'https://newca.zjxu.edu.cn/'}) async =>
@@ -99,6 +104,29 @@ void main() {
 
     expect(find.byType(WelcomePage), findsNothing);
     expect(find.text('首页内容'), findsOneWidget);
+  });
+
+  testWidgets('老版本已看过迎新但未看过新版修订号时弹出版本更新引导并可勾选统计', (tester) async {
+    SharedPreferences.setMockInitialValues({'welcome_completed': true});
+    await pumpApp(
+      tester,
+      systemProxyDetector: ({testUrl = 'https://newca.zjxu.edu.cn/'}) async =>
+          null,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WelcomePage), findsOneWidget);
+    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('匿名活跃统计'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WelcomePage), findsNothing);
+    expect(DauTelemetryService.instance.enabled, isTrue);
+    expect(await WelcomeFlow.resolveMode(), isNull);
   });
 
   testWidgets('shows startup proxy warning for detected system proxy', (

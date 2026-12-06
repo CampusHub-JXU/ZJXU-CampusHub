@@ -204,6 +204,11 @@ class RouteGate {
     _leases.removeWhere((key, _) => key.$1 == origin);
   }
 
+  /// 丢弃所有已缓存的路由租约（如网关会话失效或切换/重置时）。
+  void invalidateAll() {
+    _leases.clear();
+  }
+
   Future<ZhengfangMode> _requireDirect(Uri target) async {
     final verdict = await _resolver.probeDirect(target);
     if (verdict == RouteVerdict.direct) return ZhengfangMode.direct;

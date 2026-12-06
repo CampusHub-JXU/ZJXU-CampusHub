@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -10,11 +13,13 @@ import '../../core/calendar/calendar_reminder_settings.dart';
 import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/calendar/calendar_sync_models.dart';
+import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
+import '../../core/telemetry/dau_telemetry_service.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
@@ -268,6 +273,21 @@ class _SettingsPageState extends State<SettingsPage>
     setState(() => _searchQuery = '');
   }
 
+  Widget _buildDauTelemetryRow(BuildContext context) {
+    final telemetry = DauTelemetryService.instance;
+    return ListenableBuilder(
+      listenable: telemetry,
+      builder: (context, _) => PlainSwitchRow(
+        key: const Key('dau_telemetry_switch_row'),
+        switchKey: const Key('dau_telemetry_switch'),
+        title: '匿名活跃统计',
+        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可关',
+        value: telemetry.enabled,
+        onChanged: (value) => unawaited(telemetry.setEnabled(value)),
+      ),
+    );
+  }
+
   Widget _buildCheckUpdateRow(BuildContext context) {
     return ValueListenableBuilder<AppRelease?>(
       valueListenable: UpdateChecker.instance.availableRelease,
@@ -519,6 +539,10 @@ class _SettingsPageState extends State<SettingsPage>
         builder: (_) => const _UpdateRouteRow(),
       ),
       _SettingsSearchEntry(
+        keywords: '匿名活跃统计 遥测 统计 隐私 活跃 dau telemetry',
+        builder: _buildDauTelemetryRow,
+      ),
+      _SettingsSearchEntry(
         keywords: '清除离线缓存 清除 离线 缓存 清理',
         builder: (context) => PlainListRow(
           title: '清除离线缓存',
@@ -559,6 +583,17 @@ class _SettingsPageState extends State<SettingsPage>
     ];
   }
 
+  Widget _constrainedContent(Widget child) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: SettingsPage._contentMaxWidth - 2 * kPlainListGutter,
+        ),
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAndroid = Theme.of(context).platform == TargetPlatform.android;
@@ -566,100 +601,133 @@ class _SettingsPageState extends State<SettingsPage>
     final searchResults = trimmedQuery.isEmpty
         ? const <Widget>[]
         : _buildSearchResults(context, trimmedQuery, isAndroid);
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final searchBarHeight = math.max(46.0, textScaler.scale(16.0) * 1.5 + 24.0);
+    final collapsedToolbarHeight = math.max(
+      kToolbarHeight,
+      searchBarHeight + 10.0,
+    );
+    final expandedToolbarHeight = math.max(
+      kToolbarHeight,
+      textScaler.scale(20.0) * 1.5 + 20.0,
+    );
+    final hasBackButton =
+        ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
 
     return Scaffold(
-      appBar: AppAppBar(title: const Text('设置')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: SettingsPage._contentMaxWidth,
+      body: CustomScrollView(
+        slivers: [
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _CollapsingSettingsHeaderDelegate(
+              topPadding: topPadding,
+              expandedToolbarHeight: expandedToolbarHeight,
+              collapsedToolbarHeight: collapsedToolbarHeight,
+              searchBarHeight: searchBarHeight,
+              hasBackButton: hasBackButton,
+              controller: _searchController,
+              onChanged: (value) => setState(() => _searchQuery = value),
+              onClear: _clearSearch,
+            ),
           ),
-          child: ListView(
+          SliverPadding(
             padding: const EdgeInsets.fromLTRB(
               kPlainListGutter,
               AppSpacing.md,
               kPlainListGutter,
               32,
             ),
-            children: [
-              _SettingsSearchField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                onClear: _clearSearch,
-              ),
-              const SizedBox(height: SettingsPage._groupGap),
-              if (trimmedQuery.isNotEmpty) ...[
-                if (searchResults.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 48),
-                    child: Center(
-                      child: Text('未找到相关设置', style: context.appText.meta),
+            sliver: SliverList.list(
+              children: [
+                if (trimmedQuery.isNotEmpty) ...[
+                  if (searchResults.isEmpty)
+                    _constrainedContent(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 48),
+                        child: Center(
+                          child: Text('未找到相关设置', style: context.appText.meta),
+                        ),
+                      ),
+                    )
+                  else
+                    _constrainedContent(
+                      _SettingsListGroup(children: searchResults),
                     ),
-                  )
-                else
-                  _SettingsListGroup(children: searchResults),
-              ] else ...[
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _ThemeBentoTile(
-                          onTap: () => context.pushNamed('appearance-theme'),
-                        ),
+                ] else ...[
+                  _constrainedContent(
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _ThemeBentoTile(
+                              onTap: () =>
+                                  context.pushNamed('appearance-theme'),
+                            ),
+                          ),
+                          const SizedBox(width: SettingsPage._bentoGap),
+                          Expanded(
+                            child: _PersonalizationBentoTile(
+                              onTap: () => context.pushNamed(
+                                'appearance-personalization',
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: SettingsPage._bentoGap),
-                      Expanded(
-                        child: _PersonalizationBentoTile(
-                          onTap: () =>
-                              context.pushNamed('appearance-personalization'),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: SettingsPage._groupGap),
-                _buildSemesterAndCalendarSection(context, isAndroid),
-                const SizedBox(height: SettingsPage._groupGap),
-                _SettingsListGroup(
-                  children: [
-                    PlainListRow(
-                      title: '桌面组件',
-                      onTap: () => context.pushNamed('desktop-background'),
+                  const SizedBox(height: SettingsPage._groupGap),
+                  _constrainedContent(
+                    _buildSemesterAndCalendarSection(context, isAndroid),
+                  ),
+                  const SizedBox(height: SettingsPage._groupGap),
+                  _constrainedContent(
+                    _SettingsListGroup(
+                      children: [
+                        PlainListRow(
+                          title: '桌面组件',
+                          onTap: () => context.pushNamed('desktop-background'),
+                        ),
+                        PlainListRow(
+                          title: '权限与后台',
+                          onTap: () => context.pushNamed('permissions'),
+                        ),
+                        PlainListRow(
+                          title: 'AI 模型与接口',
+                          onTap: () => context.pushNamed('ai-settings'),
+                        ),
+                      ],
                     ),
-                    PlainListRow(
-                      title: '权限与后台',
-                      onTap: () => context.pushNamed('permissions'),
+                  ),
+                  const SizedBox(height: SettingsPage._groupGap),
+                  _constrainedContent(
+                    _SettingsListGroup(
+                      children: [
+                        _buildCheckUpdateRow(context),
+                        const _UpdateRouteRow(),
+                        _buildDauTelemetryRow(context),
+                        PlainListRow(
+                          title: '清除离线缓存',
+                          onTap: () => _clearOfflineCache(context),
+                        ),
+                        PlainListRow(
+                          title: '重放新手引导',
+                          onTap: () => _replayWelcome(context),
+                        ),
+                        PlainListRow(
+                          title: '关于与诊断',
+                          onTap: () => context.pushNamed('about'),
+                        ),
+                      ],
                     ),
-                    PlainListRow(
-                      title: 'AI 模型与接口',
-                      onTap: () => context.pushNamed('ai-settings'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SettingsPage._groupGap),
-                _SettingsListGroup(
-                  children: [
-                    _buildCheckUpdateRow(context),
-                    const _UpdateRouteRow(),
-                    PlainListRow(
-                      title: '清除离线缓存',
-                      onTap: () => _clearOfflineCache(context),
-                    ),
-                    PlainListRow(
-                      title: '重放新手引导',
-                      onTap: () => _replayWelcome(context),
-                    ),
-                    PlainListRow(
-                      title: '关于与诊断',
-                      onTap: () => context.pushNamed('about'),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -732,6 +800,12 @@ class _SettingsPageState extends State<SettingsPage>
     final reminderEnabled = reminderStatus.enabled;
     final missingNotifications =
         reminderEnabled && !reminderStatus.notificationsAllowed;
+    final showChannelGuidance =
+        reminderEnabled && reminderStatus.notificationsAllowed;
+    final missingPromotedNotifications =
+        showChannelGuidance &&
+        reminderStatus.promotedNotificationsSupported &&
+        !reminderStatus.promotedNotificationsAllowed;
     final degradedExactAlarms =
         reminderEnabled &&
         reminderStatus.notificationsAllowed &&
@@ -750,6 +824,22 @@ class _SettingsPageState extends State<SettingsPage>
             emphasizeValue: true,
             titleColor: cs.error,
             onTap: () => unawaited(_openNotificationSettings(context)),
+          ),
+        if (showChannelGuidance)
+          PlainListRow(
+            key: const Key('course_reminder_channel_settings'),
+            title: '通知横幅与悬浮设置',
+            subtitle: '前往「课前提醒」渠道开启横幅 / 悬浮通知',
+            onTap: () => unawaited(_openCourseReminderChannelSettings(context)),
+          ),
+        if (missingPromotedNotifications)
+          PlainListRow(
+            key: const Key('course_reminder_live_update_warning'),
+            title: '实时通知（超级岛）未开启',
+            subtitle: '开启后可在状态栏与锁屏显示课前倒计时',
+            value: '去开启',
+            emphasizeValue: true,
+            onTap: () => unawaited(_openPromotedNotificationSettings(context)),
           ),
         if (degradedExactAlarms)
           PlainListRow(
@@ -1019,6 +1109,35 @@ class _SettingsPageState extends State<SettingsPage>
       SystemSettingsOpenResult.target => null,
       SystemSettingsOpenResult.appDetails => '未能直达通知设置，已打开应用详情页，请在「通知」中手动开启',
       SystemSettingsOpenResult.settings => '未能直达通知设置，已打开系统设置首页，请在「通知管理」中手动开启',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
+
+  Future<void> _openCourseReminderChannelSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.notificationChannel,
+      channelId: CourseReminderChannel.notificationChannelId,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达该通知渠道，已打开应用详情页，请在「通知」中手动查找',
+      SystemSettingsOpenResult.settings => '未能直达该通知渠道，已打开系统设置首页，请手动查找',
+      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    };
+    if (message != null) _showSnack(message);
+  }
+
+  Future<void> _openPromotedNotificationSettings(BuildContext context) async {
+    final result = await SystemSettingsLauncher.instance.open(
+      SystemSettingsTarget.promotedNotifications,
+    );
+    if (!context.mounted) return;
+    final message = switch (result) {
+      SystemSettingsOpenResult.target => null,
+      SystemSettingsOpenResult.appDetails => '未能直达实时通知设置，已打开应用详情页，请在「通知」中手动开启',
+      SystemSettingsOpenResult.settings => '未能直达实时通知设置，已打开系统设置首页，请手动查找',
       SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
     };
     if (message != null) _showSnack(message);
@@ -1356,6 +1475,125 @@ class _SettingsPageState extends State<SettingsPage>
   void _showSnack(String message) => AppFeedback.toast(context, message);
 }
 
+class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _CollapsingSettingsHeaderDelegate({
+    required this.topPadding,
+    required this.expandedToolbarHeight,
+    required this.collapsedToolbarHeight,
+    required this.searchBarHeight,
+    required this.hasBackButton,
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final double topPadding;
+  final double expandedToolbarHeight;
+  final double collapsedToolbarHeight;
+  final double searchBarHeight;
+  final bool hasBackButton;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  double get minExtent => topPadding + collapsedToolbarHeight;
+
+  @override
+  double get maxExtent =>
+      topPadding + expandedToolbarHeight + searchBarHeight + AppSpacing.sm;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final range = math.max(1.0, maxExtent - minExtent);
+    final t = (shrinkOffset / range).clamp(0.0, 1.0);
+    final titleOpacity = (1.0 - t * 2.2).clamp(0.0, 1.0);
+    final expandedSearchTop = topPadding + expandedToolbarHeight + 2.0;
+    final collapsedSearchTop =
+        topPadding + (collapsedToolbarHeight - searchBarHeight) / 2.0;
+    final searchTop = lerpDouble(expandedSearchTop, collapsedSearchTop, t)!;
+    final titleStyle =
+        theme.appBarTheme.titleTextStyle ??
+        theme.textTheme.titleLarge ??
+        const TextStyle(fontSize: 20, fontWeight: FontWeight.w600);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final sideInset = math.max(
+            0.0,
+            (constraints.maxWidth - SettingsPage._contentMaxWidth) / 2.0,
+          );
+          final expandedLeft = sideInset + kPlainListGutter;
+          final collapsedLeft = hasBackButton
+              ? math.max(expandedLeft, 56.0)
+              : expandedLeft;
+          final searchLeft = lerpDouble(expandedLeft, collapsedLeft, t)!;
+          final searchRight = sideInset + kPlainListGutter;
+
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Positioned.fill(child: GlassAppBarSpace()),
+              if (hasBackButton)
+                Positioned(
+                  left: 4,
+                  top: topPadding + (collapsedToolbarHeight - 48.0) / 2.0,
+                  child: const BackButton(),
+                ),
+              Positioned(
+                left: 56,
+                right: 56,
+                top: topPadding,
+                height: expandedToolbarHeight,
+                child: IgnorePointer(
+                  ignoring: titleOpacity < 0.05,
+                  child: Opacity(
+                    opacity: titleOpacity,
+                    child: Transform.translate(
+                      offset: Offset(0, -10.0 * t),
+                      child: Center(child: Text('设置', style: titleStyle)),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: searchLeft,
+                right: searchRight,
+                top: searchTop,
+                height: searchBarHeight,
+                child: _SettingsSearchField(
+                  controller: controller,
+                  onChanged: onChanged,
+                  onClear: onClear,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _CollapsingSettingsHeaderDelegate oldDelegate) {
+    return oldDelegate.topPadding != topPadding ||
+        oldDelegate.expandedToolbarHeight != expandedToolbarHeight ||
+        oldDelegate.collapsedToolbarHeight != collapsedToolbarHeight ||
+        oldDelegate.searchBarHeight != searchBarHeight ||
+        oldDelegate.hasBackButton != hasBackButton ||
+        oldDelegate.controller != controller;
+  }
+}
+
 class _SettingsSearchEntry {
   const _SettingsSearchEntry({
     required this.keywords,
@@ -1441,14 +1679,16 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
           child: AppTileSurface(
             borderRadius: radius,
             blurred: false,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: AppSearchField(
-              controller: widget.controller,
-              focusNode: _focusNode,
-              hintText: '搜索设置',
-              onChanged: widget.onChanged,
-              onClear: widget.onClear,
-              borderless: true,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Center(
+              child: AppSearchField(
+                controller: widget.controller,
+                focusNode: _focusNode,
+                hintText: '搜索设置',
+                onChanged: widget.onChanged,
+                onClear: widget.onClear,
+                borderless: true,
+              ),
             ),
           ),
         ),

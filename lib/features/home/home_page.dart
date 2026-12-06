@@ -140,6 +140,7 @@ class _HomePageState extends State<HomePage> {
     ApkUpdatePhase.downloading,
     ApkUpdatePhase.paused,
     ApkUpdatePhase.verifying,
+    ApkUpdatePhase.patching,
     ApkUpdatePhase.readyToInstall,
     ApkUpdatePhase.permissionRequired,
   };
@@ -565,8 +566,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 统一的路由跳转：返回首页后按目的地触发对应的延迟刷新。
-  Future<void> _pushFeatureRoute(BuildContext context, String routeName) async {
-    await context.pushNamed(routeName);
+  Future<void> _pushFeatureRoute(
+    BuildContext context,
+    String routeName, {
+    Map<String, dynamic> queryParameters = const {},
+  }) async {
+    await context.pushNamed(routeName, queryParameters: queryParameters);
     if (!mounted) return;
     // push 的 Future 在 pop **开始**时就完成（路由 didPop 之后），此时返回转场
     // 才刚起步。刷新里的缓存读取 / JSON 解码 / setState 都跑在 UI 线程，
@@ -996,6 +1001,14 @@ class _HomePageState extends State<HomePage> {
                                     'second-classroom',
                                   ),
                                 ),
+                                onOpenSecondClassroomActivity: (id) =>
+                                    unawaited(
+                                      _pushFeatureRoute(
+                                        context,
+                                        'second-classroom',
+                                        queryParameters: {'id': '$id'},
+                                      ),
+                                    ),
                               ),
                             ],
                             // 今日公告并入「今天」区收尾：与议程卡片同卡面配方，

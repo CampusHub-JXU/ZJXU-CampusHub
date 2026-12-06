@@ -137,7 +137,11 @@ class CourseReminderControl extends ChangeNotifier {
     if (previous.enabled != next.enabled ||
         previous.notificationsAllowed != next.notificationsAllowed ||
         previous.exactAlarmsAllowed != next.exactAlarmsAllowed ||
-        previous.scheduledCount != next.scheduledCount) {
+        previous.scheduledCount != next.scheduledCount ||
+        previous.promotedNotificationsSupported !=
+            next.promotedNotificationsSupported ||
+        previous.promotedNotificationsAllowed !=
+            next.promotedNotificationsAllowed) {
       notifyListeners();
     }
   }

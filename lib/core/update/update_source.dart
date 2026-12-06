@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi' show Abi;
 
 import 'package:dio/dio.dart';
@@ -76,7 +77,7 @@ class GitHubReleaseUpdateSource implements UpdateSource {
           lastFailure = 'HTTP $statusCode';
           continue;
         }
-        return _parseRelease(response.data);
+        return await _parseRelease(response.data);
       } on DioException catch (error) {
         lastFailure = error.message ?? error.type.name;
       }
@@ -93,7 +94,7 @@ class GitHubReleaseUpdateSource implements UpdateSource {
         .toList(growable: false);
   }
 
-  AppRelease _parseRelease(Map<String, dynamic>? data) {
+  Future<AppRelease> _parseRelease(Map<String, dynamic>? data) async {
     if (data == null) {
       throw const FormatException('GitHub Release 响应为空。');
     }
@@ -117,6 +118,13 @@ class GitHubReleaseUpdateSource implements UpdateSource {
       throw const FormatException('GitHub Release 缺少下载地址。');
     }
 
+    final selectedSha = AppRelease.normalizeSha256(selectedApk?['digest']);
+    final deltaPatches = await _fetchDeltaPatches(
+      assets,
+      tagName: tagName,
+      expectedTargetSha256: selectedSha,
+    );
+
     return AppRelease(
       version: AppRelease.normalizeVersion(tagName),
       changelog: (data['body'] as String? ?? '').trim(),
@@ -131,9 +139,80 @@ class GitHubReleaseUpdateSource implements UpdateSource {
       assetId: selectedApk?['id'] is int ? selectedApk!['id'] as int : null,
       assetFileName: _assetString(selectedApk, 'name'),
       assetSizeBytes: _assetPositiveInt(selectedApk, 'size'),
-      assetSha256: AppRelease.normalizeSha256(selectedApk?['digest']),
+      assetSha256: selectedSha,
       r2MirrorAvailable: _hasR2MirrorMarker(assets),
+      deltaPatches: deltaPatches,
     );
+  }
+
+  Future<List<DeltaPatchEntry>> _fetchDeltaPatches(
+    List<Map<String, dynamic>> assets, {
+    required String tagName,
+    String? expectedTargetSha256,
+  }) async {
+    Map<String, dynamic>? manifestAsset;
+    for (final asset in assets) {
+      if (asset['name'] == 'delta-manifest.json') {
+        manifestAsset = asset;
+        break;
+      }
+    }
+    if (manifestAsset == null) return const <DeltaPatchEntry>[];
+    final rawUrl = _assetString(manifestAsset, 'browser_download_url');
+    if (rawUrl == null ||
+        !rawUrl.startsWith(
+          'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/$tagName/',
+        )) {
+      return const <DeltaPatchEntry>[];
+    }
+
+    final assetNames = <String>{
+      for (final asset in assets)
+        if (asset['name'] is String) asset['name'] as String,
+    };
+
+    for (final url in <String>[_mirrorUrl(rawUrl), rawUrl]) {
+      if (url.isEmpty) continue;
+      try {
+        final response = await dio.get<Object?>(
+          url,
+          options: Options(
+            responseType: ResponseType.json,
+            validateStatus: (status) => status != null,
+            receiveTimeout: const Duration(seconds: 6),
+          ),
+        );
+        if (response.statusCode != 200) continue;
+        final payload = switch (response.data) {
+          final Map<String, dynamic> map => map,
+          final String text => jsonDecode(text),
+          _ => null,
+        };
+        if (payload is! Map<String, dynamic>) continue;
+        if (payload['schema'] != 1 || payload['targetTag'] != tagName) continue;
+        final rawPatches = payload['patches'];
+        if (rawPatches is! List) return const <DeltaPatchEntry>[];
+        final entries = <DeltaPatchEntry>[];
+        for (final item in rawPatches.whereType<Map<String, dynamic>>()) {
+          final entry = DeltaPatchEntry.tryFromManifestJson(
+            item,
+            targetTag: tagName,
+            trustedRepoBaseUrl: 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download',
+          );
+          if (entry == null) continue;
+          if (!assetNames.contains(entry.fileName)) continue;
+          if (expectedTargetSha256 != null &&
+              entry.targetSha256 != expectedTargetSha256) {
+            continue;
+          }
+          entries.add(entry);
+        }
+        return List<DeltaPatchEntry>.unmodifiable(entries);
+      } catch (_) {
+        // 差分清单失败绝不阻断普通版本更新检查
+      }
+    }
+    return const <DeltaPatchEntry>[];
   }
 
   /// 发布流水线只有在 R2 对象上传并校验成功后才附加标记资产；仅检查资产名，

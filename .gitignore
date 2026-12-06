@@ -103,3 +103,4 @@ android/app/google-services.json
 /.ocr_work/
 /.playwright-mcp/
 /docs/design-baseline/_work/
+/.cloudflare/

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../logging/app_logger.dart';
 
 import 'auth_failure.dart';
+import 'auth_rate_limiter.dart';
 import 'auth_recovery_decision.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
@@ -115,6 +117,7 @@ class AuthOperationCoordinator {
   /// 退避阶梯；成功或凭据变更时清零。
   final Map<AuthRecoveryDomain, int> _transientFailures =
       <AuthRecoveryDomain, int>{};
+  final math.Random _jitterRandom = math.Random();
 
   @visibleForTesting
   Future<Directory> Function()? debugDirectoryProvider;
@@ -233,7 +236,13 @@ class AuthOperationCoordinator {
   Duration _failureCooldown(AuthRecoveryDomain domain, Duration? specified) {
     final failures = (_transientFailures[domain] ?? 0) + 1;
     _transientFailures[domain] = failures;
-    return specified ?? AuthRecoveryStateStore.transientBackoffFor(failures);
+    if (specified != null) return specified;
+    final base = AuthRecoveryStateStore.transientBackoffFor(failures);
+    final jitterBound = math.min(
+      30000,
+      math.max(1, base.inMilliseconds ~/ 4 + 1),
+    );
+    return base + Duration(milliseconds: _jitterRandom.nextInt(jitterBound));
   }
 
   /// 页面持有人工验证码期间续租；多个页面关闭其中一个不会释放另一个的窗口。
@@ -532,14 +541,22 @@ class AuthOperationCoordinator {
         );
       } catch (error) {
         if (abandoned()) return await abortCaller();
+        final failureKind = error is AuthRateLimitException
+            ? AuthFailureKind.rateLimited
+            : AuthFailureClassifier.fromTransport(error);
+        final specifiedCooldown = error is AuthRateLimitException
+            ? (recoveryCooldown != null && recoveryCooldown > error.remaining
+                  ? recoveryCooldown
+                  : error.remaining)
+            : recoveryCooldown;
         await _store.completeAttempt(
           domain,
           ticketId: ticket.id,
           success: false,
           scope: AuthFailureScope.transient,
-          failureKind: AuthFailureClassifier.fromTransport(error),
+          failureKind: failureKind,
           now: now,
-          cooldown: _failureCooldown(domain, recoveryCooldown),
+          cooldown: _failureCooldown(domain, specifiedCooldown),
         );
         if (rethrowExchangeErrors) rethrow;
         return AuthAutomaticOutcome<T>(

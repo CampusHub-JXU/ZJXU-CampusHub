@@ -472,6 +472,11 @@ class AutomaticLoginService {
         updateMode: false,
         cancelToken: token,
       );
+      if (gateway.rateLimit != null) {
+        return const _AutomaticExchangeResult(
+          failureKind: AuthFailureKind.rateLimited,
+        );
+      }
       if (gateway.ready == false) {
         await attemptWithReceipt(
           AuthRecoveryDomain.cas,
@@ -484,6 +489,11 @@ class AutomaticLoginService {
           updateMode: false,
           cancelToken: token,
         );
+        if (gateway.rateLimit != null) {
+          return const _AutomaticExchangeResult(
+            failureKind: AuthFailureKind.rateLimited,
+          );
+        }
       }
       if (gateway.ready != true || gateway.selectedMode == null) {
         return const _AutomaticExchangeResult(

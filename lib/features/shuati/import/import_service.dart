@@ -226,7 +226,7 @@ class ShuatiImportService {
     );
   }
 
-  /// 识别扩展名；不支持的格式抛 [ShuatiImportFailure]（`.xls` 单独提示）。
+  /// 识别扩展名；不支持的格式抛 [ShuatiImportFailure]（`.xls` / `.doc` 单独提示）。
   ShuatiImportFormat _resolveFormat(String ext) {
     final format = ShuatiImportFormat.fromExtension(ext);
     if (format != null) return format;
@@ -234,6 +234,12 @@ class ShuatiImportService {
       throw const ShuatiImportFailure(
         ShuatiImportFailureCode.legacyXls,
         '暂不支持旧版 .xls，请在 Excel 里另存为 .xlsx 后再导入。',
+      );
+    }
+    if (ext == 'doc') {
+      throw const ShuatiImportFailure(
+        ShuatiImportFailureCode.legacyDoc,
+        '暂不支持旧版 .doc 二进制 Word，请在 Word / WPS 里另存为 .docx，或通过外部 AI 转为 JSON 后再导入。',
       );
     }
     throw ShuatiImportFailure(

@@ -41,7 +41,9 @@ import '../features/settings/home_personalization_page.dart';
 import '../features/settings/background_editor_page.dart';
 import '../features/settings/desktop_background_page.dart';
 import '../features/settings/permissions_page.dart';
+import '../features/update/mandatory_update_page.dart';
 import '../features/welcome/welcome_page.dart';
+import '../core/update/mandatory_update_controller.dart';
 import '../features/home/home_surface_scene.dart';
 import '../features/home/models/example_campus_snapshot.dart';
 import '../features/dorm_electricity/dorm_electricity_page.dart';
@@ -91,7 +93,24 @@ GoRoute _appRoute({
 final GoRouter appRouter = GoRouter(
   initialLocation: '/',
   observers: [appRouteObserver],
+  refreshListenable: MandatoryUpdateController.instance.blocked,
+  redirect: (context, state) {
+    final blocked = MandatoryUpdateController.instance.isBlocked;
+    final location = state.matchedLocation;
+    if (blocked && location != '/mandatory-update') {
+      return '/mandatory-update';
+    }
+    if (!blocked && location == '/mandatory-update') {
+      return '/';
+    }
+    return null;
+  },
   routes: [
+    _appRoute(
+      path: '/mandatory-update',
+      name: 'mandatory-update',
+      builder: (context, state) => const MandatoryUpdatePage(),
+    ),
     // 固定分支槽位，切换时保留各自的导航栈。
     StatefulShellRoute(
       builder: (context, state, navigationShell) {

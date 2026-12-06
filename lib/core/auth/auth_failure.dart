@@ -35,6 +35,9 @@ enum AuthFailureKind {
   /// 既不是密码错误（不计入 3 次身份失败暂停），也不是过期操作。
   sessionNotRetained,
 
+  /// 服务端或网关限流 / 临时过载（HTTP 429 / 503 或本地熔断冷却）。
+  rateLimited,
+
   /// 无法可靠归类的失败。
   unknown,
 }
@@ -56,6 +59,12 @@ class AuthFailureClassifier {
         case DioExceptionType.connectionError:
         case DioExceptionType.badCertificate:
           return AuthFailureKind.networkUnavailable;
+        case DioExceptionType.badResponse:
+          final status = error.response?.statusCode;
+          if (status == 429 || status == 503) {
+            return AuthFailureKind.rateLimited;
+          }
+          return AuthFailureKind.unknown;
         case DioExceptionType.cancel:
           return AuthFailureKind.staleOperation;
         default:

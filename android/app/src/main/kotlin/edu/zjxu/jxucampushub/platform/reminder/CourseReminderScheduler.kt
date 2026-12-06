@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -25,6 +26,7 @@ internal object CourseReminderScheduler {
     const val ACTION_FIRE = "edu.zjxu.jxucampushub.COURSE_REMINDER"
     private const val CHANNEL_ID = "course_reminders"
     private const val EXTRA_TRIGGER = "triggerMillis"
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private const val NOTIFICATION_ID = 1
     private const val START_GRACE_MILLIS = 5 * 60_000L
     const val MAX_OCCURRENCES = 256
@@ -69,6 +71,8 @@ internal object CourseReminderScheduler {
             "scheduledCount" to if (state.enabled && notificationsAllowed) {
                 state.occurrences.count { it.triggerMillis > now && it.id !in state.delivered }
             } else 0,
+            "promotedNotificationsSupported" to (Build.VERSION.SDK_INT >= 36),
+            "promotedNotificationsAllowed" to canPostPromotedNotifications(context),
         )
     }
 
@@ -148,6 +152,7 @@ internal object CourseReminderScheduler {
         val delivered = state.delivered.toList() + id
         write(context, state.copy(delivered = delivered.takeLast(MAX_OCCURRENCES).toSet()))
         val manager = notifications(context)
+        val hasCountdown = occurrence.startMillis > now
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
         } else {
@@ -160,6 +165,21 @@ internal object CourseReminderScheduler {
             .setContentText(occurrence.location.ifBlank { "课程即将开始" })
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
+        if (hasCountdown) {
+            builder.setWhen(occurrence.startMillis)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                builder.setChronometerCountDown(true)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder.setTimeoutAfter((occurrence.deadlineMillis - now).coerceAtLeast(60_000L))
+        }
+        if (Build.VERSION.SDK_INT >= 36 && hasCountdown && manager.canPostPromotedNotifications()) {
+            builder.setOngoing(true)
+            builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        }
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
             builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE))
         }
@@ -184,6 +204,9 @@ internal object CourseReminderScheduler {
 
     private fun canScheduleExact(alarms: AlarmManager) =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+
+    private fun canPostPromotedNotifications(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= 36 && notifications(context).canPostPromotedNotifications()
 
     private fun notificationsAllowed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

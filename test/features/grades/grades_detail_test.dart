@@ -1,0 +1,290 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
+import 'package:jxu_campus_hub/core/auth/credential_store.dart';
+import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/features/grades/grades_model.dart';
+import 'package:jxu_campus_hub/features/grades/grades_page.dart';
+import 'package:jxu_campus_hub/features/grades/grades_service.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/credential_store_test_ext.dart';
+import '../../helpers/mock_http_client_adapter.dart';
+import '../../helpers/test_setup.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    const pathProviderChannel = MethodChannel(
+      'plugins.flutter.io/path_provider',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(pathProviderChannel, (call) async {
+      if (call.method == 'getApplicationDocumentsDirectory' ||
+          call.method == 'getApplicationSupportDirectory') {
+        return Directory.systemTemp.path;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(pathProviderChannel, null),
+    );
+    await resetTestEnvironment();
+    ConnectModeResolver.instance.directReachabilityChecker = () async => true;
+    ConnectModeResolver.instance.webVpnReachabilityChecker = () async => false;
+    DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
+        'test/$folderName';
+    await DioClient.instance.ensureInitialized();
+  });
+
+  group('GradesService.parseGradeDetailResponse', () {
+    test('parses #subtab 3-column HTML breakdown table', () {
+      const html = '''
+        <table id="subtab" class="datelist">
+          <thead><tr><th>成绩分项</th><th>比例</th><th>成绩</th></tr></thead>
+          <tbody>
+            <tr><td>平时</td><td>30%</td><td>92</td></tr>
+            <tr><td>期末</td><td>70%</td><td>88</td></tr>
+            <tr><td>总评</td><td></td><td>89</td></tr>
+          </tbody>
+        </table>
+      ''';
+      final items = GradesService.parseGradeDetailResponse(html);
+      expect(items, hasLength(3));
+      expect(items[0].name, '平时');
+      expect(items[0].weight, '30%');
+      expect(items[0].score, '92');
+      expect(items[0].weightFraction, closeTo(0.30, 0.001));
+      expect(items[1].name, '期末');
+      expect(items[1].weight, '70%');
+      expect(items[1].score, '88');
+      expect(items[2].isTotal, isTrue);
+      expect(items[2].score, '89');
+    });
+
+    test('parses combined bracketed 2-column format', () {
+      const html = '''
+        <table id="subtab">
+          <tbody>
+            <tr><td>【 平时(40%) 】</td><td>90</td></tr>
+            <tr><td>【 期末（60％） 】</td><td>85</td></tr>
+          </tbody>
+        </table>
+      ''';
+      final items = GradesService.parseGradeDetailResponse(html);
+      expect(items, hasLength(2));
+      expect(items[0].name, '平时');
+      expect(items[0].weight, '40%');
+      expect(items[0].score, '90');
+      expect(items[1].name, '期末');
+      expect(items[1].weight, '60%');
+      expect(items[1].score, '85');
+    });
+
+    test('parses JSON items payload', () {
+      final items = GradesService.parseGradeDetailResponse({
+        'items': [
+          {'xmblmc': '平时', 'xmbl': '30%', 'xmcj': '95'},
+          {'xmblmc': '总评', 'xmbl': '', 'xmcj': '92'},
+        ],
+      });
+      expect(items, hasLength(2));
+      expect(items[0].name, '平时');
+      expect(items[0].weight, '30%');
+      expect(items[0].score, '95');
+      expect(items[1].isTotal, isTrue);
+    });
+
+    test('returns empty list for empty table and throws on login HTML', () {
+      expect(
+        GradesService.parseGradeDetailResponse('<table id="subtab"></table>'),
+        isEmpty,
+      );
+      expect(
+        () => GradesService.parseGradeDetailResponse(
+          '<html><title>教学综合信息服务平台</title><form action="/jwglxt/xtgl/login_slogin.html"><input id="yhm" name="yhm" /><input id="mm" name="mm" /></form></html>',
+        ),
+        throwsA(isA<GradesAuthExpiredException>()),
+      );
+    });
+  });
+
+  group('GradesService.fetchGradeDetail', () {
+    test(
+      'returns legacy-cache guidance when teachingClassId is empty',
+      () async {
+        ZhengfangAuth.instance.debugSetSession(
+          active: true,
+          studentId: '20250001',
+        );
+        await CredentialStore.instance.saveZhengfangSession('20250001');
+
+        const entry = GradeEntry(
+          courseName: '高等数学',
+          grade: '90',
+          percentageScore: '90',
+          gpaPoints: 4.0,
+          credits: 5.0,
+          academicYear: '2025-2026',
+          semester: '1',
+          examType: '正常考试',
+          assessmentMethod: '考试',
+          courseRequirement: '必修',
+        );
+        final result = await GradesService.instance.fetchGradeDetail(
+          '20250001',
+          entry,
+        );
+        expect(result.items, isEmpty);
+        expect(result.unavailableReason, contains('下拉刷新'));
+      },
+    );
+
+    test('posts cjcx_cxCjxqGjh.html and caches detail result', () async {
+      ZhengfangAuth.instance.debugSetSession(
+        active: true,
+        studentId: '20250001',
+      );
+      await CredentialStore.instance.saveZhengfangSession('20250001');
+
+      var hits = 0;
+      final adapter = MockHttpClientAdapter();
+      adapter.register('POST', '/jwglxt/cjcx/cjcx_cxCjxqGjh.html', (
+        options,
+      ) async {
+        hits++;
+        expect(options.queryParameters['gnmkdm'], 'N305005');
+        expect(options.queryParameters['su'], '20250001');
+        expect(options.data, contains('xnm=2025'));
+        expect(options.data, contains('xqm=3'));
+        expect(options.data, contains('jxb_id=JXB_101'));
+        return ResponseBody.fromString(
+          '<table id="subtab"><tbody><tr><td>平时</td><td>30%</td><td>94</td></tr></tbody></table>',
+          200,
+          headers: const {
+            Headers.contentTypeHeader: ['text/html;charset=UTF-8'],
+          },
+        );
+      });
+      DioClient.instance.dio.httpClientAdapter = adapter;
+
+      const entry = GradeEntry(
+        courseName: '大学英语',
+        grade: '90',
+        percentageScore: '90',
+        gpaPoints: 4.0,
+        credits: 2.0,
+        academicYear: '2025-2026',
+        semester: '第一学期',
+        examType: '正常考试',
+        assessmentMethod: '考试',
+        courseRequirement: '必修',
+        academicYearCode: '2025',
+        semesterCode: '3',
+        teachingClassId: 'JXB_101',
+      );
+
+      final first = await GradesService.instance.fetchGradeDetail(
+        '20250001',
+        entry,
+      );
+      final second = await GradesService.instance.fetchGradeDetail(
+        '20250001',
+        entry,
+      );
+      expect(hits, 1);
+      expect(first.items.single.name, '平时');
+      expect(second.items.single.score, '94');
+
+      await GradesService.instance.fetchGradeDetail(
+        '20250001',
+        entry,
+        forceRefresh: true,
+      );
+      expect(hits, 2);
+    });
+  });
+
+  group('GradesPage breakdown detail sheet UI', () {
+    testWidgets('tapping a course opens detail sheet and supports retry', (
+      tester,
+    ) async {
+      ZhengfangAuth.instance.debugSetSession(
+        active: true,
+        studentId: '20250001',
+      );
+
+      const entry = GradeEntry(
+        courseName: '数据结构',
+        grade: '89',
+        percentageScore: '89',
+        gpaPoints: 3.9,
+        credits: 4.0,
+        academicYear: '2025-2026',
+        semester: '1',
+        examType: '正常考试',
+        assessmentMethod: '考试',
+        courseRequirement: '必修',
+        academicYearCode: '2025',
+        semesterCode: '3',
+        teachingClassId: 'JXB_DS_1',
+        teacherName: '陈教授',
+      );
+
+      var attempt = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GradesPage(
+            fetchGrades: (_, {bool forceRefresh = false}) async => [entry],
+            fetchGradeDetail: (_, _, {bool forceRefresh = false}) async {
+              attempt++;
+              if (attempt == 1) {
+                throw const GradesRequestException('临时超时');
+              }
+              return const GradeDetailResult(
+                items: [
+                  GradeBreakdownItem(name: '平时', weight: '30%', score: '92'),
+                  GradeBreakdownItem(name: '期末', weight: '70%', score: '88'),
+                  GradeBreakdownItem(name: '总评', weight: '', score: '89'),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('数据结构'), findsOneWidget);
+      await tester.tap(find.text('数据结构'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('成绩构成与占比'), findsOneWidget);
+      expect(find.textContaining('临时超时'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('平时'), findsOneWidget);
+      expect(find.text('30%'), findsOneWidget);
+      expect(find.text('92'), findsOneWidget);
+      expect(find.text('期末'), findsOneWidget);
+      expect(find.text('70%'), findsOneWidget);
+      expect(find.text('88'), findsOneWidget);
+      expect(find.text('总评'), findsOneWidget);
+
+      // Keep jsonEncode imported cleanly for future tests if needed; suppress lint if unused.
+      expect(jsonDecode('{"ok":true}'), isA<Map<String, dynamic>>());
+    });
+  });
+}

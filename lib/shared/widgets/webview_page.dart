@@ -10,6 +10,7 @@ import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
+import 'desktop_webview_adapter.dart';
 import 'external_url_launcher.dart';
 import 'qr_scanner_page.dart';
 import 'system_downloader.dart';
@@ -76,7 +77,7 @@ typedef _WebViewPageSnapshot = ({
   int childCount,
 });
 
-enum _WebViewMenuAction { refresh, openExternal }
+enum _WebViewMenuAction { refresh, toggleDesktopLayout, openExternal }
 
 /// Reusable full-screen WebView page with progress bar and error handling.
 class WebViewPage extends StatefulWidget {
@@ -91,6 +92,7 @@ class WebViewPage extends StatefulWidget {
     this.enableLoginQuickFill = false,
     this.emulateDingTalkEnvironment = true,
     this.emulateWeChatEnvironment = false,
+    this.preferDesktopContent = false,
     this.showWebViewBottomBackButton = false,
     this.onHomePressed,
     this.appBarActions = const [],
@@ -110,6 +112,7 @@ class WebViewPage extends StatefulWidget {
   final bool enableLoginQuickFill;
   final bool emulateDingTalkEnvironment;
   final bool emulateWeChatEnvironment;
+  final bool preferDesktopContent;
   final bool showWebViewBottomBackButton;
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
@@ -135,6 +138,9 @@ class _WebViewPageState extends State<WebViewPage> {
   (String, String)? _savedZhengfangCredentials;
   bool _quickFillAvailable = false;
   bool _quickFillBusy = false;
+  DesktopWebViewLayoutMode _desktopLayoutMode =
+      DesktopWebViewLayoutMode.mobileAdapted;
+  bool _isLandscape = false;
 
   LogConfig get _logConfig => AppLogger.instance.config.value;
 
@@ -160,6 +166,141 @@ class _WebViewPageState extends State<WebViewPage> {
       _restoreSavedCredentials();
       _quickFillAvailable = isZhengfangQuickFillTarget(widget.url);
     }
+  }
+
+  @override
+  void dispose() {
+    if (_isLandscape) {
+      unawaited(SystemChrome.setPreferredOrientations(const []));
+    }
+    super.dispose();
+  }
+
+  Future<void> _toggleScreenOrientation() async {
+    final nextLandscape = !_isLandscape;
+    setState(() => _isLandscape = nextLandscape);
+    try {
+      await SystemChrome.setPreferredOrientations(
+        nextLandscape
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const [],
+      );
+    } catch (_) {
+      // 测试环境或不支持方向锁定的平台忽略异常。
+    }
+  }
+
+  Future<void> _toggleDesktopLayoutMode() async {
+    final nextMode =
+        _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted
+        ? DesktopWebViewLayoutMode.desktopOverview
+        : DesktopWebViewLayoutMode.mobileAdapted;
+    setState(() => _desktopLayoutMode = nextMode);
+    await _applyDesktopWebViewAdapter(_controller);
+    if (!mounted) return;
+    _showHint(
+      nextMode == DesktopWebViewLayoutMode.desktopOverview
+          ? '已切换为原始桌面排版，可双指缩放'
+          : '已恢复手机适配排版',
+    );
+  }
+
+  Future<void> _applyDesktopWebViewAdapter(
+    InAppWebViewController? controller,
+  ) async {
+    if (!widget.preferDesktopContent || controller == null) return;
+    try {
+      await controller.evaluateJavascript(
+        source: buildDesktopWebViewAdapterScript(mode: _desktopLayoutMode),
+      );
+    } on MissingPluginException {
+      // WebView 平台通道未就绪或处于测试环境，跳过脚本注入。
+    } on UnimplementedError {
+      // 测试替身未实现脚本注入。
+    } catch (error) {
+      _logWebViewLifecycle(
+        '桌面模式客户端适配脚本注入失败: ${urlLocationForLog(_currentUrl)} '
+        'error=${error.runtimeType}',
+      );
+    }
+  }
+
+  UnmodifiableListView<UserScript>? _buildInitialUserScripts() {
+    final scripts = <UserScript>[];
+    if (widget.emulateDingTalkEnvironment) {
+      scripts.add(
+        UserScript(
+          source: '''
+(function() {
+  var ddMock = {
+    ready: function(cb) { if (typeof cb === 'function') setTimeout(cb, 0); },
+    error: function(cb) {},
+    config: function() {},
+    biz: {
+      navigation: {
+        setTitle: function() {},
+        setRight: function() {},
+        close: function() {}
+      },
+      util: {
+        openLink: function(opts) {
+          if (opts && opts.url) { window.location.href = opts.url; }
+        }
+      }
+    },
+    permission: {
+      requestAuthCode: function(opts) {
+        if (opts && typeof opts.onFail === 'function') {
+          opts.onFail({ errorCode: 3, errorMessage: 'not supported' });
+        }
+      }
+    },
+    runtime: {
+      permission: {
+        requestAuthCode: function(opts) {
+          if (opts && typeof opts.onFail === 'function') {
+            opts.onFail({ errorCode: 3, errorMessage: 'not supported' });
+          }
+        }
+      }
+    },
+    device: {
+      notification: {
+        alert: function(opts) {
+          if (opts && typeof opts.onSuccess === 'function') opts.onSuccess();
+        }
+      }
+    },
+    env: { platform: 'notInDingTalk' },
+    version: '7.0.0'
+  };
+  try {
+    Object.defineProperty(window, 'dd', {
+      get: function() { return ddMock; },
+      set: function() {},
+      configurable: false
+    });
+  } catch(e) {
+    window.dd = ddMock;
+  }
+})();
+''',
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      );
+    }
+    if (widget.preferDesktopContent) {
+      scripts.add(
+        UserScript(
+          source: buildDesktopWebViewAdapterScript(mode: _desktopLayoutMode),
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+        ),
+      );
+    }
+    return scripts.isEmpty ? null : UnmodifiableListView(scripts);
   }
 
   void _trackCurrentUrlValue(String? value) {
@@ -666,355 +807,333 @@ class _WebViewPageState extends State<WebViewPage> {
                 )
               : null,
           title: Text(widget.title),
-          actions: [...widget.appBarActions, _buildWebViewPopupMenu()],
+          actions: [
+            ...widget.appBarActions,
+            if (widget.preferDesktopContent)
+              IconButton(
+                icon: Icon(
+                  _isLandscape
+                      ? Icons.stay_current_portrait
+                      : Icons.screen_rotation_outlined,
+                ),
+                tooltip: _isLandscape ? '切回竖屏' : '横屏查看',
+                onPressed: _toggleScreenOrientation,
+              ),
+            _buildWebViewPopupMenu(),
+          ],
         ),
-        body: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  if (_hasError)
-                    _buildError()
-                  else
-                    InAppWebView(
-                      initialUrlRequest: URLRequest(
-                        url: WebUri(widget.url),
-                        headers: widget.initialHeaders.isEmpty
-                            ? null
-                            : Map<String, String>.from(widget.initialHeaders),
-                      ),
-                      initialUserScripts: widget.emulateDingTalkEnvironment
-                          ? UnmodifiableListView([
-                              UserScript(
-                                source: '''
-(function() {
-  var ddMock = {
-    ready: function(cb) { if (typeof cb === 'function') setTimeout(cb, 0); },
-    error: function(cb) {},
-    config: function() {},
-    biz: {
-      navigation: {
-        setTitle: function() {},
-        setRight: function() {},
-        close: function() {}
-      },
-      util: {
-        openLink: function(opts) {
-          if (opts && opts.url) { window.location.href = opts.url; }
-        }
-      }
-    },
-    permission: {
-      requestAuthCode: function(opts) {
-        if (opts && typeof opts.onFail === 'function') {
-          opts.onFail({ errorCode: 3, errorMessage: 'not supported' });
-        }
-      }
-    },
-    runtime: {
-      permission: {
-        requestAuthCode: function(opts) {
-          if (opts && typeof opts.onFail === 'function') {
-            opts.onFail({ errorCode: 3, errorMessage: 'not supported' });
-          }
-        }
-      }
-    },
-    device: {
-      notification: {
-        alert: function(opts) {
-          if (opts && typeof opts.onSuccess === 'function') opts.onSuccess();
-        }
-      }
-    },
-    env: { platform: 'notInDingTalk' },
-    version: '7.0.0'
-  };
-  try {
-    Object.defineProperty(window, 'dd', {
-      get: function() { return ddMock; },
-      set: function() {},
-      configurable: false
-    });
-  } catch(e) {
-    window.dd = ddMock;
-  }
-})();
-''',
-                                injectionTime:
-                                    UserScriptInjectionTime.AT_DOCUMENT_START,
-                              ),
-                            ])
-                          : null,
-                      initialSettings: InAppWebViewSettings(
-                        javaScriptEnabled: true,
-                        domStorageEnabled: true,
-                        useShouldOverrideUrlLoading: true,
-                        useShouldInterceptRequest: true,
-                        useOnDownloadStart: true,
-                        useHybridComposition: true,
-                        allowsInlineMediaPlayback: true,
-                        mixedContentMode:
-                            MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
-                        thirdPartyCookiesEnabled: true,
-                        supportMultipleWindows: false,
-                        useWideViewPort: true,
-                        loadWithOverviewMode: true,
-                        transparentBackground: true,
-                        algorithmicDarkeningAllowed:
-                            Theme.of(context).brightness == Brightness.dark,
-                        userAgent: widget.emulateWeChatEnvironment
-                            ? buildEmbeddedWeChatUserAgent(
-                                Theme.of(context).platform,
-                              )
-                            : null,
-                        applicationNameForUserAgent:
-                            widget.emulateWeChatEnvironment
-                            ? null
-                            : widget.emulateDingTalkEnvironment
-                            ? ' DingTalk/7.0.0'
-                            : null,
-                      ),
-                      onWebViewCreated: (c) {
-                        _controller = c;
-                        unawaited(_refreshWebViewBackState(c));
-                        c.addJavaScriptHandler(
-                          handlerName: 'ddReady',
-                          callback: (args) => {'success': true},
-                        );
-                        c.addJavaScriptHandler(
-                          handlerName: 'wxScanQRCode',
-                          callback: (args) async {
-                            final needResult = args.isNotEmpty
-                                ? (args.first is String
-                                      ? (jsonDecode(
-                                              args.first as String,
-                                            )['needResult'] ??
-                                            0)
-                                      : 0)
-                                : 0;
+        body: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    if (_hasError)
+                      _buildError()
+                    else
+                      InAppWebView(
+                        initialUrlRequest: URLRequest(
+                          url: WebUri(widget.url),
+                          headers: widget.initialHeaders.isEmpty
+                              ? null
+                              : Map<String, String>.from(widget.initialHeaders),
+                        ),
+                        initialUserScripts: _buildInitialUserScripts(),
+                        initialSettings: InAppWebViewSettings(
+                          preferredContentMode: widget.preferDesktopContent
+                              ? UserPreferredContentMode.DESKTOP
+                              : null,
+                          supportZoom: widget.preferDesktopContent
+                              ? true
+                              : null,
+                          builtInZoomControls: widget.preferDesktopContent
+                              ? true
+                              : null,
+                          displayZoomControls: widget.preferDesktopContent
+                              ? false
+                              : null,
+                          javaScriptEnabled: true,
+                          domStorageEnabled: true,
+                          useShouldOverrideUrlLoading: true,
+                          useShouldInterceptRequest: true,
+                          useOnDownloadStart: true,
+                          useHybridComposition: true,
+                          allowsInlineMediaPlayback: true,
+                          mixedContentMode:
+                              MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+                          thirdPartyCookiesEnabled: true,
+                          supportMultipleWindows: false,
+                          useWideViewPort: true,
+                          loadWithOverviewMode: true,
+                          transparentBackground: true,
+                          algorithmicDarkeningAllowed:
+                              Theme.of(context).brightness == Brightness.dark,
+                          userAgent: widget.emulateWeChatEnvironment
+                              ? buildEmbeddedWeChatUserAgent(
+                                  Theme.of(context).platform,
+                                )
+                              : null,
+                          applicationNameForUserAgent:
+                              widget.emulateWeChatEnvironment
+                              ? null
+                              : widget.emulateDingTalkEnvironment
+                              ? ' DingTalk/7.0.0'
+                              : null,
+                        ),
+                        onWebViewCreated: (c) {
+                          _controller = c;
+                          unawaited(_refreshWebViewBackState(c));
+                          c.addJavaScriptHandler(
+                            handlerName: 'ddReady',
+                            callback: (args) => {'success': true},
+                          );
+                          c.addJavaScriptHandler(
+                            handlerName: 'wxScanQRCode',
+                            callback: (args) async {
+                              final needResult = args.isNotEmpty
+                                  ? (args.first is String
+                                        ? (jsonDecode(
+                                                args.first as String,
+                                              )['needResult'] ??
+                                              0)
+                                        : 0)
+                                  : 0;
+                              AppLogger.instance.webview(
+                                LogLevel.info,
+                                'wxScanQRCode 被调用, needResult=$needResult',
+                              );
+                              if (!mounted) {
+                                return jsonEncode({
+                                  'cancelled': true,
+                                  'resultStr': '',
+                                });
+                              }
+                              final result = await Navigator.of(context)
+                                  .push<Map<String, dynamic>?>(
+                                    MaterialPageRoute(
+                                      builder: (_) => const QrScannerPage(),
+                                    ),
+                                  );
+                              if (result == null) {
+                                return jsonEncode({
+                                  'cancelled': true,
+                                  'resultStr': '',
+                                });
+                              }
+                              return jsonEncode({
+                                'cancelled': false,
+                                'resultStr': result['code'] as String? ?? '',
+                              });
+                            },
+                          );
+                        },
+                        onLoadStart: (_, url) {
+                          _loadGeneration++;
+                          _trackCurrentUrl(url);
+                          _logWebViewLifecycle(
+                            'WebView load start: ${urlLocationForLog(_currentUrl)}',
+                          );
+                          if (!mounted) return;
+                          setState(() {
+                            _hasError = false;
+                            _progress = 0;
+                          });
+                          unawaited(_refreshWebViewBackState());
+                        },
+                        onLoadStop: (controller, url) async {
+                          if (!mounted) return;
+                          final resolvedUrl = await _resolveLoadedUrl(
+                            controller,
+                            url,
+                          );
+                          _trackCurrentUrlValue(resolvedUrl);
+
+                          // Service hall SSO strips the fragment id= param during redirect.
+                          // Detect landing on /wfw without id and reload the original URL.
+                          if (widget.url.contains('/business/ydd/wfw/id=') &&
+                              _currentUrl.contains('/business/ydd/wfw') &&
+                              !_currentUrl.contains('/id=')) {
+                            await controller.loadUrl(
+                              urlRequest: URLRequest(url: WebUri(widget.url)),
+                            );
+                            return;
+                          }
+
+                          await _inspectLoadedPage(controller);
+                          if (widget.preferDesktopContent) {
+                            await _applyDesktopWebViewAdapter(controller);
+                          }
+                          await _refreshWebViewBackState(controller);
+                          if (!_initialLoadCompleted &&
+                              !isWebViewAuthRedirectHistoryUrl(_currentUrl) &&
+                              mounted) {
+                            setState(() => _initialLoadCompleted = true);
+                          }
+
+                          final callback = widget.onLoadStop;
+                          if (callback != null) {
+                            try {
+                              await callback(controller, _currentUrl);
+                            } on MissingPluginException {
+                              // WebView 平台通道尚未就绪，跳过回调。
+                            } catch (error, stackTrace) {
+                              AppLogger.instance.webview(
+                                LogLevel.warn,
+                                'WebView load-stop 回调失败：'
+                                '${urlLocationForLog(_currentUrl)} '
+                                'error=${error.runtimeType}',
+                                stackTrace: stackTrace,
+                              );
+                            }
+                          }
+                        },
+                        onUpdateVisitedHistory: (controller, url, _) {
+                          _trackCurrentUrl(url);
+                          unawaited(_refreshWebViewBackState(controller));
+                        },
+                        shouldOverrideUrlLoading: (controller, navigationAction) async {
+                          final uri = navigationAction.request.url?.uriValue;
+                          if (uri == null) {
+                            return NavigationActionPolicy.ALLOW;
+                          }
+
+                          final requestCallback = widget.onNavigationRequest;
+                          if (requestCallback != null) {
+                            final policy = await requestCallback(
+                              controller,
+                              uri,
+                            );
+                            if (policy != null) return policy;
+                          }
+
+                          final upgradedAcademicUri =
+                              upgradeTrustedAcademicHttpUri(uri);
+                          if (upgradedAcademicUri != null) {
                             AppLogger.instance.webview(
                               LogLevel.info,
-                              'wxScanQRCode 被调用, needResult=$needResult',
+                              'WebView 将受信教务 HTTP 导航升级为 HTTPS: '
+                              '${urlLocationForLog(upgradedAcademicUri.toString())}',
                             );
-                            if (!mounted) {
-                              return jsonEncode({
-                                'cancelled': true,
-                                'resultStr': '',
-                              });
-                            }
-                            final result = await Navigator.of(context)
-                                .push<Map<String, dynamic>?>(
-                                  MaterialPageRoute(
-                                    builder: (_) => const QrScannerPage(),
-                                  ),
-                                );
-                            if (result == null) {
-                              return jsonEncode({
-                                'cancelled': true,
-                                'resultStr': '',
-                              });
-                            }
-                            return jsonEncode({
-                              'cancelled': false,
-                              'resultStr': result['code'] as String? ?? '',
-                            });
-                          },
-                        );
-                      },
-                      onLoadStart: (_, url) {
-                        _loadGeneration++;
-                        _trackCurrentUrl(url);
-                        _logWebViewLifecycle(
-                          'WebView load start: ${urlLocationForLog(_currentUrl)}',
-                        );
-                        if (!mounted) return;
-                        setState(() {
-                          _hasError = false;
-                          _progress = 0;
-                        });
-                        unawaited(_refreshWebViewBackState());
-                      },
-                      onLoadStop: (controller, url) async {
-                        if (!mounted) return;
-                        final resolvedUrl = await _resolveLoadedUrl(
-                          controller,
-                          url,
-                        );
-                        _trackCurrentUrlValue(resolvedUrl);
-
-                        // Service hall SSO strips the fragment id= param during redirect.
-                        // Detect landing on /wfw without id and reload the original URL.
-                        if (widget.url.contains('/business/ydd/wfw/id=') &&
-                            _currentUrl.contains('/business/ydd/wfw') &&
-                            !_currentUrl.contains('/id=')) {
-                          await controller.loadUrl(
-                            urlRequest: URLRequest(url: WebUri(widget.url)),
-                          );
-                          return;
-                        }
-
-                        await _inspectLoadedPage(controller);
-                        await _refreshWebViewBackState(controller);
-                        if (!_initialLoadCompleted &&
-                            !isWebViewAuthRedirectHistoryUrl(_currentUrl) &&
-                            mounted) {
-                          setState(() => _initialLoadCompleted = true);
-                        }
-
-                        final callback = widget.onLoadStop;
-                        if (callback != null) {
-                          try {
-                            await callback(controller, _currentUrl);
-                          } on MissingPluginException {
-                            // WebView 平台通道尚未就绪，跳过回调。
-                          } catch (error, stackTrace) {
-                            AppLogger.instance.webview(
-                              LogLevel.warn,
-                              'WebView load-stop 回调失败：'
-                              '${urlLocationForLog(_currentUrl)} '
-                              'error=${error.runtimeType}',
-                              stackTrace: stackTrace,
+                            await controller.loadUrl(
+                              urlRequest: URLRequest(
+                                url: WebUri(upgradedAcademicUri.toString()),
+                              ),
                             );
+                            return NavigationActionPolicy.CANCEL;
                           }
-                        }
-                      },
-                      onUpdateVisitedHistory: (controller, url, _) {
-                        _trackCurrentUrl(url);
-                        unawaited(_refreshWebViewBackState(controller));
-                      },
-                      shouldOverrideUrlLoading: (controller, navigationAction) async {
-                        final uri = navigationAction.request.url?.uriValue;
-                        if (uri == null) {
-                          return NavigationActionPolicy.ALLOW;
-                        }
 
-                        final requestCallback = widget.onNavigationRequest;
-                        if (requestCallback != null) {
-                          final policy = await requestCallback(controller, uri);
-                          if (policy != null) return policy;
-                        }
+                          final scheme = uri.scheme.toLowerCase();
+                          if (scheme == 'http' || scheme == 'https') {
+                            return NavigationActionPolicy.ALLOW;
+                          }
 
-                        final upgradedAcademicUri =
-                            upgradeTrustedAcademicHttpUri(uri);
-                        if (upgradedAcademicUri != null) {
+                          if (isSafeExternalScheme(scheme)) {
+                            await launchExternalUriFromWebView(uri);
+                            return NavigationActionPolicy.CANCEL;
+                          }
+
                           AppLogger.instance.webview(
-                            LogLevel.info,
-                            'WebView 将受信教务 HTTP 导航升级为 HTTPS: '
-                            '${urlLocationForLog(upgradedAcademicUri.toString())}',
-                          );
-                          await controller.loadUrl(
-                            urlRequest: URLRequest(
-                              url: WebUri(upgradedAcademicUri.toString()),
-                            ),
+                            LogLevel.warn,
+                            'WebView 拦截非安全或未知 Scheme 跳转: $scheme '
+                            '(url: ${urlLocationForLog(uri.toString())})',
                           );
                           return NavigationActionPolicy.CANCEL;
-                        }
+                        },
+                        onConsoleMessage: (controller, consoleMessage) {
+                          _handleConsoleMessage(controller, consoleMessage);
+                        },
+                        onDownloadStartRequest: (controller, request) {
+                          unawaited(_handleDownload(request));
+                        },
+                        shouldInterceptRequest: (controller, request) async {
+                          final uri = request.url.uriValue;
 
-                        final scheme = uri.scheme.toLowerCase();
-                        if (scheme == 'http' || scheme == 'https') {
-                          return NavigationActionPolicy.ALLOW;
-                        }
+                          if (_isDeniedWeChatSdkRequest(uri)) {
+                            _logWebViewLifecycle(
+                              'WebView 拦截被 WebVPN 拒绝的微信 SDK，返回兼容 stub: '
+                              '${urlLocationForLog(uri.toString())}',
+                            );
+                            return _buildWeChatSdkStubResponse();
+                          }
 
-                        if (isSafeExternalScheme(scheme)) {
-                          await launchExternalUriFromWebView(uri);
-                          return NavigationActionPolicy.CANCEL;
-                        }
+                          return null;
+                        },
+                        onProgressChanged: (_, p) {
+                          if (!mounted) return;
+                          setState(() => _progress = p / 100);
+                        },
+                        onReceivedHttpError: (_, request, response) {
+                          if (!(request.isForMainFrame ?? false)) return;
 
-                        AppLogger.instance.webview(
-                          LogLevel.warn,
-                          'WebView 拦截非安全或未知 Scheme 跳转: $scheme '
-                          '(url: ${urlLocationForLog(uri.toString())})',
-                        );
-                        return NavigationActionPolicy.CANCEL;
-                      },
-                      onConsoleMessage: (controller, consoleMessage) {
-                        _handleConsoleMessage(controller, consoleMessage);
-                      },
-                      onDownloadStartRequest: (controller, request) {
-                        unawaited(_handleDownload(request));
-                      },
-                      shouldInterceptRequest: (controller, request) async {
-                        final uri = request.url.uriValue;
-
-                        if (_isDeniedWeChatSdkRequest(uri)) {
-                          _logWebViewLifecycle(
-                            'WebView 拦截被 WebVPN 拒绝的微信 SDK，返回兼容 stub: '
-                            '${urlLocationForLog(uri.toString())}',
+                          AppLogger.instance.webview(
+                            LogLevel.error,
+                            'WebView HTTP 错误: ${response.statusCode} '
+                            '${response.reasonPhrase ?? ''} '
+                            'url=${urlLocationForLog(request.url.toString())}',
                           );
-                          return _buildWeChatSdkStubResponse();
-                        }
 
-                        return null;
-                      },
-                      onProgressChanged: (_, p) {
-                        if (!mounted) return;
-                        setState(() => _progress = p / 100);
-                      },
-                      onReceivedHttpError: (_, request, response) {
-                        if (!(request.isForMainFrame ?? false)) return;
+                          if (!mounted) return;
+                          setState(() {
+                            _hasError = true;
+                            _canGoBackInWebView = false;
+                            _controller = null;
+                            _progress = 0;
+                          });
+                        },
+                        onReceivedError: (_, request, error) {
+                          if (!(request.isForMainFrame ?? false)) return;
 
-                        AppLogger.instance.webview(
-                          LogLevel.error,
-                          'WebView HTTP 错误: ${response.statusCode} '
-                          '${response.reasonPhrase ?? ''} '
-                          'url=${urlLocationForLog(request.url.toString())}',
-                        );
-
-                        if (!mounted) return;
-                        setState(() {
-                          _hasError = true;
-                          _canGoBackInWebView = false;
-                          _controller = null;
-                          _progress = 0;
-                        });
-                      },
-                      onReceivedError: (_, request, error) {
-                        if (!(request.isForMainFrame ?? false)) return;
-
-                        unawaited(_handleMainFrameLoadFailure(request, error));
-                      },
-                    ),
-                  if (!_initialLoadCompleted && !_hasError)
-                    Positioned.fill(
-                      child: ColoredBox(
-                        color: Theme.of(context).colorScheme.surface,
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 240),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '正在加载${widget.title}...',
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurfaceVariant,
-                                      ),
-                                ),
-                                const SizedBox(height: 14),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: LinearProgressIndicator(
-                                    value: _progress > 0.05 ? _progress : 0.08,
-                                    minHeight: 4,
+                          unawaited(
+                            _handleMainFrameLoadFailure(request, error),
+                          );
+                        },
+                      ),
+                    if (!_initialLoadCompleted && !_hasError)
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: Theme.of(context).colorScheme.surface,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 240),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '正在加载${widget.title}...',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 14),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: _progress > 0.05
+                                          ? _progress
+                                          : 0.08,
+                                      minHeight: 4,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  if (_progress < 1 && !_hasError && _initialLoadCompleted)
-                    LinearProgressIndicator(value: _progress),
-                ],
+                    if (_progress < 1 && !_hasError && _initialLoadCompleted)
+                      LinearProgressIndicator(value: _progress),
+                  ],
+                ),
               ),
-            ),
-            _buildQuickFillBar(),
-          ],
+              _buildQuickFillBar(),
+            ],
+          ),
         ),
       ),
     );

@@ -20,6 +20,7 @@ import 'controllers/schedule_page_controller.dart';
 import '../../core/academic/schedule_constants.dart';
 import 'widgets/schedule_change_sheet.dart';
 import 'widgets/schedule_course_edit_sheet.dart';
+import 'widgets/schedule_custom_course_sheet.dart';
 import 'widgets/schedule_date_override_editing.dart';
 import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
@@ -143,6 +144,10 @@ class _SchedulePageState extends State<SchedulePage>
 
   /// 编辑模式点击课程块 / 详情弹层「调整此日课程」：打开编辑弹层。
   Future<void> _openCourseEdit(int week, CourseEntry course) async {
+    if (course.isCustom) {
+      await _openEditCustomCourse(course);
+      return;
+    }
     final result = await AppFeedback.sheet<String>(
       context,
       scrollControlled: true,
@@ -159,6 +164,48 @@ class _SchedulePageState extends State<SchedulePage>
       AppFeedback.toast(context, '已调整该次课程');
     }
     // 回退 toast 由 _revertDateOverride 统一负责。
+  }
+
+  Future<void> _openAddCustomCourse() async {
+    if (!_controller.loggedIn) {
+      await _presentLoginPrompt(force: true);
+      return;
+    }
+    final result = await AppFeedback.sheet<String>(
+      context,
+      scrollControlled: true,
+      builder: (sheetContext) => ScheduleCustomCourseSheet(
+        initialWeekday: DateTime.now().weekday,
+        onSave: _controller.saveCustomCourse,
+      ),
+    );
+    if (!mounted) return;
+    if (result == 'saved') {
+      AppFeedback.toast(context, '已添加自定义课程');
+    }
+  }
+
+  Future<void> _openEditCustomCourse(CourseEntry course) async {
+    final result = await AppFeedback.sheet<String>(
+      context,
+      scrollControlled: true,
+      builder: (sheetContext) => ScheduleCustomCourseSheet(
+        existing: course,
+        onSave: _controller.saveCustomCourse,
+        onDelete: (target) => _deleteCustomCourse(target),
+      ),
+    );
+    if (!mounted) return;
+    if (result == 'saved') {
+      AppFeedback.toast(context, '已更新自定义课程');
+    }
+  }
+
+  Future<bool> _deleteCustomCourse(CourseEntry course) async {
+    final ok = await _controller.deleteCustomCourse(course.customId);
+    if (!mounted) return ok;
+    AppFeedback.toast(context, ok ? '已删除自定义课程' : '删除失败，请稍后重试');
+    return ok;
   }
 
   /// 拖拽落点变更：保持原节数跨度，把课程改到 (targetWeekday, targetStart)。
@@ -436,6 +483,7 @@ class _SchedulePageState extends State<SchedulePage>
             onCourseLongPress: (week, course) => _enterEditMode(),
             onCourseEditRequested: _openCourseEdit,
             onCourseRevertRequested: _revertDateOverride,
+            onCustomCourseDeleteRequested: _deleteCustomCourse,
             onCourseMoved: _moveCourseToSlot,
           ),
         );
@@ -490,6 +538,13 @@ class _SchedulePageState extends State<SchedulePage>
                           PopupMenuItem(value: 12, child: Text('第二学期')),
                         ],
                       ),
+                      if (_controller.loggedIn)
+                        IconButton(
+                          key: const ValueKey('schedule-add-custom-course'),
+                          tooltip: '添加自定义课程',
+                          icon: const Icon(Icons.add_rounded),
+                          onPressed: _openAddCustomCourse,
+                        ),
                       IconButton(
                         tooltip: '刷新课表',
                         icon: const Icon(Icons.refresh),

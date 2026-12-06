@@ -296,6 +296,7 @@ class ApkDownloadStallWatcher {
         );
       case ApkUpdatePhase.idle:
       case ApkUpdatePhase.verifying:
+      case ApkUpdatePhase.patching:
       case ApkUpdatePhase.readyToInstall:
       case ApkUpdatePhase.permissionRequired:
       case ApkUpdatePhase.installerOpened:

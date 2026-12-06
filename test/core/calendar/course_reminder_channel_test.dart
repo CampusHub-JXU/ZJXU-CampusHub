@@ -42,6 +42,8 @@ void main() {
     expect(status.notificationsAllowed, isTrue);
     expect(status.exactAlarmsAllowed, isFalse);
     expect(status.scheduledCount, 1);
+    expect(status.promotedNotificationsSupported, isFalse);
+    expect(status.promotedNotificationsAllowed, isFalse);
     expect(calls.single.method, 'replaceSnapshot');
     expect(calls.single.arguments, {
       'scope': 'account-hash',
@@ -63,5 +65,22 @@ void main() {
     expect(calls[2].method, 'setEnabled');
     expect(calls[2].arguments, {'enabled': false});
     expect(calls[3].method, 'rebuild');
+  });
+
+  test('解析实时通知支持与授权状态', () async {
+    messenger.setMockMethodCallHandler(native, (call) async {
+      return {
+        'enabled': true,
+        'notificationsAllowed': true,
+        'exactAlarmsAllowed': true,
+        'scheduledCount': 2,
+        'promotedNotificationsSupported': true,
+        'promotedNotificationsAllowed': true,
+      };
+    });
+
+    final status = await bridge.getStatus();
+    expect(status.promotedNotificationsSupported, isTrue);
+    expect(status.promotedNotificationsAllowed, isTrue);
   });
 }

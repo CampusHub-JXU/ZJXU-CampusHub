@@ -339,6 +339,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       ApkUpdatePhase.enqueued ||
       ApkUpdatePhase.downloading ||
       ApkUpdatePhase.verifying ||
+      ApkUpdatePhase.patching ||
       ApkUpdatePhase.paused ||
       ApkUpdatePhase.readyToInstall ||
       ApkUpdatePhase.permissionRequired ||
@@ -352,6 +353,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       ApkUpdatePhase.enqueued ||
       ApkUpdatePhase.downloading ||
       ApkUpdatePhase.verifying ||
+      ApkUpdatePhase.patching ||
       ApkUpdatePhase.reconcileRequired ||
       ApkUpdatePhase.cleanupPending => true,
       _ => false,
@@ -399,6 +401,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     ApkDownloadSource.edgeone => 'EdgeOne',
     ApkDownloadSource.github => 'GitHub',
     ApkDownloadSource.test => '本地测试源',
+    ApkDownloadSource.delta => '差分更新',
     null => '当前线路',
   };
 
@@ -443,6 +446,9 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     }
     if (!phase.isActive) return null;
     final from = state.fellBackFrom;
+    if (from == ApkDownloadSource.delta && state.switchReason == null) {
+      return '当前版本暂无可用差分补丁，已改用 ${_sourceLabel(state.source)} 完整下载。';
+    }
     if (from != null && state.switchReason != null) {
       return '${_sourceLabel(from)} ${_switchReasonText(state.switchReason)}，'
           '已切换到 ${_sourceLabel(state.source)}。';
@@ -517,6 +523,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     ApkUpdatePhase.downloading => '正在下载安装包…',
     ApkUpdatePhase.paused => '下载已暂停',
     ApkUpdatePhase.verifying => '正在校验安装包…',
+    ApkUpdatePhase.patching => '正在合成增量安装包…',
     ApkUpdatePhase.readyToInstall => '下载完成，可安装更新',
     ApkUpdatePhase.permissionRequired => '需要允许安装应用',
     ApkUpdatePhase.installerOpened => '已打开系统安装确认',
@@ -621,6 +628,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       case ApkUpdatePhase.enqueued:
       case ApkUpdatePhase.downloading:
       case ApkUpdatePhase.verifying:
+      case ApkUpdatePhase.patching:
       case ApkUpdatePhase.paused:
       case ApkUpdatePhase.reconcileRequired:
       case ApkUpdatePhase.cleanupPending:

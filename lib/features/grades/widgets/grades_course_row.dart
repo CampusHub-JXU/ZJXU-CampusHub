@@ -10,10 +10,16 @@ import '../grades_score_palette.dart';
 /// 元信息「4 学分 · 考试 · 绩点 4.5」；[termLabel] 非空时（「全部」视图）
 /// 追加学期短标签。成绩色：优 `primary`、不及格 `error`、其余 `onSurface`。
 class GradesCourseRow extends StatelessWidget {
-  const GradesCourseRow({super.key, required this.grade, this.termLabel});
+  const GradesCourseRow({
+    super.key,
+    required this.grade,
+    this.termLabel,
+    this.onTap,
+  });
 
   final GradeEntry grade;
   final String? termLabel;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +37,7 @@ class GradesCourseRow extends StatelessWidget {
     return AppListTile(
       title: grade.courseName,
       meta: meta,
+      onTap: onTap,
       trailing: Text(
         grade.grade,
         style: context.appText.rowValue.copyWith(

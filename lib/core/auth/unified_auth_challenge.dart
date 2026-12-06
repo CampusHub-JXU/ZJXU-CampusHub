@@ -15,6 +15,10 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     String serviceUrl = UnifiedAuthService.defaultServiceUrl,
     CancelToken? cancelToken,
   }) async {
+    await AuthRateLimiter.instance.check(
+      AuthRecoveryDomain.cas,
+      account: currentAccount,
+    );
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
     final revisionAtStart = sessionRevision;
@@ -61,6 +65,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     final bytes = await _fetchChallengeCaptcha(
       session,
       serviceUrl,
+      expectedEpoch: expectedEpoch,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -68,13 +73,18 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
     }
 
-    return _captchaChallenges.arm(
+    final challenge = _captchaChallenges.arm(
       domain: CaptchaChallengeDomain.unifiedAuth,
       accountRevision: sessionRevision,
       bytes: bytes,
       context: context,
       serviceUrl: serviceUrl,
     );
+    await AuthRateLimiter.instance.reset(
+      AuthRecoveryDomain.cas,
+      account: currentAccount,
+    );
+    return challenge;
   }
 
   /// 提交一次 challenge。只允许当前 challenge 单次提交；id 不匹配 / 过期 /
@@ -186,6 +196,22 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     );
 
     final statusCode = response.statusCode ?? 0;
+    if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
+      final retryAfter = AuthRateLimiter.extractRetryAfter(response.headers);
+      final delay = await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.cas,
+        account: currentAccount,
+        reason: 'cas_login_http_$statusCode',
+        retryAfter: retryAfter,
+        routeEpoch: expectedEpoch,
+      );
+      throw AuthRateLimitException(
+        remaining: delay,
+        reason: 'cas_login_http_$statusCode',
+        attempt: 1,
+        circuitOpen: false,
+      );
+    }
     final location = response.headers.value('location') ?? '';
     if ((statusCode == 302 || statusCode == 303) && location.isNotEmpty) {
       final lowerLocation = location.toLowerCase();
@@ -232,6 +258,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
   Future<Uint8List> _fetchChallengeCaptcha(
     IsolatedAuthSession session,
     String serviceUrl, {
+    required int expectedEpoch,
     CancelToken? cancelToken,
   }) async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -239,19 +266,61 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     final captchaUri = Uri.parse(
       '${UnifiedAuthService._newcaOrigin}/cas/captcha.html?t=$timestamp',
     );
-    final resp = await session.send<List<int>>(
-      label: '统一认证验证码',
-      cancelToken: cancelToken,
-      requestTimeout: UnifiedAuthService._requestTimeout,
-      request: (dio, token) => dio.getUri<List<int>>(
-        captchaUri,
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: {'Referer': referer},
+    final Response<List<int>> resp;
+    try {
+      resp = await session.send<List<int>>(
+        label: '统一认证验证码',
+        cancelToken: cancelToken,
+        requestTimeout: UnifiedAuthService._requestTimeout,
+        request: (dio, token) => dio.getUri<List<int>>(
+          captchaUri,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: {'Referer': referer},
+          ),
         ),
-      ),
-    );
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
+      final status = error.response?.statusCode;
+      if (AuthRateLimiter.isRateLimitStatus(status)) {
+        final retryAfter = AuthRateLimiter.extractRetryAfter(
+          error.response!.headers,
+        );
+        final delay = await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.cas,
+          account: currentAccount,
+          reason: 'cas_captcha_http_$status',
+          retryAfter: retryAfter,
+          routeEpoch: expectedEpoch,
+        );
+        throw AuthRateLimitException(
+          remaining: delay,
+          reason: 'cas_captcha_http_$status',
+          attempt: 1,
+          circuitOpen: false,
+        );
+      }
+      rethrow;
+    }
+    if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
+      final status = resp.statusCode!;
+      final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
+      final delay = await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.cas,
+        account: currentAccount,
+        reason: 'cas_captcha_http_$status',
+        retryAfter: retryAfter,
+        routeEpoch: expectedEpoch,
+      );
+      throw AuthRateLimitException(
+        remaining: delay,
+        reason: 'cas_captcha_http_$status',
+        attempt: 1,
+        circuitOpen: false,
+      );
+    }
 
     final contentType = resp.headers.value('content-type') ?? '';
     if (contentType.contains('text/html')) {

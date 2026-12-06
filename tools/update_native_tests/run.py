@@ -53,6 +53,7 @@ def main():
     production = [source_dir / f"{name}.kt" for name in (
         "AppUpdateOwnership", "AppUpdateContract", "AppUpdateStore", "AppUpdateManager",
         "AppUpdateDownloadReceiver", "AppUpdateMachine", "AppUpdateVersions",
+        "AppUpdateDeltaPatcher",
     )]
     tests = Path(__file__).parent
     sources = production + sorted(tests.glob("*.kt")) + sorted((tests / "stubs").glob("*.kt"))

@@ -767,6 +767,49 @@ class ScheduleService {
     return overrides.length != previousSize;
   });
 
+  /// Persist a locally added or edited custom course for the current account and term.
+  Future<ScheduleCacheSnapshot?> saveCustomCourse({
+    required ScheduleTermContext termContext,
+    required CourseEntry course,
+  }) {
+    if (!course.isCustom) return Future.value();
+    return _editCustomCourses(termContext, (courses) {
+      courses[course.customId] = course;
+      return true;
+    });
+  }
+
+  /// Delete a persisted custom course by [customId] for the current account and term.
+  Future<ScheduleCacheSnapshot?> deleteCustomCourse({
+    required ScheduleTermContext termContext,
+    required String customId,
+  }) {
+    if (customId.trim().isEmpty) return Future.value();
+    return _editCustomCourses(termContext, (courses) {
+      return courses.remove(customId) != null;
+    });
+  }
+
+  Future<ScheduleCacheSnapshot?> _editCustomCourses(
+    ScheduleTermContext term,
+    bool Function(Map<String, CourseEntry>) edit,
+  ) async {
+    final identity = currentScheduleIdentity();
+    if (identity == null) return null;
+    await _store.ensureRestored();
+    final edited = await _store.editCustomCourses(
+      owner: identity.owner,
+      revision: identity.revision,
+      term: term,
+      edit: edit,
+      beforeWrite: debugBeforePersistWrite,
+    );
+    if (edited != null) {
+      CampusDataChangeBus.instance.notifyChanged();
+    }
+    return edited;
+  }
+
   Future<ScheduleCacheSnapshot?> _editOverrides(
     ScheduleTermContext term,
     bool Function(Map<String, ScheduleDateOverride>) edit,

@@ -37,6 +37,8 @@ String? describeManagedUpdateProgress(ApkUpdateState state) {
       return '$prefix…';
     case ApkUpdatePhase.verifying:
       return '正在校验安装包…';
+    case ApkUpdatePhase.patching:
+      return '正在合成增量安装包…';
     case ApkUpdatePhase.readyToInstall:
     case ApkUpdatePhase.permissionRequired:
       return '更新已就绪，点击安装';

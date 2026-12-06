@@ -3,14 +3,17 @@ package edu.zjxu.jxucampushub.platform.update
 /** 原生唯一生命周期模型；不依赖 Android，不在 reducer 中读系统或执行 IO。 */
 internal enum class Stage {
     ENQUEUING, DOWNLOADING, AWAITING_VERIFY, READY, INSTALLER_LAUNCHED,
-    FAILED, RECONCILE_REQUIRED, CLEANUP_PENDING,
+    FAILED, RECONCILE_REQUIRED, CLEANUP_PENDING, PATCHING,
 }
-internal enum class CleanupIntent { CANCEL, SUPERSEDED, SWITCH }
+internal enum class CleanupIntent { CANCEL, SUPERSEDED, SWITCH, FALLBACK_FULL }
 internal data class SourceUrl(val source: String, val url: String)
 internal data class StartParams(
     val version: String, val releaseTag: String, val fileName: String, val requestKey: String,
     val mode: String, val sources: List<SourceUrl>, val sizeBytes: Long = 0,
     val sha256: String? = null, val abi: String? = null, val unavailablePreferred: String? = null,
+    val deltaFileName: String? = null, val deltaSizeBytes: Long = 0, val deltaSha256: String? = null,
+    val baseSha256: String? = null, val deltaSources: List<SourceUrl> = emptyList(),
+    val preferDelta: Boolean = false,
 )
 internal data class Task(
     val requestKey: String, val version: String, val releaseTag: String, val fileName: String,
@@ -20,6 +23,9 @@ internal data class Task(
     val stage: Stage, val failureReason: String? = null, val cleanupIntent: CleanupIntent? = null,
     val switchReason: String? = null, val fellBackFrom: String? = null,
     val wantsInstall: Boolean = true, val verifiedVersionCode: Long? = null,
+    val isDelta: Boolean = false, val fullFileName: String = fileName,
+    val fullSizeBytes: Long = sizeBytes, val fullSha256: String? = sha256,
+    val fullSources: List<SourceUrl> = sources, val baseSha256: String? = null,
 )
 internal sealed class DmObs {
     data class Pending(val bytes: Long, val total: Long) : DmObs()
@@ -88,6 +94,11 @@ internal object AppUpdateMachine {
                 val next = t.copy(stage = Stage.CLEANUP_PENDING, cleanupIntent = CleanupIntent.SWITCH,
                     failureReason = null, switchReason = switchReason, fellBackFrom = t.source)
                 out(next, Effect.Retire(t.generation))
+            } else if (t.isDelta && t.fullSources.isNotEmpty()) {
+                val next = t.copy(stage = Stage.CLEANUP_PENDING, cleanupIntent = CleanupIntent.FALLBACK_FULL,
+                    failureReason = null, switchReason = switchReason,
+                    fellBackFrom = AppUpdateContract.SOURCE_DELTA, wantsInstall = true)
+                out(next, Effect.Retire(t.generation))
             } else out(t.copy(stage = Stage.FAILED, cleanupIntent = null, failureReason = reason))
         }
         val gen = when (event) {
@@ -103,11 +114,24 @@ internal object AppUpdateMachine {
         if (event is Event.Start) {
             if (task == null) {
                 val p = event.params
+                val useDelta = p.preferDelta && p.deltaSources.isNotEmpty() && !p.deltaFileName.isNullOrEmpty()
+                if (useDelta) {
+                    val s = p.deltaSources.first()
+                    return enqueue(Task(p.requestKey, p.version, p.releaseTag, p.deltaFileName!!,
+                        p.deltaSizeBytes, p.deltaSha256, p.abi, p.mode, p.deltaSources, listOf(s.source),
+                        event.newGeneration, s.source, s.url,
+                        "update_" + event.newGeneration + "_" + p.deltaFileName, 0, Stage.ENQUEUING,
+                        fellBackFrom = p.unavailablePreferred, isDelta = true,
+                        fullFileName = p.fileName, fullSizeBytes = p.sizeBytes, fullSha256 = p.sha256,
+                        fullSources = p.sources, baseSha256 = p.baseSha256))
+                }
                 val s = p.sources.first()
+                val fallbackReason = p.unavailablePreferred
+                    ?: if (p.deltaSources.isNotEmpty()) AppUpdateContract.SOURCE_DELTA else null
                 return enqueue(Task(p.requestKey, p.version, p.releaseTag, p.fileName,
                     p.sizeBytes, p.sha256, p.abi, p.mode, p.sources, listOf(s.source), event.newGeneration,
                     s.source, s.url, "update_" + event.newGeneration + "_" + p.fileName, 0, Stage.ENQUEUING,
-                    fellBackFrom = p.unavailablePreferred))
+                    fellBackFrom = fallbackReason))
             }
             if (task.requestKey == event.params.requestKey && task.stage != Stage.FAILED) {
                 return out(task.copy(wantsInstall = true))
@@ -121,9 +145,12 @@ internal object AppUpdateMachine {
         if (task == null) return out()
         return when (event) {
             is Event.Observe -> when (task.stage) {
-                Stage.AWAITING_VERIFY -> out(task, Effect.Verify(task.generation))
+                Stage.AWAITING_VERIFY, Stage.PATCHING -> out(task, Effect.Verify(task.generation))
                 Stage.DOWNLOADING -> when (val dm = event.dm) {
-                    DmObs.Successful, DmObs.Absent -> out(task.copy(stage = Stage.AWAITING_VERIFY), Effect.Verify(task.generation))
+                    DmObs.Successful, DmObs.Absent -> {
+                        val nextStage = if (task.isDelta) Stage.PATCHING else Stage.AWAITING_VERIFY
+                        out(task.copy(stage = nextStage), Effect.Verify(task.generation))
+                    }
                     is DmObs.Failed -> sourceFailure(dm.reason, "failed")
                     else -> out(dm = dm)
                 }
@@ -136,13 +163,41 @@ internal object AppUpdateMachine {
                 else -> out(task.copy(stage = Stage.RECONCILE_REQUIRED))
             }
             is Event.Enqueued -> if (task.stage == Stage.ENQUEUING) out(task.copy(stage = Stage.DOWNLOADING, downloadId = event.id)) else out()
-            is Event.EnqueueFailed -> if (task.stage == Stage.ENQUEUING) out(task.copy(stage = Stage.FAILED, failureReason = "nativeError")) else out()
-            is Event.VerifyResult -> if (task.stage !in listOf(Stage.AWAITING_VERIFY, Stage.READY, Stage.INSTALLER_LAUNCHED)) out() else when (val r = event.result) {
+            is Event.EnqueueFailed -> if (task.stage == Stage.ENQUEUING) {
+                if (task.isDelta && task.fullSources.isNotEmpty()) sourceFailure("nativeError", "failed")
+                else out(task.copy(stage = Stage.FAILED, failureReason = "nativeError"))
+            } else out()
+            is Event.VerifyResult -> if (task.stage !in listOf(Stage.AWAITING_VERIFY, Stage.PATCHING, Stage.READY, Stage.INSTALLER_LAUNCHED)) out() else when (val r = event.result) {
                 is Verification.Verified -> {
-                    val t = task.copy(stage = Stage.READY, verifiedVersionCode = r.versionCode)
+                    val t = if (task.isDelta && task.fullSources.isNotEmpty()) {
+                        val firstFull = task.fullSources.first()
+                        task.copy(
+                            stage = Stage.READY,
+                            verifiedVersionCode = r.versionCode,
+                            isDelta = false,
+                            fileName = task.fullFileName,
+                            sizeBytes = task.fullSizeBytes,
+                            sha256 = task.fullSha256,
+                            sources = task.fullSources,
+                            tried = listOf(firstFull.source),
+                            source = firstFull.source,
+                            url = firstFull.url,
+                            managedFileName = "update_" + task.generation + "_" + task.fullFileName,
+                            downloadId = 0L,
+                        )
+                    } else {
+                        task.copy(stage = Stage.READY, verifiedVersionCode = r.versionCode)
+                    }
                     if (t.wantsInstall) out(t, Effect.LaunchInstaller(t.generation)) else out(t)
                 }
-                is Verification.Failed -> if (task.stage == Stage.AWAITING_VERIFY && r.reason in listOf("verificationFailed", "network")) sourceFailure(r.reason, "failed")
+                is Verification.Failed -> if (task.stage == Stage.PATCHING && task.isDelta) {
+                    if (task.fullSources.isNotEmpty()) {
+                        val next = task.copy(stage = Stage.CLEANUP_PENDING, cleanupIntent = CleanupIntent.FALLBACK_FULL,
+                            failureReason = null, switchReason = "failed",
+                            fellBackFrom = AppUpdateContract.SOURCE_DELTA, wantsInstall = true)
+                        out(next, Effect.Retire(task.generation))
+                    } else out(task.copy(stage = Stage.FAILED, failureReason = r.reason))
+                } else if (task.stage == Stage.AWAITING_VERIFY && r.reason in listOf("verificationFailed", "network")) sourceFailure(r.reason, "failed")
                     else out(task.copy(stage = Stage.FAILED, failureReason = r.reason))
             }
             is Event.InstallRequested -> if (task.stage in listOf(Stage.READY, Stage.INSTALLER_LAUNCHED))
@@ -155,8 +210,8 @@ internal object AppUpdateMachine {
             }
             is Event.Resumed -> when {
                 task.stage == Stage.INSTALLER_LAUNCHED -> out(task.copy(stage = Stage.READY, wantsInstall = false))
-                // 广播不等校验；进程若在校验中被杀，回前台补发一次（executor 按身份去重）。
-                task.stage == Stage.AWAITING_VERIFY -> out(task, Effect.Verify(task.generation))
+                // 广播不等校验；进程若在校验/合成中被杀，回前台补发一次（executor 按身份去重）。
+                task.stage == Stage.AWAITING_VERIFY || task.stage == Stage.PATCHING -> out(task, Effect.Verify(task.generation))
                 task.stage == Stage.READY && task.wantsInstall && event.permissionGranted && event.foreground -> out(task, Effect.LaunchInstaller(task.generation))
                 else -> out()
             }
@@ -174,6 +229,16 @@ internal object AppUpdateMachine {
                     enqueue(task.copy(stage = Stage.ENQUEUING, cleanupIntent = null, generation = event.newGeneration,
                         source = source.source, url = source.url, tried = task.tried + source.source,
                         downloadId = 0, managedFileName = "update_" + event.newGeneration + "_" + task.fileName, verifiedVersionCode = null))
+                }
+                CleanupIntent.FALLBACK_FULL -> {
+                    val source = task.fullSources.firstOrNull() ?: return out()
+                    enqueue(task.copy(stage = Stage.ENQUEUING, cleanupIntent = null, generation = event.newGeneration,
+                        isDelta = false, fileName = task.fullFileName, sizeBytes = task.fullSizeBytes,
+                        sha256 = task.fullSha256, sources = task.fullSources, source = source.source,
+                        url = source.url, tried = listOf(source.source), downloadId = 0,
+                        managedFileName = "update_" + event.newGeneration + "_" + task.fullFileName,
+                        verifiedVersionCode = null, fellBackFrom = AppUpdateContract.SOURCE_DELTA,
+                        wantsInstall = true))
                 }
                 CleanupIntent.CANCEL -> out(null, canceled = true, retired = true, tag = task.releaseTag)
                 CleanupIntent.SUPERSEDED -> out(null)

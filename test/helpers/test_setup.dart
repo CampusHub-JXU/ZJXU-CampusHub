@@ -22,6 +22,7 @@ import 'package:jxu_campus_hub/core/theme/glass_style_controller.dart';
 import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:jxu_campus_hub/core/shortcut/app_shortcut_service.dart';
+import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 import 'package:jxu_campus_hub/core/update/update_checker.dart';
 import 'package:jxu_campus_hub/core/update/update_service.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_service.dart';
@@ -61,6 +62,9 @@ Future<void> resetTestEnvironment() async {
   AuthSessionPersistence.instance
     ..debugReset()
     ..debugDisableFileLock = true;
+  AuthRateLimiter.instance
+    ..debugReset()
+    ..debugDisableFilePersistence = true;
   ConnectModeResolver.instance.debugReset();
   CalendarEventLedgerStore.instance.debugReset();
   CalendarSyncControl.instance.debugReset();
@@ -76,6 +80,9 @@ Future<void> resetTestEnvironment() async {
   AppShortcutService.instance.debugReset();
   UpdateService.instance.debugReset();
   UpdateChecker.instance.debugReset();
+  MandatoryUpdateController.instance
+    ..debugReset()
+    ..debugSkipRemoteRefresh = true;
   CampusCardService.instance.debugSetCachedBalance(null);
   ChangxingJiadaService.instance.debugReset();
   Epay100Gateway.instance.debugReset();

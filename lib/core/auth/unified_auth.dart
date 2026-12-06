@@ -14,6 +14,7 @@ import '../network/dio_client.dart';
 import '../network/proxy_fallback.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
+import 'auth_rate_limiter.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';
@@ -221,6 +222,10 @@ class UnifiedAuthService extends ChangeNotifier {
     }
     cancelToken.throwIfCancelled();
     if (isLoggedIn) return true;
+    await AuthRateLimiter.instance.check(
+      AuthRecoveryDomain.cas,
+      account: currentAccount,
+    );
     try {
       final context = await _refreshLoginContext(
         serviceUrl,

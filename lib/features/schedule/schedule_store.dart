@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/academic/schedule_cache_snapshot.dart';
 import '../../core/academic/schedule_date_override.dart';
+import '../../core/academic/schedule_model.dart';
 import '../../core/academic/schedule_projection.dart';
 import '../../core/semester/schedule_term_context.dart';
 import 'schedule_identity.dart';
@@ -16,10 +17,12 @@ String scheduleScopeKey(String owner, ScheduleTermContext term) =>
 class ScheduleStore {
   static const _remoteKey = 'zjxu_schedule_cache_snapshots_v1';
   static const _localPrefix = 'zjxu_schedule_date_overrides_v1:';
+  static const _customCoursesPrefix = 'zjxu_schedule_custom_courses_v1:';
 
   final _remote = <String, ScheduleCacheSnapshot>{};
   final _legacy = <String, List<ScheduleDateOverride>>{};
   final _local = <String, Map<String, ScheduleDateOverride>>{};
+  final _customCourses = <String, Map<String, CourseEntry>>{};
   Future<void> _tail = Future<void>.value();
   bool _restored = false;
 
@@ -37,6 +40,7 @@ class ScheduleStore {
     _remote.clear();
     _legacy.clear();
     _local.clear();
+    _customCourses.clear();
 
     for (final entry in _decodeObject(prefs.get(_remoteKey)).entries) {
       final record = entry.value;
@@ -82,17 +86,26 @@ class ScheduleStore {
         prefs.get(key),
       );
     }
+    for (final key in prefs.getKeys().where(
+      (k) => k.startsWith(_customCoursesPrefix),
+    )) {
+      _customCourses[key.substring(_customCoursesPrefix.length)] =
+          _readCustomCourses(prefs.get(key));
+    }
     _restored = true;
   });
 
   ScheduleCacheSnapshot? readRemote(String owner, ScheduleTermContext term) =>
       _remote[scheduleScopeKey(owner, term)];
 
-  ScheduleCacheSnapshot project(ScheduleCacheSnapshot remote) =>
-      projectScheduleSnapshot(
-        remote,
-        _overridesFor(scheduleScopeKey(remote.studentId, remote.termContext)),
-      );
+  ScheduleCacheSnapshot project(ScheduleCacheSnapshot remote) {
+    final scope = scheduleScopeKey(remote.studentId, remote.termContext);
+    return projectScheduleSnapshot(
+      remote,
+      _overridesFor(scope),
+      customCourses: _customCoursesFor(scope),
+    );
+  }
 
   ScheduleCacheSnapshot? read(String owner, ScheduleTermContext term) {
     final remote = readRemote(owner, term);
@@ -108,6 +121,9 @@ class ScheduleStore {
   Iterable<ScheduleDateOverride> _overridesFor(String scope) =>
       _local[scope]?.values ?? _legacy[scope] ?? const [];
 
+  Iterable<CourseEntry> _customCoursesFor(String scope) =>
+      _customCourses[scope]?.values ?? const [];
+
   /// Refreshes the remote cache without writing the local records. The v1 JSON
   /// may still carry legacy edits that have not been migrated by an edit yet.
   Future<bool> writeRemote(
@@ -122,7 +138,13 @@ class ScheduleStore {
     }
     final prefs = await SharedPreferences.getInstance();
     final scope = scheduleScopeKey(owner, snapshot.termContext);
-    final remote = snapshot.copyWith(dateOverrides: const []);
+    final sanitizedCourses = snapshot.courses
+        .where((course) => !course.isCustom)
+        .toList();
+    final remote = snapshot.copyWith(
+      courses: sanitizedCourses,
+      dateOverrides: const [],
+    );
     final nextRemote = {..._remote, scope: remote};
     final encoded = jsonEncode({
       for (final entry in nextRemote.entries)
@@ -177,6 +199,40 @@ class ScheduleStore {
         : null;
   });
 
+  /// Saves or removes locally added custom courses for the current account & term.
+  Future<ScheduleCacheSnapshot?> editCustomCourses({
+    required String owner,
+    required int revision,
+    required ScheduleTermContext term,
+    required bool Function(Map<String, CourseEntry>) edit,
+    required Future<void> Function()? beforeWrite,
+  }) => _serialize(() async {
+    if (!isScheduleIdentityCurrent(owner, revision)) return null;
+    final scope = scheduleScopeKey(owner, term);
+    final base =
+        readRemote(owner, term) ??
+        ScheduleCacheSnapshot.empty(studentId: owner, termContext: term);
+    final next = <String, CourseEntry>{
+      for (final course in _customCoursesFor(scope)) course.customId: course,
+    };
+    if (!edit(next)) return project(base);
+    final encoded = jsonEncode(
+      next.map((key, value) => MapEntry(key, value.toJson())),
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await beforeWrite?.call();
+      if (!isScheduleIdentityCurrent(owner, revision)) return null;
+      if (!await prefs.setString('$_customCoursesPrefix$scope', encoded)) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
+    _customCourses[scope] = next;
+    return isScheduleIdentityCurrent(owner, revision) ? project(base) : null;
+  });
+
   static Map<String, dynamic> _decodeObject(Object? raw) {
     try {
       final json = raw is String ? jsonDecode(raw) : null;
@@ -204,6 +260,20 @@ class ScheduleStore {
     }
   }
 
+  static Map<String, CourseEntry> _readCustomCourses(Object? raw) {
+    final result = <String, CourseEntry>{};
+    for (final row in _decodeObject(raw).values) {
+      if (row is! Map<String, dynamic>) continue;
+      try {
+        final course = CourseEntry.fromJson(row);
+        if (course.isCustom) {
+          result[course.customId] = course;
+        }
+      } catch (_) {}
+    }
+    return result;
+  }
+
   void debugSetSnapshot(ScheduleCacheSnapshot snapshot) {
     final scope = scheduleScopeKey(snapshot.studentId, snapshot.termContext);
     _remote[scope] = snapshot.copyWith(dateOverrides: const []);
@@ -220,13 +290,16 @@ class ScheduleStore {
   Future<void> debugClear() async {
     final prefs = await SharedPreferences.getInstance();
     for (final key in prefs.getKeys()) {
-      if (key == _remoteKey || key.startsWith(_localPrefix)) {
+      if (key == _remoteKey ||
+          key.startsWith(_localPrefix) ||
+          key.startsWith(_customCoursesPrefix)) {
         await prefs.remove(key);
       }
     }
     _remote.clear();
     _legacy.clear();
     _local.clear();
+    _customCourses.clear();
     _restored = true;
     _tail = Future<void>.value();
   }

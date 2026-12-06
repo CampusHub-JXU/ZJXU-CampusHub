@@ -15,77 +15,74 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
         ? '还没有记住账号密码，先用应用内登录一次后这里会自动复用'
         : '检测到已保存账号密码，可一键填入当前网页登录表单';
 
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        decoration: BoxDecoration(
-          color: cs.surface,
-          border: Border(top: BorderSide(color: cs.outlineVariant)),
-          boxShadow: [
-            BoxShadow(
-              color: cs.shadow.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -2),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+        boxShadow: [
+          BoxShadow(
+            color: cs.shadow.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+          if (credentials != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _quickFillBusy
+                      ? null
+                      : () => _fillSavedCredentials(
+                          fillUsername: true,
+                          fillPassword: true,
+                        ),
+                  icon: const Icon(Icons.auto_fix_high, size: 18),
+                  label: const Text('一键填充'),
+                ),
+                OutlinedButton(
+                  onPressed: _quickFillBusy
+                      ? null
+                      : () => _fillSavedCredentials(
+                          fillUsername: true,
+                          fillPassword: false,
+                        ),
+                  child: const Text('填账号'),
+                ),
+                OutlinedButton(
+                  onPressed: _quickFillBusy
+                      ? null
+                      : () => _fillSavedCredentials(
+                          fillUsername: false,
+                          fillPassword: true,
+                        ),
+                  child: const Text('填密码'),
+                ),
+              ],
             ),
           ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              description,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-            if (credentials != null) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _quickFillBusy
-                        ? null
-                        : () => _fillSavedCredentials(
-                            fillUsername: true,
-                            fillPassword: true,
-                          ),
-                    icon: const Icon(Icons.auto_fix_high, size: 18),
-                    label: const Text('一键填充'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _quickFillBusy
-                        ? null
-                        : () => _fillSavedCredentials(
-                            fillUsername: true,
-                            fillPassword: false,
-                          ),
-                    child: const Text('填账号'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _quickFillBusy
-                        ? null
-                        : () => _fillSavedCredentials(
-                            fillUsername: false,
-                            fillPassword: true,
-                          ),
-                    child: const Text('填密码'),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -170,6 +167,8 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
         switch (action) {
           case _WebViewMenuAction.refresh:
             _reloadCurrentPage();
+          case _WebViewMenuAction.toggleDesktopLayout:
+            _toggleDesktopLayoutMode();
           case _WebViewMenuAction.openExternal:
             _openCurrentUrlInExternalBrowser();
         }
@@ -185,6 +184,26 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
             ],
           ),
         ),
+        if (widget.preferDesktopContent)
+          PopupMenuItem(
+            value: _WebViewMenuAction.toggleDesktopLayout,
+            child: Row(
+              children: [
+                Icon(
+                  _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted
+                      ? Icons.desktop_windows_outlined
+                      : Icons.smartphone_outlined,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted
+                      ? '切换原始桌面排版'
+                      : '恢复手机适配排版',
+                ),
+              ],
+            ),
+          ),
         const PopupMenuItem(
           value: _WebViewMenuAction.openExternal,
           child: Row(

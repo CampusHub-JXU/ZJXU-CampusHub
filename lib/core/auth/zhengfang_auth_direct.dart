@@ -107,6 +107,57 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
 
   void markWebVpnLoggedOut() {
     _webVpnSessionActive = false;
+    ZhengfangAuth._gatewayRoutes.invalidateAll();
+    RouteGate.instance.invalidateAll();
+  }
+
+  /// 清理 WebVPN 网关 Cookie（不触碰 CAS `newca.zjxu.edu.cn` Cookie），
+  /// 避免后续事务继续复用已失效的网关会话快照。
+  Future<void> clearWebVpnGatewayCookies() async {
+    try {
+      await DioClient.instance.ensureInitialized();
+      final uris = [
+        Uri.parse('${ZhengfangAuth._webVpnBase}/'),
+        Uri.parse(
+          '${ZhengfangAuth._webVpnBase}${ZhengfangAuth._webVpnLoginPath}',
+        ),
+        Uri.parse(
+          '${ZhengfangAuth._webVpnBase}${ZhengfangAuth._webVpnJwglxtPrefix}/',
+        ),
+      ];
+      for (final uri in uris) {
+        final cookies = await _webVpnCookieJar.loadForRequest(uri);
+        if (cookies.isEmpty) continue;
+        await _webVpnCookieJar.delete(uri);
+      }
+      final host = Uri.parse(ZhengfangAuth._webVpnBase).host;
+      final expired = <io.Cookie>[];
+      for (final domain in [host, '.$host']) {
+        final paths = _webVpnCookieJar.domainCookies[domain];
+        if (paths == null) continue;
+        for (final pathEntry in paths.entries) {
+          for (final name in pathEntry.value.keys) {
+            expired.add(
+              io.Cookie(name, '')
+                ..domain = host
+                ..path = pathEntry.key
+                ..expires = DateTime.fromMillisecondsSinceEpoch(0),
+            );
+          }
+        }
+      }
+      if (expired.isNotEmpty) {
+        await _webVpnCookieJar.saveFromResponse(
+          Uri.parse('${ZhengfangAuth._webVpnBase}/'),
+          expired,
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> invalidateWebVpnSession() async {
+    markWebVpnLoggedOut();
+    await clearWebVpnGatewayCookies();
   }
 
   /// 外部已确认教务会话有效时的标记；条件写入不再 fire-and-forget。
@@ -489,8 +540,11 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
   void debugReset() {
     _sessionActive = false;
     currentStudentId = null;
+    _webVpnSessionActive = false;
     _mode = ZhengfangMode.direct;
     _sessionRevision = 0;
+    ZhengfangAuth._gatewayRoutes.invalidateAll();
+    RouteGate.instance.invalidateAll();
     _invalidateAllChallenges();
   }
 }

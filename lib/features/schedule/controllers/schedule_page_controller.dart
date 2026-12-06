@@ -654,4 +654,74 @@ class SchedulePageController extends ChangeNotifier {
       _applyDateOverrides(snapshot.dateOverrides);
     }
   }
+
+  /// 保存或更新一条本地自定义课程：先按当前身份乐观更新展示态，再异步落盘。
+  Future<bool> saveCustomCourse(CourseEntry course) async {
+    final owner = _verifiedOwner;
+    if (owner == null || !course.isCustom) return false;
+    final epoch = _identityEpoch;
+    final term = activeTermContext;
+    final previousCourses = _courses;
+    _applyCourses([
+      for (final existing in _courses)
+        if (existing.customId != course.customId) existing,
+      course,
+    ]);
+    final persisted = await _service.saveCustomCourse(
+      termContext: term,
+      course: course,
+    );
+    if (persisted == null) {
+      _rollbackCustomCourseEdit(previousCourses, epoch);
+      return false;
+    }
+    if (epoch == _identityEpoch) {
+      _applyCourses(persisted.courses);
+    }
+    return true;
+  }
+
+  /// 删除一条本地自定义课程：先乐观移除，再异步落盘。
+  Future<bool> deleteCustomCourse(String customId) async {
+    final owner = _verifiedOwner;
+    if (owner == null || customId.trim().isEmpty) return false;
+    final epoch = _identityEpoch;
+    final term = activeTermContext;
+    final previousCourses = _courses;
+    if (!_courses.any((course) => course.customId == customId)) return false;
+    _applyCourses([
+      for (final existing in _courses)
+        if (existing.customId != customId) existing,
+    ]);
+    final persisted = await _service.deleteCustomCourse(
+      termContext: term,
+      customId: customId,
+    );
+    if (persisted == null) {
+      _rollbackCustomCourseEdit(previousCourses, epoch);
+      return false;
+    }
+    if (epoch == _identityEpoch) {
+      _applyCourses(persisted.courses);
+    }
+    return true;
+  }
+
+  void _applyCourses(List<CourseEntry> courses) {
+    _courses = List.unmodifiable(courses);
+    _weekViewModels.clear();
+    _primeNearbyWeekViewModels(_displayWeek);
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  void _rollbackCustomCourseEdit(List<CourseEntry> previousCourses, int epoch) {
+    if (_disposed || epoch != _identityEpoch) return;
+    final snapshot = _service.preferredSnapshot(
+      termContext: activeTermContext,
+      studentId: _verifiedOwner,
+    );
+    _applyCourses(snapshot?.courses ?? previousCourses);
+  }
 }

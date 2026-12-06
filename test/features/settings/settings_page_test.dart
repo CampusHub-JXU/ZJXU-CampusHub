@@ -463,4 +463,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(WelcomePage), findsNothing);
   });
+
+  testWidgets('设置页向下滚动时顶部搜索栏丝滑收起并常驻顶栏', (tester) async {
+    await pumpPage(tester, const SettingsPage());
+
+    final searchField = find.byType(TextField);
+    expect(searchField, findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    final beforeTopLeft = tester.getTopLeft(searchField);
+    expect(beforeTopLeft.dy, greaterThanOrEqualTo(kToolbarHeight));
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(searchField, findsOneWidget);
+    final afterTopLeft = tester.getTopLeft(searchField);
+    expect(afterTopLeft.dy, lessThan(beforeTopLeft.dy));
+    expect(afterTopLeft.dy, greaterThanOrEqualTo(0));
+    expect(afterTopLeft.dy, lessThan(kToolbarHeight));
+
+    await tester.enterText(searchField, '关于');
+    await tester.pumpAndSettle();
+    expect(find.text('关于与诊断'), findsOneWidget);
+  });
 }

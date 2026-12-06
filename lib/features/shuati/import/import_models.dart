@@ -15,7 +15,8 @@ enum ShuatiImportFormat {
   txt,
   md;
 
-  /// 按扩展名（不含点、已小写）识别；`xls` 返回 `null`（见 [ShuatiImportFailure.legacyXls]）。
+  /// 按扩展名（不含点、已小写）识别；`xls` 返回 `null`（见 [ShuatiImportFailure.legacyXls]），
+  /// `doc` 返回 `null`（见 [ShuatiImportFailureCode.legacyDoc]）。
   static ShuatiImportFormat? fromExtension(String ext) {
     for (final f in ShuatiImportFormat.values) {
       if (f.name == ext) return f;
@@ -37,6 +38,9 @@ enum ShuatiImportFailureCode {
 
   /// `.xls`（BIFF 二进制）：PWA 靠 SheetJS 能读，原生没有对应的纯 Dart 解析器。
   legacyXls,
+
+  /// `.doc`（OLE2/CBF 二进制 Word）：原生仅内置 `.docx` OpenXML 纯 Dart 解析器。
+  legacyDoc,
 
   /// 文件超过大小上限。
   fileTooLarge,

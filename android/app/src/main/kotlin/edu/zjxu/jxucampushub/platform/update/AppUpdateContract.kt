@@ -33,6 +33,7 @@ internal object AppUpdateContract {
     const val METHOD_SWITCH_SOURCE = "switchSource"
     const val METHOD_REQUEST_INSTALL = "requestInstall"
     const val METHOD_OPEN_INSTALL_PERMISSION_SETTINGS = "openInstallPermissionSettings"
+    const val METHOD_GET_INSTALLED_APK_INFO = "getInstalledApkInfo"
 
     const val TRUSTED_SCHEME = "https"
     const val TRUSTED_HOST = "github.com"
@@ -52,7 +53,9 @@ internal object AppUpdateContract {
     const val SOURCE_EDGEONE = "edgeone"
     const val SOURCE_R2 = "r2"
     const val SOURCE_TEST = "test"
+    const val SOURCE_DELTA = "delta"
     val SOURCES = setOf(SOURCE_GITHUB, SOURCE_EDGEONE, SOURCE_R2, SOURCE_TEST)
+    val FALLBACK_SOURCES = SOURCES + SOURCE_DELTA
     val SWITCH_REQUEST_REASONS = setOf("connectTimeout", "stalled", "slow", "paused")
     val SWITCH_REASONS = SWITCH_REQUEST_REASONS + "failed"
 
@@ -64,6 +67,9 @@ internal object AppUpdateContract {
 
     /** 单个受管 APK 的硬上限，避免恶意 / 异常清单触发超大下载。 */
     const val MAX_APK_BYTES = 512L * 1024 * 1024
+
+    /** 差分合成额外预留的安全磁盘余量（32 MiB）。 */
+    const val DELTA_FREE_SPACE_HEADROOM_BYTES = 32L * 1024 * 1024
 
     /** 应用外部私有目录下的受管子目录（DownloadManager 目标）。 */
     const val MANAGED_SUBDIR = "updates"
@@ -98,9 +104,25 @@ internal object AppUpdateContract {
      *
      * 与 Dart `ApkUpdateUrlPolicy` 等价（原生侧再次校验，绝不信任 Dart 输入）。
      */
-    fun parseCanonicalAssetUrl(raw: String?, allowTestOrigin: Boolean = false): CanonicalAsset? {
+    fun parseCanonicalAssetUrl(raw: String?, allowTestOrigin: Boolean = false): CanonicalAsset? =
+        parseAssetUrl(raw, allowTestOrigin = allowTestOrigin, allowDeltaPatch = false)
+
+    fun parseCanonicalAssetUrl(
+        raw: String?,
+        allowTestOrigin: Boolean,
+        allowDeltaPatch: Boolean,
+    ): CanonicalAsset? =
+        parseAssetUrl(raw, allowTestOrigin = allowTestOrigin, allowDeltaPatch = allowDeltaPatch)
+
+    private fun parseAssetUrl(
+        raw: String?,
+        allowTestOrigin: Boolean,
+        allowDeltaPatch: Boolean,
+    ): CanonicalAsset? {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty() || value.length > MAX_URL_LENGTH) return null
+        fun isAllowedFile(name: String): Boolean =
+            if (allowDeltaPatch) isSafeAssetFileName(name) else isSafeApkFileName(name)
 
         // 唯一明文例外：只由 manager 的 FLAG_DEBUGGABLE 门控，不影响生产白名单。
         if (allowTestOrigin) {
@@ -108,7 +130,7 @@ internal object AppUpdateContract {
             if (test.scheme == "http" && test.host == "10.0.2.2" && test.port in 1024..65535 &&
                 test.userInfo == null && test.query == null && test.fragment == null) {
                 val segments = test.pathSegments
-                if (segments.size != 2 || !isSafePathSegment(segments[0]) || !isSafeApkFileName(segments[1])) return null
+                if (segments.size != 2 || !isSafePathSegment(segments[0]) || !isAllowedFile(segments[1])) return null
                 // Android Uri 会忽略空路径段；拒绝重复 / 尾部斜杠，确保恰好两段。
                 if (value.substringAfter("://").substringAfter('/').split('/').size != 2) return null
                 return CanonicalAsset(value, segments[0], segments[1], SOURCE_TEST)
@@ -124,7 +146,7 @@ internal object AppUpdateContract {
             val outer = parseUri(value) ?: return null
             if (!outer.userInfo.isNullOrEmpty() || outer.port != -1) return null
             if (!outer.fragment.isNullOrEmpty() || !outer.query.isNullOrEmpty()) return null
-            val github = parseGithubAsset(inner) ?: return null
+            val github = parseGithubAsset(inner, allowDeltaPatch) ?: return null
             return CanonicalAsset(
                 url = value,
                 tag = github.first,
@@ -142,7 +164,7 @@ internal object AppUpdateContract {
 
         return when (uri.host?.lowercase()) {
             TRUSTED_HOST -> {
-                val github = parseGithubAsset(value) ?: return null
+                val github = parseGithubAsset(value, allowDeltaPatch) ?: return null
                 CanonicalAsset(
                     url = value,
                     tag = github.first,
@@ -151,12 +173,12 @@ internal object AppUpdateContract {
                 )
             }
             TRUSTED_R2_HOST -> {
-                // 恰好 `/<tag>/<apk>` 两段，绝不接受多余段。
+                // 恰好 `/<tag>/<apk|hdiff>` 两段，绝不接受多余段。
                 val segments = uri.pathSegments
                 if (segments.size != 2) return null
                 val tag = segments[0]
                 val fileName = segments[1]
-                if (!isSafePathSegment(tag) || !isSafeApkFileName(fileName)) return null
+                if (!isSafePathSegment(tag) || !isAllowedFile(fileName)) return null
                 CanonicalAsset(url = value, tag = tag, fileName = fileName, source = SOURCE_R2)
             }
             else -> null
@@ -170,7 +192,10 @@ internal object AppUpdateContract {
     }
 
     /** 形态 1（GitHub 规范 URL）解析，返回 (tag, fileName)；任何偏差返回 null。 */
-    private fun parseGithubAsset(value: String): Pair<String, String>? {
+    private fun parseGithubAsset(
+        value: String,
+        allowDeltaPatch: Boolean = false,
+    ): Pair<String, String>? {
         if (value.isEmpty() || value.length > MAX_URL_LENGTH) return null
         val uri = parseUri(value) ?: return null
 
@@ -190,7 +215,8 @@ internal object AppUpdateContract {
 
         val tag = segments[4]
         val fileName = segments[5]
-        if (!isSafePathSegment(tag) || !isSafeApkFileName(fileName)) return null
+        val okFile = if (allowDeltaPatch) isSafeAssetFileName(fileName) else isSafeApkFileName(fileName)
+        if (!isSafePathSegment(tag) || !okFile) return null
         return tag to fileName
     }
 
@@ -208,6 +234,18 @@ internal object AppUpdateContract {
         if (name == "." || name == ".." || name.contains("..")) return false
         return name.none { isUnsafeChar(it) }
     }
+
+    /** 只接受安全 `.hdiff` 差分补丁文件名。 */
+    fun isSafePatchFileName(name: String): Boolean {
+        if (name.isEmpty() || name.length > MAX_FILE_NAME_LENGTH) return false
+        if (!name.lowercase().endsWith(".hdiff")) return false
+        if (name == "." || name == ".." || name.contains("..")) return false
+        return name.none { isUnsafeChar(it) }
+    }
+
+    /** 接受安全 `.apk` 或 `.hdiff` 资产文件名。 */
+    fun isSafeAssetFileName(name: String): Boolean =
+        isSafeApkFileName(name) || isSafePatchFileName(name)
 
     private fun isUnsafeChar(ch: Char): Boolean =
         ch == '/' || ch == '\\' || ch == '%' || ch.code < 0x20 || ch.code == 0x7f
@@ -243,6 +281,7 @@ internal object AppUpdatePhase {
     const val DOWNLOADING = "downloading"
     const val PAUSED = "paused"
     const val VERIFYING = "verifying"
+    const val PATCHING = "patching"
     const val READY_TO_INSTALL = "readyToInstall"
     const val PERMISSION_REQUIRED = "permissionRequired"
     const val INSTALLER_OPENED = "installerOpened"

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../core/actions/campus_action.dart';
 import '../core/actions/campus_action_executor.dart';
 import '../core/actions/campus_action_registry.dart';
+import '../core/update/mandatory_update_controller.dart';
 import 'app_messenger.dart';
 import 'routes.dart';
 
@@ -23,6 +24,7 @@ class AppActionDispatcher {
   }
 
   static Future<void> dispatch(String actionId) async {
+    if (MandatoryUpdateController.instance.isBlocked) return;
     final action = CampusActionRegistry.instance.findById(actionId);
     if (action == null) return;
 
