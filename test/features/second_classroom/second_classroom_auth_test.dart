@@ -419,7 +419,7 @@ class _AuthAdapter implements HttpClientAdapter {
       }
       if (casMode == _CasMode.loginPage) {
         return ResponseBody.fromString(
-          '<html><body>统一身份认证平台 <input name="execution" value="x"></body></html>',
+          '<html><body><form id="fm1"><input name="execution" value="x"></form></body></html>',
           200,
           headers: {
             'content-type': ['text/html; charset=utf-8'],

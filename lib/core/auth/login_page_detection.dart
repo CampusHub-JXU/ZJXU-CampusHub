@@ -12,6 +12,8 @@
 /// 再各写一份 URL / HTML 关键字。判定只读取传入的字符串，不记录响应内容。
 library;
 
+import 'package:html/parser.dart' as html_parser;
+
 /// 登录页所属认证域。
 enum LoginPageKind { unifiedAuth, webVpnGateway, zhengfang }
 
@@ -24,6 +26,10 @@ const Set<LoginPageKind> casAndGatewayLoginKinds = {
 };
 
 const _webVpnHost = 'webvpn.zjxu.edu.cn';
+const _casHost = 'newca.zjxu.edu.cn';
+
+bool _isCasPath(String path) =>
+    path == '/cas/login' || path == '/cas/login/';
 
 // ---------------------------------------------------------------------------
 // URL 判定
@@ -40,9 +46,10 @@ bool isUnifiedAuthLoginEntryUrl(String currentUrl) {
   if (uri == null) return false;
   final host = uri.host.toLowerCase();
   final path = uri.path.toLowerCase();
-  if (host.isEmpty) return path.contains('/cas/login');
-  if (host != 'newca.zjxu.edu.cn') return false;
-  return path.contains('/cas/login');
+  if (host.isEmpty) return !uri.hasScheme && _isCasPath(path);
+  if (host != _casHost) return false;
+  return (uri.scheme == 'https' || uri.scheme == 'http') &&
+      _isCasPath(path);
 }
 
 /// 是否为 WebVPN 网关自身的登录页（`webvpn.zjxu.edu.cn/login`）。
@@ -61,12 +68,21 @@ bool isWebVpnGatewayLoginUrl(String currentUrl) {
 bool isZhengfangGatewayLoginUrl(String currentUrl) =>
     isWebVpnGatewayLoginUrl(currentUrl);
 
-/// 统一认证登录页 URL（宽口径）：任意主机上路径含 `/cas/login`，因此同时覆盖
-/// 真实 CAS 域、相对地址与 WebVPN 代理形态（`/https/<enc>/cas/login`）。
+/// 统一认证登录页 URL：真实 CAS 域、相对地址或 WebVPN 包装的 CAS 路径。
+/// 不检查 query / fragment，不把业务页里的 CAS 链接当作当前登录页。
 bool isCasLoginUrl(String url) {
-  final lower = url.trim().toLowerCase();
-  if (lower.isEmpty) return false;
-  return lower.contains('/cas/login');
+  if (isUnifiedAuthLoginEntryUrl(url)) return true;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.toLowerCase() != _webVpnHost) return false;
+  if (uri.scheme != 'https' && uri.scheme != 'http') return false;
+  final segments = uri.pathSegments;
+  return (segments.length == 4 ||
+          (segments.length == 5 && segments.last.isEmpty)) &&
+      (segments[0].toLowerCase() == 'http' ||
+          segments[0].toLowerCase() == 'https') &&
+      segments[1].isNotEmpty &&
+      segments[2].toLowerCase() == 'cas' &&
+      segments[3].toLowerCase() == 'login';
 }
 
 /// 教务（正方）登录页 URL：`/xtgl/login_slogin.html`。
@@ -88,7 +104,7 @@ bool isZhengfangLoginEntryUrl(String currentUrl) {
   final normalizedUrl = currentUrl.trim().toLowerCase();
   if (normalizedUrl.isEmpty) return false;
   return normalizedUrl.contains('/xtgl/login_slogin.html') ||
-      normalizedUrl.contains('/cas/login') ||
+      isCasLoginUrl(currentUrl) ||
       isWebVpnGatewayLoginUrl(currentUrl);
 }
 
@@ -126,25 +142,34 @@ LoginPageKind? classifyLoginUrl(String? url, {Set<LoginPageKind>? kinds}) {
 
 /// 响应体是否为统一认证（CAS）登录页。
 ///
-/// 先检查明确的 CAS 表单/验证码标记；若页面本身是正方教务登录页（例如
-/// jwzx 登录页底部带有「统一身份认证登录」跳转按钮），即使 HTML 中包含
-/// `统一身份认证` 字样也**不能**误判为 CAS 登录页。
+/// 仅以同一个 form 的结构组合为证据；文字、链接、孤立字段和验证码图片
+/// 均不足以证明当前响应是 CAS 登录页。正方双入口仍按正方处理。
 bool looksLikeUnifiedAuthLoginHtml(String html) {
-  final normalizedHtml = html.toLowerCase();
-  if (normalizedHtml.isEmpty) return false;
-  if (normalizedHtml.contains('id="fm1"') ||
-      normalizedHtml.contains("id='fm1'") ||
-      normalizedHtml.contains('name="execution"') ||
-      normalizedHtml.contains("name='execution'") ||
-      normalizedHtml.contains('name="lt"') ||
-      normalizedHtml.contains("name='lt'") ||
-      normalizedHtml.contains('/cas/captcha.html')) {
-    return true;
+  if (html.isEmpty || looksLikeZhengfangLoginHtml(html)) return false;
+  final normalized = html.toLowerCase();
+  if (!normalized.contains('<form')) return false;
+  final document = html_parser.parse(html);
+  for (final form in document.querySelectorAll('form')) {
+    final hasExecution = form.querySelector('input[name="execution"]') != null;
+    final hasLt = form.querySelector('input[name="lt"]') != null;
+    final isFm1 = form.id.toLowerCase() == 'fm1';
+    final action = form.attributes['action'] ?? '';
+    final hasCasAction = isCasLoginUrl(action);
+    final hasPassword = form.querySelector(
+      'input[name="password"], input[type="password"]',
+    ) != null;
+    final hasCasCaptcha = form.querySelectorAll('img[src]').any((img) {
+      final uri = Uri.tryParse(img.attributes['src'] ?? '');
+      return uri != null &&
+          uri.path.toLowerCase().endsWith('/cas/captcha.html');
+    });
+    if ((isFm1 && (hasCasAction || hasExecution)) ||
+        (hasExecution && hasLt) ||
+        (hasCasCaptcha && hasPassword)) {
+      return true;
+    }
   }
-  if (looksLikeZhengfangLoginHtml(html)) {
-    return false;
-  }
-  return normalizedHtml.contains('统一身份认证');
+  return false;
 }
 
 /// 响应体是否为严格命中的教务（正方）登录页：正常页面里出现「登录」字样不算。
