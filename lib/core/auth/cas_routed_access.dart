@@ -82,10 +82,12 @@ class CasRoutedAccess {
     CancelToken? cancelToken,
     DateTime? deadline,
   }) async {
+    // 先确认主会话，再补网关：网关落回登录页才能安全地归因为网关失败，
+    // 而不是把主会话过期误报成网关异常。
+    await _ensureCasSession(service, restoreFromStore: false);
     if (route.isWebVpn) {
       await ensureGateway(cancelToken, deadline);
     }
-    await _ensureCasSession(service, restoreFromStore: false);
   }
 
   /// 「attempt → 命中 [CasAuthExpiredException] → [recover] → 仅再试一次」。
@@ -167,7 +169,9 @@ class CasRoutedAccess {
             (next.path.startsWith('/http/') || next.path.startsWith('/https/')),
       );
     } on CasAuthExpiredException {
-      rethrow;
+      // 进入网关前已校验过统一认证主会话；网关仍落回登录页说明网关票据
+      // 兑换失败，不能当作全局统一认证过期，否则上层会反复重新认证。
+      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     } on StateError catch (error) {
       // 逐跳链路异常（重定向超限 / 缺 Location）：网关状态不确定，非登录过期。
       AppLogger.instance.auth(

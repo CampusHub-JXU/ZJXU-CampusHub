@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
@@ -159,6 +161,36 @@ void main() {
         service: CasService.physicalTest,
         targetUrl: target,
       ),
+      throwsA(
+        isA<RouteFailure>().having(
+          (error) => error.reason,
+          'reason',
+          RouteFailureReason.webVpnGatewayFailed,
+        ),
+      ),
+    );
+  });
+
+  test('网关落回 WebVPN 登录页时按网关失败处理，不冒充登录/会话过期', () async {
+    CasRoutedAccess.debugGatewayEnsurer = null;
+    CasAuthBroker.debugGetResourceOverride =
+        (url, {dio, needsLogin, cancelToken, timeout, deadline}) async {
+          final response = Response<List<int>>(
+            requestOptions: RequestOptions(
+              path: 'https://webvpn.zjxu.edu.cn/login',
+            ),
+            statusCode: 200,
+            data: utf8.encode('<form id="fm1"></form>'),
+          );
+          if (needsLogin?.call(response) ?? false) {
+            throw const CasAuthExpiredException();
+          }
+          return response;
+        };
+    addTearDown(() => CasAuthBroker.debugGetResourceOverride = null);
+
+    await expectLater(
+      CasRoutedAccess.ensureGateway(null, null),
       throwsA(
         isA<RouteFailure>().having(
           (error) => error.reason,

@@ -9,6 +9,7 @@ import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_service.dart';
 
@@ -1039,7 +1040,7 @@ void main() {
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     });
 
-    test('网关明确过期抛 CasAuthExpiredException 且不发业务请求', () async {
+    test('网关回登录页时按网关失败处理，不发业务请求且保留统一认证', () async {
       forceWebVpn();
       CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
           throw const CasAuthExpiredException();
@@ -1049,7 +1050,13 @@ void main() {
 
       await expectLater(
         service.fetchSnapshot(),
-        throwsA(isA<CasAuthExpiredException>()),
+        throwsA(
+          isA<RouteFailure>().having(
+            (error) => error.reason,
+            'reason',
+            RouteFailureReason.webVpnGatewayFailed,
+          ),
+        ),
       );
       expect(adapter.requestLog, isEmpty);
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
