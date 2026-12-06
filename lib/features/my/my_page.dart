@@ -71,10 +71,18 @@ class MyPage extends StatefulWidget {
     this.logoutStepGate,
     this.academicCasSyncHandler,
     this.overviewLoader,
+    this.overviewRefresher,
+    this.overviewNeedsAutoRefresh,
   });
 
   /// 只读学习概览缓存恢复函数，由 `app/` 组合层注入，避免 feature 间横向依赖。
   final Future<ProfileOverview> Function()? overviewLoader;
+
+  /// 学习概览远程刷新函数，由 `app/` 组合层注入（只拉取当前已登录域）。
+  final Future<ProfileOverview> Function()? overviewRefresher;
+
+  /// 自动刷新判定，由 `app/` 组合层注入；为 null 时不做自动刷新。
+  final bool Function(ProfileOverview overview)? overviewNeedsAutoRefresh;
 
   /// 测试注入点：替换教务登录弹窗。为 null 时走生产弹窗
   /// [showAcademicSystemLoginModal]，默认行为不变。
@@ -599,45 +607,38 @@ class _MyPageState extends State<MyPage> {
                     if (loggedIn) const _IdentitySummary(),
                     const SizedBox(height: AppSpacing.xl),
                     const PlainSectionHeader('账号与子系统'),
-                    // 两块等高：按较高一块的内容撑齐。
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _MyAccountTile(
-                              icon: Icons.badge_outlined,
-                              title: '一卡通',
-                              loggedIn: _campusLoggedIn,
-                              status: _statusLabel(_campusLoggedIn),
-                              statusKey: const Key('my_campus_status'),
-                              // 已登录开证据/操作弹层；未登录先弹统一认证登录。
-                              onTap: () => unawaited(_openCampusCardAction()),
-                            ),
-                          ),
-                          const SizedBox(width: _tileGap),
-                          Expanded(
-                            child: _MyAccountTile(
-                              icon: Icons.school_outlined,
-                              title: '教务系统',
-                              loggedIn: _academicLoggedIn,
-                              status: _statusLabel(_academicLoggedIn),
-                              statusKey: const Key('my_academic_status'),
-                              // 已登录开子系统弹层；未登录先弹教务登录。
-                              onTap: () => unawaited(_openAcademicAction()),
-                            ),
-                          ),
-                        ],
-                      ),
+                    // 主副层级：一卡通（统一身份认证）是主账号，全宽主卡；
+                    // 教务系统由一卡通 CAS 派生，作紧凑次级行紧随其下。
+                    _PrimaryAccountCard(
+                      icon: Icons.badge_outlined,
+                      title: '一卡通',
+                      subtitle: '统一身份认证 · 主账号',
+                      loggedIn: _campusLoggedIn,
+                      status: _statusLabel(_campusLoggedIn),
+                      statusKey: const Key('my_campus_status'),
+                      // 已登录开证据/操作弹层；未登录先弹统一认证登录。
+                      onTap: () => unawaited(_openCampusCardAction()),
+                    ),
+                    const SizedBox(height: _tileGap),
+                    _SecondaryAccountRow(
+                      icon: Icons.school_outlined,
+                      title: '教务系统',
+                      subtitle: _academicLoggedIn ? '已关联一卡通认证' : '由一卡通统一认证派生',
+                      loggedIn: _academicLoggedIn,
+                      status: _statusLabel(_academicLoggedIn),
+                      statusKey: const Key('my_academic_status'),
+                      onTap: () => unawaited(_openAcademicAction()),
                     ),
                     if (loggedIn) ...[
                       const SizedBox(height: _tileGap),
                       ProfileOverviewSection(
-                        // 按当前已验证身份重建：换号时新 State 会重新读缓存，
-                        // 旧账号的 GPA / 余额绝不残留在新账号的概览里。
+                        // 按当前已验证身份重建：换号时新 State 会重新读缓存、
+                        // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
                         key: ValueKey('profile-overview-$_overviewIdentityKey'),
                         enabled: loggedIn,
                         loader: widget.overviewLoader,
+                        refresher: widget.overviewRefresher,
+                        needsAutoRefresh: widget.overviewNeedsAutoRefresh,
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xl),
@@ -816,12 +817,15 @@ class _MyHeader extends StatelessWidget {
   }
 }
 
-/// 账号方磁贴：并排两块，左上裸图标 + 右上淡色微箭头、下标题 + 登录状态。
+/// 主账号卡（「老大」）：一卡通 / 统一身份认证，全宽横向磁贴。
+///
+/// 徽标 + 标题 + 副标题（主账号语义）+ 本地会话状态，右侧淡色微箭头。
 /// 已登录带主色圆点，未登录把「去登录」染主色作为行动提示。
-class _MyAccountTile extends StatelessWidget {
-  const _MyAccountTile({
+class _PrimaryAccountCard extends StatelessWidget {
+  const _PrimaryAccountCard({
     required this.icon,
     required this.title,
+    required this.subtitle,
     required this.loggedIn,
     required this.status,
     required this.onTap,
@@ -830,6 +834,7 @@ class _MyAccountTile extends StatelessWidget {
 
   final IconData icon;
   final String title;
+  final String subtitle;
   final bool loggedIn;
   final String status;
   final Key? statusKey;
@@ -846,69 +851,199 @@ class _MyAccountTile extends StatelessWidget {
         radius: AppRadius.control,
         child: AppTileSurface(
           borderRadius: radius,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           blurred: false,
           onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  AppIconBadge(
-                    icon: icon,
-                    accentColor: cs.primary,
-                    size: AppIconBadgeSize.medium,
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                  ),
-                ],
+              AppIconBadge(
+                icon: icon,
+                accentColor: cs.primary,
+                size: AppIconBadgeSize.large,
               ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.rowTitleStrong.copyWith(height: 1.2),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  if (loggedIn) ...[
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      status,
-                      key: statusKey,
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: context.appText.meta.copyWith(
-                        fontSize: 12,
-                        height: 1.25,
-                        fontWeight: loggedIn ? null : FontWeight.w600,
-                        color: loggedIn ? cs.onSurfaceVariant : cs.primary,
+                      style: context.appText.rowTitleStrong.copyWith(
+                        height: 1.2,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.appText.meta,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    _AccountStatusLine(
+                      loggedIn: loggedIn,
+                      status: status,
+                      statusKey: statusKey,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 次级账号行（「老二」）：教务系统由一卡通 CAS 派生，作紧凑次级卡片。
+///
+/// 视觉上比主卡更矮、更轻：小徽标 + 单行标题/状态 + 一行派生来源说明。
+class _SecondaryAccountRow extends StatelessWidget {
+  const _SecondaryAccountRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.loggedIn,
+    required this.status,
+    required this.onTap,
+    this.statusKey,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool loggedIn;
+  final String status;
+  final Key? statusKey;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(AppRadius.control);
+    return Semantics(
+      button: true,
+      label: title,
+      child: AppHardTileShell(
+        radius: AppRadius.control,
+        child: AppTileSurface(
+          borderRadius: radius,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          blurred: false,
+          onTap: onTap,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              AppIconBadge(
+                icon: icon,
+                accentColor: cs.onSurfaceVariant,
+                size: AppIconBadgeSize.small,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.appText.rowTitle.copyWith(
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        _AccountStatusLine(
+                          loggedIn: loggedIn,
+                          status: status,
+                          statusKey: statusKey,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.appText.meta,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 账号状态行：已登录带主色圆点 + 灰字，未登录「去登录」染主色作行动提示。
+class _AccountStatusLine extends StatelessWidget {
+  const _AccountStatusLine({
+    required this.loggedIn,
+    required this.status,
+    this.statusKey,
+  });
+
+  final bool loggedIn;
+  final String status;
+  final Key? statusKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (loggedIn) ...[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: cs.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            status,
+            key: statusKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.appText.meta.copyWith(
+              fontSize: 12,
+              height: 1.25,
+              fontWeight: loggedIn ? null : FontWeight.w600,
+              color: loggedIn ? cs.onSurfaceVariant : cs.primary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
