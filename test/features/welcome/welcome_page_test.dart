@@ -433,7 +433,8 @@ void main() {
 
     expect(find.byType(WelcomePage), findsOneWidget);
     expect(requestedSize, CampusWidgetSize.medium);
-    expect(find.text('已请求添加，请在桌面确认'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.textContaining('若未弹窗，请长按桌面'), findsOneWidget);
 
     pinResult = CampusWidgetPinResult.unsupported;
     await tester.tap(find.text('添加桌面课表组件'));

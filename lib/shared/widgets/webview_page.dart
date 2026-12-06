@@ -1166,7 +1166,8 @@ class _WebViewPageState extends State<WebViewPage> {
                           }
 
                           final requestCallback = widget.onNavigationRequest;
-                          if (requestCallback != null) {
+                          if (requestCallback != null &&
+                              navigationAction.isForMainFrame) {
                             final policy = await requestCallback(
                               controller,
                               uri,

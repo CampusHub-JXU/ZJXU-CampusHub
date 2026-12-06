@@ -218,6 +218,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
   bool _notificationBusy = false;
   bool _calendarBusy = false;
   bool _widgetBusy = false;
+  String? _widgetFeedback;
 
   int _refreshGeneration = 0;
 
@@ -457,23 +458,28 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
 
   Future<void> _handlePinWidgetTap() async {
     if (_widgetBusy) return;
-    _widgetBusy = true;
+    setState(() {
+      _widgetBusy = true;
+      _widgetFeedback = '正在请求桌面添加组件…';
+    });
     try {
       final requester =
           widget.requestWidgetPin ?? CampusWidgetBridge.instance.requestPin;
       final result = await _safeCall(
-        () => requester(CampusWidgetSize.medium),
+        () =>
+            requester(CampusWidgetSize.medium)
+                .timeout(const Duration(seconds: 10)),
         CampusWidgetPinResult.error,
       );
       if (!mounted) return;
       final message = switch (result) {
-        CampusWidgetPinResult.requested => '已请求添加，请在桌面确认',
+        CampusWidgetPinResult.requested => '已发送请求。若未弹窗，请长按桌面，在「小组件」中添加课表',
         CampusWidgetPinResult.unsupported => '不支持一键添加，请长按桌面手动添加',
         CampusWidgetPinResult.rejected =>
           '桌面拒绝了添加请求；请在权限设置中允许「桌面快捷方式」或长按桌面手动添加',
         CampusWidgetPinResult.error => '添加失败，请长按桌面手动添加',
       };
-      _showToast(message);
+      setState(() => _widgetFeedback = message);
     } finally {
       _widgetBusy = false;
     }
@@ -824,7 +830,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '添加桌面课表组件',
-                                        subtitle: '在桌面直接查看今日课表与下一节课',
+                                        subtitle:
+                                            _widgetFeedback ??
+                                            '在桌面直接查看今日课表与下一节课',
                                         onTap: _handlePinWidgetTap,
                                       ),
                                     ],

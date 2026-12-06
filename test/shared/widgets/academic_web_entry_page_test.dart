@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/academic_web_entry_preparer.dart';
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
+import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/maintenance_window.dart';
 import 'package:jxu_campus_hub/core/network/webview_direct_route.dart';
@@ -458,7 +460,12 @@ void main() {
       expect(find.textContaining('直连路由不一致'), findsOneWidget);
     });
 
-    testWidgets('导航跳到正方登录页：有界重准备 1 次后仍回跳则切回原生教务登录引导', (tester) async {
+    testWidgets('正方登录回跳后在 WebView 内走一次 CAS，再次回跳显示登录引导', (tester) async {
+      final auth = UnifiedAuthService.instance;
+      auth.debugSyncCookiesToWebViewForUrlOverride = (url) async {
+        expect(url, AcademicCasSsoAdapter.entryUri.toString());
+      };
+      addTearDown(() => auth.debugSyncCookiesToWebViewForUrlOverride = null);
       final preparer = _FakePreparer([
         () async => _ready(_directUrl),
         () async => _ready(_directUrl),
@@ -478,7 +485,11 @@ void main() {
       );
       expect(policy1, NavigationActionPolicy.CANCEL);
       await _settle(tester);
-      expect(preparer.calls, 2);
+      expect(
+        tester.widget<WebViewPage>(find.byType(WebViewPage)).url,
+        AcademicCasSsoAdapter.entryUri.toString(),
+      );
+      expect(preparer.calls, 1);
 
       final policy2 = await _boundParams(tester).shouldOverrideUrlLoading!(
         _testController(),
@@ -493,7 +504,7 @@ void main() {
       );
       expect(policy2, NavigationActionPolicy.CANCEL);
       await _settle(tester);
-      expect(preparer.calls, 2);
+      expect(preparer.calls, 1);
       expect(find.byType(AuthRequiredView), findsOneWidget);
     });
 

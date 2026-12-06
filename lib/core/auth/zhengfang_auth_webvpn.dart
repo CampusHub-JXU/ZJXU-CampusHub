@@ -288,18 +288,8 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
   }
 
   Future<Map<String, String>> buildWebViewHeaders(String targetUrl) async {
-    await DioClient.instance.ensureInitialized();
-    final resolvedUrl = resolvePortalUrl(targetUrl);
-    final uri = Uri.parse(resolvedUrl);
-    final cookies = await _cookieJar.loadForRequest(uri);
-    final cookieHeader = cookies
-        .map((cookie) => '${cookie.name}=${cookie.value}')
-        .join('; ');
-
-    return {
-      if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
-      'Referer': _loginPageUrl,
-    };
+    // CookieManager selects cookies for each request, including redirects.
+    return const {};
   }
 
   Future<Map<String, String>> buildWebViewHeadersForMode({

@@ -5,6 +5,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_web_entry_preparer.dart';
+import '../../core/auth/academic_cas_sso_adapter.dart';
+import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
@@ -114,6 +116,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   bool _lastKnownVpnActive = false;
 
   int _recoveryAttempts = 0;
+  bool _casHandoff = false;
   int _networkPreparationRetries = 0;
   bool _webViewPositiveConfirmed = false;
 
@@ -231,6 +234,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   }
 
   Future<void> _prepare({bool resetRecovery = false}) async {
+    _casHandoff = false;
     if (resetRecovery) {
       _recoveryAttempts = 0;
       _networkPreparationRetries = 0;
@@ -428,6 +432,13 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     Uri uri,
   ) async {
     final target = uri.toString();
+    if (_casHandoff) {
+      if (!AcademicCasSsoAdapter.isTrustedSsoUri(uri)) {
+        _showError('统一认证跳转到了非受信入口', retryable: true);
+        return NavigationActionPolicy.CANCEL;
+      }
+      if (uri.host == AcademicCasSsoAdapter.newcaHost) return null;
+    }
     if (isWebViewAuthBounceUrl(target)) {
       unawaited(
         _handleWebViewBounce(target, kind: _AcademicWebBounceKind.unifiedAuth),
@@ -489,6 +500,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     }
 
     final uri = Uri.tryParse(currentUrl.trim());
+    if (_casHandoff && uri?.host == AcademicCasSsoAdapter.newcaHost) {
+      return false;
+    }
+    if (_casHandoff && uri?.path == '/jwglxt/zfssologin') return false;
     final host = uri?.host.toLowerCase() ?? '';
     if (host != 'jwzx.zjxu.edu.cn') {
       if (isSsoIntermediateLandingUrl(currentUrl)) {
@@ -536,8 +551,17 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       return false;
     }
 
+    if (_casHandoff) {
+      _casHandoff = false;
+      final target = AcademicWebEntryPreparer.trustedEntryUrl(
+        jsdm: widget.jsdm,
+      )!;
+      if (currentUrl != target) {
+        await controller.loadUrl(urlRequest: URLRequest(url: WebUri(target)));
+        return false;
+      }
+    }
     _webViewPositiveConfirmed = true;
-    _recoveryAttempts = 0;
     return true;
   }
 
@@ -593,6 +617,29 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
     if (_recoveryAttempts < maxRecoveryAttempts) {
       _recoveryAttempts++;
+      if (kind != _AcademicWebBounceKind.routeMismatch) {
+        final entry = AcademicCasSsoAdapter.entryUri.toString();
+        final generation = ++_generation;
+        setState(() => _status = AcademicEntryPageStatus.preparing);
+        try {
+          await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
+            entry,
+            verify: true,
+          );
+        } catch (_) {
+          if (mounted && generation == _generation) _showUnifiedRequired();
+          return;
+        }
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          _casHandoff = true;
+          _readyUrl = entry;
+          _readyHeaders = const {};
+          _webViewKey = UniqueKey();
+          _status = AcademicEntryPageStatus.ready;
+        });
+        return;
+      }
       AppLogger.instance.webview(
         LogLevel.warn,
         '教务 WebView 命中认证/路由回跳 ($kind)，执行有界重准备 '
