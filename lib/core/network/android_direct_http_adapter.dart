@@ -63,7 +63,9 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
 
   static DioException? mandatoryUpdateError(RequestOptions options) {
     if (!isCampusUri(options.uri) ||
-        !MandatoryUpdateController.instance.isBlocked) return null;
+        !MandatoryUpdateController.instance.isBlocked) {
+      return null;
+    }
     return DioException.requestCancelled(
       requestOptions: options,
       reason: '校园请求已暂停，请先更新应用',
