@@ -24,6 +24,12 @@ class DioClient {
   Future<void>? _reloadFuture;
   VoidCallback? _proxyModeListener;
 
+  bool get isInitialized =>
+      _zhengfangDio != null &&
+      _unifiedAuthDio != null &&
+      _zhengfangCookieJar != null &&
+      _unifiedAuthCookieJar != null;
+
   PersistCookieJar get zhengfangCookieJar =>
       _zhengfangCookieJar ??
       (throw StateError('DioClient has not been initialized.'));

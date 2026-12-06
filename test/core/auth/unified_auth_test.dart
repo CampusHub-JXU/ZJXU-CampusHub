@@ -605,6 +605,28 @@ void main() {
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     });
 
+    test('does not fail-open unknown HTTP 200 HTML as active session', () async {
+      final adapter = MockHttpClientAdapter()
+        ..register('GET', '/cas/login', (options) async {
+          return ResponseBody.fromString(
+            '<html><body>Portal Wifi Auth / Maintenance</body></html>',
+            200,
+          );
+        });
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'test-account',
+      );
+
+      final result = await UnifiedAuthService.instance.validateSession(
+        syncWebViewCookies: false,
+      );
+
+      expect(result, isNull);
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    });
+
     test(
       'prepareLogin restores trusted session metadata without guessing',
       () async {

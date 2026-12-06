@@ -27,9 +27,38 @@ const Set<LoginPageKind> casAndGatewayLoginKinds = {
 
 const _webVpnHost = 'webvpn.zjxu.edu.cn';
 const _casHost = 'newca.zjxu.edu.cn';
+const _zhengfangHost = 'jwzx.zjxu.edu.cn';
 
 bool _isCasPath(String path) =>
     path == '/cas/login' || path == '/cas/login/';
+
+bool _isWebVpnWrappedUri(Uri uri, bool Function(String innerPath) matcher) {
+  if (uri.host.toLowerCase() != _webVpnHost) return false;
+  if (uri.scheme != 'https' && uri.scheme != 'http') return false;
+  final segments = uri.pathSegments
+      .where((segment) => segment.isNotEmpty)
+      .toList(growable: false);
+  if (segments.length < 3) return false;
+  final proto = segments[0].toLowerCase();
+  if ((proto != 'http' && proto != 'https') || segments[1].isEmpty) {
+    return false;
+  }
+  final innerPath = '/${segments.skip(2).join('/')}'.toLowerCase();
+  return matcher(innerPath);
+}
+
+bool _isZhengfangLoginPath(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith('/xtgl/login_slogin.html') ||
+      lower == 'login_slogin.html';
+}
+
+bool _isZhengfangCaptchaPath(String path) {
+  final lower = path.toLowerCase();
+  return lower == '/kaptcha' ||
+      lower == 'kaptcha' ||
+      lower.endsWith('/kaptcha');
+}
 
 // ---------------------------------------------------------------------------
 // URL 判定
@@ -73,37 +102,43 @@ bool isZhengfangGatewayLoginUrl(String currentUrl) =>
 bool isCasLoginUrl(String url) {
   if (isUnifiedAuthLoginEntryUrl(url)) return true;
   final uri = Uri.tryParse(url.trim());
-  if (uri == null || uri.host.toLowerCase() != _webVpnHost) return false;
-  if (uri.scheme != 'https' && uri.scheme != 'http') return false;
-  final segments = uri.pathSegments;
-  return (segments.length == 4 ||
-          (segments.length == 5 && segments.last.isEmpty)) &&
-      (segments[0].toLowerCase() == 'http' ||
-          segments[0].toLowerCase() == 'https') &&
-      segments[1].isNotEmpty &&
-      segments[2].toLowerCase() == 'cas' &&
-      segments[3].toLowerCase() == 'login';
+  if (uri == null) return false;
+  return _isWebVpnWrappedUri(uri, _isCasPath);
 }
 
-/// 教务（正方）登录页 URL：`/xtgl/login_slogin.html`。
+/// 教务（正方）登录页 URL：只校验可信 host / WebVPN 包装 / 相对路径本身，
+/// 不检查 query / fragment。
 bool isZhengfangLoginPageUrl(String url) {
-  final lower = url.trim().toLowerCase();
-  if (lower.isEmpty) return false;
-  return lower.contains('/xtgl/login_slogin.html');
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host.isEmpty) {
+    return !uri.hasScheme && _isZhengfangLoginPath(path);
+  }
+  if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+  if (host == _zhengfangHost) return _isZhengfangLoginPath(path);
+  return _isWebVpnWrappedUri(uri, _isZhengfangLoginPath);
 }
 
-/// 教务（正方）验证码地址（`kaptcha`）：重定向到它同样意味着需要教务登录。
+/// 教务（正方）验证码地址（`kaptcha`）：只检查路径段本身，排除 query / fragment。
 bool isZhengfangCaptchaUrl(String url) {
-  final lower = url.trim().toLowerCase();
-  if (lower.isEmpty) return false;
-  return lower.contains('kaptcha');
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host.isEmpty) {
+    return !uri.hasScheme && _isZhengfangCaptchaPath(path);
+  }
+  if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+  if (host == _zhengfangHost) return _isZhengfangCaptchaPath(path);
+  return _isWebVpnWrappedUri(uri, _isZhengfangCaptchaPath);
 }
 
 /// 历史口径：教务登录页 / CAS 登录页 / WebVPN 网关登录页（不含验证码地址）。
 bool isZhengfangLoginEntryUrl(String currentUrl) {
-  final normalizedUrl = currentUrl.trim().toLowerCase();
-  if (normalizedUrl.isEmpty) return false;
-  return normalizedUrl.contains('/xtgl/login_slogin.html') ||
+  if (currentUrl.trim().isEmpty) return false;
+  return isZhengfangLoginPageUrl(currentUrl) ||
       isCasLoginUrl(currentUrl) ||
       isWebVpnGatewayLoginUrl(currentUrl);
 }
@@ -265,7 +300,12 @@ LoginPageKind? classifyLoginExchange({
 }) {
   final found = <LoginPageKind>{};
 
-  final urlKind = classifyLoginUrl(realUrl, kinds: kinds);
+  final resolvedRealUrl = (realUrl != null &&
+          realUrl.trim().isNotEmpty &&
+          requestUri != null)
+      ? requestUri.resolve(realUrl.trim()).toString()
+      : realUrl;
+  final urlKind = classifyLoginUrl(resolvedRealUrl, kinds: kinds);
   if (urlKind != null) found.add(urlKind);
 
   final code = statusCode ?? 0;

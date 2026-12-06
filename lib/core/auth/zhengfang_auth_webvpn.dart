@@ -128,9 +128,12 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
     }
     return AcademicEntrySessionStatus.unknown;
   }
-  // 401/403：业务接口语义即未认证，判需要教务登录。
-  if (status == 401 || status == 403) {
+  // 401：业务接口语义即未认证，判需要教务登录；403 属于权限/业务拒绝，不判会话失效。
+  if (status == 401) {
     return AcademicEntrySessionStatus.academicLoginRequired;
+  }
+  if (status == 403) {
+    return AcademicEntrySessionStatus.unknown;
   }
   // 其它状态（5xx / 304 / 未知 3xx）：不判失效也不判就绪。
   return AcademicEntrySessionStatus.unknown;

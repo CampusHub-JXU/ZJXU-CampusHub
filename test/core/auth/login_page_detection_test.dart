@@ -126,6 +126,16 @@ void main() {
         'https://newca.zjxu.edu.cn/cas/login/other',
         null,
       ),
+      (
+        'query 含正方登录或验证码路径不误判',
+        'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?next=/xtgl/login_slogin.html&img=kaptcha',
+        null,
+      ),
+      (
+        '未知域名正方路径不误判',
+        'https://example.com/jwglxt/xtgl/login_slogin.html',
+        null,
+      ),
       ('空串', '', null),
       ('空白', '   ', null),
     ];

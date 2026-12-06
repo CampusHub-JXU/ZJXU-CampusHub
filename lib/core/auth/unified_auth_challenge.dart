@@ -80,16 +80,13 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
     }
 
-    final challenge = _captchaChallenges.arm(
+    final store = _challengeStore(automatic: automatic);
+    final challenge = store.arm(
       domain: CaptchaChallengeDomain.unifiedAuth,
       accountRevision: sessionRevision,
       bytes: bytes,
       context: context,
       serviceUrl: serviceUrl,
-    );
-    await AuthRateLimiter.instance.reset(
-      AuthRecoveryDomain.cas,
-      account: currentAccount,
     );
     return challenge;
   }
@@ -115,10 +112,15 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     bool syncWebViewCookies = true,
   }) async {
     final revisionAtStart = sessionRevision;
-    final attempt = _captchaChallenges.consume(
-      challengeId,
-      accountRevision: revisionAtStart,
-    );
+    final attempt =
+        _captchaChallenges.consume(
+          challengeId,
+          accountRevision: revisionAtStart,
+        ) ??
+        _automaticCaptchaChallenges.consume(
+          challengeId,
+          accountRevision: revisionAtStart,
+        );
     if (attempt == null) {
       return UnifiedAuthLoginFailure(
         '验证码已失效，请刷新后重试',
@@ -160,10 +162,16 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
 
   /// 使 challenge 失效。
   ///
-  /// 传 [challengeId] 时只失效该 id（不误清更新 widget 已建立的 challenge）；
-  /// 不传则失效当前 challenge。
-  void invalidateChallenge({String? challengeId}) =>
+  /// 传 [challengeId] 时只失效匹配通道里的该 id（不误清对方通道已建的 challenge）；
+  /// 不传则只失效人工通道 challenge（传入 [automatic]: true 时失效自动通道）。
+  void invalidateChallenge({String? challengeId, bool automatic = false}) {
+    if (challengeId != null) {
       _captchaChallenges.invalidate(challengeId: challengeId);
+      _automaticCaptchaChallenges.invalidate(challengeId: challengeId);
+      return;
+    }
+    _challengeStore(automatic: automatic).invalidate();
+  }
 
   @visibleForTesting
   bool get hasActiveCaptchaChallenge => _captchaChallenges.hasChallenge;
