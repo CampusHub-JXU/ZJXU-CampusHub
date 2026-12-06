@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/theme/glass_style_controller.dart';
 import '../features/home/home_zone_controller.dart';
 import '../shared/widgets/glass_nav_bar.dart';
+import '../shared/widgets/world_notice_ticker.dart';
 
 /// 底部 dock 的四个 destination 与路由 branch 的对应关系：
 /// - 0「主页」→ branch0 的首屏区（zone 0）；
@@ -20,6 +21,7 @@ class AppShellPage extends StatefulWidget {
 }
 
 class _AppShellPageState extends State<AppShellPage> {
+  static bool _noticeDismissedThisSession = false;
   @override
   void initState() {
     super.initState();
@@ -93,7 +95,11 @@ class _AppShellPageState extends State<AppShellPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       extendBody: true,
-      body: widget.navigationShell,
+      body: WorldNoticeTicker(
+        initiallyDismissed: _noticeDismissedThisSession,
+        onDismissed: () => _noticeDismissedThisSession = true,
+        child: widget.navigationShell,
+      ),
       bottomNavigationBar: GlassNavBar(
         currentIndex: _highlightIndex,
         onDestinationSelected: _onDestinationSelected,

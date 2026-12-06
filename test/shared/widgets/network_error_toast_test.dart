@@ -89,7 +89,7 @@ void main() {
       );
       expect(message, startsWith('网络异常，请检查网络连接或切换 WLAN/流量后重试'));
       expect(message, contains('夜间维护'));
-      expect(message, contains('23:30'));
+      expect(message, contains('23:00'));
     });
 
     test('跨零点凌晨同样追加维护提示', () {
@@ -169,7 +169,7 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('夜间维护'), findsOneWidget);
-      expect(find.textContaining('23:30'), findsOneWidget);
+      expect(find.textContaining('23:00'), findsOneWidget);
     });
 
     testWidgets('白天 snackbar 文案无维护提示', (tester) async {

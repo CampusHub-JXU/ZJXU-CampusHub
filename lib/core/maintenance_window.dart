@@ -1,20 +1,20 @@
 /// 学校系统夜间维护时段提示工具。
 ///
-/// 学校教务/CAS/一卡通/网关等系统每天 23:30 后例行维护休眠，次日 6:00 恢复。
+/// 学校教务/CAS/一卡通/网关等系统在维护时段可能休眠。
 /// 维护时段内请求失败属正常现象，错误文案统一通过 [appendMaintenanceHint]
 /// 追加中性提示；白天文案完全不变。时段常量集中在本文件，调整只改这里。
 library;
 
-/// 维护开始：当天 23:30（本地时间）。
+/// 北京时间，当天 23:00 起，次日 06:00 结束（不含）。
 const int maintenanceStartHour = 23;
-const int maintenanceStartMinute = 30;
+const int maintenanceStartMinute = 0;
 
-/// 维护结束：次日 6:00（本地时间，不含）。
 const int maintenanceEndHour = 6;
 const int maintenanceEndMinute = 0;
 
 /// 追加到错误文案后的维护提示后缀。
-const String maintenanceHint = '（学校系统夜间维护 23:30–6:00，可明早再试）';
+const String maintenanceWindowLabel = '23:00–06:00';
+const String maintenanceHint = '（学校系统夜间维护 $maintenanceWindowLabel，可明早再试）';
 
 /// 仅用于测试固定当前时间，避免受运行环境时区或夜间维护时段影响。
 DateTime Function()? debugMaintenanceNowOverride;
@@ -27,9 +27,7 @@ DateTime toChinaTime(DateTime utcOrLocal) =>
 DateTime currentChinaTime() =>
     debugMaintenanceNowOverride?.call() ?? toChinaTime(DateTime.now());
 
-/// 判断 [now]（北京时间）是否处于维护时段 23:30 – 次日 6:00。
-///
-/// 边界：23:30 整与 0:00–5:59 在窗口内；6:00 整与 23:29 在窗口外。
+/// 判断 [now]（北京时间）是否处于维护时段。
 bool isInMaintenanceWindow(DateTime now) {
   final minutes = now.hour * 60 + now.minute;
   const start = maintenanceStartHour * 60 + maintenanceStartMinute;
