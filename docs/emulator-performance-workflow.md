@@ -4,6 +4,35 @@ This workflow captures Flutter VM Timeline data for two repeatable scenarios: th
 
 Measured investigation and fixes: [cold startup and Settings results](perf-cold-start-settings-results.md).
 
+## Pixel_9 AVD 资源基线与 Quick Boot 抖动（2026-12-06 实测）
+
+`Pixel_9`（android-36 google_apis x86_64）的卡顿来源与宿主 GPU 无关：GPU 始终是
+`NVIDIA GeForce RTX 5060 Laptop GPU`（GLES 3.1 / OpenGL 4.5，`nvidia-smi` 可见 qemu
+进程），WHPX 10.0.26300 可用。真正有差异的是 Quick Boot 快照与 vCPU 数量。
+
+| 场景 | 客户机 MemTotal | 客户机 vCPU | Settings 滑动 jank | p90 / p99 | CampusHub 冷启动 |
+|---|---|---|---|---|---|
+| Quick Boot，2GB / 4 vCPU（A00） | 2018816 kB | 4 | 11.11%（单轮） | 40 / 65 ms | 9.81 s |
+| Quick Boot，2GB / 4 vCPU（复测首轮） | 2018816 kB | 4 | 18.07% | 29 / 1050 ms | 6.23 s |
+| 冷启动，2GB / 4 vCPU（A10） | 2018816 kB | 4 | 0.43% | 18 / 19 ms | 8.33 s |
+| 冷启动，2GB / 6 vCPU（B10） | 2018816 kB | 6 | 0.43% | 18 / 18 ms | 6.37 s |
+| 冷启动，6GB / 6 vCPU（C10） | 6071588 kB | 6 | 0.43% | 18 / 19 ms | 6.79 s |
+
+结论：
+
+- **首屏卡顿主要来自 Quick Boot 快照**。恢复快照后的第一轮滑动会出现 11–18% 掉帧，
+  p99 可达 1 秒；同一 AVD 冷启动后稳定在 0.43% / p99 19 ms。改过内存或 vCPU 后必须
+  冷启动一次，`-Mode Performance` 已强制 `-no-snapshot-load`（不清应用数据）。
+- **vCPU 4 → 6 明显缩短冷启动**：CampusHub `am start -W` 从 8.3 s 降到 6.4–6.8 s。
+  6GB 内存提供多应用驻留余量，但在单应用滑动测试里并不改变帧率。
+- **两个 AVD 配置陷阱**：`hw.ramSize` 只接受整数 MB，写 `6G` 会被 emulator 静默忽略并
+  回落到 2048 MB；`hw.cpu.ncore` 请求 8 会被 emulator 36.x 裁剪到 6。脚本的
+  `-Mode Performance -ApplyAvdTuning` 会写入 `6144 / 6 / 512M`，并在客户机侧校验实际值。
+- **`dumpsys gfxinfo` 对 Flutter 无效**：CampusHub 渲染在自有 SurfaceView 上，HWUI 帧数
+  为 0；Flutter 帧率请用 Timeline 采集或 `dumpsys SurfaceFlinger --latency`。
+
+推荐 AVD：`hw.ramSize=6144`、`hw.cpu.ncore=6`、`vm.heapSize=512M`、`hw.gpu.mode=host`。
+
 ## Protect the installed app data
 
 Use the already booted `jxu_test` emulator (`emulator-5554`) and always pass its serial. The `.dev` installation contains useful cached/private data. Do not run `flutter test integration_test/...`, `flutter drive`, `flutter run`, uninstall, `pm clear`, or emulator wipe on this device. If a candidate APK must be installed, first finish and save baseline captures, then use only `adb -s emulator-5554 install -r -t <apk>`; a signature/install failure must stop the run rather than trigger an uninstall fallback. The capture tool only uses `am force-stop` for cold startup, which preserves the app's data.
