@@ -117,9 +117,8 @@ class MandatoryUpdateController {
   /// 链路崩溃，回退为当前已知的阻断状态（锁存拦截仍然有效）。
   Future<bool> evaluateCacheOnly({bool forceReloadPrefs = false}) async {
     try {
-      final identity = await _buildIdentityProvider();
-      currentIdentity.value = identity;
       final snapshot = await _store.load(forceReload: forceReloadPrefs);
+      final identity = await _identityForSnapshot(snapshot);
       final evaluated = await _applySnapshot(snapshot, identity);
       return evaluated;
     } catch (error, stackTrace) {
@@ -146,7 +145,7 @@ class MandatoryUpdateController {
   /// `forceRefresh`（用户手动重新检查）保持同一预算，强更页可自行重试。
   Future<bool> ensureEvaluatedBeforeNetwork({bool forceRefresh = false}) {
     final inFlight = _inFlightEvaluation;
-    if (inFlight != null && !forceRefresh) return _bounded(inFlight);
+    if (inFlight != null) return _bounded(inFlight);
 
     final future = _evaluateWithRemote(forceRefresh: forceRefresh);
     _inFlightEvaluation = future;
@@ -172,6 +171,12 @@ class MandatoryUpdateController {
           '强制更新评估超过 ${evaluationBudget.inMilliseconds}ms 预算，'
           '沿用当前阻断状态 fail-open（在途评估完成后仍会按真实结果翻转闸门）',
         );
+        // The first frame has a deadline, but an unread local latch is not
+        // permission to start campus services. Local evaluation releases this
+        // provisional block once it has established the device state.
+        if (status.value == MandatoryUpdateCheckStatus.unknown) {
+          _setBlockedState(true);
+        }
         return isBlocked;
       },
     );
@@ -184,11 +189,11 @@ class MandatoryUpdateController {
     final InstalledBuildIdentity identity;
     final MandatoryUpdateCacheSnapshot snapshot;
     final bool cachedBlocked;
+    var fallbackBlocked = isBlocked;
     try {
-      identity = await _buildIdentityProvider();
-      currentIdentity.value = identity;
-
       snapshot = await _store.load();
+      fallbackBlocked = fallbackBlocked || snapshot.blockedVersionCode != null;
+      identity = await _identityForSnapshot(snapshot);
       cachedBlocked = await _applySnapshot(snapshot, identity);
     } catch (error, stackTrace) {
       AppLogger.instance.log(
@@ -198,7 +203,8 @@ class MandatoryUpdateController {
         error: error,
         stackTrace: stackTrace,
       );
-      return isBlocked;
+      _setBlockedState(fallbackBlocked);
+      return fallbackBlocked;
     }
 
     final now = nowProvider();
@@ -214,7 +220,7 @@ class MandatoryUpdateController {
         final remotePolicy = await _service.fetchPolicy(
           maxAttemptsPerUrl: forceRefresh ? 2 : 1,
         );
-        final cachedPolicy = snapshot.policy;
+        final cachedPolicy = activePolicy.value;
         // 防止 CDN 旧节点把刚发布的较高阈值覆盖回滚为旧策略：
         // 仅当远端 updatedAt >= 缓存 updatedAt 时采纳更新；若已更新版本且策略相同
         // 也允许直接采纳。
@@ -226,6 +232,10 @@ class MandatoryUpdateController {
             versionCode: identity.versionCode,
             abi: identity.abi,
           );
+          if (nowBlocked) {
+            activePolicy.value = remotePolicy;
+            _setBlockedState(true);
+          }
           await _store.savePolicy(
             remotePolicy,
             fetchedAt: now,
@@ -254,14 +264,33 @@ class MandatoryUpdateController {
     if (cachedBlocked) {
       unawaited(loadLatestRelease());
     }
-    return cachedBlocked;
+    return isBlocked;
+  }
+
+  Future<InstalledBuildIdentity> _identityForSnapshot(
+    MandatoryUpdateCacheSnapshot snapshot,
+  ) async {
+    if (snapshot.blockedVersionCode != null) _setBlockedState(true);
+    if (snapshot.policy == null && snapshot.blockedVersionCode == null &&
+        activePolicy.value == null && !isBlocked) {
+      _setBlockedState(false);
+    }
+    final identity = await _buildIdentityProvider();
+    if (identity.versionCode <= 0) throw StateError('Unknown versionCode');
+    currentIdentity.value = identity;
+    return identity;
   }
 
   Future<bool> _applySnapshot(
     MandatoryUpdateCacheSnapshot snapshot,
     InstalledBuildIdentity identity,
   ) async {
-    final policy = snapshot.policy;
+    final stored = snapshot.policy;
+    final current = activePolicy.value;
+    final policy = current != null &&
+            (stored == null || current.updatedAt.isAfter(stored.updatedAt))
+        ? current
+        : stored;
     activePolicy.value = policy;
 
     final policyBlocks =
@@ -334,15 +363,13 @@ class MandatoryUpdateController {
     if (debugSkipRemoteRefresh) {
       return false;
     }
-    final snapshot = await _store.load();
-    final fetchedAt = snapshot.fetchedAt;
-    final cacheExpired =
-        fetchedAt == null ||
-        nowProvider().difference(fetchedAt) >= policyRefreshTtl;
-    if (!cacheExpired) {
-      return false;
-    }
     try {
+      final snapshot = await _store.load();
+      final fetchedAt = snapshot.fetchedAt;
+      if (fetchedAt != null &&
+          nowProvider().difference(fetchedAt) < policyRefreshTtl) {
+        return isBlocked;
+      }
       return await ensureEvaluatedBeforeNetwork(forceRefresh: false)
           .timeout(const Duration(seconds: 6));
     } catch (_) {
