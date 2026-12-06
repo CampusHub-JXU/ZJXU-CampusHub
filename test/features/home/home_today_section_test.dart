@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/shared/widgets/preferred_campus_scope.dart';
 
 import 'package:jxu_campus_hub/features/home/models/home_presentation.dart';
 import 'package:jxu_campus_hub/features/home/widgets/home_today_section.dart';
@@ -42,13 +44,29 @@ void main() {
     );
   }
 
-  test('formatTodayLocation keeps campus-first order like the hero', () {
-    expect(formatTodayLocation('梁林校区 铭德楼240'), '梁林校区 铭德楼240');
-    expect(formatTodayLocation('越秀校区 外B-305'), '越秀校区 外B-305');
-    expect(formatTodayLocation('铭德楼240'), '铭德楼240');
-    expect(formatTodayLocation('梁林校区'), '梁林校区');
-    expect(formatTodayLocation('  实验楼 204  '), '实验楼 204');
-    expect(formatTodayLocation(''), '');
+  testWidgets('切换校区后同一条课程即时更新地点', (tester) async {
+    final screen = MaterialApp(
+      home: Scaffold(
+        body: HomeTodaySection(
+          today: HomeTodayPresentation(courses: [row('大学英语')], exams: const []),
+        ),
+      ),
+    );
+    for (final campus in [
+      PreferredCampus.lianglin,
+      PreferredCampus.pinghu,
+      PreferredCampus.none,
+    ]) {
+      await tester.pumpWidget(
+        PreferredCampusScope(campus: campus, child: screen),
+      );
+      expect(
+        find.text(
+          campus == PreferredCampus.lianglin ? '外B-305' : '梁林校区 外B-305',
+        ),
+        findsOneWidget,
+      );
+    }
   });
 
   test('formatTodayLesson strips 第 prefix and whitespace', () {

@@ -4,6 +4,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_surface_style.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_presentation.dart';
 
@@ -16,12 +17,6 @@ String formatTodayLesson(String raw) {
   }
   return compact;
 }
-
-/// 地点文本与 Hero 保持同一格式：`校区 楼栋教室` 原样展示（如
-/// `梁林校区 博学楼(8号楼)501`），只做首尾空白清理；截断容差交给
-/// 两行渲染解决，不重排顺序。
-@visibleForTesting
-String formatTodayLocation(String raw) => raw.trim();
 
 /// Today Section（方案 A · 瑞士时间轴主卡）：当天剩余课程 + 今天考试；
 /// 今天没有剩余安排时由 resolver 降级为次日预览形态（标题变为「开学首日 · …」
@@ -327,7 +322,8 @@ class HomeTodaySection extends StatelessWidget {
         : (course!.timeText, formatTodayLesson(course.lessonText));
 
     final String rawTitle = isExam ? exam!.courseName : course!.courseName;
-    final String formattedLocation = formatTodayLocation(
+    final String formattedLocation = PreferredCampusScope.location(
+      context,
       isExam ? exam!.locationText : course!.locationText,
     );
 

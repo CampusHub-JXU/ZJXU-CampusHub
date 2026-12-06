@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
+import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/shared/widgets/preferred_campus_scope.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_cell.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
 
@@ -19,30 +21,35 @@ void main() {
       startLesson: 1,
       endLesson: 2,
       weekRange: '1-8周',
-      classroom: '博学楼101',
-      campus: '南湖校区',
+      classroom: '梁林校区 博学楼101',
+      campus: '梁林校区',
       typeSymbol: '◆',
     );
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 200,
-            height: 200,
-            child: ScheduleCourseCell(
-              course: course,
-              span: 2,
-              dayColumnWidth: 80,
-              isCurrentWeek: true,
+      const PreferredCampusScope(
+        campus: PreferredCampus.lianglin,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 200,
+              height: 200,
+              child: ScheduleCourseCell(
+                course: course,
+                span: 2,
+                dayColumnWidth: 80,
+                isCurrentWeek: true,
+              ),
             ),
           ),
         ),
       ),
     );
+    expect(find.text('博学楼101'), findsOneWidget);
     await tester.tap(find.byType(ScheduleCourseCell));
     await tester.pumpAndSettle();
 
     final surface = find.byType(GlassOverlaySurface);
+    expect(find.text('教室：博学楼101'), findsOneWidget);
     expect(surface, findsOneWidget);
     final handle = find.descendant(
       of: surface,
