@@ -58,15 +58,8 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   /// 签发 ticket，但那不代表目标业务的 Cookie 已建立。
   final bool warmUpAsResource;
 
-  /// 业务页再次落到 CAS 登录入口时保留全局统一认证会话。
-  ///
-  /// 默认 false：其余业务路径维持原行为（第二次 bounce 视为主会话失效，
-  /// `markLoggedOut` 后弹原生登录）。图书馆这类已经过
-  /// [prepareAuthenticatedUrl] 用注册 service 确认过主会话的页面，之后
-  /// WebView 再被 CAS 弹回更可能是业务/网关 Cookie 未生效而非统一认证
-  /// 过期；置 true 时不再清全局会话，停在原生 AuthRequiredView 等用户
-  /// 显式重试，也不自动弹登录框（避免「弹窗借本地会话自动判成功 → 再
-  /// 预热 → 再 bounce」的无界循环）。
+  /// 业务回跳始终保留主会话。置 true 且本地会话仍在时，直接等待用户
+  /// 手动重试；默认由 [autoPromptLogin] 控制是否自动提示一次。
   final bool preserveSessionOnAuthBounce;
 
   /// Establish gateway and business cookies before selecting a network URL.
@@ -353,17 +346,6 @@ class UnifiedAuthProtectedWebViewPageState
           _authenticated = false;
           _authResolved = true;
         });
-        // 明确失效时清除会话（validateSession 内部已标记，这里兜底清理）。
-        try {
-          await UnifiedAuthService.instance.markLoggedOut();
-        } catch (logoutError, logoutStackTrace) {
-          AppLogger.instance.auth(
-            LogLevel.warn,
-            '清理统一认证登录态失败',
-            error: logoutError,
-            stackTrace: logoutStackTrace,
-          );
-        }
         return;
       }
 
@@ -504,34 +486,9 @@ class UnifiedAuthProtectedWebViewPageState
       return;
     }
 
-    // 注册服务：如果已在重试中，或 native 已登出，直接标记登出
+    // 业务登录回跳只影响当前页面。
     if (_resyncing || !UnifiedAuthService.instance.isLoggedIn) {
-      if (widget.preserveSessionOnAuthBounce &&
-          UnifiedAuthService.instance.isLoggedIn) {
-        // 业务 bounce 不推翻已由 prepare 确认的主会话：停在原生认证视图，
-        // 等用户显式重试；不自动弹登录框（见字段说明）。
-        AppLogger.instance.webview(
-          LogLevel.warn,
-          '业务页再次落到 CAS 登录入口，保留统一认证会话并等待用户重试',
-        );
-        if (mounted) {
-          setState(() {
-            _authenticated = false;
-            _authResolved = true;
-          });
-        }
-        _loginPromptShown = true;
-        return;
-      }
-      AppLogger.instance.webview(LogLevel.warn, 'Cookie 重同步失败，标记登出');
-      await UnifiedAuthService.instance.markLoggedOut();
-      if (mounted) {
-        setState(() {
-          _authenticated = false;
-          _authResolved = true;
-        });
-      }
-      await _presentLoginPrompt(force: true);
+      _requireLoginAfterBounce();
       return;
     }
 
@@ -541,7 +498,20 @@ class UnifiedAuthProtectedWebViewPageState
       await _resolveInitialAuthentication();
       return;
     }
-    await UnifiedAuthService.instance.syncCookiesToWebView();
+    try {
+      await UnifiedAuthService.instance.syncCookiesToWebView().timeout(
+        const Duration(seconds: 10),
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.webview(
+        LogLevel.warn,
+        'Cookie 重同步失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _requireLoginAfterBounce();
+      return;
+    }
     if (!mounted) return;
 
     final retryUrl =
@@ -551,13 +521,8 @@ class UnifiedAuthProtectedWebViewPageState
       // 重试地址仍是 CAS / WebVPN 登录页（WebVPN 代理形态，或缺少 service 参数）：
       // 不把 H5 登录页挂回 WebView，恢复业务入口并走应用内登录引导。
       AppLogger.instance.webview(LogLevel.warn, 'CAS 登录页无法还原业务地址，改为应用内登录引导');
-      setState(() {
-        _authenticated = false;
-        _authResolved = true;
-        _webViewUrl = widget.url;
-        _webViewKey = UniqueKey();
-      });
-      await _presentLoginPrompt(force: true);
+      _webViewUrl = widget.url;
+      _requireLoginAfterBounce();
       return;
     }
     AppLogger.instance.webview(
@@ -569,6 +534,18 @@ class UnifiedAuthProtectedWebViewPageState
     setState(() {
       _webViewUrl = retryUrl;
       _webViewKey = UniqueKey();
+    });
+  }
+
+  void _requireLoginAfterBounce() {
+    if (!mounted) return;
+    setState(() {
+      _authenticated = false;
+      _authResolved = true;
+      if (widget.preserveSessionOnAuthBounce &&
+          UnifiedAuthService.instance.isLoggedIn) {
+        _loginPromptShown = true;
+      }
     });
   }
 

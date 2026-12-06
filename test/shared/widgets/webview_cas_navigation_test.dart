@@ -92,6 +92,33 @@ void main() {
     UnifiedAuthService.instance.debugReset();
   });
 
+  testWidgets('inactive service opens native auth and preserves CAS identity', (
+    tester,
+  ) async {
+    final auth = UnifiedAuthService.instance;
+    var probes = 0;
+    auth.debugSessionMetadataLoader = () async => '2024001';
+    auth.debugSessionValidator = (_) async {
+      probes++;
+      return false;
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UnifiedAuthProtectedWebViewPage(
+          title: '校园卡账单',
+          url: _businessUrl,
+          serviceUrl: CasService.campusCardStatus.serviceUrl,
+          autoPromptLogin: false,
+        ),
+      ),
+    );
+    await _pumpUntilSettled(tester);
+    expect(probes, 1);
+    expect(find.text('需要统一认证后继续'), findsOneWidget);
+    expect(auth.isLoggedIn, isTrue);
+    expect(auth.currentAccount, '2024001');
+  });
+
   testWidgets('direct CAS navigation is cancelled and stays on native auth', (
     tester,
   ) async {
@@ -275,7 +302,6 @@ void main() {
           title: '校园卡账单',
           url: _businessUrl,
           serviceUrl: CasService.campusCardStatus.serviceUrl,
-          preserveSessionOnAuthBounce: true,
           autoPromptLogin: false,
           prepareAuthenticatedUrl: () async {
             prepareCalls++;
@@ -318,7 +344,7 @@ void main() {
     expect(find.byType(WebViewPage), findsNothing);
     expect(find.byType(InAppWebView), findsNothing);
     expect(find.text('需要统一认证后继续'), findsOneWidget);
-    // preserveSessionOnAuthBounce：全局会话不被清。
+    expect(find.byType(LoginShell), findsNothing);
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
 
