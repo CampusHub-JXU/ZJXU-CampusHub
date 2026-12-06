@@ -70,14 +70,21 @@ class AcademicProgressService {
     await DioClient.instance.ensureInitialized();
     try {
       final index = await _guard<String>(
-        () => ZhengfangAuth.instance.academicDio.get<String>(
-          ZhengfangAuth.instance.buildPortalUrl(indexPath),
-          queryParameters: {'gnmkdm': gnmkdm, 'layout': 'default', 'su': owner},
-          options: Options(
-            responseType: ResponseType.plain,
-            headers: {'Referer': ZhengfangAuth.instance.academicServiceUrl},
-          ),
-        ),
+        (mode) => ZhengfangAuth.instance
+            .academicDioForMode(mode)
+            .get<String>(
+              ZhengfangAuth.instance.buildPortalUrl(indexPath, mode: mode),
+              queryParameters: {
+                'gnmkdm': gnmkdm,
+                'layout': 'default',
+                'su': owner,
+              },
+              options: Options(
+                responseType: ResponseType.plain,
+                followRedirects: false,
+                headers: {'Referer': ZhengfangAuth.instance.academicServiceUrl},
+              ),
+            ),
         run.session,
       );
       final session = index.session!;
@@ -123,25 +130,29 @@ class AcademicProgressService {
     final owner = session.owner;
     final path = leaf.usesGroupEndpoint ? groupCoursesPath : planCoursesPath;
     final guarded = await _guard<dynamic>(
-      () => ZhengfangAuth.instance.academicDio.post<dynamic>(
-        ZhengfangAuth.instance.buildPortalUrl(path),
-        queryParameters: {'gnmkdm': gnmkdm, 'su': owner},
-        data: buildCourseQueryBody(leaf.id, params),
-        options: Options(
-          contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
-          headers: {
-            'Referer': ZhengfangAuth.instance.buildPortalUrl(
-              indexPath,
-              queryParameters: {
-                'gnmkdm': gnmkdm,
-                'layout': 'default',
-                'su': owner,
+      (mode) => ZhengfangAuth.instance
+          .academicDioForMode(mode)
+          .post<dynamic>(
+            ZhengfangAuth.instance.buildPortalUrl(path, mode: mode),
+            queryParameters: {'gnmkdm': gnmkdm, 'su': owner},
+            data: buildCourseQueryBody(leaf.id, params),
+            options: Options(
+              contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+              followRedirects: false,
+              headers: {
+                'Referer': ZhengfangAuth.instance.buildPortalUrl(
+                  indexPath,
+                  mode: mode,
+                  queryParameters: {
+                    'gnmkdm': gnmkdm,
+                    'layout': 'default',
+                    'su': owner,
+                  },
+                ),
+                'X-Requested-With': 'XMLHttpRequest',
               },
             ),
-            'X-Requested-With': 'XMLHttpRequest',
-          },
-        ),
-      ),
+          ),
       session,
     );
     // 课程请求中途若发生恢复登录，epoch 推进：整份结果不再属于同一会话。
@@ -167,10 +178,11 @@ class AcademicProgressService {
   }
 
   Future<AcademicGuardedResponse<T>> _guard<T>(
-    Future<Response<T>> Function() request,
+    Future<Response<T>> Function(ZhengfangMode) request,
     AcademicSession session,
   ) async {
-    final guarded = await AcademicAuthGuard.guardWithSession<T>(
+    final guarded = await AcademicAuthGuard.guardRoutedQuery<T>(
+      owner: session.owner,
       authExpiredException: const AcademicProgressAuthExpiredException(),
       expectedSession: session,
       request: request,

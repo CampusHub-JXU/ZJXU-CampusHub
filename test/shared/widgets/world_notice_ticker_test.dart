@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/shared/widgets/world_notice_ticker.dart';
 
 void main() {
-  test('默认夜间公告提示教务学号直连仍可尝试', () {
+  test('默认夜间公告提示自动切换 WebVPN', () {
     expect(
       const WorldNoticeTicker().message,
-      '校园夜间维护时段（23:00–06:00）：一卡通统一认证可能休眠，已缓存数据及教务学号直连仍可尝试使用',
+      '校园夜间时段（23:00–06:00）：校外直连教务将自动切换至 WebVPN 访问，请保持一卡通已登录',
     );
   });
   Future<void> mount(
