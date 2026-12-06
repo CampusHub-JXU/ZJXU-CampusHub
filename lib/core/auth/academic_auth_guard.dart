@@ -2,15 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
-import '../network/cancel_token_x.dart';
 import '../network/route_failure.dart';
-import '../network/route_gate.dart';
+import 'academic_cas_sso_adapter.dart';
 import 'academic_request_identity.dart';
+import 'auth_failure.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'automatic_login.dart';
-import 'background_auth_context.dart';
-import 'connect_mode_resolver.dart';
 import 'credential_store.dart';
 import 'login_page_detection.dart';
 import 'unified_auth.dart';
@@ -84,122 +82,15 @@ class _RecoveryLease {
   }
 }
 
-/// 封装教务业务请求的"认证过期识别 + 会话恢复 + 自动重试一次"链路（PRD FR-2）。
+/// 封装教务业务请求的「认证过期识别 + CAS 静默换票恢复 + 自动重试一次」链路。
 ///
-/// 供 exam/grades/schedule 等教务依赖模块复用，避免每个 service 各自重复
-/// 302/403/登录页重定向识别与 `markLoggedOut` 逻辑。
+/// 教务（`jwzx.zjxu.edu.cn`）只走公网直连，已退出 WebVPN 默认路径与回退链路。
 class AcademicAuthGuard {
   const AcademicAuthGuard._();
 
-  static final _recoveries =
-      <(String?, int, int?, bool), Future<_RecoveryLease>>{};
-
-  static Future<RouteLease> acquireRoute({
-    bool tryWebVpn = false,
-    bool recoverSession = true,
-    AcademicSession? expectedSession,
-  }) async {
-    final auth = ZhengfangAuth.instance;
-    final owner = auth.verifiedStudentId;
-    final revision = auth.sessionRevision;
-    final unifiedRevision = UnifiedAuthService.instance.sessionRevision;
-    var settledRevision = revision;
-    var settledUnifiedRevision = unifiedRevision;
-    int? settledEpoch;
-    final lease = await RouteGate.instance.acquire(
-      Uri.parse(ZhengfangAuth.directAcademicServiceUrl),
-      scope: ('academic-query', recoverSession, expectedSession?.epoch),
-      sessionRevision: (owner, revision, unifiedRevision),
-      settledSessionRevision: () =>
-          (owner, settledRevision, settledUnifiedRevision),
-      settledSessionEpoch: () => settledEpoch,
-      preferredMode: tryWebVpn ? ZhengfangMode.webVpn : null,
-      allowReverseFallback: !tryWebVpn,
-      prepareWebVpn: (token, _) async {
-        final gateway = await auth.ensureWebVpnGatewaySessionResult(
-          forceWebVpn: true,
-          updateMode: false,
-          allowReverseFallback: false,
-          syncWebViewCookies: false,
-          cancelToken: token,
-        );
-        if (gateway.failure case final failure?) throw failure;
-        if (!_isSessionCurrent(auth, revision)) {
-          throw const AcademicAuthRecoveryPendingException();
-        }
-        if (gateway.ready == true && auth.mode == ZhengfangMode.webVpn) return;
-        if (gateway.ready == true &&
-            await auth.validateSession(
-                  mode: ZhengfangMode.webVpn,
-                  revokeOnInvalid: false,
-                  caller: 'academic_route',
-                  cancelToken: token,
-                ) ==
-                true) {
-          return;
-        }
-        token.throwIfCancelled();
-        if (!recoverSession ||
-            owner == null ||
-            !_isSessionCurrent(auth, revision)) {
-          throw const AcademicAuthRecoveryPendingException();
-        }
-        if (expectedSession != null &&
-            !await _leaseIsCurrent(
-              _RecoveryLease(
-                expectedSession.owner,
-                expectedSession.revision,
-                expectedSession.epoch,
-              ),
-            )) {
-          throw const AcademicAuthExpiredException();
-        }
-        final recovery = await _attemptSilentAutomaticLogin(
-          owner,
-          cancelToken: token,
-          expectedSession: expectedSession,
-        );
-        final receipt = recovery.receipt;
-        if (receipt == null ||
-            (expectedSession != null &&
-                receipt.epoch != expectedSession.epoch + 1) ||
-            !await _receiptProvesCurrentSession(
-              receipt,
-              ownerAccount: owner,
-              revisionBeforeCommit: revision,
-            ) ||
-            auth.mode != ZhengfangMode.webVpn) {
-          if (recovery.outcome == AutomaticLoginOutcome.manualRequired) {
-            throw const AcademicAuthManualLoginRequiredException();
-          }
-          throw const AcademicAuthRecoveryPendingException();
-        }
-        settledRevision = auth.sessionRevision;
-        settledUnifiedRevision = UnifiedAuthService.instance.sessionRevision;
-        settledEpoch = receipt.epoch;
-      },
-    );
-    if (!_routeSessionIsCurrent(lease)) {
-      throw const AcademicAuthRecoveryPendingException();
-    }
-    if (BackgroundAuthContext.current == null) auth.setMode(lease.mode);
-    return lease;
-  }
-
-  static bool _routeSessionIsCurrent(RouteLease lease) =>
-      lease.sessionRevision ==
-      (
-        ZhengfangAuth.instance.verifiedStudentId,
-        ZhengfangAuth.instance.sessionRevision,
-        UnifiedAuthService.instance.sessionRevision,
-      );
+  static final _recoveries = <(String?, int, int?), Future<_RecoveryLease>>{};
 
   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
-  ///
-  /// 这是**旧 enum-only 桩**：它没有来源证据。返回
-  /// [AutomaticLoginOutcome.committed] 时 guard 一律 fail closed（不发重试、
-  /// 不撤销），因为无法证明该 committed 对应本次提交。需要验证成功路径的测试
-  /// 必须改用 [debugAutomaticLoginReceiptOverride] 提供真实 receipt。
   @visibleForTesting
   static Future<AutomaticLoginOutcome> Function(
     AuthRecoveryDomain domain, {
@@ -208,9 +99,6 @@ class AcademicAuthGuard {
   debugAutomaticLoginOverride;
 
   /// 测试注入（带 receipt）：优先于 [debugAutomaticLoginOverride]。
-  ///
-  /// 测试桩必须像真实提交一样推进 [ZhengfangAuth.sessionRevision] 并写入
-  /// durable envelope，使 receipt 的 account+epoch 可被 guard 复核。
   @visibleForTesting
   static Future<AutomaticLoginAttemptResult> Function(
     AuthRecoveryDomain domain, {
@@ -218,24 +106,20 @@ class AcademicAuthGuard {
   })?
   debugAutomaticLoginReceiptOverride;
 
-  /// 判断响应是否命中教务认证过期。
+  /// 判断响应是否命中教务认证过期（901 / 401 / 明确登录跳转 / 严格登录 HTML）。
   ///
-  /// 语义与 [guardRequest] 内部判定完全一致，供教务依赖模块在自行处理
-  /// 响应（如 `validateStatus < 1000` 把 901 作为正常响应返回）时复用：
-  /// - 901 / 401，或 302 / 303 明确跳到已知登录入口：登录态失效。
-  ///   单独 403 属于权限/业务拒绝，未知重定向不触发登录或撤销。
-  /// - 状态码 200 且响应体是严格命中的正方登录 HTML
-  ///   （[looksLikeZhengfangLoginHtml]）：视为登录态失效。
-  /// - 其他状态码 / 空响应 / 非字符串响应体：不是认证过期，绝不误判。
-  ///
-  /// 本方法只读取状态码与响应体，不记录响应内容，也不产生网络请求。
+  /// 单独 403、未知重定向与网络传输异常均不视为登录态过期。
   static bool isAuthExpiredResponse<T>(Response<T>? response) {
     if (response == null) return false;
     final code = response.statusCode ?? 0;
     if (code == 901 || code == 401) return true;
     if (code == 302 || code == 303) {
       final location = response.headers.value('location') ?? '';
-      return classifyLoginUrl(location) != null;
+      final requestUri = response.requestOptions.uri;
+      final resolved = location.isNotEmpty && requestUri.hasScheme
+          ? requestUri.resolve(location).toString()
+          : location;
+      return classifyLoginUrl(resolved) != null;
     }
     if (code == 200) {
       final data = response.data;
@@ -244,44 +128,37 @@ class AcademicAuthGuard {
     return false;
   }
 
-  /// 判断非 WebVPN 请求是否被 3xx 改道到 WebVPN 代理资源
-  /// （`webvpn.zjxu.edu.cn/https/<hex>/…`）。
-  ///
-  /// 这表示当前出口不在校内、选路已过期，而不是教务登录态失效：只应重新选路
-  /// 并恢复会话，**不得**据此撤销会话。WebVPN 自身的 `/login` 仍由
-  /// [isAuthExpiredResponse] 识别。
-  static bool isRouteMovedResponse<T>(Response<T>? response) {
-    if (response == null) return false;
-    // 已知登录入口（含 WebVPN 代理的 `/https/<hex>/cas/login`）优先按过期处理。
-    if (isAuthExpiredResponse(response)) return false;
-    final code = response.statusCode ?? 0;
-    if (code < 300 || code >= 400) return false;
-    final location = response.headers.value('location')?.trim() ?? '';
-    return ConnectModeResolver.isWebVpnRedirectForTarget(
-      response.requestOptions.uri,
-      location,
-    );
+  /// 检查教务接口响应是否包含服务异常或非预期的外部重定向（不做 WebVPN 改道）。
+  static RouteFailure? responseRouteFailure(Response<dynamic> response) {
+    final status = response.statusCode ?? 0;
+    final uri = response.requestOptions.uri;
+    final location = response.headers.value('location') ?? '';
+    if (status >= 300 && status < 400 && status != 304) {
+      final parsed = Uri.tryParse(location.trim());
+      if (parsed != null) {
+        final target = uri.resolveUri(parsed);
+        final sameHost = target.host.toLowerCase() == uri.host.toLowerCase();
+        if (!sameHost && !isUnifiedAuthLoginEntryUrl(target.toString())) {
+          AppLogger.instance.network(
+            LogLevel.warn,
+            '教务请求未知重定向 host=${target.host}',
+          );
+          return RouteFailure(RouteFailureReason.unknownRedirect);
+        }
+      }
+    }
+    final data = response.data;
+    final code = data is Map ? data['code']?.toString() : null;
+    if (status >= 500 && status < 600 || code == 'ERR4998') {
+      AppLogger.instance.network(
+        LogLevel.warn,
+        '教务服务错误 status=$status${code == 'ERR4998' ? ' code=$code' : ''} at ${uri.host}',
+      );
+      return RouteFailure(RouteFailureReason.schoolBackendError);
+    }
+    return null;
   }
 
-  /// 执行 [request]，若响应命中认证过期则尝试恢复会话后重试一次。
-  ///
-  /// - 首次命中过期 → 调用 [ConnectModeResolver] 判定模式并做**无登出副作用**
-  ///   的会话探测（直连走 `validateSession(revokeOnInvalid: false)`，WebVPN 走
-  ///   `ensureWebVpnGatewaySession`）。
-  /// - 恢复成功 → 重试原请求；重试仍命中过期 → 抛 [authExpiredException]。
-  /// - 恢复失败 → 前台静默尝试一次自动登录（凭据 + OCR + typed ticket
-  ///   commit）：提交产出**真实 receipt** 才重试原请求一次；仍失败则抛异常。
-  ///   判定为 [AutomaticLoginOutcome.manualRequired] 时，抛出携带「自动登录已
-  ///   暂停」语义的过期异常，供 UI 提示手动登录一次。
-  ///
-  /// 全程绑定**发起时的 owner + [ZhengfangAuth.sessionRevision] + 持久 epoch**：
-  /// 任何 await 边界后若会话已变化（切号、同账号重登、登出），本次失效响应即
-  /// 属于旧 owner，一律 fail closed——不触发恢复探测、不 OCR 自动登录、不重试、
-  /// 更不撤销，绝不动新会话。
-  ///
-  /// 终态撤销只走条件 CAS：[ZhengfangAuth.revokeExpiredSessionIfCurrent]（有可信
-  /// 账号+epoch）或 [ZhengfangAuth.revokeSessionIfCurrent]（本次 receipt）。读
-  /// 失败 / 无可信 epoch 时至多条件清旧内存，绝不无条件持久 revoke。
   static Future<Response<T>> guardRequest<T>({
     required Future<Response<T>> Function() request,
     Object authExpiredException = const AcademicAuthExpiredException(),
@@ -290,8 +167,7 @@ class AcademicAuthGuard {
     authExpiredException: authExpiredException,
   )).response;
 
-  /// Read-only academic queries select a ready route before the guard pins the
-  /// request identity. A dropped direct connection may try WebVPN once.
+  /// 只读教务查询守卫（直连固定路径，支持 CAS 静默换票恢复与身份 receipt 校验）。
   static Future<AcademicGuardedResponse<T>> guardRoutedQuery<T>({
     required String owner,
     required Future<Response<T>> Function(ZhengfangMode mode) request,
@@ -309,104 +185,11 @@ class AcademicAuthGuard {
                 true)) {
       throw authExpiredException;
     }
-    var route = await acquireRoute(expectedSession: expectedSession);
-    if (auth.verifiedStudentId != owner || !_routeSessionIsCurrent(route)) {
-      throw authExpiredException;
-    }
-    final routeEpoch = route.sessionEpoch;
-    if (expectedSession != null && routeEpoch != null) {
-      final start = expectedSession;
-      final revision = auth.sessionRevision;
-      if (revision != start.revision) {
-        if (routeEpoch != start.epoch + 1) throw authExpiredException;
-        expectedSession = (owner: owner, revision: revision, epoch: routeEpoch);
-      }
-    }
-    var first = true;
-    var triedOtherRoute = route.didFallback;
     return _guard<T>(
       authExpiredException: authExpiredException,
       expectedSession: expectedSession,
-      canRetry: () => !triedOtherRoute,
-      useRouteGateForMove: true,
-      request: (session) async {
-        final initialAttempt = first;
-        if (!initialAttempt && !triedOtherRoute) {
-          route = await acquireRoute(recoverSession: false);
-          if (!await _leaseIsCurrent(session)) throw authExpiredException;
-        }
-        first = false;
-        if (auth.verifiedStudentId != owner ||
-            auth.sessionRevision != session.revision ||
-            !_routeSessionIsCurrent(route)) {
-          throw authExpiredException;
-        }
-        try {
-          return await request(route.mode);
-        } on DioException catch (error) {
-          if (!isRouteConnectionFailure(error) ||
-              auth.sessionRevision != session.revision) {
-            rethrow;
-          }
-          AppLogger.instance.network(
-            LogLevel.warn,
-            '教务请求连接失败 ${error.type} at ${error.requestOptions.uri.host}',
-          );
-          if (!initialAttempt ||
-              route.mode != ZhengfangMode.direct ||
-              triedOtherRoute) {
-            throw RouteFailure(RouteFailureReason.connectionFailed);
-          }
-          triedOtherRoute = true;
-          if (!await _leaseIsCurrent(session)) throw authExpiredException;
-          route = await acquireRoute(tryWebVpn: true, recoverSession: false);
-          if (!await _leaseIsCurrent(session) ||
-              !_routeSessionIsCurrent(route)) {
-            throw authExpiredException;
-          }
-          try {
-            return await request(route.mode);
-          } on DioException catch (retryError) {
-            if (!isRouteConnectionFailure(retryError)) rethrow;
-            throw RouteFailure(RouteFailureReason.connectionFailed);
-          }
-        }
-      },
+      request: (_) => request(ZhengfangMode.direct),
     );
-  }
-
-  static RouteFailure? responseRouteFailure(Response<dynamic> response) {
-    final status = response.statusCode ?? 0;
-    final uri = response.requestOptions.uri;
-    final location = response.headers.value('location') ?? '';
-    if (isRouteMovedResponse(response)) {
-      ConnectModeResolver.instance.markWebVpnRedirected(uri);
-      return RouteFailure(RouteFailureReason.connectionFailed);
-    }
-    final verdict = ConnectModeResolver.classifyDirectReachable(
-      statusCode: status,
-      requestUri: uri,
-      location: location,
-    );
-    if (verdict == RouteVerdict.unknownRedirect ||
-        verdict == RouteVerdict.webVpnRedirected &&
-            uri.host != 'webvpn.zjxu.edu.cn') {
-      AppLogger.instance.network(
-        LogLevel.warn,
-        '教务请求未知重定向 host=${uri.resolveUri(Uri.tryParse(location) ?? Uri()).host}',
-      );
-      return RouteFailure(RouteFailureReason.unknownRedirect);
-    }
-    final data = response.data;
-    final code = data is Map ? data['code']?.toString() : null;
-    if (status >= 500 && status < 600 || code == 'ERR4998') {
-      AppLogger.instance.network(
-        LogLevel.warn,
-        '教务服务错误 status=$status${code == 'ERR4998' ? ' code=$code' : ''} at ${uri.host}',
-      );
-      return RouteFailure(RouteFailureReason.schoolBackendError);
-    }
-    return null;
   }
 
   /// 只读业务的有界再查询，同时返回可用于私有缓存条件提交的身份版本。
@@ -423,8 +206,6 @@ class AcademicAuthGuard {
   static Future<AcademicGuardedResponse<T>> _guard<T>({
     required Future<Response<T>> Function(_RecoveryLease session) request,
     required Object authExpiredException,
-    bool Function()? canRetry,
-    bool useRouteGateForMove = false,
     AcademicSession? expectedSession,
   }) async {
     final auth = ZhengfangAuth.instance;
@@ -442,30 +223,14 @@ class AcademicAuthGuard {
     } else if (!_isSessionCurrent(auth, revision)) {
       throw authExpiredException;
     }
+
     final first = await _safeRequest(() => request(lease));
     if (!await _leaseIsCurrent(lease)) throw authExpiredException;
-    final routeMoved = isRouteMovedResponse(first);
-    if (routeMoved || isAuthExpiredResponse(first)) {
-      // 改道恢复与过期恢复分开去重：前者绝不走撤销终态。
-      final key = (account, revision, epoch, routeMoved);
-      if (routeMoved && !_recoveries.containsKey(key)) {
-        AppLogger.instance.auth(LogLevel.info, '教务请求被改道到 WebVPN，重新选路后重试');
-        ConnectModeResolver.instance.markWebVpnRedirected(
-          first.requestOptions.uri,
-        );
-      }
-      if (canRetry?.call() == false) {
-        throw const AcademicAuthRecoveryPendingException();
-      }
+    if (isAuthExpiredResponse(first)) {
+      final key = (account, revision, epoch);
       final pending = _recoveries.putIfAbsent(
         key,
-        () => routeMoved && useRouteGateForMove
-            ? _recoverMovedRoute(lease)
-            : _recover(
-                lease,
-                const AcademicAuthExpiredException(),
-                routeOnly: routeMoved,
-              ),
+        () => _recover(lease, const AcademicAuthExpiredException()),
       );
       try {
         lease = await pending;
@@ -482,18 +247,11 @@ class AcademicAuthGuard {
       } finally {
         if (identical(_recoveries[key], pending)) _recoveries.remove(key);
       }
+
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
       final retry = await _safeRequest(() => request(lease));
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
-      if (isRouteMovedResponse(retry)) {
-        ConnectModeResolver.instance.markWebVpnRedirected(
-          retry.requestOptions.uri,
-        );
-        // 重新选路后仍被改道：属于暂时性选路失败，保留会话与旧数据。
-        throw const AcademicAuthRecoveryPendingException();
-      }
       if (isAuthExpiredResponse(retry)) {
-        if (routeMoved) throw const AcademicAuthRecoveryPendingException();
         await auth.revokeExpiredSessionIfCurrent(
           revision: lease.revision,
           account: lease.account,
@@ -514,27 +272,6 @@ class AcademicAuthGuard {
       revision: revision,
       epoch: epoch,
     );
-  }
-
-  static Future<_RecoveryLease> _recoverMovedRoute(_RecoveryLease start) async {
-    final auth = ZhengfangAuth.instance;
-    if (!await _leaseIsCurrent(start)) {
-      throw const AcademicAuthExpiredException();
-    }
-    final RouteLease route;
-    try {
-      route = await acquireRoute(expectedSession: start.session);
-    } on RouteFailure {
-      throw const AcademicAuthRecoveryPendingException();
-    }
-    if (auth.sessionRevision == start.revision) return start;
-    final epoch = route.sessionEpoch;
-    if (epoch == null ||
-        auth.verifiedStudentId != start.account ||
-        !_routeSessionIsCurrent(route)) {
-      throw const AcademicAuthExpiredException();
-    }
-    return _RecoveryLease(start.account, auth.sessionRevision, epoch);
   }
 
   static Future<bool> _leaseIsCurrent(_RecoveryLease lease) async {
@@ -560,38 +297,77 @@ class AcademicAuthGuard {
     }
   }
 
-  /// [routeOnly] 为 true 时（请求只是被改道到 WebVPN）恢复失败**绝不撤销**
-  /// 会话：选路变化不是登录态失效。需手动登录时抛暂停语义的过期异常，其余
-  /// 一律按暂时失败抛 [AcademicAuthRecoveryPendingException]，保留缓存；并把
-  /// 恢复链路切换的全局模式回滚到发起前，免得下一次请求带着未建成的 WebVPN
-  /// 模式落入普通过期（会撤销）路径。
   static Future<_RecoveryLease> _recover(
     _RecoveryLease start,
-    Object expired, {
-    bool routeOnly = false,
-  }) async {
-    if (!routeOnly) return _recoverInner(start, expired, routeOnly: false);
+    Object expired,
+  ) async {
     final auth = ZhengfangAuth.instance;
-    final modeBefore = auth.mode;
-    try {
-      return await _recoverInner(start, expired, routeOnly: true);
-    } catch (_) {
-      if (_isSessionCurrent(auth, start.revision) && auth.mode != modeBefore) {
-        auth.restoreModeWithoutNotify(modeBefore);
-      }
-      rethrow;
-    }
-  }
-
-  static Future<_RecoveryLease> _recoverInner(
-    _RecoveryLease start,
-    Object expired, {
-    required bool routeOnly,
-  }) async {
-    final auth = ZhengfangAuth.instance;
-    final recovered = await _attemptRecovery();
+    // 1. 若已有有效教务 cookie（如并发刚刷新完成），不发登录直接复核放行。
+    final validated = await _validateDirectSession();
     if (!await _leaseIsCurrent(start)) throw expired;
-    if (recovered) return start;
+    if (validated) return start;
+
+    // 2. CAS-first 主恢复链（非测试 legacy 注入场景且存在 CAS 会话或凭据）：
+    final hasLegacyOverride =
+        debugAutomaticLoginReceiptOverride != null ||
+        debugAutomaticLoginOverride != null;
+    if (!hasLegacyOverride) {
+      final unified = UnifiedAuthService.instance;
+      if (unified.isLoggedIn) {
+        final sso = await auth.establishSessionViaCas(
+          automatic: true,
+          syncWebViewCookies: false,
+        );
+        if (sso is AcademicCasSsoSuccess) {
+          return _leaseFromCasSuccess(sso, start: start, expired: expired);
+        }
+        if (sso is AcademicCasSsoFailure) {
+          if (sso.kind != AuthFailureKind.casSessionExpired) {
+            if (sso.kind.isNetworkRelated ||
+                sso.kind == AuthFailureKind.serverError ||
+                sso.kind == AuthFailureKind.serverRateLimited ||
+                sso.kind == AuthFailureKind.autoRecoveryCircuitOpen) {
+              throw const AcademicAuthRecoveryPendingException();
+            }
+          } else {
+            // CAS 会话确实过期：仅当用户开启 CAS 自动恢复时重建 CAS 后再静默换票。
+            final casRecovery = await _attemptSilentDomainLogin(
+              AuthRecoveryDomain.cas,
+              expectedAccount: unified.currentAccount,
+            );
+            if (!await _leaseIsCurrent(start)) throw expired;
+            if (casRecovery.outcome == AutomaticLoginOutcome.committed) {
+              final retriedSso = await auth.establishSessionViaCas(
+                automatic: true,
+                syncWebViewCookies: false,
+              );
+              if (retriedSso is AcademicCasSsoSuccess) {
+                return _leaseFromCasSuccess(
+                  retriedSso,
+                  start: start,
+                  expired: expired,
+                );
+              }
+              if (retriedSso is AcademicCasSsoFailure &&
+                  (retriedSso.kind.isNetworkRelated ||
+                      retriedSso.kind == AuthFailureKind.serverError ||
+                      retriedSso.kind == AuthFailureKind.serverRateLimited)) {
+                throw const AcademicAuthRecoveryPendingException();
+              }
+            } else if (casRecovery.outcome == AutomaticLoginOutcome.busy ||
+                casRecovery.outcome == AutomaticLoginOutcome.cooldown ||
+                casRecovery.outcome == AutomaticLoginOutcome.failed) {
+              throw const AcademicAuthRecoveryPendingException();
+            } else if (casRecovery.outcome ==
+                AutomaticLoginOutcome.manualRequired) {
+              throw _expiredExceptionFor(expired, casRecovery.outcome);
+            }
+          }
+        }
+      }
+    }
+
+    // 3. 兼容路径 / 测试覆盖：仅当走传统教务凭据或注入测试桩时尝试教务自动登录。
     final attempt = await _attemptSilentAutomaticLogin(
       start.account,
       expectedSession: start.session,
@@ -611,7 +387,6 @@ class AcademicAuthGuard {
           )) {
         throw expired;
       }
-      // 固定 receipt 对应的内存版本，后续旁路重登不得被接受。
       if (auth.sessionRevision != committedRevision) throw expired;
       return _RecoveryLease(receipt.account, committedRevision, receipt.epoch);
     }
@@ -619,13 +394,6 @@ class AcademicAuthGuard {
     if (attempt.outcome == AutomaticLoginOutcome.busy ||
         attempt.outcome == AutomaticLoginOutcome.cooldown ||
         attempt.outcome == AutomaticLoginOutcome.failed) {
-      // 暂时失败不能撤销另一条恢复事务，也不能清掉同账号最后成功快照。
-      throw const AcademicAuthRecoveryPendingException();
-    }
-    if (routeOnly) {
-      if (attempt.outcome == AutomaticLoginOutcome.manualRequired) {
-        throw _expiredExceptionFor(expired, attempt.outcome);
-      }
       throw const AcademicAuthRecoveryPendingException();
     }
     await auth.revokeExpiredSessionIfCurrent(
@@ -636,13 +404,35 @@ class AcademicAuthGuard {
     throw _expiredExceptionFor(expired, attempt.outcome);
   }
 
-  /// 会话 revision 是否仍等于发起时的值；任何身份变化都会推进 revision。
+  static Future<_RecoveryLease> _leaseFromCasSuccess(
+    AcademicCasSsoSuccess sso, {
+    required _RecoveryLease start,
+    required Object expired,
+  }) async {
+    final auth = ZhengfangAuth.instance;
+    final committedRevision = auth.sessionRevision;
+    final startEpoch = start.epoch;
+    if ((startEpoch != null &&
+            startEpoch >= 0 &&
+            sso.receipt.epoch != startEpoch + 1) ||
+        !await _receiptProvesCurrentSession(
+          sso.receipt,
+          ownerAccount: start.account,
+          revisionBeforeCommit: start.revision,
+        )) {
+      throw expired;
+    }
+    if (auth.sessionRevision != committedRevision) throw expired;
+    return _RecoveryLease(
+      sso.receipt.account,
+      committedRevision,
+      sso.receipt.epoch,
+    );
+  }
+
   static bool _isSessionCurrent(ZhengfangAuth auth, int revision) =>
       auth.sessionRevision == revision;
 
-  /// 证明 [receipt] 对应**本次**提交：本地内存账号/revision 已体现该提交，且
-  /// 持久 envelope 仍是 receipt 的 account+epoch（原子条件读）。任一不成立
-  /// 都说明存在旁路提交或身份已变，不得据该 receipt 重试或撤销。
   static Future<bool> _receiptProvesCurrentSession(
     SessionCommitResult receipt, {
     required String? ownerAccount,
@@ -674,19 +464,38 @@ class AcademicAuthGuard {
     }
   }
 
-  /// 前台单 isolate 的静默自动登录尝试；异常隔离，绝不中断 guard 链路。
-  ///
-  /// [expectedAccount] 使用**发起时**捕获的账号，避免恢复期间切号后把自动
-  /// 登录错绑到新账号；调用方已确保会话未变化才进入本方法。
-  ///
-  /// 优先使用带 receipt 的测试桩；旧 enum-only 桩的 committed 无来源证据，
-  /// receipt 留空，guard 会据此 fail closed。
+  static Future<AutomaticLoginAttemptResult> _attemptSilentDomainLogin(
+    AuthRecoveryDomain domain, {
+    String? expectedAccount,
+    CancelToken? cancelToken,
+    AcademicSession? academicSession,
+  }) async {
+    try {
+      return await AutomaticLoginService.instance.attemptWithReceipt(
+        domain,
+        expectedAccount: expectedAccount,
+        cancelToken: cancelToken,
+        academicSession: academicSession,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '静默自动登录执行异常（${domain.wireName}）',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.failed,
+      );
+    }
+  }
+
   static Future<AutomaticLoginAttemptResult> _attemptSilentAutomaticLogin(
     String? expectedAccount, {
     CancelToken? cancelToken,
     AcademicSession? expectedSession,
   }) async {
-    final domain = AuthRecoveryDomain.academic;
+    const domain = AuthRecoveryDomain.academic;
     try {
       final receiptOverride = debugAutomaticLoginReceiptOverride;
       if (receiptOverride != null) {
@@ -717,7 +526,6 @@ class AcademicAuthGuard {
     }
   }
 
-  /// manualRequired 时让抛出的异常可被 UI 区分；其余结果保持调用方原对象。
   static Object _expiredExceptionFor(
     Object provided,
     AutomaticLoginOutcome outcome,
@@ -737,17 +545,10 @@ class AcademicAuthGuard {
     try {
       return await request();
     } on DioException catch (e) {
-      // 仅将明确过期的 901/401、指向已知登录入口的 302/303、改道到 WebVPN
-      // 的 3xx 或 200 登录 HTML 封装为可识别响应；403、未知重定向及传输
-      // 异常按原错误抛出。
       final response = e.response;
-      if (response == null ||
-          !(isAuthExpiredResponse(response) ||
-              isRouteMovedResponse(response))) {
+      if (response == null || !isAuthExpiredResponse(response)) {
         rethrow;
       }
-      // Dio 抛出的 DioException.response 运行期类型是 Response<dynamic>，
-      // 直接 `as Response<T>` 在 T 为具体类型时抛 TypeError；这里按 T 安全重建。
       return Response<T>(
         requestOptions: response.requestOptions,
         data: response.data is T ? response.data as T : null,
@@ -761,33 +562,22 @@ class AcademicAuthGuard {
     }
   }
 
-  static Future<bool> _attemptRecovery() async {
+  static Future<bool> _validateDirectSession() async {
     try {
       final auth = ZhengfangAuth.instance;
+      if (!auth.isLoggedIn) return false;
       final revision = auth.sessionRevision;
-      final route = await auth.ensureWebVpnGatewaySessionResult(
-        syncWebViewCookies: false,
-        updateMode: false,
-      );
-      final mode = route.selectedMode;
-      if (route.ready != true || mode == null) return false;
-      // 网关与教务是不同认证域，网关 ready 不能证明正方 Cookie 有效。
-      // 无登出副作用探测：撤销留给 guard 的终态条件撤销，探测本身不得先登出，
-      // 否则 guard 会因 revision 变化而 fail closed、无法走 OCR。
       final ok =
           await auth.validateSession(
             revokeOnInvalid: false,
-            mode: mode,
             caller: 'academic_guard',
           ) ==
           true;
-      if (!ok || !_isSessionCurrent(auth, revision)) return false;
-      if (BackgroundAuthContext.current == null) auth.setMode(mode);
-      return true;
+      return ok && _isSessionCurrent(auth, revision);
     } catch (e, s) {
       AppLogger.instance.auth(
         LogLevel.warn,
-        '教务会话恢复失败',
+        '教务直连会话校验异常',
         error: e,
         stackTrace: s,
       );

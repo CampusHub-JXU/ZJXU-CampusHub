@@ -203,30 +203,27 @@ class GradesService {
       final guarded = await AcademicAuthGuard.guardRoutedQuery<Object?>(
         owner: owner,
         authExpiredException: const GradesAuthExpiredException(),
-        request: (mode) => auth
-            .academicDioFor(mode)
-            .post<Object?>(
-              auth.buildPortalUrl('/cjcx/cjcx_cxCjxqGjh.html', mode: mode),
-              queryParameters: {'gnmkdm': 'N305005', 'su': owner},
-              data:
-                  'xnm=${Uri.encodeQueryComponent(xnm)}'
-                  '&xqm=${Uri.encodeQueryComponent(xqm)}'
-                  '&jxb_id=${Uri.encodeQueryComponent(jxbId)}'
-                  '&kcmc=${Uri.encodeQueryComponent(grade.courseName)}',
-              options: Options(
-                contentType: 'application/x-www-form-urlencoded',
-                followRedirects: false,
-                validateStatus: (status) => status != null && status < 1000,
-                headers: {
-                  'Referer': auth.buildPortalUrl(
-                    '/cjcx/cjcx_cxDgXscj.html',
-                    queryParameters: {'gnmkdm': 'N305005', 'layout': 'default'},
-                    mode: mode,
-                  ),
-                  'X-Requested-With': 'XMLHttpRequest',
-                },
+        request: (mode) => auth.academicDio.post<Object?>(
+          auth.buildPortalUrl('/cjcx/cjcx_cxCjxqGjh.html'),
+          queryParameters: {'gnmkdm': 'N305005', 'su': owner},
+          data:
+              'xnm=${Uri.encodeQueryComponent(xnm)}'
+              '&xqm=${Uri.encodeQueryComponent(xqm)}'
+              '&jxb_id=${Uri.encodeQueryComponent(jxbId)}'
+              '&kcmc=${Uri.encodeQueryComponent(grade.courseName)}',
+          options: Options(
+            contentType: 'application/x-www-form-urlencoded',
+            followRedirects: false,
+            validateStatus: (status) => status != null && status < 1000,
+            headers: {
+              'Referer': auth.buildPortalUrl(
+                '/cjcx/cjcx_cxDgXscj.html',
+                queryParameters: {'gnmkdm': 'N305005', 'layout': 'default'},
               ),
-            ),
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+          ),
+        ),
       );
 
       final settledSession = guarded.session;

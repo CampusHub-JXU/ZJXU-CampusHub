@@ -14,6 +14,7 @@ import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/maintenance_window.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/library/library_login_help.dart';
 import 'package:jxu_campus_hub/features/library/library_page.dart';
 import 'package:jxu_campus_hub/features/library/library_session.dart';
@@ -26,12 +27,11 @@ import '../../helpers/fake_inappwebview.dart';
 /// prepare 现在返回 WebVPN 代理后的站点根（ssoFromDingDing 只当 CAS
 /// service，不再是 WebView 入口）。
 String get _proxiedSiteRoot =>
-    ZhengfangAuth.instance.buildWebVpnProxyUrl(LibraryPage.libraryUrl);
+    WebVpnCompat.instance.buildProxyUrl(LibraryPage.libraryUrl);
 
 /// 旧入口：代理后的 ssoFromDingDing，WebView 不得再打开它。
-String get _proxiedSsoEntry => ZhengfangAuth.instance.buildWebVpnProxyUrl(
-  CasService.librarySso.serviceUrl,
-);
+String get _proxiedSsoEntry =>
+    WebVpnCompat.instance.buildProxyUrl(CasService.librarySso.serviceUrl);
 
 /// 网关登录页请求探针：把 `realUri` 改写成非登录路径，模拟已认证门户。
 class _WebVpnPortalAdapter implements HttpClientAdapter {
@@ -488,7 +488,7 @@ void main() {
           (url) async {
             synced.add(url);
           };
-      var resourceCalls = 0;
+      var libraryResourceCalls = 0;
       CasAuthBroker.debugGetResourceOverride =
           (
             url, {
@@ -498,7 +498,9 @@ void main() {
             Duration? timeout,
             deadline,
           }) async {
-            resourceCalls++;
+            if (url != CasService.webVpnGateway.serviceUrl) {
+              libraryResourceCalls++;
+            }
             return Response<List<int>>(
               data: utf8.encode('<html></html>'),
               requestOptions: RequestOptions(path: url),
@@ -509,12 +511,10 @@ void main() {
       final url = await LibraryPage.prepareEntry();
 
       // CasSession 校验的是注册 service，不是站点资源 URL。
-      expect(validatedServices, <String>[
-        ZhengfangAuth.webVpnGatewayServiceUrl,
-        CasService.librarySso.serviceUrl,
-      ]);
+      expect(validatedServices, <String>[CasService.librarySso.serviceUrl]);
       expect(validatedServices, isNot(contains(LibraryPage.libraryUrl)));
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.webVpn);
+      expect(WebVpnCompat.instance.isGatewayLoggedIn, isTrue);
+      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
       // WebView 打开的是 WebVPN 代理后的站点根，绝不是 ssoFromDingDing
       // （它作为 WebView 入口会在 CAS oauth/forward 死循环）。
       expect(url, _proxiedSiteRoot);
@@ -522,7 +522,7 @@ void main() {
       // service URL 是 ticket 消费者而不是业务资源：业务会话由 ensure 的
       // ticket 回调建立，绝不再对它跑一次 getResource（真实日志里那次
       // 「统一认证登录已失效」误判的来源）。
-      expect(resourceCalls, 0);
+      expect(libraryResourceCalls, 0);
       // ensure 成功后 Cookie 必须已同步，才把 URL 交给 WebView。
       expect(synced, isNotEmpty);
       expect(synced.last, url);
@@ -533,7 +533,7 @@ void main() {
           url != CasService.librarySso.serviceUrl;
       DioClient.instance.unifiedAuthDio.httpClientAdapter =
           _WebVpnPortalAdapter();
-      var resourceCalls = 0;
+      var libraryResourceCalls = 0;
       CasAuthBroker.debugGetResourceOverride =
           (
             url, {
@@ -543,7 +543,9 @@ void main() {
             Duration? timeout,
             deadline,
           }) async {
-            resourceCalls++;
+            if (url != CasService.webVpnGateway.serviceUrl) {
+              libraryResourceCalls++;
+            }
             return Response<List<int>>(
               data: utf8.encode('<html></html>'),
               requestOptions: RequestOptions(path: url),
@@ -556,7 +558,7 @@ void main() {
         throwsA(isA<CasAuthExpiredException>()),
       );
       // 统一认证明确失效：给原生登录引导，不交给 WebView 继续 SSO。
-      expect(resourceCalls, 0);
+      expect(libraryResourceCalls, 0);
     });
 
     test('ensure 网络未知抛 TimeoutException，保留主会话且不调用 getResource', () async {
@@ -564,7 +566,7 @@ void main() {
           url == CasService.librarySso.serviceUrl ? null : true;
       DioClient.instance.unifiedAuthDio.httpClientAdapter =
           _WebVpnPortalAdapter();
-      var resourceCalls = 0;
+      var libraryResourceCalls = 0;
       CasAuthBroker.debugGetResourceOverride =
           (
             url, {
@@ -574,7 +576,9 @@ void main() {
             Duration? timeout,
             deadline,
           }) async {
-            resourceCalls++;
+            if (url != CasService.webVpnGateway.serviceUrl) {
+              libraryResourceCalls++;
+            }
             return Response<List<int>>(
               data: utf8.encode('<html></html>'),
               requestOptions: RequestOptions(path: url),
@@ -588,7 +592,7 @@ void main() {
       );
       // 网络未知不是登录过期：不得清全局会话。
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
-      expect(resourceCalls, 0);
+      expect(libraryResourceCalls, 0);
     });
   });
 }

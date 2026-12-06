@@ -179,7 +179,10 @@ void main() {
       );
     adapter.register('GET', '/cas/login', (request) async {
       expect(request.uri.host, 'newca.zjxu.edu.cn');
-      return ResponseBody.fromString('<form id="fm1" action="/cas/login"><input name="execution" value="e1"></form>', 200);
+      return ResponseBody.fromString(
+        '<form id="fm1" action="/cas/login"><input name="execution" value="e1"></form>',
+        200,
+      );
     });
     await expectLater(
       CasAuthBroker.getResource(

@@ -5,10 +5,8 @@ import 'package:dio/dio.dart';
 import '../logging/app_logger.dart';
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
-import '../network/route_gate.dart';
-import 'cas_auth_broker.dart';
-import 'cas_routed_access.dart';
-import 'connect_mode_resolver.dart';
+import 'academic_cas_sso_adapter.dart';
+import 'auth_failure.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -22,16 +20,12 @@ class AcademicWebEntryReady extends AcademicWebEntryResult {
   AcademicWebEntryReady({
     required this.url,
     required Map<String, String> headers,
-    required this.selectedMode,
-    this.didFallback = false,
+    this.selectedMode = ZhengfangMode.direct,
   }) : headers = Map<String, String>.unmodifiable(headers);
 
   final String url;
   final Map<String, String> headers;
   final ZhengfangMode selectedMode;
-  final bool didFallback;
-
-  bool get isWebVpn => selectedMode == ZhengfangMode.webVpn;
 
   @override
   String toString() =>
@@ -39,27 +33,23 @@ class AcademicWebEntryReady extends AcademicWebEntryResult {
       '${headers.length} header(s))';
 }
 
-/// 教务（正方）账号会话不可用，需要用户完成教务登录。
+/// 教务账号会话不可用，需要用户完成登录。
 class AcademicWebEntryNeedsAcademicLogin extends AcademicWebEntryResult {
-  const AcademicWebEntryNeedsAcademicLogin({this.fallbackMode});
-
-  final ZhengfangMode? fallbackMode;
+  const AcademicWebEntryNeedsAcademicLogin();
 
   @override
   String toString() => 'AcademicWebEntryNeedsAcademicLogin()';
 }
 
-/// 校外 WebVPN 网关需要统一认证（CAS）会话，需要用户先完成统一认证登录。
+/// 统一认证（CAS）会话过期，需要用户先完成统一认证登录。
 class AcademicWebEntryNeedsUnifiedLogin extends AcademicWebEntryResult {
-  const AcademicWebEntryNeedsUnifiedLogin({this.fallbackMode});
-
-  final ZhengfangMode? fallbackMode;
+  const AcademicWebEntryNeedsUnifiedLogin();
 
   @override
   String toString() => 'AcademicWebEntryNeedsUnifiedLogin()';
 }
 
-/// 暂时不可用（网络未知 / 初始化失败 / 无法代理），不代表会话失效。
+/// 暂时不可用（网络未知 / 初始化失败 / 服务端异常），不代表会话失效。
 class AcademicWebEntryUnavailable extends AcademicWebEntryResult {
   const AcademicWebEntryUnavailable(this.message);
 
@@ -97,18 +87,6 @@ class AcademicWebEntryStale extends AcademicWebEntryResult {
   String toString() => 'AcademicWebEntryStale($reason)';
 }
 
-/// 目标直连解析器：按目标 origin 判定直连 / WebVPN。
-typedef AcademicModeResolver = Future<ZhengfangMode?> Function(
-  String targetUrl,
-);
-
-/// WebVPN 网关会话确保器（复用 CAS broker 真实回调，不伪造 ticket）。
-/// 需要统一认证时抛 [CasAuthExpiredException]。
-typedef AcademicGatewaySessionEnsurer = Future<void> Function(
-  CancelToken token,
-  DateTime deadline,
-);
-
 /// 教务业务会话探测器：返回 fail-closed 的分类结果
 /// （[AcademicEntrySessionStatus]）；无法证明时必须返回 `unknown`，绝不判就绪。
 typedef AcademicSessionProber = Future<AcademicEntrySessionStatus> Function(
@@ -117,54 +95,40 @@ typedef AcademicSessionProber = Future<AcademicEntrySessionStatus> Function(
   CancelToken token,
 );
 
-/// 按显式 mode 同步教务 Cookie 到 WebView；[isIdentityCurrent] 会在每个写
-/// 副作用前复核，返回 false 立即中止。
+/// 同步直连教务 Cookie 到 WebView；[isIdentityCurrent] 会在每个写副作用前复核。
 typedef AcademicCookieSyncer = Future<void> Function(
   ZhengfangMode mode,
   bool Function() isIdentityCurrent,
 );
 
-/// 按显式 mode 构造 WebView 初始请求头。
+/// 构造 WebView 初始请求头。
 typedef AcademicHeaderBuilder = Future<Map<String, String>> Function(
   ZhengfangMode mode,
   String resolvedUrl,
 );
 
-/// 受信教务 H5 入口的有界 headless 准备控制器。
+/// 通过已登录 CAS 会话静默建立/刷新教务会话。
+typedef AcademicCasSsoEstablisher = Future<AcademicCasSsoResult> Function(
+  CancelToken token,
+);
+
+/// 受信教务 H5 入口的有界 headless 准备控制器（直连唯一入口）。
 ///
 /// 只处理固定入口
 /// `https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html`（`jsdm` 仅
-/// `xs` / `query`），不接受任意 URL / ticket；自动完成「目标 origin 选路 →
-/// （WebVPN 时）真实 CAS 网关回调 → 教务业务会话探测 → 按本次 mode 同步
-/// Cookie / 生成请求头」，并返回类型化结果。
-///
-/// 安全不变量：
-/// - 绝不修改全局 [ZhengfangAuth.mode] 或任何认证标记；失败的尝试不留副作用。
-/// - 绝不 `restoreSession` / `markLoggedOut` / `validateSession`；只用当前
-///   内存中的已验证 owner；网络失败一律归为 unknown，不判失效。
-/// - 直连与 WebVPN 各自使用独立 CookieJar，绝不把直连 JSESSIONID 复制到
-///   WebVPN 会话。
-/// - 全程绑定入口时的账号 + [ZhengfangAuth.sessionRevision] +
-///   [UnifiedAuthService.sessionRevision]，每个 await 后复核；身份变化即作废。
-/// - 取消 / 总预算通过 [CancelToken] 真实取消底层传输，而不是只丢弃 Future。
-/// - 不自动提交凭据、不 OCR、不登录。
+/// `xs` / `query`），不走 WebVPN；当教务会话缺失或已过期但 CAS 会话有效时，
+/// 先静默换取教务会话，再做直连业务会话探测与严格 Cookie 同步。
 class AcademicWebEntryPreparer {
   AcademicWebEntryPreparer({
-    AcademicModeResolver? modeResolver,
-    AcademicGatewaySessionEnsurer? gatewaySessionEnsurer,
     AcademicSessionProber? academicSessionProber,
     AcademicCookieSyncer? cookieSyncer,
     AcademicHeaderBuilder? headerBuilder,
-  }) : _modeResolver = modeResolver,
-       _routeGate = modeResolver == null && gatewaySessionEnsurer == null
-           ? RouteGate.instance
-           : RouteGate(leaseTtl: Duration.zero),
-       _gatewaySessionEnsurer =
-           gatewaySessionEnsurer ?? _defaultGatewaySessionEnsurer,
-       _academicSessionProber =
+    AcademicCasSsoEstablisher? casSsoEstablisher,
+  }) : _academicSessionProber =
            academicSessionProber ?? _defaultAcademicSessionProber,
        _cookieSyncer = cookieSyncer ?? _defaultCookieSyncer,
-       _headerBuilder = headerBuilder ?? _defaultHeaderBuilder;
+       _headerBuilder = headerBuilder ?? _defaultHeaderBuilder,
+       _casSsoEstablisher = casSsoEstablisher ?? _defaultCasSsoEstablisher;
 
   static final AcademicWebEntryPreparer instance = AcademicWebEntryPreparer();
 
@@ -173,12 +137,10 @@ class AcademicWebEntryPreparer {
   static const Set<String> trustedJsdmValues = {'xs', 'query'};
   static const Duration defaultTotalBudget = Duration(seconds: 20);
 
-  final AcademicModeResolver? _modeResolver;
-  final RouteGate _routeGate;
-  final AcademicGatewaySessionEnsurer _gatewaySessionEnsurer;
   final AcademicSessionProber _academicSessionProber;
   final AcademicCookieSyncer _cookieSyncer;
   final AcademicHeaderBuilder _headerBuilder;
+  final AcademicCasSsoEstablisher _casSsoEstablisher;
 
   /// 构造受信入口 URL；`jsdm` 不在白名单时返回 null。
   static String? trustedEntryUrl({String jsdm = 'xs'}) {
@@ -208,15 +170,9 @@ class AcademicWebEntryPreparer {
     return trustedJsdmValues.contains(jsdm.first.trim().toLowerCase());
   }
 
-  /// 准备受信教务入口。
-  ///
-  /// WebView 首次载入失败可指定另一模式。指定 [forceDirect] 时先重探直连，
-  /// 指定 [forceWebVpn] 时直接准备网关。两种指定模式都消耗此次自动回退。
+  /// 准备受信教务入口（直连 `jwzx.zjxu.edu.cn`，必要时优先通过 CAS 静默建立会话）。
   Future<AcademicWebEntryResult> prepare({
     String jsdm = 'xs',
-    bool forceWebVpn = false,
-    bool forceDirect = false,
-    bool allowReverseFallback = true,
     CancelToken? cancelToken,
     Duration totalBudget = defaultTotalBudget,
   }) async {
@@ -227,13 +183,7 @@ class AcademicWebEntryPreparer {
 
     final budget = _EntryBudget(cancelToken ?? CancelToken(), totalBudget);
     try {
-      return await _prepare(
-        targetUrl: targetUrl,
-        forceWebVpn: forceWebVpn,
-        forceDirect: forceDirect,
-        allowReverseFallback: allowReverseFallback,
-        budget: budget,
-      );
+      return await _prepare(targetUrl: targetUrl, budget: budget);
     } finally {
       budget.dispose();
     }
@@ -241,32 +191,29 @@ class AcademicWebEntryPreparer {
 
   Future<AcademicWebEntryResult> _prepare({
     required String targetUrl,
-    required bool forceWebVpn,
-    required bool forceDirect,
-    required bool allowReverseFallback,
     required _EntryBudget budget,
   }) async {
     final zhengfang = ZhengfangAuth.instance;
     final unified = UnifiedAuthService.instance;
 
-    // ENTRY：同时捕获两个认证域的账号 + revision。
-    final zfRevision = zhengfang.sessionRevision;
-    final zfAccount = zhengfang.currentStudentId?.trim() ?? '';
+    var zfRevision = zhengfang.sessionRevision;
+    var zfAccount = zhengfang.currentStudentId?.trim() ?? '';
     final uaRevision = unified.sessionRevision;
     final uaAccount = unified.currentAccount?.trim() ?? '';
+
+    bool casCurrent() =>
+        unified.sessionRevision == uaRevision &&
+        (unified.currentAccount?.trim() ?? '') == uaAccount;
 
     bool identityCurrent() {
       final zfCurrent =
           zhengfang.sessionRevision == zfRevision &&
           (zhengfang.currentStudentId?.trim() ?? '') == zfAccount;
-      final uaCurrent =
-          unified.sessionRevision == uaRevision &&
-          (unified.currentAccount?.trim() ?? '') == uaAccount;
-      return zfCurrent && uaCurrent;
+      return zfCurrent && casCurrent();
     }
 
-    AcademicWebEntryResult? afterAwait() {
-      if (!identityCurrent()) {
+    AcademicWebEntryResult? afterAwait({bool allowAcademicUpdate = false}) {
+      if (!(allowAcademicUpdate ? casCurrent() : identityCurrent())) {
         budget.cancel('identity changed during academic entry preparation');
         return const AcademicWebEntryStale(
           AcademicWebEntryStaleReason.identityChanged,
@@ -294,96 +241,60 @@ class AcademicWebEntryPreparer {
     final initGuard = afterAwait();
     if (initGuard != null) return initGuard;
 
-    final target = Uri.parse(targetUrl);
-    final resolver = _modeResolver;
-    var preferredMode = forceDirect
-        ? ZhengfangMode.direct
-        : forceWebVpn
-        ? ZhengfangMode.webVpn
-        : null;
-    var didFallback = forceDirect || forceWebVpn;
-    late ZhengfangMode selectedMode;
-    late String finalUrl;
-    while (true) {
-      try {
-        final lease = await _routeGate.acquire(
-          target,
-          scope: 'academic-web-entry',
-          sessionRevision: (zfRevision, uaRevision),
-          preferredMode: preferredMode,
-          allowReverseFallback: allowReverseFallback && !didFallback,
-          cancelToken: budget.token,
-          deadline: budget.deadline,
-          resolveMode: resolver == null
-              ? null
-              : () async =>
-                    await resolver(targetUrl) ??
-                    (throw RouteFailure(RouteFailureReason.connectionFailed)),
-          prepareWebVpn: (token, deadline) async {
-            if (!identityCurrent() || !unified.isLoggedIn) {
-              throw const CasAuthExpiredException();
-            }
-            await _gatewaySessionEnsurer(token, deadline);
-          },
-        );
-        selectedMode = lease.mode;
-        didFallback |= lease.didFallback;
-      } on CasAuthExpiredException {
-        return afterAwait() ??
-            AcademicWebEntryNeedsUnifiedLogin(
-              fallbackMode: didFallback ? preferredMode : null,
-            );
-      } on RouteFailure catch (failure) {
-        return afterAwait() ??
-            AcademicWebEntryUnavailable(failure.reason.message);
-      } catch (error) {
-        return afterAwait() ?? const AcademicWebEntryUnavailable('连接模式判定失败');
-      }
-      final routeGuard = afterAwait();
-      if (routeGuard != null) return routeGuard;
-      if (!zhengfang.isLoggedIn) {
-        return AcademicWebEntryNeedsAcademicLogin(
-          fallbackMode: didFallback ? selectedMode : null,
-        );
-      }
+    var attemptedCasSso = false;
 
-      finalUrl = selectedMode == ZhengfangMode.direct
-          ? targetUrl
-          : zhengfang.buildWebVpnProxyUrl(targetUrl);
-      if (selectedMode == ZhengfangMode.webVpn && finalUrl == targetUrl) {
-        return const AcademicWebEntryUnavailable('目标无法构造 WebVPN 代理地址');
+    Future<AcademicWebEntryResult?> tryCasSso() async {
+      attemptedCasSso = true;
+      final sso = await _casSsoEstablisher(budget.token);
+      final guard = afterAwait(allowAcademicUpdate: true);
+      if (guard != null) return guard;
+      switch (sso) {
+        case AcademicCasSsoSuccess(:final studentId):
+          zfRevision = zhengfang.sessionRevision;
+          zfAccount = zhengfang.currentStudentId?.trim() ?? '';
+          if (zfAccount != studentId) {
+            return const AcademicWebEntryStale(
+              AcademicWebEntryStaleReason.identityChanged,
+            );
+          }
+          return null;
+        case AcademicCasSsoFailure(:final kind, :final message):
+          if (kind == AuthFailureKind.casSessionExpired) {
+            return const AcademicWebEntryNeedsUnifiedLogin();
+          }
+          return AcademicWebEntryUnavailable(message);
       }
-      final probe = await _probe(
-        mode: selectedMode,
-        requestUrl: finalUrl,
-        budget: budget,
-      );
-      final probeGuard = afterAwait();
-      if (probeGuard != null) return probeGuard;
-      if (selectedMode == ZhengfangMode.direct &&
-          probe == AcademicEntrySessionStatus.routeMoved) {
-        ConnectModeResolver.instance.markWebVpnRedirected(target);
-      }
-      if (!didFallback &&
-          selectedMode == ZhengfangMode.direct &&
-          (probe == AcademicEntrySessionStatus.routeMoved ||
-              probe == AcademicEntrySessionStatus.connectionFailed)) {
-        didFallback = true;
-        preferredMode = ZhengfangMode.webVpn;
-        continue;
-      }
-      final probeResult = _interpretProbe(
-        probe,
-        didFallback ? selectedMode : null,
-      );
-      if (probeResult != null) return probeResult;
-      break;
     }
 
-    // 2) 按本次选中的 mode 同步 Cookie（不读 / 不写全局 mode）。
+    if (!zhengfang.isLoggedIn) {
+      if (unified.isLoggedIn) {
+        final ssoResult = await tryCasSso();
+        if (ssoResult != null) return ssoResult;
+      } else {
+        return const AcademicWebEntryNeedsAcademicLogin();
+      }
+    }
+
+    var probe = await _probe(requestUrl: targetUrl, budget: budget);
+    final probeGuard = afterAwait();
+    if (probeGuard != null) return probeGuard;
+
+    if (probe == AcademicEntrySessionStatus.academicLoginRequired &&
+        !attemptedCasSso &&
+        unified.isLoggedIn) {
+      final ssoResult = await tryCasSso();
+      if (ssoResult != null) return ssoResult;
+      probe = await _probe(requestUrl: targetUrl, budget: budget);
+      final secondProbeGuard = afterAwait();
+      if (secondProbeGuard != null) return secondProbeGuard;
+    }
+
+    final probeResult = _interpretProbe(probe);
+    if (probeResult != null) return probeResult;
+
     try {
       await _cookieSyncer(
-        selectedMode,
+        ZhengfangMode.direct,
         () => identityCurrent() && !budget.exhausted,
       );
     } catch (error, stackTrace) {
@@ -400,10 +311,9 @@ class AcademicWebEntryPreparer {
     final cookieGuard = afterAwait();
     if (cookieGuard != null) return cookieGuard;
 
-    // 3) 生成 WebView 初始请求头。
     final Map<String, String> headers;
     try {
-      headers = await _headerBuilder(selectedMode, finalUrl);
+      headers = await _headerBuilder(ZhengfangMode.direct, targetUrl);
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
@@ -418,33 +328,24 @@ class AcademicWebEntryPreparer {
     final headerGuard = afterAwait();
     if (headerGuard != null) return headerGuard;
 
-    AppLogger.instance.auth(
-      LogLevel.info,
-      '教务 H5 入口就绪 [${selectedMode == ZhengfangMode.webVpn ? 'WebVPN' : '直连'}]',
-    );
+    AppLogger.instance.auth(LogLevel.info, '教务 H5 入口就绪 [直连]');
     return AcademicWebEntryReady(
-      url: finalUrl,
+      url: targetUrl,
       headers: headers,
-      selectedMode: selectedMode,
-      didFallback: didFallback,
+      selectedMode: ZhengfangMode.direct,
     );
   }
 
-  /// 把 fail-closed 探测结果映射为类型化准备结果；返回 null 表示可继续。
-  AcademicWebEntryResult? _interpretProbe(
-    AcademicEntrySessionStatus probe,
-    ZhengfangMode? fallbackMode,
-  ) {
+  AcademicWebEntryResult? _interpretProbe(AcademicEntrySessionStatus probe) {
     switch (probe) {
       case AcademicEntrySessionStatus.authenticated:
         return null;
       case AcademicEntrySessionStatus.academicLoginRequired:
-        return AcademicWebEntryNeedsAcademicLogin(fallbackMode: fallbackMode);
+        return const AcademicWebEntryNeedsAcademicLogin();
       case AcademicEntrySessionStatus.unifiedLoginRequired:
-        return AcademicWebEntryNeedsUnifiedLogin(fallbackMode: fallbackMode);
+        return const AcademicWebEntryNeedsUnifiedLogin();
       case AcademicEntrySessionStatus.unknown:
         return const AcademicWebEntryUnavailable('无法确认教务会话状态');
-      case AcademicEntrySessionStatus.routeMoved:
       case AcademicEntrySessionStatus.connectionFailed:
         return AcademicWebEntryUnavailable(
           RouteFailureReason.connectionFailed.message,
@@ -461,12 +362,15 @@ class AcademicWebEntryPreparer {
   }
 
   Future<AcademicEntrySessionStatus> _probe({
-    required ZhengfangMode mode,
     required String requestUrl,
     required _EntryBudget budget,
   }) async {
     try {
-      return await _academicSessionProber(mode, requestUrl, budget.token);
+      return await _academicSessionProber(
+        ZhengfangMode.direct,
+        requestUrl,
+        budget.token,
+      );
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
@@ -478,16 +382,13 @@ class AcademicWebEntryPreparer {
     }
   }
 
-  // ── 生产默认实现 ────────────────────────────────────────────────────────
-
-  /// 复用 CAS broker 的真实重定向 / 回调链建立 WebVPN 网关会话；目标
-  /// URL 是注册的 [CasService.webVpnGateway]，不是业务资源，也不伪造 ticket。
-  static Future<void> _defaultGatewaySessionEnsurer(
+  static Future<AcademicCasSsoResult> _defaultCasSsoEstablisher(
     CancelToken token,
-    DateTime deadline,
-  ) async {
-    await CasRoutedAccess.ensureGateway(token, deadline);
-  }
+  ) => ZhengfangAuth.instance.establishSessionViaCas(
+    automatic: false,
+    syncWebViewCookies: false,
+    cancelToken: token,
+  );
 
   static Future<AcademicEntrySessionStatus> _defaultAcademicSessionProber(
     ZhengfangMode mode,
@@ -508,8 +409,6 @@ class AcademicWebEntryPreparer {
     return ZhengfangAuth.instance.syncCookiesToWebViewForMode(
       mode,
       isIdentityCurrent: isIdentityCurrent,
-      // 教务 H5 入口准备要求 fail closed：部分 / 失败 / 缺失 Cookie 一律
-      // 抛错，绝不能据此判定 Ready。
       strict: true,
     );
   }
@@ -525,7 +424,6 @@ class AcademicWebEntryPreparer {
   }
 }
 
-/// 单次准备的总预算 + 取消令牌。预算到期会真实 cancel 底层传输。
 class _EntryBudget {
   _EntryBudget(this.token, this.totalBudget) {
     if (token.isCancelled) {
@@ -552,10 +450,7 @@ class _EntryBudget {
   Timer? _timer;
   bool _taken = false;
 
-  /// 本次准备的总截止时间；贯穿所有网络跳转。
   DateTime get deadline => startedAt.add(totalBudget);
-
-  /// 是否已取消 / 超预算。
   bool get taken => _taken || token.isCancelled;
   bool get exhausted => taken || DateTime.now().isAfter(deadline);
 

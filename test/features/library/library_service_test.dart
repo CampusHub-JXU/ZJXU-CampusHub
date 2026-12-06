@@ -302,7 +302,10 @@ void main() {
   });
 
   test('LibraryService 独立于教务 Dio 与 CookieJar', () {
-    expect(identical(LibraryService.instance.dio, DioClient.instance.dio), isFalse);
+    expect(
+      identical(LibraryService.instance.dio, DioClient.instance.dio),
+      isFalse,
+    );
     expect(
       identical(LibraryService.instance.dio, DioClient.instance.unifiedAuthDio),
       isFalse,

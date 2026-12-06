@@ -13,6 +13,7 @@ import '../../core/auth/credential_store.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/cancel_token_x.dart';
+import '../../core/network/webvpn_compat.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import 'app_banner.dart';
@@ -211,8 +212,7 @@ class _LoginWidgetState extends State<LoginWidget> {
 
     try {
       final directReachable =
-          await widget.directReachabilityChecker?.call() ??
-          await ZhengfangAuth.checkDirectReachable();
+          await widget.directReachabilityChecker?.call() ?? true;
       if (!mounted || generation != _pathGeneration) return;
 
       if (directReachable) {
@@ -222,8 +222,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       }
 
       final webVpnReachable =
-          await widget.webVpnReachabilityChecker?.call() ??
-          await ZhengfangAuth.checkWebVpnReachable();
+          await widget.webVpnReachabilityChecker?.call() ?? false;
       if (!mounted || generation != _pathGeneration) return;
 
       if (!webVpnReachable) {
@@ -333,8 +332,6 @@ class _LoginWidgetState extends State<LoginWidget> {
     final setter = widget.modeSetter;
     if (setter != null) {
       setter(mode);
-    } else {
-      ZhengfangAuth.instance.setMode(mode);
     }
   }
 
@@ -347,10 +344,10 @@ class _LoginWidgetState extends State<LoginWidget> {
         selectedMode: ZhengfangMode.webVpn,
       );
     }
-    return ZhengfangAuth.instance.ensureWebVpnGatewaySessionResult(
+    return WebVpnCompat.instance.ensureGatewaySessionResult(
       syncWebViewCookies: false,
       forceWebVpn: true,
-      origin: AuthRequestOrigin.manual,
+      targetUrl: ZhengfangAuth.directAcademicServiceUrl,
     );
   }
 
@@ -599,7 +596,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       if (_mode == ZhengfangMode.webVpn &&
           _stage == _AcademicLoginStage.academic &&
           (error.message.contains('已过期') || error.message.contains('认证'))) {
-        ZhengfangAuth.instance.markWebVpnLoggedOut();
+        WebVpnCompat.instance.markGatewayLoggedOut();
         if (_autoUnifiedFallbackCount == 0) {
           _autoUnifiedFallbackCount++;
           _skipNextUnifiedPreflight = true;
@@ -984,7 +981,7 @@ class _LoginWidgetState extends State<LoginWidget> {
           builder(context, _handleUnifiedAuthSuccess)
         else
           UnifiedAuthLoginWidget(
-            serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
+            serviceUrl: WebVpnCompat.webVpnGatewayServiceUrl,
             title: '登录一卡通',
             description: '先完成统一认证，再登录教务系统',
             sessionPreflight: _ensureGatewaySession,

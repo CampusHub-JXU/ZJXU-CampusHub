@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/network/webvpn_compat.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
@@ -90,7 +90,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     final cached = LibrarySession.instance.accessToken;
     if (cached != null && cached.trim().isNotEmpty) return cached;
     final candidates = <String>[
-      ZhengfangAuth.instance.buildWebVpnProxyUrl(LibraryPage.libraryUrl),
+      WebVpnCompat.instance.buildProxyUrl(LibraryPage.libraryUrl),
       LibraryPage.libraryUrl,
     ];
     for (final url in candidates) {

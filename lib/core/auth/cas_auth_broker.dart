@@ -6,9 +6,9 @@ import 'package:flutter/foundation.dart';
 
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
+import '../network/webvpn_compat.dart';
 import 'login_page_detection.dart' as login_detection;
 import 'unified_auth.dart';
-import 'zhengfang_auth.dart';
 
 /// 统一认证（newca CAS）业务接入注册表。
 ///
@@ -50,7 +50,7 @@ enum CasService {
   ),
 
   /// WebVPN 网关会话（确需 WebVPN 的校内业务使用）。
-  webVpnGateway(ZhengfangAuth.webVpnGatewayServiceUrl),
+  webVpnGateway(WebVpnCompat.webVpnGatewayServiceUrl),
 
   /// 第二课堂微信门户的 CAS ticket 回调。
   ///

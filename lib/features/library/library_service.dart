@@ -26,6 +26,12 @@ class LibraryService {
   @visibleForTesting
   Dio get dio => _dio ??= _createDio();
 
+  @visibleForTesting
+  void debugReset() {
+    _dio?.close(force: true);
+    _dio = null;
+  }
+
   static Dio _createDio() {
     final client = Dio(
       BaseOptions(

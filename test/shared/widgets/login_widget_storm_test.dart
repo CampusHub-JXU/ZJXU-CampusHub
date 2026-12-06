@@ -8,6 +8,7 @@ import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/shared/widgets/login_widget.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -208,7 +209,7 @@ void main() {
       expect(find.widgetWithText(FilledButton, '登录教务系统'), findsNothing);
       expect(zhengfangHttpCount, 1);
       expect(casHttpCount, lessThanOrEqualTo(2));
-      expect(ZhengfangAuth.instance.isWebVpnLoggedIn, isFalse);
+      expect(WebVpnCompat.instance.isGatewayLoggedIn, isFalse);
     },
   );
 

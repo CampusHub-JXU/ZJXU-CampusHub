@@ -29,8 +29,23 @@ const _webVpnHost = 'webvpn.zjxu.edu.cn';
 const _casHost = 'newca.zjxu.edu.cn';
 const _zhengfangHost = 'jwzx.zjxu.edu.cn';
 
-bool _isCasPath(String path) =>
-    path == '/cas/login' || path == '/cas/login/';
+String _stripPathParams(String path) {
+  final lower = path.toLowerCase();
+  final semi = lower.indexOf(';');
+  final pctSemi = lower.indexOf('%3b');
+  final cut = switch ((semi, pctSemi)) {
+    (-1, -1) => -1,
+    (-1, final p) => p,
+    (final s, -1) => s,
+    (final s, final p) => s < p ? s : p,
+  };
+  return cut >= 0 ? lower.substring(0, cut) : lower;
+}
+
+bool _isCasPath(String path) {
+  final clean = _stripPathParams(path);
+  return clean == '/cas/login' || clean == '/cas/login/';
+}
 
 bool _isWebVpnWrappedUri(Uri uri, bool Function(String innerPath) matcher) {
   if (uri.host.toLowerCase() != _webVpnHost) return false;
@@ -48,16 +63,16 @@ bool _isWebVpnWrappedUri(Uri uri, bool Function(String innerPath) matcher) {
 }
 
 bool _isZhengfangLoginPath(String path) {
-  final lower = path.toLowerCase();
-  return lower.endsWith('/xtgl/login_slogin.html') ||
-      lower == 'login_slogin.html';
+  final clean = _stripPathParams(path);
+  return clean.endsWith('/xtgl/login_slogin.html') ||
+      clean == 'login_slogin.html';
 }
 
 bool _isZhengfangCaptchaPath(String path) {
-  final lower = path.toLowerCase();
-  return lower == '/kaptcha' ||
-      lower == 'kaptcha' ||
-      lower.endsWith('/kaptcha');
+  final clean = _stripPathParams(path);
+  return clean == '/kaptcha' ||
+      clean == 'kaptcha' ||
+      clean.endsWith('/kaptcha');
 }
 
 // ---------------------------------------------------------------------------
@@ -77,8 +92,7 @@ bool isUnifiedAuthLoginEntryUrl(String currentUrl) {
   final path = uri.path.toLowerCase();
   if (host.isEmpty) return !uri.hasScheme && _isCasPath(path);
   if (host != _casHost) return false;
-  return (uri.scheme == 'https' || uri.scheme == 'http') &&
-      _isCasPath(path);
+  return (uri.scheme == 'https' || uri.scheme == 'http') && _isCasPath(path);
 }
 
 /// 是否为 WebVPN 网关自身的登录页（`webvpn.zjxu.edu.cn/login`）。
@@ -90,7 +104,7 @@ bool isWebVpnGatewayLoginUrl(String currentUrl) {
   if (uri == null) return false;
 
   return uri.host.toLowerCase() == _webVpnHost &&
-      uri.path.toLowerCase() == '/login';
+      _stripPathParams(uri.path) == '/login';
 }
 
 /// 历史名称：[isWebVpnGatewayLoginUrl] 的别名，保留给既有调用点。
@@ -190,9 +204,9 @@ bool looksLikeUnifiedAuthLoginHtml(String html) {
     final isFm1 = form.id.toLowerCase() == 'fm1';
     final action = form.attributes['action'] ?? '';
     final hasCasAction = isCasLoginUrl(action);
-    final hasPassword = form.querySelector(
-      'input[name="password"], input[type="password"]',
-    ) != null;
+    final hasPassword =
+        form.querySelector('input[name="password"], input[type="password"]') !=
+        null;
     final hasCasCaptcha = form.querySelectorAll('img[src]').any((img) {
       final uri = Uri.tryParse(img.attributes['src'] ?? '');
       return uri != null &&
@@ -300,9 +314,8 @@ LoginPageKind? classifyLoginExchange({
 }) {
   final found = <LoginPageKind>{};
 
-  final resolvedRealUrl = (realUrl != null &&
-          realUrl.trim().isNotEmpty &&
-          requestUri != null)
+  final resolvedRealUrl =
+      (realUrl != null && realUrl.trim().isNotEmpty && requestUri != null)
       ? requestUri.resolve(realUrl.trim()).toString()
       : realUrl;
   final urlKind = classifyLoginUrl(resolvedRealUrl, kinds: kinds);

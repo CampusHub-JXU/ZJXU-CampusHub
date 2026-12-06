@@ -111,21 +111,9 @@ void main() {
         'https://jwzx.zjxu.edu.cn/jwglxt/x?next=/cas/login',
         null,
       ),
-      (
-        '未知域名 CAS 路径',
-        'https://example.com/cas/login',
-        null,
-      ),
-      (
-        'CAS client 桥接路径',
-        'https://newca.zjxu.edu.cn/casClient/login/jw',
-        null,
-      ),
-      (
-        'CAS 路径后缀非登录入口',
-        'https://newca.zjxu.edu.cn/cas/login/other',
-        null,
-      ),
+      ('未知域名 CAS 路径', 'https://example.com/cas/login', null),
+      ('CAS client 桥接路径', 'https://newca.zjxu.edu.cn/casClient/login/jw', null),
+      ('CAS 路径后缀非登录入口', 'https://newca.zjxu.edu.cn/cas/login/other', null),
       (
         'query 含正方登录或验证码路径不误判',
         'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?next=/xtgl/login_slogin.html&img=kaptcha',

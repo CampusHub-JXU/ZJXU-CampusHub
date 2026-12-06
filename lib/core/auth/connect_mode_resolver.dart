@@ -8,6 +8,7 @@ import '../logging/app_logger.dart';
 import '../network/network_settings.dart';
 import '../network/proxy_mode.dart';
 import '../network/route_failure.dart';
+import '../network/webvpn_compat.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -178,7 +179,7 @@ class ConnectModeResolver {
         final hook = webVpnReachabilityChecker;
         final failure = hook != null
             ? (await hook() ? null : RouteFailureReason.connectionFailed)
-            : await ZhengfangAuth.probeWebVpnFailure();
+            : await WebVpnCompat.instance.probeGatewayFailure();
         if (failure != null) {
           throw RouteFailure(
             verdict == RouteVerdict.unknownRedirect
@@ -335,7 +336,7 @@ class ConnectModeResolver {
       return false;
     }
     final expected = Uri.parse(
-      ZhengfangAuth.instance.buildWebVpnProxyUrl(request.origin),
+      WebVpnCompat.instance.buildProxyUrl(request.origin),
     );
     if (expected.host != _webVpnHost) return false;
     final prefix = expected.path.toLowerCase();

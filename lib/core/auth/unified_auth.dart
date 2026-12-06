@@ -328,7 +328,8 @@ class UnifiedAuthService extends ChangeNotifier {
       final html = response.data ?? '';
       // Fail-closed：只有明确签发 ST 票据或 302/303 跳向受信已认证业务入口
       // 才证明 CAS 会话有效；任意未知 200（如门户/维护/拦截页）绝不能当作有效。
-      final hasActiveSession = (statusCode == 302 || statusCode == 303) &&
+      final hasActiveSession =
+          (statusCode == 302 || statusCode == 303) &&
           (urlHasCasTicket(location) ||
               isUnifiedAuthAuthenticatedUrl(
                 _resolveUri(loginUri, location).toString(),
@@ -512,9 +513,7 @@ class UnifiedAuthService extends ChangeNotifier {
       final syncedValues = {for (final c in synced) c.name: c.value};
       for (final cookie in cookies) {
         if (syncedValues[cookie.name] != cookie.value) {
-          throw StateError(
-            'WebView Cookie 同步校验未通过: ${uri.host}${uri.path}',
-          );
+          throw StateError('WebView Cookie 同步校验未通过: ${uri.host}${uri.path}');
         }
       }
     }
@@ -587,7 +586,10 @@ class UnifiedAuthService extends ChangeNotifier {
   Future<void> _clearWebViewCasCookies() async {
     try {
       final manager = _cookieManager ??= CookieManager.instance();
-      const origins = ['https://newca.zjxu.edu.cn/', 'https://newca.zjxu.edu.cn/cas/'];
+      const origins = [
+        'https://newca.zjxu.edu.cn/',
+        'https://newca.zjxu.edu.cn/cas/',
+      ];
       for (final rootUrl in origins) {
         final cookies = await manager.getCookies(url: WebUri(rootUrl));
         for (final cookie in cookies) {

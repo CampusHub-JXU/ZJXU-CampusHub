@@ -6,17 +6,16 @@ const _labPageSize = 50; // 教务分页器支持的大小
 const _maxLabPages = 20;
 
 extension on ScheduleRemoteSource {
-  /// 附表复用已验证的请求路线，不单独恢复登录或切换线路。
+  /// 附表复用已验证的直连路线，不单独恢复登录。
   /// null 表示取数未完成，不等同于教务返回空附表。
   Future<List<CourseEntry>?> _loadLabSchedule({
-    required ZhengfangMode mode,
     required String studentId,
     required int revision,
     required int year,
     required int term,
   }) async {
     final auth = ZhengfangAuth.instance;
-    final referer = _scheduleReferer(auth, mode, studentId);
+    final referer = _scheduleReferer(auth, studentId);
     final courses = <CourseEntry>[];
     final rowIds = <String>{};
     int? totalPages;
@@ -25,28 +24,23 @@ extension on ScheduleRemoteSource {
     try {
       for (var page = 1; page <= _maxLabPages; page++) {
         if (!isScheduleIdentityCurrent(studentId, revision)) return null;
-        final response = await auth
-            .academicDioFor(mode)
-            .post<dynamic>(
-              auth.buildPortalUrl(_labSchedulePath, mode: mode),
-              queryParameters: {
-                'doType': 'query',
-                'gnmkdm': 'N2151',
-                'su': studentId,
-              },
-              data:
-                  'xnm=$year&xqm=$term&kzlx=ck&_search=false'
-                  '&queryModel.showCount=$_labPageSize&queryModel.currentPage=$page'
-                  '&queryModel.sortName=&queryModel.sortOrder=asc',
-              options: Options(
-                contentType: 'application/x-www-form-urlencoded',
-                followRedirects: false,
-                headers: {
-                  'Referer': referer,
-                  'X-Requested-With': 'XMLHttpRequest',
-                },
-              ),
-            );
+        final response = await auth.academicDio.post<dynamic>(
+          auth.buildPortalUrl(_labSchedulePath),
+          queryParameters: {
+            'doType': 'query',
+            'gnmkdm': 'N2151',
+            'su': studentId,
+          },
+          data:
+              'xnm=$year&xqm=$term&kzlx=ck&_search=false'
+              '&queryModel.showCount=$_labPageSize&queryModel.currentPage=$page'
+              '&queryModel.sortName=&queryModel.sortOrder=asc',
+          options: Options(
+            contentType: 'application/x-www-form-urlencoded',
+            followRedirects: false,
+            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
+          ),
+        );
         if (!isScheduleIdentityCurrent(studentId, revision) ||
             response.statusCode != 200 ||
             AcademicAuthGuard.isAuthExpiredResponse(response)) {

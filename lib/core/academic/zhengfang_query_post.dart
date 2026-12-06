@@ -34,26 +34,23 @@ Future<ZhengfangQueryResult> postZhengfangQuery({
     owner: owner,
     expectedSession: session,
     authExpiredException: authExpiredException,
-    request: (mode) => auth
-        .academicDioFor(mode)
-        .post<Object?>(
-          auth.buildPortalUrl(path, mode: mode),
-          queryParameters: {'doType': 'query', 'gnmkdm': gnmkdm, 'su': owner},
-          data: formBody,
-          options: Options(
-            contentType: 'application/x-www-form-urlencoded',
-            followRedirects: false,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {
-              'Referer': auth.buildPortalUrl(
-                '/xtgl/index_initMenu.html',
-                queryParameters: {'jsdm': 'xs'},
-                mode: mode,
-              ),
-              'X-Requested-With': 'XMLHttpRequest',
-            },
+    request: (_) => auth.academicDio.post<Object?>(
+      auth.buildPortalUrl(path),
+      queryParameters: {'doType': 'query', 'gnmkdm': gnmkdm, 'su': owner},
+      data: formBody,
+      options: Options(
+        contentType: 'application/x-www-form-urlencoded',
+        followRedirects: false,
+        validateStatus: (status) => status != null && status < 1000,
+        headers: {
+          'Referer': auth.buildPortalUrl(
+            '/xtgl/index_initMenu.html',
+            queryParameters: {'jsdm': 'xs'},
           ),
-        ),
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      ),
+    ),
   );
   final settledSession = guarded.session;
   if (settledSession == null || settledSession.owner != owner) {

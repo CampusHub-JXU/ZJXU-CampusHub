@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/features/library/library_borrows_page.dart';
+import 'package:jxu_campus_hub/features/library/library_service.dart';
 import 'package:jxu_campus_hub/features/library/library_session.dart';
 import 'package:jxu_campus_hub/features/library/library_token_reader.dart';
 
@@ -63,7 +64,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -80,7 +81,7 @@ void main() {
       'pageSize': 100,
       'nextUrl': '',
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -102,7 +103,7 @@ void main() {
       'pageSize': 100,
       'nextUrl': '',
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -138,7 +139,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -162,7 +163,7 @@ void main() {
     LibraryTokenReader.debugReadOverride = (url) async => null;
 
     final adapter = MockHttpClientAdapter();
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -180,7 +181,7 @@ void main() {
       borrowCalls++;
       return pending.future;
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     // dio 请求链经事件循环 Timer 推进：有限步进假时钟直到请求挂在闸门上。
@@ -219,7 +220,7 @@ void main() {
       'code': 'invalid_access_token',
       'message': '未登录',
     }, statusCode: 401);
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();
@@ -255,7 +256,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
     await tester.pumpAndSettle();

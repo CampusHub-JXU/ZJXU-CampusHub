@@ -11,10 +11,8 @@ import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
-import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
-import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -275,35 +273,23 @@ void main() {
       },
     );
 
-    test(
-      'webvpn mode uses the authenticated cookie client and proxy URL',
-      () async {
-        await loginAcademic('20250001');
-        ConnectModeResolver.instance.directVerdictChecker = (_) async =>
-            RouteVerdict.webVpnRedirected;
-        UnifiedAuthService.instance.debugSetSession(
-          active: true,
-          account: '20250001',
-        );
-        CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
-        addTearDown(() => CasRoutedAccess.debugGatewayEnsurer = null);
-        ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-        final endpointPath = Uri.parse(
-          ZhengfangAuth.instance.buildPortalUrl('/cjcx/cjcx_cxDgXscj.html'),
-        ).path;
-        final adapter = MockHttpClientAdapter();
-        adapter.registerJson('POST', endpointPath, {'items': []});
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    test('direct mode uses zhengfang dio and direct jwzx portal URL', () async {
+      await loginAcademic('20250001');
+      final endpointPath = Uri.parse(
+        ZhengfangAuth.instance.buildPortalUrl('/cjcx/cjcx_cxDgXscj.html'),
+      ).path;
+      final adapter = MockHttpClientAdapter();
+      adapter.registerJson('POST', endpointPath, {'items': []});
+      DioClient.instance.dio.httpClientAdapter = adapter;
 
-        final result = await GradesService.instance.fetchGrades(
-          '20250001',
-          forceRefresh: true,
-        );
+      final result = await GradesService.instance.fetchGrades(
+        '20250001',
+        forceRefresh: true,
+      );
 
-        expect(result, isEmpty);
-        expect(adapter.requestLog, ['POST $endpointPath']);
-      },
-    );
+      expect(result, isEmpty);
+      expect(adapter.requestLog, ['POST $endpointPath']);
+    });
   });
 
   group('fetchGrades identity gate', () {

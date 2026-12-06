@@ -30,7 +30,6 @@ void main() {
   });
 
   tearDown(() {
-    auth.setMode(ZhengfangMode.direct);
     auth.debugReset();
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
@@ -137,7 +136,6 @@ void main() {
           .whereType<String>()
           .toSet();
       await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.direct);
 
       final adapter = _RecordingZhengfangAdapter();
       DioClient.instance.dio.httpClientAdapter = adapter;
@@ -211,7 +209,6 @@ void main() {
 
     test('surfaces captcha failure from login response html', () async {
       await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.direct);
 
       final adapter = _RecordingZhengfangAdapter(forceCaptchaFailure: true);
       DioClient.instance.dio.httpClientAdapter = adapter;
@@ -227,7 +224,6 @@ void main() {
 
     test('unknown existing session is reset once and never bound', () async {
       await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.direct);
 
       final adapter = _RecordingZhengfangAdapter(existingSession: true);
       DioClient.instance.dio.httpClientAdapter = adapter;
@@ -251,7 +247,6 @@ void main() {
       'existing session short-circuits only for trusted same account',
       () async {
         await DioClient.instance.ensureInitialized();
-        auth.setMode(ZhengfangMode.direct);
         // 可信身份来源：恢复/先前真实登录写入的学生号。
         auth.debugSetSession(active: true, studentId: '2024001');
 

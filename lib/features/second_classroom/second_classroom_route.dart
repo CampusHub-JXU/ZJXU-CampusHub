@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/login_page_detection.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/network/webvpn_compat.dart';
 
 enum SecondClassroomRoute {
   direct,
@@ -24,7 +24,7 @@ enum SecondClassroomRoute {
     // 网关给 twdekt 分配的是 /http/<host>//dekt/ 包装。这里改的是
     // 网关的路由键，真正的 Dio 请求仍以 HTTPS 发往网关。
     return Uri.parse(
-      ZhengfangAuth.instance.buildWebVpnProxyUrl(
+      WebVpnCompat.instance.buildProxyUrl(
         directUri
             .replace(scheme: 'http', path: '/${directUri.path}')
             .toString(),

@@ -261,37 +261,23 @@ class CurrentTermResolver {
     }
 
     try {
-      final route = await AcademicAuthGuard.acquireRoute(recoverSession: false);
-      if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
-      }
       final auth = ZhengfangAuth.instance;
-      final resp = await auth
-          .academicDioFor(route.mode)
-          .get<String>(
-            auth.buildPortalUrl(
-              '/kbcx/xskbcx_cxXskbcxIndex.html',
-              mode: route.mode,
+      final resp = await auth.academicDio.get<String>(
+        auth.buildPortalUrl('/kbcx/xskbcx_cxXskbcxIndex.html'),
+        queryParameters: {'gnmkdm': 'N2151', 'layout': 'default', 'su': owner},
+        options: Options(
+          responseType: ResponseType.plain,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 1000,
+          headers: {
+            'Referer': auth.buildPortalUrl(
+              '/xtgl/index_initMenu.html',
+              queryParameters: {'jsdm': 'xs'},
             ),
-            queryParameters: {
-              'gnmkdm': 'N2151',
-              'layout': 'default',
-              'su': owner,
-            },
-            options: Options(
-              responseType: ResponseType.plain,
-              followRedirects: false,
-              validateStatus: (status) => status != null && status < 1000,
-              headers: {
-                'Referer': auth.buildPortalUrl(
-                  '/xtgl/index_initMenu.html',
-                  mode: route.mode,
-                  queryParameters: {'jsdm': 'xs'},
-                ),
-                'X-Requested-With': 'XMLHttpRequest',
-              },
-            ),
-          );
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+      );
 
       // await 边界：身份已变化时丢弃迟到响应，不落盘也不返回。
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
