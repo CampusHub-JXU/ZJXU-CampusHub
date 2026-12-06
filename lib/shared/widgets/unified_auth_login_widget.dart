@@ -5,13 +5,14 @@ import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/academic_cas_sso_adapter.dart';
 import '../../core/auth/auth_failure.dart';
 import '../../core/auth/auth_operation_coordinator.dart';
-import '../../core/auth/auth_rate_limiter.dart';
 import '../../core/auth/auth_recovery_state_store.dart';
 import '../../core/auth/captcha_challenge.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
+import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/cancel_token_x.dart';
 import '../../core/theme/app_design_tokens.dart';
@@ -65,6 +66,10 @@ typedef UnifiedAuthChallengeSubmitHandler =
     });
 typedef UnifiedAuthChallengeInvalidator = void Function(String challengeId);
 
+typedef UnifiedAuthAcademicSsoHandler = Future<AcademicCasSsoResult> Function({
+  CancelToken? cancelToken,
+});
+
 class UnifiedAuthLoginWidget extends StatefulWidget {
   const UnifiedAuthLoginWidget({
     super.key,
@@ -84,6 +89,8 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
     this.challengeLoader,
     this.challengeSubmitter,
     this.challengeInvalidator,
+    this.alsoEstablishAcademicSession = false,
+    this.academicSsoHandler,
     this.skipSessionPreflight = false,
     this.showHeader = true,
     this.padding = const EdgeInsets.all(24),
@@ -105,6 +112,10 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
   final UnifiedAuthChallengeLoader? challengeLoader;
   final UnifiedAuthChallengeSubmitHandler? challengeSubmitter;
   final UnifiedAuthChallengeInvalidator? challengeInvalidator;
+
+  /// CAS 登录成功后是否同时通过 `zfssologin` 静默建立教务会话（best-effort）。
+  final bool alsoEstablishAcademicSession;
+  final UnifiedAuthAcademicSsoHandler? academicSsoHandler;
 
   /// 当由上游（如教务登录页因 WebVPN/CAS 明确失效回落）挂载时置 true，
   /// 跳过已有会话预检，强制渲染一卡通登录表单，防止回到上游造成来回切换。
@@ -141,8 +152,6 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
   bool _cooldownCircuitOpen = false;
   Timer? _cooldownTimer;
 
-  static const _proxyHint = '请求超时，请切换网络后重试；如使用代理或 VPN，请检查其设置';
-
   @override
   void initState() {
     super.initState();
@@ -152,9 +161,10 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
   Future<void> Function()? _releaseManualAttempt;
 
   Future<void> _beginManualLogin() async {
-    final release = AuthOperationCoordinator.instance.acquireManualAttempt(
+    final release = AuthOperationCoordinator.instance.acquireManualAttempts([
       AuthRecoveryDomain.cas,
-    );
+      if (widget.alsoEstablishAcademicSession) AuthRecoveryDomain.academic,
+    ]);
     if (!mounted) {
       await release();
       return;
@@ -331,6 +341,8 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
         return;
       }
       if (challengeResult == null) {
+        await _establishAcademicViaCasIfRequested(token);
+        if (!mounted || token.isCancelled) return;
         widget.onLoginSuccess();
         return;
       }
@@ -388,24 +400,52 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     }
   }
 
-  String _friendlyNetworkMessage(Object error, {required String fallback}) {
-    if (error is TimeoutException) return _proxyHint;
-    final text = error.toString().toLowerCase();
-    if (text.contains('handshakeexception') ||
-        text.contains('connection terminated during handshake')) {
-      return '无法连接统一认证，请检查系统代理、VPN 或网络证书环境后重试';
+  String _friendlyNetworkMessage(Object error, {required String fallback}) =>
+      friendlyLoginNetworkMessage(
+        error,
+        domainName: '统一认证',
+        fallback: fallback,
+      );
+
+  Future<void> _establishAcademicViaCasIfRequested(CancelToken token) async {
+    if (!widget.alsoEstablishAcademicSession) return;
+    final handler = widget.academicSsoHandler;
+    if (handler == null &&
+        (widget.challengeSubmitter != null || widget.loginHandler != null)) {
+      return;
     }
-    if (error is DioException) {
-      if (error.type == DioExceptionType.connectionTimeout ||
-          error.type == DioExceptionType.receiveTimeout) {
-        return _proxyHint;
+    try {
+      final ssoResult =
+          await (handler ??
+              (({CancelToken? cancelToken}) =>
+                  ZhengfangAuth.instance.establishSessionViaCas(
+                    automatic: false,
+                    cancelToken: cancelToken,
+                  )))(cancelToken: token);
+      switch (ssoResult) {
+        case AcademicCasSsoSuccess():
+          try {
+            await (widget.recordAutoLoginSuccess?.call() ??
+                AuthOperationCoordinator.instance.recordSuccess(
+                  AuthRecoveryDomain.academic,
+                ));
+          } catch (error, stackTrace) {
+            _logAutoLoginFailure('记录教务 SSO 成功失败', error, stackTrace);
+          }
+        case AcademicCasSsoFailure(:final message, :final kind):
+          AppLogger.instance.auth(
+            LogLevel.warn,
+            'CAS 登录后同步建立教务会话失败（kind=${kind.name}，不影响 CAS 登录）：$message',
+          );
       }
-      if (error.type == DioExceptionType.connectionError) {
-        return '无法连接统一认证，请检查网络或系统代理设置';
-      }
-      return '网络错误：${error.message ?? "请稍后重试"}';
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        'CAS 登录后同步建立教务会话异常（不影响 CAS 登录）',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
-    return fallback;
   }
 
   Future<void> _login() async {
@@ -448,7 +488,8 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
               username: username,
               password: password,
             );
-            if (!mounted) return;
+            await _establishAcademicViaCasIfRequested(token);
+            if (!mounted || token.isCancelled) return;
             widget.onLoginSuccess();
           case UnifiedAuthLoginFailure(:final message, :final kind):
             final displayMessage = kind == AuthFailureKind.staleOperation
@@ -472,7 +513,8 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             username: username,
             password: password,
           );
-          if (!mounted) return;
+          await _establishAcademicViaCasIfRequested(token);
+          if (!mounted || token.isCancelled) return;
           widget.onLoginSuccess();
           return;
         }
@@ -501,7 +543,8 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             username: username,
             password: password,
           );
-          if (!mounted) return;
+          await _establishAcademicViaCasIfRequested(token);
+          if (!mounted || token.isCancelled) return;
           widget.onLoginSuccess();
         case UnifiedAuthLoginFailure(:final message, :final kind):
           final displayMessage = kind == AuthFailureKind.staleOperation

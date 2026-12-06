@@ -6,11 +6,14 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/captcha_challenge.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
 import 'package:jxu_campus_hub/shared/widgets/unified_auth_login_widget.dart';
@@ -1492,4 +1495,109 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'alsoEstablishAcademicSession triggers academic SSO best-effort without blocking CAS login',
+    (tester) async {
+      var ssoCalls = 0;
+      var succeeded = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UnifiedAuthLoginWidget(
+              onLoginSuccess: () => succeeded++,
+              alsoEstablishAcademicSession: true,
+              sessionPreflight: () async => false,
+              loadSavedCredentials: () async => ('2025001', 'pw'),
+              saveCredentials: (_, _) async {},
+              enableAutoLogin: (_) async => AuthRecoveryEnableResult.enabled,
+              recordAutoLoginSuccess: () async {},
+              captchaLoader: () async => tinyPng(),
+              loginHandler: (_, _, _) async => null,
+              academicSsoHandler: ({cancelToken}) async {
+                ssoCalls++;
+                return const AcademicCasSsoFailure(
+                  '教务暂不可用',
+                  kind: AuthFailureKind.networkUnavailable,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).at(2), '1234');
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
+
+      expect(ssoCalls, 1);
+      expect(succeeded, 1);
+
+      var secondSucceeded = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UnifiedAuthLoginWidget(
+              onLoginSuccess: () => secondSucceeded++,
+              alsoEstablishAcademicSession: true,
+              sessionPreflight: () async => false,
+              loadSavedCredentials: () async => ('2025001', 'pw'),
+              saveCredentials: (_, _) async {},
+              enableAutoLogin: (_) async => AuthRecoveryEnableResult.enabled,
+              recordAutoLoginSuccess: () async {},
+              captchaLoader: () async => tinyPng(),
+              loginHandler: (_, _, _) async => null,
+              academicSsoHandler: ({cancelToken}) async {
+                ssoCalls++;
+                return const AcademicCasSsoSuccess(
+                  studentId: '2025000001',
+                  receipt: SessionCommitResult(account: '2025000001', epoch: 1),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(2), '1234');
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
+
+      expect(ssoCalls, 2);
+      expect(secondSucceeded, 1);
+    },
+  );
+
+  testWidgets('renders CampusTransportException messages cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UnifiedAuthLoginWidget(
+            onLoginSuccess: () {},
+            sessionPreflight: () async => false,
+            loadSavedCredentials: () async => ('', ''),
+            challengeLoader: ({cancelToken}) {
+              throw DioException(
+                requestOptions: RequestOptions(path: '/cas/login'),
+                type: DioExceptionType.connectionError,
+                error: const CampusTransportException(
+                  kind: CampusTransportErrorKind.vpnPolicyBlocked,
+                  message: 'vpn blocked',
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('系统或 VPN 策略禁止应用直连校园网，请关闭代理或检查系统 VPN 设置后重试'),
+      findsOneWidget,
+    );
+  });
 }

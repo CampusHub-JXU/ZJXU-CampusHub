@@ -6,10 +6,13 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/captcha_challenge.dart';
+import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
@@ -33,6 +36,7 @@ void main() {
 
   tearDown(() {
     ZhengfangAuth.instance.debugReset();
+    UnifiedAuthService.instance.debugReset();
   });
 
   Uint8List tinyPng() => Uint8List.fromList(const [
@@ -106,9 +110,9 @@ void main() {
   ]);
 
   Widget buildSubject({
-    required Future<bool> Function() directReachabilityChecker,
-    required Future<bool> Function() webVpnReachabilityChecker,
-    required Future<bool?> Function() gatewaySessionEnsurer,
+    Future<bool> Function()? directReachabilityChecker,
+    Future<bool> Function()? webVpnReachabilityChecker,
+    Future<bool?> Function()? gatewaySessionEnsurer,
     required Future<Uint8List> Function() captchaLoader,
     required Future<LoginResult> Function(String, String, String) loginHandler,
     required VoidCallback onLoginSuccess,
@@ -124,9 +128,7 @@ void main() {
       home: Scaffold(
         body: LoginWidget(
           onLoginSuccess: onLoginSuccess,
-          directReachabilityChecker: directReachabilityChecker,
-          webVpnReachabilityChecker: webVpnReachabilityChecker,
-          gatewaySessionEnsurer: gatewaySessionEnsurer,
+          initialLegacyMode: true,
           captchaLoader: captchaLoader,
           loginHandler: loginHandler,
           credentialLoader: () async => ('20250001', 'academic-password'),
@@ -168,10 +170,7 @@ void main() {
       home: Scaffold(
         body: LoginWidget(
           onLoginSuccess: onLoginSuccess ?? () {},
-          directReachabilityChecker:
-              directReachabilityChecker ?? () async => true,
-          webVpnReachabilityChecker: () async => false,
-          gatewaySessionEnsurer: () async => false,
+          initialLegacyMode: true,
           challengeLoader: challengeLoader,
           challengeLoginHandler: challengeLoginHandler,
           challengeInvalidator: challengeInvalidator,
@@ -194,16 +193,13 @@ void main() {
     );
   }
 
-  testWidgets('direct mode opens the academic login form immediately', (
+  testWidgets('legacy direct mode opens the academic login form immediately', (
     tester,
   ) async {
     ZhengfangMode? selectedMode;
 
     await tester.pumpWidget(
       buildSubject(
-        directReachabilityChecker: () async => true,
-        webVpnReachabilityChecker: () async => false,
-        gatewaySessionEnsurer: () async => false,
         captchaLoader: () async => tinyPng(),
         loginHandler: (_, _, _) async => LoginFailure('unused'),
         onLoginSuccess: () {},
@@ -214,139 +210,150 @@ void main() {
 
     expect(selectedMode, ZhengfangMode.direct);
     expect(find.text('教务系统密码'), findsOneWidget);
-    expect(find.text('第 1 步：一卡通认证'), findsNothing);
-    expect(find.text('第 2 步：教务系统登录'), findsNothing);
-  });
-
-  testWidgets('webvpn mode completes CAS before academic login', (
-    tester,
-  ) async {
-    var gatewayChecks = 0;
-    var captchaLoads = 0;
-    var academicLoginCalls = 0;
-    var loginSucceeded = false;
-
-    await tester.pumpWidget(
-      buildSubject(
-        directReachabilityChecker: () async => false,
-        webVpnReachabilityChecker: () async => true,
-        gatewaySessionEnsurer: () async {
-          gatewayChecks += 1;
-          return gatewayChecks > 1;
-        },
-        captchaLoader: () async {
-          captchaLoads += 1;
-          return tinyPng();
-        },
-        loginHandler: (username, password, captcha) async {
-          academicLoginCalls += 1;
-          expect(username, '20250001');
-          expect(password, 'academic-password');
-          expect(captcha, 'abcd');
-          return LoginSuccess();
-        },
-        onLoginSuccess: () => loginSucceeded = true,
-        unifiedAuthStageBuilder: (context, onLoginSuccess) {
-          return FilledButton(
-            onPressed: onLoginSuccess,
-            child: const Text('模拟一卡通认证成功'),
-          );
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('第 1 步：一卡通认证'), findsOneWidget);
-    expect(find.text('模拟一卡通认证成功'), findsOneWidget);
-    expect(find.text('教务系统密码'), findsNothing);
-    expect(captchaLoads, 0);
-    expect(academicLoginCalls, 0);
-    expect(loginSucceeded, isFalse);
-
-    await tester.tap(find.text('模拟一卡通认证成功'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('第 2 步：教务系统登录'), findsOneWidget);
-    expect(find.text('教务系统密码'), findsOneWidget);
-    expect(captchaLoads, 1);
-    expect(academicLoginCalls, 0);
-    expect(loginSucceeded, isFalse);
-
-    await tester.enterText(find.byType(TextField).at(2), 'abcd');
-    await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(academicLoginCalls, 1);
-    expect(loginSucceeded, isTrue);
+    expect(find.text('返回一卡通统一登录（推荐）'), findsOneWidget);
   });
 
   testWidgets(
-    'active webvpn gateway skips CAS but still requires academic login',
+    'CAS-first default shows CAS login when logged out and completes SSO on login',
     (tester) async {
-      var captchaLoads = 0;
+      var ssoCalls = 0;
+      var succeeded = false;
 
       await tester.pumpWidget(
-        buildSubject(
-          directReachabilityChecker: () async => false,
-          webVpnReachabilityChecker: () async => true,
-          gatewaySessionEnsurer: () async => true,
-          captchaLoader: () async {
-            captchaLoads += 1;
-            return tinyPng();
-          },
-          loginHandler: (_, _, _) async => LoginFailure('unused'),
-          onLoginSuccess: () {},
-          unifiedAuthStageBuilder: (context, onLoginSuccess) {
-            return const Text('不应显示一卡通表单');
-          },
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () => succeeded = true,
+                recordAutoLoginSuccess: () async {},
+                casSsoHandler: ({cancelToken}) async {
+                  ssoCalls++;
+                  return const AcademicCasSsoSuccess(
+                    studentId: '2025000001',
+                    receipt: SessionCommitResult(
+                      account: '2025000001',
+                      epoch: 1,
+                    ),
+                  );
+                },
+                unifiedAuthStageBuilder: (context, onLoginSuccess) {
+                  return FilledButton(
+                    onPressed: onLoginSuccess,
+                    child: const Text('模拟一卡通认证成功'),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('不应显示一卡通表单'), findsNothing);
-      expect(find.text('第 2 步：教务系统登录'), findsOneWidget);
-      expect(captchaLoads, 1);
+      expect(find.text('校园一卡通统一登录（推荐）'), findsOneWidget);
+      expect(find.text('模拟一卡通认证成功'), findsOneWidget);
+      expect(find.text('教务系统密码'), findsNothing);
+      expect(ssoCalls, 0);
+      expect(succeeded, isFalse);
+
+      await tester.tap(find.text('模拟一卡通认证成功'));
+      await tester.pumpAndSettle();
+
+      expect(ssoCalls, 1);
+      expect(succeeded, isTrue);
     },
   );
 
-  testWidgets('failed gateway verification stops instead of looping CAS', (
-    tester,
-  ) async {
-    var gatewayChecks = 0;
-    var captchaLoads = 0;
+  testWidgets(
+    'CAS-first runs one-tap SSO automatically when CAS is already logged in',
+    (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025001',
+      );
+      var ssoCalls = 0;
+      var succeeded = false;
 
-    await tester.pumpWidget(
-      buildSubject(
-        directReachabilityChecker: () async => false,
-        webVpnReachabilityChecker: () async => true,
-        gatewaySessionEnsurer: () async {
-          gatewayChecks += 1;
-          return false;
-        },
-        captchaLoader: () async {
-          captchaLoads += 1;
-          return tinyPng();
-        },
-        loginHandler: (_, _, _) async => LoginFailure('unused'),
-        onLoginSuccess: () {},
-        unifiedAuthStageBuilder: (context, onLoginSuccess) {
-          return FilledButton(
-            onPressed: onLoginSuccess,
-            child: const Text('模拟一卡通认证成功'),
-          );
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('模拟一卡通认证成功'));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () => succeeded = true,
+                recordAutoLoginSuccess: () async {},
+                casSsoHandler: ({cancelToken}) async {
+                  ssoCalls++;
+                  return const AcademicCasSsoSuccess(
+                    studentId: '2025000001',
+                    receipt: SessionCommitResult(
+                      account: '2025000001',
+                      epoch: 1,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(gatewayChecks, 2);
-    expect(captchaLoads, 0);
-    expect(find.text('重新检测'), findsOneWidget);
-    expect(find.text('一卡通认证完成，但 WebVPN 会话校验失败，请重新检测'), findsOneWidget);
-  });
+      expect(ssoCalls, 1);
+      expect(succeeded, isTrue);
+    },
+  );
+
+  testWidgets(
+    'CAS-first retry button re-runs CAS SSO after transient failure',
+    (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025001',
+      );
+      var ssoCalls = 0;
+      var succeeded = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () => succeeded = true,
+                recordAutoLoginSuccess: () async {},
+                casSsoHandler: ({cancelToken}) async {
+                  ssoCalls++;
+                  if (ssoCalls == 1) {
+                    return const AcademicCasSsoFailure(
+                      '校园网暂时超时',
+                      kind: AuthFailureKind.timeout,
+                    );
+                  }
+                  return const AcademicCasSsoSuccess(
+                    studentId: '2025000001',
+                    receipt: SessionCommitResult(
+                      account: '2025000001',
+                      epoch: 1,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(ssoCalls, 1);
+      expect(succeeded, isFalse);
+      expect(find.text('校园网暂时超时'), findsOneWidget);
+      expect(find.text('重试一卡通一键登录'), findsOneWidget);
+
+      await tester.tap(find.text('重试一卡通一键登录'));
+      await tester.pumpAndSettle();
+
+      expect(ssoCalls, 2);
+      expect(succeeded, isTrue);
+    },
+  );
 
   testWidgets('challenge: image A -> refresh B, submit only uses B.id', (
     tester,
@@ -666,9 +673,7 @@ void main() {
           home: Scaffold(
             body: LoginWidget(
               onLoginSuccess: () {},
-              directReachabilityChecker: () async => true,
-              webVpnReachabilityChecker: () async => false,
-              gatewaySessionEnsurer: () async => false,
+              initialLegacyMode: true,
               credentialLoader: () async => ('20250001', 'academic-password'),
               credentialSaver: (_, _) async {},
               modeSetter: (_) {},
@@ -1069,7 +1074,7 @@ void main() {
   );
 
   testWidgets(
-    'webvpn academic stage still displays forgot-password link with official URL',
+    'switched legacy mode displays forgot-password link with official HTTPS URL',
     (tester) async {
       Uri? launchedUri;
       LaunchMode? launchedMode;
@@ -1081,27 +1086,20 @@ void main() {
           };
       addTearDown(debugResetExternalUrlLauncher);
 
-      var gatewayChecks = 0;
       await tester.pumpWidget(
-        buildSubject(
-          directReachabilityChecker: () async => false,
-          webVpnReachabilityChecker: () async => true,
-          gatewaySessionEnsurer: () async {
-            gatewayChecks += 1;
-            return gatewayChecks > 1;
-          },
-          captchaLoader: () async => tinyPng(),
-          loginHandler: (_, _, _) async => LoginFailure('unused'),
-          onLoginSuccess: () {},
-          unifiedAuthStageBuilder: (context, onLoginSuccess) => FilledButton(
-            onPressed: onLoginSuccess,
-            child: const Text('模拟一卡通认证成功'),
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () {},
+                initialLegacyMode: true,
+                captchaLoader: () async => tinyPng(),
+                credentialLoader: () async => ('20250001', 'pw'),
+              ),
+            ),
           ),
         ),
       );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('模拟一卡通认证成功'));
       await tester.pumpAndSettle();
 
       final link = find.text('忘记密码？前往学校官方页面找回');
@@ -1110,147 +1108,74 @@ void main() {
       await tester.pump();
 
       expect(launchedUri, Uri.parse(kAcademicForgotPasswordUrl));
+      expect(launchedUri.toString(), startsWith('https://'));
       expect(launchedMode, LaunchMode.externalApplication);
     },
   );
 
-  // ── 手动切换登录路线（一卡通 ⇄ 学号直连） ─────────────────────────
+  // ── 手动切换登录模式（一卡通统一登录 ⇄ 学号兼容模式） ─────────────────
 
-  testWidgets('unified-auth stage offers escape to direct student-id login', (
+  testWidgets('CAS login stage switches to legacy direct mode and back', (
     tester,
   ) async {
-    var captchaLoads = 0;
     ZhengfangMode? selectedMode;
+    DioClient.instance.dio.httpClientAdapter = MockHttpClientAdapter()
+      ..register('GET', '/jwglxt/xtgl/login_slogin.html', (options) async {
+        return ResponseBody.fromString(
+          '<form action="/jwglxt/xtgl/login_slogin.html">'
+          '<input type="hidden" id="csrftoken" name="csrftoken" value="t1" />'
+          '<input id="yhm" name="yhm" /><input id="mm" name="mm" />'
+          '<input id="yzm" name="yzm" /><button id="dl">登 录</button>'
+          '</form>',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+          },
+        );
+      })
+      ..register('GET', '/jwglxt/kaptcha', (options) async {
+        return ResponseBody.fromBytes(
+          tinyPng(),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['image/png'],
+          },
+        );
+      });
 
     await tester.pumpWidget(
-      buildSubject(
-        directReachabilityChecker: () async => false,
-        webVpnReachabilityChecker: () async => true,
-        gatewaySessionEnsurer: () async => false,
-        captchaLoader: () async {
-          captchaLoads += 1;
-          return tinyPng();
-        },
-        loginHandler: (_, _, _) async => LoginFailure('unused'),
-        onLoginSuccess: () {},
-        modeSetter: (mode) => selectedMode = mode,
-        unifiedAuthStageBuilder: (context, onLoginSuccess) =>
-            const Text('一卡通认证表单'),
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LoginWidget(
+              onLoginSuccess: () {},
+              modeSetter: (mode) => selectedMode = mode,
+              credentialLoader: () async => ('20250001', 'pw'),
+              unifiedAuthStageBuilder: (context, onLoginSuccess) =>
+                  const Text('一卡通认证表单'),
+            ),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // 自动探测走到一卡通：逃生口可见，学号表单未出现。
     expect(find.text('一卡通认证表单'), findsOneWidget);
-    expect(find.text('在校内？使用学号直连登录'), findsOneWidget);
+    expect(find.text('使用学号密码登录（兼容模式）'), findsOneWidget);
     expect(find.text('教务系统密码'), findsNothing);
 
-    await tester.tap(find.text('在校内？使用学号直连登录'));
+    await tester.tap(find.text('使用学号密码登录（兼容模式）'));
     await tester.pumpAndSettle();
 
-    // 切换后直达学号教务表单，不再停留在一卡通引导。
     expect(selectedMode, ZhengfangMode.direct);
     expect(find.text('一卡通认证表单'), findsNothing);
     expect(find.text('教务系统密码'), findsOneWidget);
-    expect(find.text('第 1 步：一卡通认证'), findsNothing);
-    expect(captchaLoads, 1);
-  });
+    expect(find.text('返回一卡通统一登录（推荐）'), findsOneWidget);
 
-  testWidgets(
-    'direct academic stage labels the route and can switch to campus-card webvpn',
-    (tester) async {
-      ZhengfangMode? selectedMode;
-
-      await tester.pumpWidget(
-        buildSubject(
-          directReachabilityChecker: () async => true,
-          webVpnReachabilityChecker: () async => false,
-          gatewaySessionEnsurer: () async => false,
-          captchaLoader: () async => tinyPng(),
-          loginHandler: (_, _, _) async => LoginFailure('unused'),
-          onLoginSuccess: () {},
-          modeSetter: (mode) => selectedMode = mode,
-          unifiedAuthStageBuilder: (context, onLoginSuccess) =>
-              const Text('一卡通认证表单'),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(selectedMode, ZhengfangMode.direct);
-      expect(find.text('校内直连 · 校外？改用一卡通 + WebVPN 登录'), findsOneWidget);
-
-      await tester.tap(find.text('校内直连 · 校外？改用一卡通 + WebVPN 登录'));
-      await tester.pumpAndSettle();
-
-      // 网关无会话 → 回到一卡通认证阶段。
-      expect(selectedMode, ZhengfangMode.webVpn);
-      expect(find.text('一卡通认证表单'), findsOneWidget);
-      expect(find.text('教务系统密码'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'webvpn academic stage can switch back to direct student-id login',
-    (tester) async {
-      ZhengfangMode? selectedMode;
-
-      await tester.pumpWidget(
-        buildSubject(
-          directReachabilityChecker: () async => false,
-          webVpnReachabilityChecker: () async => true,
-          gatewaySessionEnsurer: () async => true,
-          captchaLoader: () async => tinyPng(),
-          loginHandler: (_, _, _) async => LoginFailure('unused'),
-          onLoginSuccess: () {},
-          modeSetter: (mode) => selectedMode = mode,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // WebVPN 教务阶段标明当前路线。
-      expect(find.text('第 2 步：教务系统登录'), findsOneWidget);
-      expect(find.text('一卡通 + WebVPN · 校内？改用学号直连登录'), findsOneWidget);
-
-      await tester.tap(find.text('一卡通 + WebVPN · 校内？改用学号直连登录'));
-      await tester.pumpAndSettle();
-
-      expect(selectedMode, ZhengfangMode.direct);
-      expect(find.text('第 2 步：教务系统登录'), findsNothing);
-      expect(find.text('教务系统密码'), findsOneWidget);
-    },
-  );
-
-  testWidgets('unavailable stage offers both manual route choices', (
-    tester,
-  ) async {
-    var captchaLoads = 0;
-    ZhengfangMode? selectedMode;
-
-    await tester.pumpWidget(
-      buildSubject(
-        directReachabilityChecker: () async => false,
-        webVpnReachabilityChecker: () async => false,
-        gatewaySessionEnsurer: () async => false,
-        captchaLoader: () async {
-          captchaLoads += 1;
-          return tinyPng();
-        },
-        loginHandler: (_, _, _) async => LoginFailure('unused'),
-        onLoginSuccess: () {},
-        modeSetter: (mode) => selectedMode = mode,
-      ),
-    );
+    await tester.tap(find.text('返回一卡通统一登录（推荐）'));
     await tester.pumpAndSettle();
 
-    expect(find.text('重新检测'), findsOneWidget);
-    expect(find.text('学号直连登录（校内网络）'), findsOneWidget);
-    expect(find.text('一卡通 + WebVPN 登录（校外网络）'), findsOneWidget);
-
-    await tester.tap(find.text('学号直连登录（校内网络）'));
-    await tester.pumpAndSettle();
-
-    expect(selectedMode, ZhengfangMode.direct);
-    expect(find.text('教务系统密码'), findsOneWidget);
-    expect(captchaLoads, 1);
+    expect(find.text('一卡通认证表单'), findsOneWidget);
+    expect(find.text('教务系统密码'), findsNothing);
   });
 }

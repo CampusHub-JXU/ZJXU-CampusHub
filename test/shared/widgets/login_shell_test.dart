@@ -194,9 +194,6 @@ void main() {
           showHeader: false,
           padding: EdgeInsets.zero,
           onLoginSuccess: () {},
-          directReachabilityChecker: () async => true,
-          webVpnReachabilityChecker: () async => false,
-          gatewaySessionEnsurer: () async => false,
           captchaLoader: () async => tinyPng(),
           loginHandler: (_, _, _) async => LoginFailure('unused'),
           // 必须返回非空凭据：null 会触发真实 CredentialStore 回退，

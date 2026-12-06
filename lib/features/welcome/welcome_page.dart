@@ -11,10 +11,12 @@ import '../../core/system_surface/campus_widget_bridge.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
 import '../../core/telemetry/dau_telemetry_service.dart';
 import '../../core/theme/app_design_tokens.dart';
+import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_state_view_transition.dart';
+import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
 
 /// 新手欢迎向导的「已完成」持久化标记。
@@ -40,8 +42,8 @@ typedef WelcomeAction = void Function(NavigatorState navigator);
 class WelcomeFlow {
   WelcomeFlow._();
 
-  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性 + 匿名活跃统计确认）。
-  static const int currentRevision = 2;
+  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性；3 = CAS-first 与校园网直连）。
+  static const int currentRevision = 3;
 
   /// 当前在途 / 已完成的欢迎路由；用于去重并让调用方能 await 关闭。
   static Future<void>? _activeFlow;
@@ -477,12 +479,68 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _handleCasLoginInPlace() async {
+    await showUnifiedAuthLoginModal(
+      context,
+      title: '登录校园一卡通',
+      description: '一次登录即可同步开通一卡通与教务服务',
+      alsoEstablishAcademicSession: true,
+    );
+    if (!mounted) return;
+    _syncAccountStatus(notify: true);
+  }
+
   bool get _allAccountsLoggedIn => _campusLoggedIn && _academicLoggedIn;
 
   String get _accountStatusValue {
     if (_allAccountsLoggedIn) return '已登录';
     if (_campusLoggedIn || _academicLoggedIn) return '部分登录';
     return '未登录';
+  }
+
+  Widget _buildThemeSelectorRow(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = context.appText;
+    final prefs = AppPreferencesController.instance;
+    return ListenableBuilder(
+      key: const Key('welcome_theme_selector'),
+      listenable: prefs,
+      builder: (context, _) {
+        final mode = prefs.state.themeMode;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('外观主题', style: text.rowTitle),
+              const SizedBox(height: 2),
+              Text(
+                '选择应用明暗外观，后续可随时在设置中修改',
+                style: text.meta.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final entry in const <(AppThemePreference, String)>[
+                    (AppThemePreference.system, '跟随系统'),
+                    (AppThemePreference.light, '浅色'),
+                    (AppThemePreference.dark, '深色'),
+                  ])
+                    ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: mode == entry.$1,
+                      onSelected: (_) =>
+                          unawaited(prefs.setThemeMode(entry.$1)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildTelemetryOptInRow(BuildContext context) {
@@ -585,7 +643,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                     runSpacing: AppSpacing.xs,
                                     children: [
                                       Text(
-                                        isWhatsNew ? '欢迎来到 v1.2.0' : '欢迎使用嘉兴大学',
+                                        isWhatsNew
+                                            ? '欢迎来到新版 CampusHub'
+                                            : '欢迎使用嘉兴大学',
                                         style: text.title,
                                       ),
                                       Padding(
@@ -618,9 +678,32 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                     children: [
                                       PlainListRow(
                                         leading: AppIconBadge(
+                                          icon: Icons.badge_outlined,
+                                          accentColor: cs.primary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '一卡通 CAS 统一登录',
+                                        subtitle: '一次登录校园一卡通即可同步开通教务、成绩与课表服务',
+                                        onTap: widget.onLoginShortcut == null
+                                            ? null
+                                            : () => _runAction(
+                                                widget.onLoginShortcut!,
+                                              ),
+                                      ),
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.network_check_outlined,
+                                          accentColor: cs.secondary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: 'Android 原生校园网直连',
+                                        subtitle: '校内域名独立走物理直连并提供脱敏直连诊断',
+                                      ),
+                                      PlainListRow(
+                                        leading: AppIconBadge(
                                           icon: Icons
                                               .notifications_active_outlined,
-                                          accentColor: cs.primary,
+                                          accentColor: cs.tertiary,
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '课前实时通知（Live Updates）',
@@ -630,24 +713,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                             : () => _runAction(
                                                 widget.onCalendarShortcut!,
                                               ),
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.bolt_outlined,
-                                          accentColor: cs.secondary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: '第二课堂直达与桌面端入口',
-                                        subtitle: '首页卡片直达活动详情，学分申请单独使用桌面视图',
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.search_outlined,
-                                          accentColor: cs.tertiary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: '设置页常驻搜索栏',
-                                        subtitle: '滚动设置页时顶部搜索栏吸顶常驻',
                                       ),
                                     ],
                                   ),
@@ -781,16 +846,18 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '校园账号登录',
-                                        subtitle: '去「我的」页登录教务与统一认证',
+                                        subtitle: '使用校园一卡通统一登录，自动开通教务与校园服务',
                                         value: _accountStatusValue,
                                         valueKey: const Key(
                                           'welcome_account_status',
                                         ),
                                         emphasizeValue: !_allAccountsLoggedIn,
-                                        onTap: widget.onLoginShortcut == null
-                                            ? null
-                                            : () => _runAction(
+                                        onTap: widget.onLoginShortcut != null
+                                            ? () => _runAction(
                                                 widget.onLoginShortcut!,
+                                              )
+                                            : () => unawaited(
+                                                _handleCasLoginInPlace(),
                                               ),
                                       ),
                                       PlainListRow(
@@ -815,6 +882,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                   const PlainSectionHeader('隐私与体验'),
                                   PlainListGroup(
                                     children: [
+                                      _buildThemeSelectorRow(context),
                                       _buildTelemetryOptInRow(context),
                                     ],
                                   ),

@@ -1,8 +1,76 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/auth_rate_limiter.dart';
+import '../../core/network/campus_transport_exception.dart';
 import '../../core/theme/app_design_tokens.dart';
+
+/// 将认证请求抛出的网络/传输异常映射为清晰、无凭据泄露的用户提示文案。
+String friendlyLoginNetworkMessage(
+  Object error, {
+  required String domainName,
+  required String fallback,
+}) {
+  final transport = error is CampusTransportException
+      ? error
+      : (error is DioException && error.error is CampusTransportException
+            ? error.error as CampusTransportException
+            : null);
+  if (transport != null) {
+    return switch (transport.kind) {
+      CampusTransportErrorKind.vpnPolicyBlocked =>
+        '系统或 VPN 策略禁止应用直连校园网，请关闭代理或检查系统 VPN 设置后重试',
+      CampusTransportErrorKind.fakeIpDetected =>
+        '检测到代理返回虚构 IP（Fake-IP），请检查分流设置或关闭代理后重试',
+      CampusTransportErrorKind.dnsFailed =>
+        '无法解析$domainName域名（DNS 失败），请检查网络连接或 Private DNS 设置',
+      CampusTransportErrorKind.networkUnavailable =>
+        '当前无可用的直连物理网络，请检查 Wi-Fi 或蜂窝网络',
+      CampusTransportErrorKind.connectFailed => '无法连接$domainName服务器，请确认网络畅通后重试',
+      CampusTransportErrorKind.tlsFailed =>
+        '与$domainName建立安全连接失败（TLS 校验异常），请检查网络或代理设置',
+      CampusTransportErrorKind.timeout =>
+        '连接$domainName超时，请切换网络后重试；如使用代理或 VPN，请检查其设置',
+      CampusTransportErrorKind.networkChanged => '网络刚刚发生切换，请重试',
+      CampusTransportErrorKind.cancelled => fallback,
+    };
+  }
+  if (error is AuthRateLimitException) {
+    return error.message;
+  }
+  if (error is TimeoutException) {
+    return '请求超时，请切换网络后重试；如使用代理或 VPN，请检查其设置';
+  }
+  final text = error.toString().toLowerCase();
+  if (text.contains('handshakeexception') ||
+      text.contains('connection terminated during handshake')) {
+    return '无法连接$domainName，请检查系统代理、VPN 或网络证书环境后重试';
+  }
+  if (error is DioException) {
+    if (error.type == DioExceptionType.badResponse) {
+      final status = error.response?.statusCode ?? 0;
+      if (status == 429 || status == 503) {
+        return '学校服务端请求繁忙（HTTP $status），请稍后再试';
+      }
+      if (status >= 500 && status < 600) {
+        return '学校服务暂时异常（HTTP $status），请稍后重试';
+      }
+    }
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return '请求超时，请切换网络后重试；如使用代理或 VPN，请检查其设置';
+    }
+    if (error.type == DioExceptionType.connectionError) {
+      return '无法连接$domainName，请检查网络或系统代理设置';
+    }
+    return '网络错误：${error.message ?? "请稍后重试"}';
+  }
+  return fallback;
+}
 
 /// 「记住账号并自动登录」勾选行，统一认证与教务登录共用。
 ///

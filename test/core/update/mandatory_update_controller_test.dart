@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
+import 'package:jxu_campus_hub/core/update/mandatory_update_lifecycle_gate.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_service.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_store.dart';
 import 'package:jxu_campus_hub/core/update/update_model.dart';
@@ -139,5 +140,219 @@ void main() {
     );
     expect(await upgradedController.evaluateCacheOnly(), isFalse);
     expect(upgradedController.isBlocked, isFalse);
+  });
+
+  test('shouldBlockBackgroundWork refreshes stale policy remotely and fails open offline', () async {
+    var now = DateTime.utc(2026, 12, 6, 1, 0, 0);
+    final adapter = MockHttpClientAdapter();
+    var policyCalls = 0;
+    var blockVersion = false;
+    adapter.register('GET', '/update-policy.json', (_) async {
+      policyCalls++;
+      if (!blockVersion) {
+        return ResponseBody.fromString(
+          '{"schemaVersion":1,"minSupportedVersionCode":2000,"minSupportedVersionCodeByAbi":{"arm64-v8a":4000},"updatedAt":"2026-12-06T01:00:00Z"}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      }
+      return ResponseBody.fromString(
+        '{"schemaVersion":1,"minSupportedVersionCode":2099,"minSupportedVersionCodeByAbi":{"arm64-v8a":4099},"updatedAt":"2026-12-06T08:00:00Z","message":"请更新"}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    });
+    final store = MandatoryUpdateStore();
+    final controller = MandatoryUpdateController.test(
+      store: store,
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = adapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async =>
+          const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+      latestReleaseLoader: () async => _dummyRelease(),
+    )..nowProvider = () => now;
+
+    // First background check has no cache -> fetches once -> allowed.
+    expect(await controller.shouldBlockBackgroundWork(), isFalse);
+    expect(policyCalls, 1);
+
+    // Within 6h TTL -> cache hit, no remote fetch.
+    now = now.add(const Duration(hours: 2));
+    expect(await controller.shouldBlockBackgroundWork(), isFalse);
+    expect(policyCalls, 1);
+
+    // Past 6h TTL -> refreshes remotely, sees newly blocking policy.
+    blockVersion = true;
+    now = now.add(const Duration(hours: 5));
+    expect(await controller.shouldBlockBackgroundWork(), isTrue);
+    expect(policyCalls, 2);
+
+    // Fresh unblocked cache offline -> remains fail-open when server errors.
+    SharedPreferences.setMockInitialValues({});
+    final offlineAdapter = MockHttpClientAdapter()
+      ..register(
+        'GET',
+        '/update-policy.json',
+        (_) async => ResponseBody.fromString('err', 503),
+      );
+    final offlineController = MandatoryUpdateController.test(
+      store: MandatoryUpdateStore(),
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = offlineAdapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async =>
+          const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+      latestReleaseLoader: () async => _dummyRelease(),
+    )..nowProvider = () => now;
+    expect(await offlineController.shouldBlockBackgroundWork(), isFalse);
+  });
+
+  test('lifecycle gate: cold-start blocked -> policy rollback starts normal services once', () async {
+    var returnBlocked = true;
+    final adapter = MockHttpClientAdapter()
+      ..register('GET', '/update-policy.json', (_) async {
+        if (returnBlocked) {
+          return ResponseBody.fromString(
+            '{"schemaVersion":1,"minSupportedVersionCode":2099,"minSupportedVersionCodeByAbi":{"arm64-v8a":4099},"updatedAt":"2026-12-06T01:00:00Z"}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        }
+        return ResponseBody.fromString(
+          '{"schemaVersion":1,"minSupportedVersionCode":2000,"minSupportedVersionCodeByAbi":{"arm64-v8a":4000},"updatedAt":"2026-12-06T02:00:00Z"}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      });
+    final controller = MandatoryUpdateController.test(
+      store: MandatoryUpdateStore(),
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = adapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async =>
+          const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+      latestReleaseLoader: () async => _dummyRelease(),
+    );
+
+    var startCalls = 0;
+    var suspendCalls = 0;
+    final gate = MandatoryUpdateLifecycleGate(
+      controller: controller,
+      startNormalServices: () async {
+        startCalls++;
+      },
+      suspendBackgroundTasks: () async {
+        suspendCalls++;
+      },
+    );
+    addTearDown(gate.dispose);
+
+    expect(await controller.ensureEvaluatedBeforeNetwork(), isTrue);
+    gate.attach();
+    await gate.startNormalServicesIfAllowed();
+    expect(startCalls, 0);
+    expect(suspendCalls, 1);
+
+    // Policy rollback unblocks -> listener triggers startup exactly once.
+    returnBlocked = false;
+    await controller.retryFromMandatoryPage();
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.isBlocked, isFalse);
+    expect(startCalls, 1);
+
+    // Subsequent calls remain strictly idempotent.
+    await gate.startNormalServicesIfAllowed();
+    expect(startCalls, 1);
+  });
+
+  test('lifecycle gate: warm resume to blocked runs update check before foreground session work and suspends background', () async {
+    var now = DateTime.utc(2026, 12, 6, 1, 0, 0);
+    var returnBlocked = false;
+    final events = <String>[];
+    final adapter = MockHttpClientAdapter()
+      ..register('GET', '/update-policy.json', (_) async {
+        events.add('policy_fetch');
+        if (!returnBlocked) {
+          return ResponseBody.fromString(
+            '{"schemaVersion":1,"minSupportedVersionCode":2000,"minSupportedVersionCodeByAbi":{"arm64-v8a":4000},"updatedAt":"2026-12-06T01:00:00Z"}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        }
+        return ResponseBody.fromString(
+          '{"schemaVersion":1,"minSupportedVersionCode":2099,"minSupportedVersionCodeByAbi":{"arm64-v8a":4099},"updatedAt":"2026-12-06T08:00:00Z"}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      });
+    final controller = MandatoryUpdateController.test(
+      store: MandatoryUpdateStore(),
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = adapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async =>
+          const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+      latestReleaseLoader: () async => _dummyRelease(),
+    )..nowProvider = () => now;
+
+    final gate = MandatoryUpdateLifecycleGate(
+      controller: controller,
+      startNormalServices: () async {
+        events.add('start_normal');
+      },
+      suspendBackgroundTasks: () async {
+        events.add('suspend_bg');
+      },
+    );
+    addTearDown(gate.dispose);
+
+    // Cold start allowed.
+    expect(await controller.ensureEvaluatedBeforeNetwork(), isFalse);
+    gate.attach();
+    await gate.startNormalServicesIfAllowed();
+    expect(events, ['policy_fetch', 'start_normal']);
+    events.clear();
+
+    // Advance past 6h TTL and flip server to blocked before warm resume.
+    now = now.add(const Duration(hours: 7));
+    returnBlocked = true;
+    var generation = 1;
+    final blockedOnResume = await gate.handleAppResumed(
+      generation: 1,
+      currentGeneration: () => generation,
+      onAllowedForegroundWork: () async {
+        events.add('foreground_session_work');
+      },
+    );
+
+    expect(blockedOnResume, isTrue);
+    expect(events, contains('policy_fetch'));
+    expect(events, contains('suspend_bg'));
+    expect(events, isNot(contains('foreground_session_work')));
   });
 }

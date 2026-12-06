@@ -260,9 +260,9 @@ class AuthOperationCoordinator {
     return () async {
       if (released) return;
       released = true;
-      for (final release in releases.reversed) {
-        await release();
-      }
+      // Synchronously invoke every domain release up to its first await so all
+      // periodic renewal timers are cancelled immediately inside Widget.dispose().
+      await Future.wait(releases.reversed.map((release) => release()));
     };
   }
 
