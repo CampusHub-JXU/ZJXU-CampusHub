@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/preferred_campus_scope.dart';
+
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/personalization_controller.dart';
@@ -354,7 +356,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
           _heroMetaLine(
             context,
             Icons.location_on_outlined,
-            hero.locationText!,
+            PreferredCampusScope.location(context, hero.locationText!),
             secondaryTextColor,
           ),
         ],
@@ -477,7 +479,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    hero.locationText!,
+                    PreferredCampusScope.location(context, hero.locationText!),
                     style: textTheme.bodyMedium!.copyWith(
                       color: secondaryTextColor,
                     ),

@@ -4,6 +4,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_surface_style.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_today_agenda.dart';
 
@@ -139,7 +140,7 @@ class _ActivityBentoCard extends StatelessWidget {
     final first = activities.first;
     final (badgeLabel, badgeBg, badgeFg) = _activityBadgeColors(cs, first);
 
-    final loc = first.locationText.trim();
+    final loc = PreferredCampusScope.location(context, first.locationText);
     final timeOrLoc = first.isOngoing
         ? (loc.isEmpty ? '正在进行' : loc)
         : first.timeLabel;
@@ -445,7 +446,7 @@ class _ExamAgendaRow extends StatelessWidget {
     final accent = item.isUrgent ? cs.error : cs.primary;
     final badgeBg = accent.withValues(alpha: isDark ? 0.18 : 0.10);
 
-    final loc = item.locationText.trim();
+    final loc = PreferredCampusScope.location(context, item.locationText);
     final subtitle = loc.isEmpty ? item.timeRange : '${item.timeRange} · $loc';
     final semantics = loc.isEmpty
         ? '${item.courseName}，${item.dateLabel}，${item.timeRange}'
@@ -479,7 +480,7 @@ class _ActivityAgendaRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final (badgeLabel, badgeBg, badgeFg) = _activityBadgeColors(cs, item);
 
-    final loc = item.locationText.trim();
+    final loc = PreferredCampusScope.location(context, item.locationText);
     final subtitle = item.isOngoing
         ? (loc.isEmpty ? '正在进行' : loc)
         : (loc.isEmpty ? item.timeLabel : '${item.timeLabel} · $loc');

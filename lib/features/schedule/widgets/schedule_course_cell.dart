@@ -4,6 +4,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_feedback.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
@@ -95,6 +96,10 @@ class ScheduleCourseCell extends StatelessWidget {
       context,
       builder: (sheetContext) {
         final textTheme = Theme.of(sheetContext).textTheme;
+        final room = PreferredCampusScope.location(
+          sheetContext,
+          course.classroom,
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
           child: ConstrainedBox(
@@ -123,8 +128,7 @@ class ScheduleCourseCell extends StatelessWidget {
                   const SizedBox(height: 12),
                   _DetailRow(
                     icon: Icons.meeting_room_outlined,
-                    text:
-                        '教室：${course.classroom.isEmpty ? scheduleUnknownText : course.classroom}',
+                    text: '教室：${room.isEmpty ? scheduleUnknownText : room}',
                   ),
                   const SizedBox(height: 12),
                   _DetailRow(
@@ -283,6 +287,7 @@ class ScheduleCourseCell extends StatelessWidget {
         ? 4
         : 2;
     final classroomMaxLines = cellHeight >= 200 ? 4 : 2;
+    final room = PreferredCampusScope.location(context, course.classroom);
     final teacherMaxLines = cellHeight >= 160 ? 2 : 1;
     final showWeekTag = !isCurrentWeek && hasExtraRoom;
     // 「已调」徽标纯悬浮在右上角（半透明底、允许与课名重叠），
@@ -297,7 +302,7 @@ class ScheduleCourseCell extends StatelessWidget {
       excludeSemantics: true,
       label:
           '${course.courseName}，'
-          '${course.classroom.isEmpty ? scheduleUnknownText : course.classroom}'
+          '${room.isEmpty ? scheduleUnknownText : room}'
           '${showOverrideBadge ? '，已手动调整' : ''}',
       onTap: () => _showCourseDetail(context),
       child: SizedBox(
@@ -357,13 +362,12 @@ class ScheduleCourseCell extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (hasRoom &&
-                                        course.classroom.isNotEmpty) ...[
+                                    if (hasRoom && room.isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Align(
                                         alignment: Alignment.bottomRight,
                                         child: Text(
-                                          course.classroom,
+                                          room,
                                           style: AppScheduleType.cellRoom
                                               .copyWith(color: metaColor),
                                           maxLines: classroomMaxLines,

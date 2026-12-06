@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/auth/unified_auth.dart';
+import '../../shared/widgets/preferred_campus_row.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/notification/app_notification_service.dart';
@@ -892,6 +894,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                   PlainListGroup(
                                     children: [
                                       _buildThemeSelectorRow(context),
+                                      const PreferredCampusRow(),
                                       _buildTelemetryOptInRow(context),
                                     ],
                                   ),

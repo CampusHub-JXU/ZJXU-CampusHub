@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_request_identity.dart';
+import '../../core/preferences/preferred_campus.dart';
+import '../../shared/widgets/preferred_campus_scope.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_empty_view.dart';
@@ -372,7 +374,7 @@ class _ExamPageState extends State<ExamPage> {
       title: exam.courseName,
       details: [
         _dateLine(exam),
-        '${exam.location} ${exam.campus}'.trim(),
+        _location(exam),
         if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
       ],
       trailing: AppStatusTag(
@@ -391,9 +393,7 @@ class _ExamPageState extends State<ExamPage> {
           : null,
       details: [
         if (exam.hasDate) _dateLine(exam),
-        exam.location.isEmpty
-            ? '地点待定'
-            : '${exam.location} ${exam.campus}'.trim(),
+        exam.location.isEmpty ? '地点待定' : _location(exam),
         if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
         if (exam.examName.isNotEmpty) exam.examName,
       ],
@@ -403,6 +403,16 @@ class _ExamPageState extends State<ExamPage> {
   static String _dateLine(ExamEntry exam) =>
       '${exam.examDate!.month}/${exam.examDate!.day} '
       '${exam.weekdayLabel} ${exam.timeRange}';
+
+  String _location(ExamEntry exam) {
+    final preferred = PreferredCampusScope.of(context);
+    final room = stripPreferredCampusPrefix(exam.location, preferred);
+    final campus = exam.campus.trim();
+    if (room.isNotEmpty && preferred.matches(campus)) {
+      return room;
+    }
+    return '$room $campus'.trim();
+  }
 
   /// 无缓存首次加载：状态行 + 3 条结构化骨架卡片，替代整页 spinner。
   Widget _buildSkeleton() {
