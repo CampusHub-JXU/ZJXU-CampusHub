@@ -764,7 +764,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
       final statusCode = response.statusCode;
       if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
         final retryAfter = AuthRateLimiter.extractRetryAfter(response.headers);
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.cas,
           account: account,
           reason: 'gateway_http_$statusCode',
@@ -773,11 +773,11 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.cas,
+          account: account,
           reason: 'gateway_http_$statusCode',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
 
@@ -814,7 +814,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           e.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.cas,
           account: account,
           reason: 'gateway_http_$status',
@@ -823,11 +823,11 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.cas,
+          account: account,
           reason: 'gateway_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       AppLogger.instance.auth(

@@ -124,14 +124,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required AuthRequestOrigin origin,
     AcademicSession? expectedSession,
   }) async {
+    // prepareCaptchaChallenge 已检查限流冷却；自动通道另经 runSingleflight 检查。
     final store = _challengeStore(automatic: automatic);
     final revisionAtStart = _sessionRevision;
     final accountAtStart = currentStudentId;
-    await AuthRateLimiter.instance.check(
-      AuthRecoveryDomain.academic,
-      account: accountAtStart,
-      origin: origin,
-    );
     final trace = _AcademicAuthTrace(
       mode: txMode,
       sessionRevision: revisionAtStart,
@@ -231,10 +227,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       stage: 'challenge_armed',
       session: session,
       classification: 'armed',
-    );
-    await AuthRateLimiter.instance.reset(
-      AuthRecoveryDomain.academic,
-      account: accountAtStart,
     );
     return challenge;
   }
@@ -434,7 +426,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           error.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.academic,
           account: accountAtStart,
           reason: 'login_page_http_$status',
@@ -443,11 +435,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
           reason: 'login_page_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       rethrow;
@@ -456,7 +448,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     final statusCode = pageResp.statusCode ?? 0;
     if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
       final retryAfter = AuthRateLimiter.extractRetryAfter(pageResp.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.academic,
         account: accountAtStart,
         reason: 'login_page_http_$statusCode',
@@ -465,11 +457,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
         reason: 'login_page_http_$statusCode',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
     final location = pageResp.headers.value('location') ?? '';
@@ -594,7 +586,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           error.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.academic,
           account: accountAtStart,
           reason: 'captcha_http_$status',
@@ -603,11 +595,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
           reason: 'captcha_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       rethrow;
@@ -616,7 +608,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
       final statusCode = resp.statusCode!;
       final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.academic,
         account: accountAtStart,
         reason: 'captcha_http_$statusCode',
@@ -625,11 +617,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
         reason: 'captcha_http_$statusCode',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
 

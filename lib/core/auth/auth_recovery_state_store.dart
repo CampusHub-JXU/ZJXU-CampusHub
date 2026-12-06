@@ -283,6 +283,8 @@ class AuthRecoveryRecord {
   static AuthFailureKind? _parseFailureKind(Object? raw) {
     final name = raw?.toString();
     if (name == null || name.isEmpty) return null;
+    if (name == 'protocolChanged') return AuthFailureKind.protocolParseError;
+    if (name == 'rateLimited') return AuthFailureKind.serverRateLimited;
     for (final kind in AuthFailureKind.values) {
       if (kind.name == name) return kind;
     }

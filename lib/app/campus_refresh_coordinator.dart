@@ -11,6 +11,7 @@ import '../core/auth/zhengfang_auth.dart';
 import '../core/async/run_isolated.dart';
 import '../core/logging/app_logger.dart';
 import '../core/notice/notice_sync_service.dart';
+import '../core/update/mandatory_update_controller.dart';
 import '../features/campus_card/campus_card_service.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_electricity_service.dart';
@@ -83,6 +84,7 @@ class CampusRefreshCoordinator {
 
   bool get _canRefresh =>
       _foreground &&
+      !MandatoryUpdateController.instance.isBlocked &&
       (_ready?.call() ?? AppBootstrapController.instance.navigationReady.value);
 
   /// 登录成功发生在刷新期间时排下一轮；同一轮内各资源错误相互隔离。

@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
+import 'auth_failure.dart';
 import 'auth_file_lock.dart';
 import 'auth_recovery_state_store.dart';
 import 'unified_auth.dart';
@@ -26,19 +27,43 @@ class AuthRateLimitException
     required this.reason,
     required this.attempt,
     required this.circuitOpen,
+    this.serverRateLimited = false,
+    AuthFailureKind? failureKind,
     String? message,
-  }) : message = message ?? formatMessage(remaining, circuitOpen: circuitOpen);
+  }) : failureKind =
+           failureKind ??
+           (serverRateLimited
+               ? AuthFailureKind.serverRateLimited
+               : (circuitOpen
+                     ? AuthFailureKind.autoRecoveryCircuitOpen
+                     : AuthFailureKind.unknown)),
+       message =
+           message ??
+           formatMessage(
+             remaining,
+             circuitOpen: circuitOpen,
+             serverRateLimited: serverRateLimited,
+           );
 
   final Duration remaining;
   final String reason;
   final int attempt;
   final bool circuitOpen;
+  final bool serverRateLimited;
+  final AuthFailureKind failureKind;
 
   @override
   final String message;
 
-  static String formatMessage(Duration remaining, {bool circuitOpen = false}) {
+  static String formatMessage(
+    Duration remaining, {
+    bool circuitOpen = false,
+    bool serverRateLimited = false,
+  }) {
     final seconds = math.max(1, (remaining.inMilliseconds + 999) ~/ 1000);
+    if (serverRateLimited) {
+      return '学校服务器繁忙（限流），请 $seconds 秒后重试';
+    }
     if (circuitOpen) {
       if (seconds >= 60) {
         final mins = (seconds + 59) ~/ 60;
@@ -61,6 +86,8 @@ class _RateLimitBucketState {
     this.hasMonotonic = false,
     this.circuitOpen = false,
     this.lastReason = '',
+    this.lastFailureKind = AuthFailureKind.unknown,
+    this.networkGeneration,
   });
 
   int failures;
@@ -69,12 +96,16 @@ class _RateLimitBucketState {
   bool hasMonotonic;
   bool circuitOpen;
   String lastReason;
+  AuthFailureKind lastFailureKind;
+  int? networkGeneration;
 
   Map<String, dynamic> toJson() => {
     'failures': failures,
     'cooldownUntilWallMs': cooldownUntilWallMs,
     'circuitOpen': circuitOpen,
     'lastReason': lastReason,
+    'lastFailureKind': lastFailureKind.name,
+    if (networkGeneration != null) 'networkGeneration': networkGeneration,
   };
 
   factory _RateLimitBucketState.fromJson(Map<String, dynamic> json) {
@@ -82,18 +113,36 @@ class _RateLimitBucketState {
     final untilMs = json['cooldownUntilWallMs'];
     final circuitOpen = json['circuitOpen'];
     final lastReason = json['lastReason'];
+    final kindName = json['lastFailureKind']?.toString() ?? '';
+    final netGen = json['networkGeneration'];
     return _RateLimitBucketState(
       failures: failures is int && failures >= 0 ? failures : 0,
       cooldownUntilWallMs: untilMs is int && untilMs > 0 ? untilMs : 0,
       circuitOpen: circuitOpen is bool ? circuitOpen : false,
       lastReason: lastReason is String ? lastReason : '',
+      lastFailureKind: _parseKind(kindName),
+      networkGeneration: netGen is int ? netGen : null,
     );
+  }
+
+  static AuthFailureKind _parseKind(String name) {
+    for (final kind in AuthFailureKind.values) {
+      if (kind.name == name) return kind;
+    }
+    return AuthFailureKind.unknown;
   }
 }
 
 /// 全链路认证请求限流器：提供有上限指数退避 + 正向 Jitter、单轮熔断、
 /// `Retry-After`（429/503）遵循、Singleflight 并发合并、账号维度隔离与
 /// 跨 isolate 文件持久化冷却共享。
+///
+/// 核心原则：
+/// - 自动恢复失败触发的指数退避与 5 分钟熔断仅作用于 [AuthRequestOrigin.automatic]，
+///   **绝不阻断**用户主动发起的 [AuthRequestOrigin.manual] 登录；
+/// - 服务端明确 HTTP 429/503 (`serverRateLimited`) 写入独立 `server_rl:` 桶，
+///   约束自动与人工双方，但不会误把客户端自动恢复熔断标为开启；
+/// - 网络切换后可清理仅由网络/DNS/VPN 引起的客户端自动退避，保留 `server_rl:` 与身份安全状态。
 class AuthRateLimiter {
   AuthRateLimiter({
     Duration Function()? elapsed,
@@ -195,6 +244,13 @@ class AuthRateLimiter {
     return autoWait >= serverWait ? autoWait : serverWait;
   }
 
+  bool isAutoCircuitOpen(AuthRecoveryDomain domain, {String? account}) {
+    final key = bucketKey(domain, account: account);
+    final bucket = _buckets[key];
+    if (bucket == null || !bucket.circuitOpen) return false;
+    return _remainingFromBucket(bucket) > Duration.zero;
+  }
+
   Duration _remainingForKey(String key) {
     final bucket = _buckets[key];
     if (bucket == null) return Duration.zero;
@@ -215,6 +271,36 @@ class AuthRateLimiter {
       wall = maxRetryAfter;
     }
     return wall;
+  }
+
+  /// 根据已记录桶状态构造 [AuthRateLimitException]（真实 `attempt` 与 `circuitOpen`）。
+  AuthRateLimitException buildException(
+    AuthRecoveryDomain domain, {
+    String? account,
+    required String reason,
+    Duration? fallbackRemaining,
+    bool serverRateLimited = false,
+  }) {
+    final key = serverRateLimited
+        ? serverBucketKey(domain, account: account)
+        : bucketKey(domain, account: account);
+    final bucket = _buckets[key];
+    final wait = bucket == null ? Duration.zero : _remainingFromBucket(bucket);
+    final effectiveWait = wait > Duration.zero
+        ? wait
+        : (fallbackRemaining ?? const Duration(seconds: 1));
+    return AuthRateLimitException(
+      remaining: effectiveWait,
+      reason: reason,
+      attempt: math.max(1, bucket?.failures ?? 1),
+      circuitOpen: !serverRateLimited && (bucket?.circuitOpen ?? false),
+      serverRateLimited: serverRateLimited,
+      failureKind: serverRateLimited
+          ? AuthFailureKind.serverRateLimited
+          : (bucket?.circuitOpen == true
+                ? AuthFailureKind.autoRecoveryCircuitOpen
+                : bucket?.lastFailureKind),
+    );
   }
 
   /// 同步检查本 isolate 内是否处于冷却期；处于冷却期立即抛 [AuthRateLimitException]。
@@ -246,6 +332,8 @@ class AuthRateLimiter {
     Duration longestWait = Duration.zero;
     int longestAttempt = 0;
     bool longestCircuitOpen = false;
+    bool longestServerRateLimited = false;
+    AuthFailureKind? longestKind;
     for (final key in keys) {
       final bucket = _buckets[key];
       if (bucket == null) continue;
@@ -254,7 +342,14 @@ class AuthRateLimiter {
         longestWait = wait;
         longestReason = bucket.lastReason;
         longestAttempt = bucket.failures;
-        longestCircuitOpen = bucket.circuitOpen;
+        final isServer = key.startsWith('server_rl:');
+        longestServerRateLimited = isServer;
+        longestCircuitOpen = !isServer && bucket.circuitOpen;
+        longestKind = isServer
+            ? AuthFailureKind.serverRateLimited
+            : (longestCircuitOpen
+                  ? AuthFailureKind.autoRecoveryCircuitOpen
+                  : bucket.lastFailureKind);
       }
     }
     if (longestWait > Duration.zero) {
@@ -265,6 +360,8 @@ class AuthRateLimiter {
             : longestReason,
         attempt: longestAttempt,
         circuitOpen: longestCircuitOpen,
+        serverRateLimited: longestServerRateLimited,
+        failureKind: longestKind,
       );
     }
   }
@@ -281,9 +378,12 @@ class AuthRateLimiter {
     for (final key in keys) {
       final persisted = await _readPersistedBucket(key);
       if (persisted == null) continue;
+      final persistedWait = _remainingFromBucket(persisted);
       final existing = _buckets[key];
-      if (existing == null ||
-          persisted.cooldownUntilWallMs > existing.cooldownUntilWallMs) {
+      final existingWait = existing == null
+          ? Duration.zero
+          : _remainingFromBucket(existing);
+      if (existing == null || persistedWait > existingWait) {
         _buckets[key] = persisted;
       }
     }
@@ -294,9 +394,14 @@ class AuthRateLimiter {
   /// `1s, 2s, 4s, 8s, 16s...`（封顶 [maxExponentialBackoff]），第
   /// `maxFailuresBeforeCircuitBreak` 次起进入至少 [circuitBreakCooldown] 熔断冷却；
   /// 叠加 0–25% 正向 Jitter，且当 [retryAfter] 更大时取较大值。
-  Duration computeBackoff(int failureCount, {Duration? retryAfter}) {
+  Duration computeBackoff(
+    int failureCount, {
+    Duration? retryAfter,
+    bool allowCircuitBreak = true,
+  }) {
     final clampedCount = failureCount < 1 ? 1 : failureCount;
-    final circuitOpen = clampedCount >= maxFailuresBeforeCircuitBreak;
+    final circuitOpen =
+        allowCircuitBreak && clampedCount >= maxFailuresBeforeCircuitBreak;
     final int baseMs;
     if (circuitOpen) {
       baseMs = circuitBreakCooldown.inMilliseconds;
@@ -318,8 +423,8 @@ class AuthRateLimiter {
 
   /// 记录一次失败（同步更新内存态并异步持久化，返回本次冷却时长）。
   ///
-  /// - [serverRateLimited] 为 true（HTTP 429/503）：写入服务端限流桶与自动
-  ///   恢复桶，同时约束人工与自动请求。
+  /// - [serverRateLimited] 为 true（HTTP 429/503）：写入独立服务端限流桶
+  ///   `server_rl:`，同时约束人工与自动请求，绝不误触发自动恢复熔断；
   /// - 非服务端限流且 [origin] 为 [AuthRequestOrigin.manual]：不污染自动
   ///   退避计数器，也不阻塞后续人工重试，返回 [Duration.zero]。
   Future<Duration> recordFailure(
@@ -330,6 +435,8 @@ class AuthRateLimiter {
     Object? routeEpoch,
     AuthRequestOrigin origin = AuthRequestOrigin.automatic,
     bool serverRateLimited = false,
+    AuthFailureKind failureKind = AuthFailureKind.unknown,
+    int? networkGeneration,
   }) async {
     if (!serverRateLimited && origin == AuthRequestOrigin.manual) {
       AppLogger.instance.auth(
@@ -339,62 +446,87 @@ class AuthRateLimiter {
       return Duration.zero;
     }
 
-    final targetKeys = <String>[
-      if (serverRateLimited) serverBucketKey(domain, account: account),
-      bucketKey(domain, account: account),
-    ];
+    final effectiveKind = serverRateLimited
+        ? AuthFailureKind.serverRateLimited
+        : failureKind;
+    final key = serverRateLimited
+        ? serverBucketKey(domain, account: account)
+        : bucketKey(domain, account: account);
 
-    Duration effectiveDelay = Duration.zero;
-    for (final key in targetKeys) {
-      final bucket = _buckets.putIfAbsent(key, _RateLimitBucketState.new);
-      if (bucket.failures < maxFailuresBeforeCircuitBreak) {
-        bucket.failures++;
-      }
-      final circuitOpen =
-          !serverRateLimited &&
-          bucket.failures >= maxFailuresBeforeCircuitBreak;
-      final delay = computeBackoff(bucket.failures, retryAfter: retryAfter);
-      final nowWallMs = _now().millisecondsSinceEpoch;
-      final newMono = _elapsed() + delay;
-      final newWallMs = nowWallMs + delay.inMilliseconds;
-      if (!bucket.hasMonotonic || newMono > bucket.cooldownUntilMonotonic) {
-        bucket.cooldownUntilMonotonic = newMono;
-        bucket.hasMonotonic = true;
-      }
-      if (newWallMs > bucket.cooldownUntilWallMs) {
-        bucket.cooldownUntilWallMs = newWallMs;
-      }
-      bucket.circuitOpen = bucket.circuitOpen || circuitOpen;
-      bucket.lastReason = reason;
-      if (delay > effectiveDelay) {
-        effectiveDelay = delay;
-      }
-
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '认证限流退避 domain=${domain.wireName} key=$key reason=$reason '
-        'attempt=${bucket.failures} delayMs=${delay.inMilliseconds} '
-        'circuitOpen=${bucket.circuitOpen} routeEpoch=${routeEpoch ?? "none"}',
-      );
-
-      if (!debugDisableFilePersistence) {
-        await _writePersistedBucket(key, bucket);
-      }
+    final bucket = _buckets.putIfAbsent(key, _RateLimitBucketState.new);
+    if (bucket.failures < maxFailuresBeforeCircuitBreak) {
+      bucket.failures++;
     }
-    return effectiveDelay;
+    final circuitOpen =
+        !serverRateLimited && bucket.failures >= maxFailuresBeforeCircuitBreak;
+    final delay = computeBackoff(
+      bucket.failures,
+      retryAfter: retryAfter,
+      allowCircuitBreak: !serverRateLimited,
+    );
+    final nowWallMs = _now().millisecondsSinceEpoch;
+    final newMono = _elapsed() + delay;
+    final newWallMs = nowWallMs + delay.inMilliseconds;
+    if (!bucket.hasMonotonic || newMono > bucket.cooldownUntilMonotonic) {
+      bucket.cooldownUntilMonotonic = newMono;
+      bucket.hasMonotonic = true;
+    }
+    if (newWallMs > bucket.cooldownUntilWallMs) {
+      bucket.cooldownUntilWallMs = newWallMs;
+    }
+    bucket.circuitOpen = bucket.circuitOpen || circuitOpen;
+    bucket.lastReason = reason;
+    bucket.lastFailureKind = effectiveKind;
+    bucket.networkGeneration = networkGeneration ?? bucket.networkGeneration;
+
+    AppLogger.instance.auth(
+      LogLevel.warn,
+      '认证限流退避 domain=${domain.wireName} key=$key reason=$reason '
+      'kind=${effectiveKind.name} attempt=${bucket.failures} '
+      'delayMs=${delay.inMilliseconds} circuitOpen=${bucket.circuitOpen} '
+      'routeEpoch=${routeEpoch ?? "none"}',
+    );
+
+    if (!debugDisableFilePersistence) {
+      await _writePersistedBucket(key, bucket);
+    }
+    return delay;
   }
 
-  /// 认证或 challenge 成功恢复后重置对应域+账号桶（含自动与服务端限流桶）。
+  /// 网络切换后清除「仅由网络/DNS/VPN 引起」的客户端自动退避，
+  /// 严格保留服务端 429/503 限流与非网络失败状态。
+  Future<void> onNetworkChanged(int newGeneration) async {
+    final keysToClear = <String>[];
+    _buckets.removeWhere((key, bucket) {
+      if (key.startsWith('server_rl:')) return false;
+      if (!bucket.lastFailureKind.isNetworkRelated) return false;
+      if (bucket.networkGeneration != null &&
+          bucket.networkGeneration == newGeneration) {
+        return false;
+      }
+      keysToClear.add(key);
+      return true;
+    });
+    if (!debugDisableFilePersistence && keysToClear.isNotEmpty) {
+      await _deletePersistedBuckets(keysToClear);
+    }
+  }
+
+  /// 认证或 SSO 成功恢复后重置对应域+账号桶（含 `anonymous` 桶与服务端限流桶）。
   Future<void> reset(AuthRecoveryDomain domain, {String? account}) async {
-    final keys = [
+    final keys = <String>{
       bucketKey(domain, account: account),
       serverBucketKey(domain, account: account),
-    ];
+      if (account != null && account.trim().isNotEmpty) ...{
+        bucketKey(domain, account: null),
+        serverBucketKey(domain, account: null),
+      },
+    };
     for (final key in keys) {
       _buckets.remove(key);
-      if (!debugDisableFilePersistence) {
-        await _deletePersistedBucket(key);
-      }
+    }
+    if (!debugDisableFilePersistence) {
+      await _deletePersistedBuckets(keys.toList(growable: false));
     }
   }
 
@@ -515,7 +647,7 @@ class AuthRateLimiter {
     });
   }
 
-  Future<void> _deletePersistedBucket(String key) {
+  Future<void> _deletePersistedBuckets(List<String> keys) {
     return _serializedIo(() async {
       try {
         final dir = await _resolveDir();
@@ -529,7 +661,11 @@ class AuthRateLimiter {
         );
         await lock.withLock(() async {
           final map = await _readMapUnlocked(file);
-          if (map.remove(key) != null) {
+          var removedAny = false;
+          for (final key in keys) {
+            if (map.remove(key) != null) removedAny = true;
+          }
+          if (removedAny) {
             await _writeMapAtomicUnlocked(dir, file, map);
           }
         });

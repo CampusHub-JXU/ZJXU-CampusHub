@@ -313,13 +313,21 @@ void main() {
       automatic: false,
     );
     expect(challenge.bytes, isNotEmpty);
-    // Successful challenge arm resets the automatic breaker too.
+    // Preparing a manual challenge is never blocked by the automatic breaker,
+    // and arming a captcha must NOT prematurely clear the automatic breaker.
+    expect(
+      AuthRateLimiter.instance.remainingFor(
+        AuthRecoveryDomain.academic,
+        origin: AuthRequestOrigin.manual,
+      ),
+      Duration.zero,
+    );
     expect(
       AuthRateLimiter.instance.remainingFor(
         AuthRecoveryDomain.academic,
         origin: AuthRequestOrigin.automatic,
       ),
-      Duration.zero,
+      greaterThan(const Duration(minutes: 4)),
     );
   });
 }

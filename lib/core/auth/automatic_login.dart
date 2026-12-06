@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../captcha/captcha_recognizer.dart';
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
+import '../update/mandatory_update_controller.dart';
 import 'auth_failure.dart';
 import 'background_auth_context.dart';
 import 'auth_operation_coordinator.dart';
@@ -183,6 +184,21 @@ class AutomaticLoginService {
     CancelToken? cancelToken,
     AcademicSession? academicSession,
   }) async {
+    if (MandatoryUpdateController.instance.isBlocked) {
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.notEligible,
+      );
+    }
+    if (AuthRateLimiter.instance.remainingFor(
+          domain,
+          account: expectedAccount,
+          origin: AuthRequestOrigin.automatic,
+        ) >
+        Duration.zero) {
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.cooldown,
+      );
+    }
     if (academicSession != null &&
         (domain != AuthRecoveryDomain.academic ||
             academicSession.owner != expectedAccount ||

@@ -180,6 +180,9 @@ void main() {
       ..debugDirectoryProvider = () async => lockDir;
     AuthRecoveryStateStore.instance.debugDirectoryProvider = () async =>
         lockDir;
+    AuthRateLimiter.instance
+      ..debugReset()
+      ..debugDisableFilePersistence = true;
     DioClient.instance.debugUseMemoryCookieStorage = true;
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
         '${Directory.systemTemp.path}/jxuc_auto_login_test/$folderName/';
@@ -199,6 +202,7 @@ void main() {
     AuthSessionPersistence.instance.debugReset();
     AuthRecoveryStateStore.instance.debugReset();
     AuthOperationCoordinator.instance.debugReset();
+    AuthRateLimiter.instance.debugReset();
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
     if (await lockDir.exists()) await lockDir.delete(recursive: true);
