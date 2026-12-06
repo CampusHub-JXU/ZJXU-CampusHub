@@ -648,17 +648,18 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                             : '欢迎使用嘉兴大学',
                                         style: text.title,
                                       ),
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 3,
-                                        ),
-                                        child: Text(
-                                          'CampusHub',
-                                          style: text.label.copyWith(
-                                            color: cs.onSurfaceVariant,
+                                      if (!isWhatsNew)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 3,
+                                          ),
+                                          child: Text(
+                                            'CampusHub',
+                                            style: text.label.copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
                                           ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                 ),
