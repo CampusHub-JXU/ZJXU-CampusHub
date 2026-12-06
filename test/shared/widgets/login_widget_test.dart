@@ -1163,18 +1163,26 @@ void main() {
     expect(find.text('一卡通认证表单'), findsOneWidget);
     expect(find.text('使用学号密码登录（兼容模式）'), findsOneWidget);
     expect(find.text('教务系统密码'), findsNothing);
+    final initialPasswordHint = find.text('初始密码为证件号后 6 位，末位 X 须大写');
+    final forgotPassword = find.text('忘记密码？前往学校官方页面找回');
+    expect(initialPasswordHint, findsNothing);
+    expect(forgotPassword, findsNothing);
 
     await tester.tap(find.text('使用学号密码登录（兼容模式）'));
     await tester.pumpAndSettle();
 
     expect(selectedMode, ZhengfangMode.direct);
     expect(find.text('一卡通认证表单'), findsNothing);
+    expect(initialPasswordHint, findsOneWidget);
+    expect(forgotPassword, findsOneWidget);
     expect(find.text('教务系统密码'), findsOneWidget);
     expect(find.text('返回一卡通统一登录（推荐）'), findsOneWidget);
 
     await tester.tap(find.text('返回一卡通统一登录（推荐）'));
     await tester.pumpAndSettle();
 
+    expect(initialPasswordHint, findsNothing);
+    expect(forgotPassword, findsNothing);
     expect(find.text('一卡通认证表单'), findsOneWidget);
     expect(find.text('教务系统密码'), findsNothing);
   });
