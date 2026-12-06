@@ -418,5 +418,59 @@ internal fun runManagerTests(root: File) {
         check(canceled["phase"] == "canceled" && canceled["retired"] == true)
         check(c.downloads.enqueues == 1)
     }
+
+    val mib = 1024L * 1024L
+    case("fullApkInsufficientSpace_failsBeforeEnqueue_andZeroSpaceFailsOpen") {
+        val bigFull = sampleParams().copy(sizeBytes = 40 * mib)
+        try {
+            // 余量不足（< sizeBytes + headroom）：永不入队，状态持久化为 FAILED。
+            AppUpdateStorage.usableSpaceOverride = 20 * mib
+            val c = context(); val m = newManager(c)
+            val view = m.startDownload(bigFull)
+            check(view["phase"] == "failed" && view["reason"] == "storageInsufficient")
+            check(c.downloads.enqueues == 0 && c.downloads.rows.isEmpty())
+            check(view["version"] == "1.0" && view["releaseTag"] == "v1.0" && view["assetFileName"] == "app.apk")
+            check(view["source"] == "r2" && view["mode"] == "auto")
+            check(task(c).stage == Stage.FAILED && task(c).failureReason == "storageInsufficient")
+            check(m.queryActive()!!["reason"] == "storageInsufficient")
+            // 读不到余量（<= 0）保持放行：交给 DownloadManager 裁决。
+            AppUpdateStorage.usableSpaceOverride = 0L
+            val c2 = context(); val m2 = newManager(c2)
+            m2.startDownload(bigFull.copy(requestKey = "v2:open"))
+            check(c2.downloads.enqueues == 1)
+        } finally {
+            AppUpdateStorage.usableSpaceOverride = null
+        }
+    }
+    case("deltaSpaceGate_fallsBackToFullApk_orFailsWhenNothingFits") {
+        val baseBytes = "BASE-APK-BYTES".toByteArray()
+        val patchBytes = "PATCH".toByteArray()
+        // full 40 MiB / delta 8 MiB：差分门槛 80 MiB，完整包门槛 72 MiB。
+        val bigDelta = { deltaParams(baseBytes, patchBytes, fullSize = 40 * mib).copy(deltaSizeBytes = 8 * mib) }
+        fun baseOn(c: Context) {
+            val baseFile = File(c.root, "base.apk").apply { writeBytes(baseBytes) }
+            c.applicationInfo.sourceDir = baseFile.absolutePath
+        }
+        try {
+            // 装得下完整包装不下差分全程：直接以完整包起步，差分资格判定不烧下载额度。
+            AppUpdateStorage.usableSpaceOverride = 76 * mib
+            val c = context(); baseOn(c); val m = newManager(c)
+            val view = m.startDownload(bigDelta())
+            check(!task(c).isDelta && view["assetFileName"] == "app.apk" && c.downloads.enqueues == 1)
+            // 连完整包都装不下：不入队，FAILED + storageInsufficient（差分不会 fallback 出第二次下载）。
+            AppUpdateStorage.usableSpaceOverride = 70 * mib
+            val c2 = context(); baseOn(c2); val m2 = newManager(c2)
+            val failed = m2.startDownload(bigDelta().copy(requestKey = "v2:tight"))
+            check(failed["phase"] == "failed" && failed["reason"] == "storageInsufficient")
+            check(c2.downloads.enqueues == 0)
+            // 余量足够时差分照常选中，闸门不误伤。
+            AppUpdateStorage.usableSpaceOverride = 80 * mib
+            val c3 = context(); baseOn(c3); val m3 = newManager(c3)
+            val started = m3.startDownload(bigDelta().copy(requestKey = "v2:fits"))
+            check(started["assetFileName"] == "app.hdiff" && task(c3).isDelta && c3.downloads.enqueues == 1)
+        } finally {
+            AppUpdateStorage.usableSpaceOverride = null
+        }
+    }
     println("AppUpdate Manager/Receiver: " + cases + " scenarios passed")
 }

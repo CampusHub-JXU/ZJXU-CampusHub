@@ -45,7 +45,9 @@ internal sealed class Event {
     data class Observe(val dm: DmObs) : Event()
     data class ReconcileScan(val scan: AppUpdateOwnership.Scan, val fileExists: Boolean) : Event()
     data class Enqueued(val gen: Int, val id: Long) : Event()
-    data class EnqueueFailed(val gen: Int) : Event()
+    // reason 为失败 wire code（`AppUpdateReason.*`）：入队前磁盘余量闸门与
+    // DownloadManager IPC 失败共用此事件，reason 必须如实传导进 FAILED。
+    data class EnqueueFailed(val gen: Int, val reason: String = AppUpdateReason.NATIVE_ERROR) : Event()
     data class VerifyResult(val gen: Int, val result: Verification) : Event()
     data class InstallRequested(val manual: Boolean) : Event()
     data class InstallLaunch(val gen: Int, val launched: Boolean,
@@ -164,8 +166,8 @@ internal object AppUpdateMachine {
             }
             is Event.Enqueued -> if (task.stage == Stage.ENQUEUING) out(task.copy(stage = Stage.DOWNLOADING, downloadId = event.id)) else out()
             is Event.EnqueueFailed -> if (task.stage == Stage.ENQUEUING) {
-                if (task.isDelta && task.fullSources.isNotEmpty()) sourceFailure("nativeError", "failed")
-                else out(task.copy(stage = Stage.FAILED, failureReason = "nativeError"))
+                if (task.isDelta && task.fullSources.isNotEmpty()) sourceFailure(event.reason, "failed")
+                else out(task.copy(stage = Stage.FAILED, failureReason = event.reason))
             } else out()
             is Event.VerifyResult -> if (task.stage !in listOf(Stage.AWAITING_VERIFY, Stage.PATCHING, Stage.READY, Stage.INSTALLER_LAUNCHED)) out() else when (val r = event.result) {
                 is Verification.Verified -> {

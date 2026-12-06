@@ -61,6 +61,15 @@ class MandatoryUpdateController {
 
   static const Duration policyRefreshTtl = Duration(hours: 6);
 
+  /// 首帧前评估的最长有界预算：远端策略最多尝试 3 个源（各 5s connect +
+  /// 5s receive），若无界等待会把冷启动首帧阻塞到 ~30s。超时后沿用当前
+  /// 锁存/缓存的阻断状态 fail-open，绝不因更新服务器故障卡住启动。
+  static const Duration preFrameEvaluationBudget = Duration(seconds: 8);
+
+  /// 测试可注入更短的评估预算（[preFrameEvaluationBudget] 为生产默认值）。
+  @visibleForTesting
+  Duration evaluationBudget = preFrameEvaluationBudget;
+
   MandatoryUpdateStore _store;
   MandatoryUpdateService _service;
   Future<InstalledBuildIdentity> Function() _buildIdentityProvider;
@@ -103,36 +112,94 @@ class MandatoryUpdateController {
   }
 
   /// 仅基于本地可信缓存与锁存状态评估（不发网络请求；适用于同步门控或后台 isolate）。
+  ///
+  /// fail-open：身份识别或持久化读取任意失败都不得向上抛异常使启动/后台
+  /// 链路崩溃，回退为当前已知的阻断状态（锁存拦截仍然有效）。
   Future<bool> evaluateCacheOnly({bool forceReloadPrefs = false}) async {
-    final identity = await _buildIdentityProvider();
-    currentIdentity.value = identity;
-    final snapshot = await _store.load(forceReload: forceReloadPrefs);
-    final evaluated = await _applySnapshot(snapshot, identity);
-    return evaluated;
+    try {
+      final identity = await _buildIdentityProvider();
+      currentIdentity.value = identity;
+      final snapshot = await _store.load(forceReload: forceReloadPrefs);
+      final evaluated = await _applySnapshot(snapshot, identity);
+      return evaluated;
+    } catch (error, stackTrace) {
+      AppLogger.instance.log(
+        LogLevel.warn,
+        LogCategory.general,
+        '强制更新本地缓存评估异常，沿用当前阻断状态 fail-open',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return isBlocked;
+    }
   }
 
   /// 在启动 / 回前台 / 业务动作之前完成评估：
   /// 先检查本地可信缓存与阻断锁存；若仍需要（首次/TTL 过期/已阻断待确认
   /// 是否有维护者撤回策略），则执行一次短超时远端校验。
+  ///
+  /// 评估整体有界（[evaluationBudget]）：超时返回当前缓存/锁存的阻断状态
+  /// 并记警告。注意 `.timeout()` 不会取消底层 future——在途评估完成后仍会
+  /// 按真实结果翻转 `blocked`（迟到的撤回策略可及时放行，命中强更也即时
+  /// 拦截），闸门监听 `blocked` 变化重新调度服务，因此无需重跑评估；底层
+  /// 错误已在 [_evaluateWithRemote] 内被兜底捕获，不会成为未处理异步异常。
+  /// `forceRefresh`（用户手动重新检查）保持同一预算，强更页可自行重试。
   Future<bool> ensureEvaluatedBeforeNetwork({bool forceRefresh = false}) {
     final inFlight = _inFlightEvaluation;
-    if (inFlight != null && !forceRefresh) return inFlight;
+    if (inFlight != null && !forceRefresh) return _bounded(inFlight);
 
     final future = _evaluateWithRemote(forceRefresh: forceRefresh);
     _inFlightEvaluation = future;
-    return future.whenComplete(() {
-      if (identical(_inFlightEvaluation, future)) {
-        _inFlightEvaluation = null;
-      }
-    });
+    // _evaluateWithRemote 内部已全量兜底、不会抛出错误，分离出去的
+    // whenComplete future 不会产生未处理异步异常。
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_inFlightEvaluation, future)) {
+          _inFlightEvaluation = null;
+        }
+      }),
+    );
+    return _bounded(future);
+  }
+
+  Future<bool> _bounded(Future<bool> evaluation) {
+    return evaluation.timeout(
+      evaluationBudget,
+      onTimeout: () {
+        AppLogger.instance.log(
+          LogLevel.warn,
+          LogCategory.general,
+          '强制更新评估超过 ${evaluationBudget.inMilliseconds}ms 预算，'
+          '沿用当前阻断状态 fail-open（在途评估完成后仍会按真实结果翻转闸门）',
+        );
+        return isBlocked;
+      },
+    );
   }
 
   Future<bool> _evaluateWithRemote({required bool forceRefresh}) async {
-    final identity = await _buildIdentityProvider();
-    currentIdentity.value = identity;
+    // fail-open 兜底：身份识别（platform channel / PackageInfo）、持久化读取
+    // 或任意意外异常都不得向上抛出（否则冷启动 runApp 永不执行、白屏），
+    // 回退为当前已知的阻断状态——已锁存的拦截依然有效，未知状态按放行处理。
+    final InstalledBuildIdentity identity;
+    final MandatoryUpdateCacheSnapshot snapshot;
+    final bool cachedBlocked;
+    try {
+      identity = await _buildIdentityProvider();
+      currentIdentity.value = identity;
 
-    final snapshot = await _store.load();
-    final cachedBlocked = await _applySnapshot(snapshot, identity);
+      snapshot = await _store.load();
+      cachedBlocked = await _applySnapshot(snapshot, identity);
+    } catch (error, stackTrace) {
+      AppLogger.instance.log(
+        LogLevel.warn,
+        LogCategory.general,
+        '强制更新评估前置阶段异常，沿用当前阻断状态 fail-open',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return isBlocked;
+    }
 
     final now = nowProvider();
     final fetchedAt = snapshot.fetchedAt;
@@ -308,6 +375,7 @@ class MandatoryUpdateController {
   void debugReset() {
     _inFlightEvaluation = null;
     debugSkipRemoteRefresh = false;
+    evaluationBudget = preFrameEvaluationBudget;
     nowProvider = () => DateTime.now().toUtc();
     _store = MandatoryUpdateStore();
     _service = MandatoryUpdateService();

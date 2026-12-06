@@ -54,10 +54,11 @@ Flutter `--split-per-abi` 构建时：
    - `MandatoryUpdatePage` 使用 `PopScope(canPop: false)` 屏蔽返回键；
    - 取消下载、关闭系统安装器不解除拦截状态；
    - 已被确认拦截的 `versionCode` 会写入本地锁存（`SharedPreferences`），断网重启仍维持拦截。
-3. **优先差分 + 完整包兜底**：通过 `ApkUpdateController.startDownload()` 自动优先匹配 `.hdiff` 补丁，校验失败 / 不支持 / Split APK 自动回退完整包。
+3. **优先差分 + 完整包兜底**：通过 `ApkUpdateController.startDownload()` 自动优先匹配 `.hdiff` 补丁，校验失败 / 不支持 / Split APK / 空间不足自动回退完整包；完整 APK 与差分在入队前都做磁盘余量闸门（读不到余量时放行，交由 DownloadManager 裁决），差分不可用时原生只记一行 `delta skipped: <reason>` 便于现场诊断。
 4. **Fail-open 与撤回恢复**：
    - 更新策略接口 HTTP 5xx / 404 / 超时 / JSON 畸形时，**正常（未曾被拦截）版本保持放行**，绝不因策略服务故障封禁正常用户；
    - 如维护者误配置过高的最低版本，只要将 `update-policy.json` 阈值调低并保持 `updatedAt` 不早于前一策略时间，受影响客户端重启或点击「重新检查更新策略」即可自动解除拦截。
+5. **有界求值（不阻塞首帧）**：首帧前 `ensureEvaluatedBeforeNetwork()` 最多等待 8 秒；超时沿用当前缓存 / 锁存状态 fail-open（已锁存阻断仍生效，在途评估完成后仍会按真实结果翻转闸门）。身份识别（platform channel / PackageInfo）或本地存储读取异常同样 fail-open，绝不因更新服务或平台通道故障导致 `runApp` 不执行。
 
 ## 四、发布运维顺序（强制要求）
 

@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
+import '../logging/app_logger.dart';
 import 'update_model.dart';
 
 abstract interface class UpdateSource {
@@ -55,6 +58,7 @@ class GitHubReleaseUpdateSource implements UpdateSource {
     this.latestReleaseFallbackApiUrls = const <String>[],
     required this.releaseMirrorPrefix,
     this.deviceAbiProvider = deviceAbiSuffix,
+    @visibleForTesting this.r2BaseUrl = AppConfig.updateR2DownloadBaseUrl,
   });
 
   final Dio dio;
@@ -62,6 +66,9 @@ class GitHubReleaseUpdateSource implements UpdateSource {
   final List<String> latestReleaseFallbackApiUrls;
   final String releaseMirrorPrefix;
   final String? Function() deviceAbiProvider;
+
+  /// R2 分发域名根地址（无尾部斜杠与否均可，使用时归一化）。仅测试注入。
+  final String r2BaseUrl;
 
   @override
   Future<AppRelease> fetchLatestRelease() async {
@@ -171,25 +178,65 @@ class GitHubReleaseUpdateSource implements UpdateSource {
         if (asset['name'] is String) asset['name'] as String,
     };
 
-    for (final url in <String>[_mirrorUrl(rawUrl), rawUrl]) {
-      if (url.isEmpty) continue;
+    final expectedManifestSha256 = _manifestAssetSha256(manifestAsset);
+    final candidates = _deltaManifestCandidates(
+      rawUrl: rawUrl,
+      tagName: tagName,
+      hasR2Mirror: _hasR2MirrorMarker(assets),
+    );
+
+    String? failureCategory;
+    var payloadAccepted = false;
+    for (final url in candidates) {
       try {
         final response = await dio.get<Object?>(
           url,
           options: Options(
-            responseType: ResponseType.json,
+            responseType: ResponseType.bytes,
             validateStatus: (status) => status != null,
+            connectTimeout: const Duration(seconds: 6),
             receiveTimeout: const Duration(seconds: 6),
           ),
         );
-        if (response.statusCode != 200) continue;
-        final payload = switch (response.data) {
-          final Map<String, dynamic> map => map,
-          final String text => jsonDecode(text),
-          _ => null,
-        };
-        if (payload is! Map<String, dynamic>) continue;
-        if (payload['schema'] != 1 || payload['targetTag'] != tagName) continue;
+        if (response.statusCode != 200) {
+          failureCategory = 'http';
+          continue;
+        }
+        final data = response.data;
+        final bytes = data is Uint8List
+            ? data
+            : data is List<int>
+            ? Uint8List.fromList(data)
+            : null;
+        if (bytes == null) {
+          failureCategory = 'shape';
+          continue;
+        }
+        if (expectedManifestSha256 != null) {
+          final actual = sha256.convert(bytes).toString();
+          if (actual != expectedManifestSha256) {
+            AppLogger.instance.warn('差分清单摘要不匹配 ($tagName)：跳过该候选源');
+            failureCategory = 'digest';
+            continue;
+          }
+        }
+        Object? decoded;
+        try {
+          decoded = jsonDecode(utf8.decode(bytes));
+        } catch (_) {
+          failureCategory = 'shape';
+          continue;
+        }
+        if (decoded is! Map<String, dynamic>) {
+          failureCategory = 'shape';
+          continue;
+        }
+        final payload = decoded;
+        if (payload['schema'] != 1 || payload['targetTag'] != tagName) {
+          failureCategory = 'schema';
+          continue;
+        }
+        payloadAccepted = true;
         final rawPatches = payload['patches'];
         if (rawPatches is! List) return const <DeltaPatchEntry>[];
         final entries = <DeltaPatchEntry>[];
@@ -207,12 +254,60 @@ class GitHubReleaseUpdateSource implements UpdateSource {
           }
           entries.add(entry);
         }
+        if (entries.isEmpty) {
+          AppLogger.instance.debug('差分清单无可用补丁 ($tagName)：零匹配条目');
+        }
         return List<DeltaPatchEntry>.unmodifiable(entries);
       } catch (_) {
         // 差分清单失败绝不阻断普通版本更新检查
+        failureCategory ??= 'network';
       }
     }
+    if (!payloadAccepted) {
+      AppLogger.instance.warn(
+        '差分清单不可用 ($tagName)：${failureCategory ?? 'network'}',
+      );
+    }
     return const <DeltaPatchEntry>[];
+  }
+
+  /// 差分清单候选地址，按优先级排序并去重：
+  /// 1. R2 镜像（仅当发布资产含 R2 标记时，对应全量包已确认镜像到 R2）；
+  /// 2. EdgeOne 等镜像前缀改写后的规范地址；
+  /// 3. GitHub 规范地址本身。
+  List<String> _deltaManifestCandidates({
+    required String rawUrl,
+    required String tagName,
+    required bool hasR2Mirror,
+  }) {
+    final seen = <String>{};
+    final urls = <String>[];
+    void add(String url) {
+      final trimmed = url.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) urls.add(trimmed);
+    }
+
+    if (hasR2Mirror) {
+      final base = r2BaseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+      final uri = Uri.tryParse(base);
+      if (uri != null &&
+          uri.scheme == 'https' &&
+          RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tagName)) {
+        add('$base/$tagName/delta-manifest.json');
+      }
+    }
+    add(_mirrorUrl(rawUrl));
+    add(rawUrl);
+    return urls;
+  }
+
+  /// GitHub 资产 `digest` 字段形如 `sha256:<64hex>`；缺失或非 sha256 时返回
+  /// null（视为无摘要可校验，不阻断）。
+  static String? _manifestAssetSha256(Map<String, dynamic> asset) {
+    final digest = asset['digest'];
+    if (digest is! String) return null;
+    final match = RegExp(r'^sha256:([0-9a-fA-F]{64})$').firstMatch(digest);
+    return match?.group(1)?.toLowerCase();
   }
 
   /// 发布流水线只有在 R2 对象上传并校验成功后才附加标记资产；仅检查资产名，

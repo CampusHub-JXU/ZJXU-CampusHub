@@ -11,8 +11,11 @@
 
 ## 1. 范围与不做的事
 
-- **只做完整 APK 更新**：正式签名、按 ABI 构建、经公开分发仓库
-  `CampusHub-JXU/ZJXU-CampusHub` Releases 分发。
+- **差分优先、完整 APK 兜底**：发布流水线对最近 3 个同主版本正式版生成 `.hdiff` 与
+  `delta-manifest.json`（`hpatchz` 逐字节还原 + SHA-256 校验，补丁 ≥ 目标 APK 70% 不发布）；
+  客户端仅在已安装 APK 的 SHA-256 / ABI 与基线匹配时先下差分并由原生合成，任何校验失败、
+  Split APK、空间不足或通道不可用都自动回退完整 APK。正式签名、按 ABI 构建、经公开分发
+  仓库 `CampusHub-JXU/ZJXU-CampusHub` Releases 分发。
 - **不做增量热更新**：Shorebird Code Push 未接入（未授权 appId / token /
   provisioning），评估见 [`shorebird-compatibility-assessment.md`](shorebird-compatibility-assessment.md)。
   UI **不得**伪造 patch 进度或「3 秒完成」。
@@ -222,6 +225,11 @@
   上传并校验成功后才附加的标记资产 `r2-mirror.json` 时才使用（只检查资产名，不额外
   请求），否则只剩 EdgeOne——元数据不指向未确认存在的对象。三条线路同一文件名 /
   大小 / SHA-256，由原生统一校验（包名 / 签名 / versionCode / ABI / 可选 SHA-256）。
+- **差分元数据同样三线路**：`delta-manifest.json` 按 R2（仅 `r2-mirror.json` 存在时）→
+  EdgeOne 镜像 → GitHub 规范 URL 顺序拉取；下载字节在资产带 `digest` 时强制 SHA-256
+  匹配（防止镜像 / 代理篡改）。全部候选失败只记一条 warn 并留空差分列表，**绝不阻断**
+  普通版本检查或完整包下载。R2 优先是因为国内网络下 GitHub / EdgeOne 可达性最弱，而
+  完整包本来就走 R2。
 - **用户选线**：在「设置 → 更新下载线路」选 `自动（默认）` / `Cloudflare R2` / `EdgeOne`，
   偏好存 `update_download_route_v1`（只存枚举名）；**更新弹窗本身不再展示选线**，只在点
   「更新」时读取偏好并显示当前线路 / 回退说明。手动线路**不静默改线**，失败后提示去
