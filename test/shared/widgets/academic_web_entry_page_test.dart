@@ -11,6 +11,7 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/maintenance_window.dart';
 import 'package:jxu_campus_hub/core/network/webview_direct_route.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_error_view.dart';
+import 'package:jxu_campus_hub/shared/widgets/login_widget.dart';
 import 'package:jxu_campus_hub/shared/widgets/auth_required_view.dart';
 import 'package:jxu_campus_hub/shared/widgets/webview_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/academic_web_entry_page.dart';
@@ -173,6 +174,21 @@ void main() {
   tearDown(() {
     debugMaintenanceNowOverride = null;
   });
+
+  for (final result in [
+    const AcademicWebEntryNeedsUnifiedLogin(),
+    const AcademicWebEntryUnavailable('统一认证连接超时'),
+  ]) {
+    testWidgets('${result.runtimeType}：直连按钮直接打开学号密码表单', (tester) async {
+      await _pumpPage(tester, preparer: _FakePreparer([() async => result]));
+      await tester.tap(find.text('使用学号密码直连教务'));
+      await tester.pump();
+      expect(
+        tester.widget<LoginWidget>(find.byType(LoginWidget)).initialLegacyMode,
+        isTrue,
+      );
+    });
+  }
 
   group('WebView 直连覆盖', () {
     testWidgets('先于准备 / 载入取得租约，页面销毁时释放', (tester) async {

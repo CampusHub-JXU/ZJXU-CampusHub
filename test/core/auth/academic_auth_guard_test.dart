@@ -273,6 +273,56 @@ void main() {
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
 
+  for (final kind in [
+    AuthFailureKind.timeout,
+    AuthFailureKind.serverError,
+    AuthFailureKind.staleOperation,
+  ]) {
+    test('CAS 换票 $kind：仅服务故障允许同账号直连续期', () async {
+      const student = '2025000001';
+      AuthSessionPersistence.instance.debugDisableFileLock = true;
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'U2025',
+      );
+      addTearDown(UnifiedAuthService.instance.debugReset);
+      addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+      final calls = <String>[];
+      AcademicCasSsoAdapter.instance.debugEstablishOverride =
+          ({
+            required bool automatic,
+            required bool syncWebViewCookies,
+            recoveryTicket,
+            expectedAcademicSession,
+            CancelToken? cancelToken,
+          }) async {
+            calls.add('cas');
+            return AcademicCasSsoFailure('换票失败', kind: kind);
+          };
+      AcademicAuthGuard.debugAutomaticLoginReceiptOverride =
+          (domain, {expectedAccount}) async {
+            expect(domain, AuthRecoveryDomain.academic);
+            expect(expectedAccount, student);
+            calls.add('direct');
+            return _commitAcademicSession(student);
+          };
+      final result = AcademicAuthGuard.guardRequest(
+        request: () async {
+          calls.add('query');
+          return calls.length == 1 ? _status901Response() : _okResponse();
+        },
+      );
+      if (kind == AuthFailureKind.staleOperation) {
+        await expectLater(result, throwsA(isA<AcademicAuthExpiredException>()));
+        expect(calls, ['query', 'cas']);
+      } else {
+        expect((await result).statusCode, 200);
+        expect(calls, ['query', 'cas', 'direct', 'query']);
+      }
+    });
+  }
+
   test('CAS 静默换票遇到网络错误时抛 recoveryPending 且保留双方会话', () async {
     const student = '2025000001';
     ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);

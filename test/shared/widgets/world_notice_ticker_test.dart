@@ -3,6 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/shared/widgets/world_notice_ticker.dart';
 
 void main() {
+  test('默认夜间公告提示教务学号直连仍可尝试', () {
+    expect(
+      const WorldNoticeTicker().message,
+      '校园夜间维护时段（23:00–06:00）：一卡通统一认证可能休眠，已缓存数据及教务学号直连仍可尝试使用',
+    );
+  });
   Future<void> mount(
     WidgetTester tester,
     DateTime Function() clock, {

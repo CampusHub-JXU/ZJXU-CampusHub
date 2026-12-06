@@ -307,63 +307,50 @@ class AcademicAuthGuard {
     if (!await _leaseIsCurrent(start)) throw expired;
     if (validated) return start;
 
-    // 2. CAS-first 主恢复链（非测试 legacy 注入场景且存在 CAS 会话或凭据）：
-    final hasLegacyOverride =
-        debugAutomaticLoginReceiptOverride != null ||
-        debugAutomaticLoginOverride != null;
-    if (!hasLegacyOverride) {
-      final unified = UnifiedAuthService.instance;
-      if (unified.isLoggedIn) {
-        final sso = await auth.establishSessionViaCas(
-          automatic: true,
-          syncWebViewCookies: false,
+    var casUnavailable = false;
+    final unified = UnifiedAuthService.instance;
+    if (unified.isLoggedIn) {
+      var sso = await auth.establishSessionViaCas(
+        automatic: true,
+        syncWebViewCookies: false,
+      );
+      if (sso is AcademicCasSsoFailure &&
+          sso.kind == AuthFailureKind.casSessionExpired) {
+        if (!await _leaseIsCurrent(start)) throw expired;
+        // CAS 会话确实过期：仅当用户开启 CAS 自动恢复时重建 CAS 后再静默换票。
+        final casRecovery = await _attemptSilentDomainLogin(
+          AuthRecoveryDomain.cas,
+          expectedAccount: unified.currentAccount,
         );
-        if (sso is AcademicCasSsoSuccess) {
-          return _leaseFromCasSuccess(sso, start: start, expired: expired);
+        if (!await _leaseIsCurrent(start)) throw expired;
+        if (casRecovery.outcome == AutomaticLoginOutcome.committed) {
+          sso = await auth.establishSessionViaCas(
+            automatic: true,
+            syncWebViewCookies: false,
+          );
+        } else if (casRecovery.outcome == AutomaticLoginOutcome.busy ||
+            casRecovery.outcome == AutomaticLoginOutcome.cooldown ||
+            casRecovery.outcome == AutomaticLoginOutcome.failed) {
+          throw const AcademicAuthRecoveryPendingException();
+        } else if (casRecovery.outcome ==
+            AutomaticLoginOutcome.manualRequired) {
+          throw _expiredExceptionFor(expired, casRecovery.outcome);
         }
-        if (sso is AcademicCasSsoFailure) {
-          if (sso.kind != AuthFailureKind.casSessionExpired) {
-            if (sso.kind.isNetworkRelated ||
-                sso.kind == AuthFailureKind.serverError ||
-                sso.kind == AuthFailureKind.serverRateLimited ||
-                sso.kind == AuthFailureKind.autoRecoveryCircuitOpen) {
-              throw const AcademicAuthRecoveryPendingException();
-            }
-          } else {
-            // CAS 会话确实过期：仅当用户开启 CAS 自动恢复时重建 CAS 后再静默换票。
-            final casRecovery = await _attemptSilentDomainLogin(
-              AuthRecoveryDomain.cas,
-              expectedAccount: unified.currentAccount,
-            );
-            if (!await _leaseIsCurrent(start)) throw expired;
-            if (casRecovery.outcome == AutomaticLoginOutcome.committed) {
-              final retriedSso = await auth.establishSessionViaCas(
-                automatic: true,
-                syncWebViewCookies: false,
-              );
-              if (retriedSso is AcademicCasSsoSuccess) {
-                return _leaseFromCasSuccess(
-                  retriedSso,
-                  start: start,
-                  expired: expired,
-                );
-              }
-              if (retriedSso is AcademicCasSsoFailure &&
-                  (retriedSso.kind.isNetworkRelated ||
-                      retriedSso.kind == AuthFailureKind.serverError ||
-                      retriedSso.kind == AuthFailureKind.serverRateLimited)) {
-                throw const AcademicAuthRecoveryPendingException();
-              }
-            } else if (casRecovery.outcome == AutomaticLoginOutcome.busy ||
-                casRecovery.outcome == AutomaticLoginOutcome.cooldown ||
-                casRecovery.outcome == AutomaticLoginOutcome.failed) {
-              throw const AcademicAuthRecoveryPendingException();
-            } else if (casRecovery.outcome ==
-                AutomaticLoginOutcome.manualRequired) {
-              throw _expiredExceptionFor(expired, casRecovery.outcome);
-            }
-          }
+      }
+      if (sso is AcademicCasSsoSuccess) {
+        return _leaseFromCasSuccess(sso, start: start, expired: expired);
+      }
+      if (sso is AcademicCasSsoFailure) {
+        if (sso.kind == AuthFailureKind.staleOperation ||
+            !await _leaseIsCurrent(start)) {
+          throw expired;
         }
+        if (sso.kind.isRateLimitOrCircuit) {
+          throw const AcademicAuthRecoveryPendingException();
+        }
+        casUnavailable =
+            sso.kind.isNetworkRelated ||
+            sso.kind == AuthFailureKind.serverError;
       }
     }
 
@@ -391,7 +378,9 @@ class AcademicAuthGuard {
       return _RecoveryLease(receipt.account, committedRevision, receipt.epoch);
     }
     if (!_isSessionCurrent(auth, start.revision)) throw expired;
-    if (attempt.outcome == AutomaticLoginOutcome.busy ||
+    if ((casUnavailable &&
+            attempt.outcome == AutomaticLoginOutcome.notEligible) ||
+        attempt.outcome == AutomaticLoginOutcome.busy ||
         attempt.outcome == AutomaticLoginOutcome.cooldown ||
         attempt.outcome == AutomaticLoginOutcome.failed) {
       throw const AcademicAuthRecoveryPendingException();

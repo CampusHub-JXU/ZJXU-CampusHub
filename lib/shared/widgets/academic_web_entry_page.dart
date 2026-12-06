@@ -392,7 +392,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     await _prepare(resetRecovery: true);
   }
 
-  Future<void> _presentAcademicLogin() async {
+  Future<void> _presentAcademicLogin({bool initialLegacyDirect = false}) async {
     if (!mounted || _loginPromptInFlight) return;
     _loginPromptInFlight = true;
     bool loggedIn = false;
@@ -400,7 +400,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       final prompt = widget.academicLoginPrompt;
       loggedIn = prompt != null
           ? await prompt(context)
-          : await showAcademicSystemLoginModal(context);
+          : await showAcademicSystemLoginModal(
+              context,
+              initialLegacyDirect: initialLegacyDirect,
+            );
     } catch (error, stackTrace) {
       AppLogger.instance.webview(
         LogLevel.warn,
@@ -426,6 +429,11 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   void _onManualRetry() {
     unawaited(_prepare(resetRecovery: true));
   }
+
+  Widget get _directLoginButton => TextButton(
+    onPressed: () => _presentAcademicLogin(initialLegacyDirect: true),
+    child: const Text('使用学号密码直连教务'),
+  );
 
   Future<NavigationActionPolicy?> _handleWebViewNavigationRequest(
     InAppWebViewController controller,
@@ -780,6 +788,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
             message: widget.loginDescription,
             buttonLabel: '登录统一认证',
             onAction: _onManualUnifiedLogin,
+            secondaryAction: _directLoginButton,
             icon: Icons.account_balance_outlined,
           ),
         );
@@ -800,6 +809,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
               _errorMessage.isEmpty ? '暂时无法连接教务系统，请稍后重试' : _errorMessage,
             ),
             onRetry: _onManualRetry,
+            secondaryAction: _directLoginButton,
           ),
         );
       case AcademicEntryPageStatus.denied:
