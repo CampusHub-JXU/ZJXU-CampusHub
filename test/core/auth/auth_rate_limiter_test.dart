@@ -194,4 +194,105 @@ void main() {
       );
     },
   );
+
+  test('automatic circuit breaker does not block manual login, while server 429/503 blocks both', () async {
+    var elapsed = Duration.zero;
+    var wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
+    final limiter = AuthRateLimiter(
+      elapsed: () => elapsed,
+      now: () => wall,
+      jitter: (_) => 0,
+      disableFilePersistence: true,
+    );
+
+    // 5 consecutive automatic failures open the 5-minute automatic breaker.
+    for (var i = 0; i < 5; i++) {
+      await limiter.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: '20250001',
+        reason: 'auto_failed_$i',
+        origin: AuthRequestOrigin.automatic,
+      );
+    }
+
+    // Automatic requests are blocked with circuitOpen == true.
+    await expectLater(
+      () => limiter.check(
+        AuthRecoveryDomain.academic,
+        account: '20250001',
+        origin: AuthRequestOrigin.automatic,
+      ),
+      throwsA(
+        isA<AuthRateLimitException>().having(
+          (e) => e.circuitOpen,
+          'circuitOpen',
+          isTrue,
+        ),
+      ),
+    );
+
+    // Manual requests are NOT blocked by the automatic breaker!
+    await limiter.check(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      origin: AuthRequestOrigin.manual,
+    );
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.academic,
+        account: '20250001',
+        origin: AuthRequestOrigin.manual,
+      ),
+      Duration.zero,
+    );
+
+    // Manual transient failures do not poison the rate limiter.
+    final manualDelay = await limiter.recordFailure(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      reason: 'auth_expired_unifiedAuth',
+      origin: AuthRequestOrigin.manual,
+    );
+    expect(manualDelay, Duration.zero);
+    await limiter.check(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      origin: AuthRequestOrigin.manual,
+    );
+
+    // Real server 429/503 Retry-After blocks both manual and automatic requests.
+    await limiter.recordFailure(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      reason: 'login_page_http_429',
+      retryAfter: const Duration(seconds: 40),
+      origin: AuthRequestOrigin.manual,
+      serverRateLimited: true,
+    );
+    await expectLater(
+      () => limiter.check(
+        AuthRecoveryDomain.academic,
+        account: '20250001',
+        origin: AuthRequestOrigin.manual,
+      ),
+      throwsA(
+        isA<AuthRateLimitException>()
+            .having((e) => e.remaining.inSeconds, 'remaining', 40)
+            .having((e) => e.circuitOpen, 'circuitOpen', isFalse),
+      ),
+    );
+
+    // reset clears both automatic and server rate-limit buckets.
+    await limiter.reset(AuthRecoveryDomain.academic, account: '20250001');
+    await limiter.check(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      origin: AuthRequestOrigin.automatic,
+    );
+    await limiter.check(
+      AuthRecoveryDomain.academic,
+      account: '20250001',
+      origin: AuthRequestOrigin.manual,
+    );
+  });
 }

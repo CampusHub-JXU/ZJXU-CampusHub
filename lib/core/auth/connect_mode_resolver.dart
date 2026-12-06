@@ -23,7 +23,7 @@ class ConnectModeResolver {
   static final ConnectModeResolver instance = ConnectModeResolver._();
 
   static const _cacheTtl = Duration(seconds: 60);
-  static const _probeTimeout = Duration(seconds: 4);
+  static const _probeTimeout = Duration(seconds: 6);
   static const _webVpnHost = 'webvpn.zjxu.edu.cn';
 
   final Map<String, (ZhengfangMode, DateTime)> _cache = {};
@@ -228,9 +228,9 @@ class ConnectModeResolver {
     final token = CancelToken();
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 3),
-        receiveTimeout: const Duration(seconds: 3),
-        sendTimeout: const Duration(seconds: 3),
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 5),
+        sendTimeout: const Duration(seconds: 5),
         followRedirects: false,
         maxRedirects: 0,
         validateStatus: (status) => status != null && status < 1000,

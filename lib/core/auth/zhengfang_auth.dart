@@ -35,7 +35,8 @@ import 'unified_auth.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'zhengfang_auth.dart'` 调用点不变。
-export 'auth_rate_limiter.dart' show AuthRateLimitException, AuthRateLimiter;
+export 'auth_rate_limiter.dart'
+    show AuthRateLimitException, AuthRateLimiter, AuthRequestOrigin;
 export 'login_page_detection.dart'
     show
         isZhengfangGatewayLoginUrl,
@@ -578,19 +579,19 @@ class ZhengfangAuth extends ChangeNotifier {
 
   /// 测试直连教务系统是否可达
   static Future<bool> checkDirectReachable() async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 5),
+        followRedirects: false,
+        validateStatus: (s) => s != null && s < 500,
+      ),
+    );
+    applyProxyModeToDio(
+      dio,
+      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
+    );
     try {
-      final dio = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 3),
-          receiveTimeout: const Duration(seconds: 3),
-          followRedirects: false,
-          validateStatus: (s) => s != null && s < 500,
-        ),
-      );
-      applyProxyModeToDio(
-        dio,
-        ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
-      );
       final resp = await dio.get<String>('$_directOrigin$_directLoginPath');
       final statusCode = resp.statusCode ?? 0;
 
@@ -616,6 +617,8 @@ class ZhengfangAuth extends ChangeNotifier {
     } catch (e) {
       AppLogger.instance.auth(LogLevel.warn, '教务系统直连不可达: $e');
       return false;
+    } finally {
+      dio.close(force: true);
     }
   }
 

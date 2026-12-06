@@ -14,6 +14,9 @@ import 'auth_recovery_state_store.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
+/// 请求来源：区分后台/静默自动恢复与用户主动发起的人工登录。
+enum AuthRequestOrigin { automatic, manual }
+
 /// 认证限流/冷却异常：同时兼容 [CaptchaException] 与 [UnifiedAuthCaptchaException]，
 /// 方便既有调用方捕获，也让登录界面能够读取准确的剩余冷却时间与熔断状态。
 class AuthRateLimitException
@@ -144,6 +147,10 @@ class AuthRateLimiter {
     return '${domain.wireName}:$owner';
   }
 
+  /// 服务端真实限流（HTTP 429/503 Retry-After）独立桶：同时约束自动与人工请求。
+  static String serverBucketKey(AuthRecoveryDomain domain, {String? account}) =>
+      'server_rl:${bucketKey(domain, account: account)}';
+
   static bool isRateLimitStatus(int? statusCode) =>
       statusCode == 429 || statusCode == 503;
 
@@ -173,8 +180,23 @@ class AuthRateLimiter {
   static Duration? extractRetryAfter(Headers headers, {DateTime? now}) =>
       parseRetryAfter(headers.value('retry-after'), now: now);
 
-  Duration remainingFor(AuthRecoveryDomain domain, {String? account}) {
-    final bucket = _buckets[bucketKey(domain, account: account)];
+  Duration remainingFor(
+    AuthRecoveryDomain domain, {
+    String? account,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
+  }) {
+    final serverWait = _remainingForKey(
+      serverBucketKey(domain, account: account),
+    );
+    if (origin == AuthRequestOrigin.manual) {
+      return serverWait;
+    }
+    final autoWait = _remainingForKey(bucketKey(domain, account: account));
+    return autoWait >= serverWait ? autoWait : serverWait;
+  }
+
+  Duration _remainingForKey(String key) {
+    final bucket = _buckets[key];
     if (bucket == null) return Duration.zero;
     return _remainingFromBucket(bucket);
   }
@@ -196,43 +218,76 @@ class AuthRateLimiter {
   }
 
   /// 同步检查本 isolate 内是否处于冷却期；处于冷却期立即抛 [AuthRateLimitException]。
-  void checkSync(AuthRecoveryDomain domain, {String? account}) {
-    final key = bucketKey(domain, account: account);
-    final bucket = _buckets[key];
-    if (bucket == null) return;
-    final wait = _remainingFromBucket(bucket);
-    if (wait > Duration.zero) {
+  ///
+  /// 人工请求（[AuthRequestOrigin.manual]）只受服务端真实 429/503 限流约束，
+  /// 不受自动恢复失败累计触发的 5 分钟熔断阻塞。
+  void checkSync(
+    AuthRecoveryDomain domain, {
+    String? account,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
+  }) {
+    _checkKeysSync(_keysToCheck(domain, account: account, origin: origin));
+  }
+
+  List<String> _keysToCheck(
+    AuthRecoveryDomain domain, {
+    String? account,
+    required AuthRequestOrigin origin,
+  }) {
+    final serverKey = serverBucketKey(domain, account: account);
+    if (origin == AuthRequestOrigin.manual) {
+      return [serverKey];
+    }
+    return [bucketKey(domain, account: account), serverKey];
+  }
+
+  void _checkKeysSync(List<String> keys) {
+    String? longestReason;
+    Duration longestWait = Duration.zero;
+    int longestAttempt = 0;
+    bool longestCircuitOpen = false;
+    for (final key in keys) {
+      final bucket = _buckets[key];
+      if (bucket == null) continue;
+      final wait = _remainingFromBucket(bucket);
+      if (wait > longestWait) {
+        longestWait = wait;
+        longestReason = bucket.lastReason;
+        longestAttempt = bucket.failures;
+        longestCircuitOpen = bucket.circuitOpen;
+      }
+    }
+    if (longestWait > Duration.zero) {
       throw AuthRateLimitException(
-        remaining: wait,
-        reason: bucket.lastReason.isEmpty ? 'cooldown' : bucket.lastReason,
-        attempt: bucket.failures,
-        circuitOpen: bucket.circuitOpen,
+        remaining: longestWait,
+        reason: (longestReason == null || longestReason.isEmpty)
+            ? 'cooldown'
+            : longestReason,
+        attempt: longestAttempt,
+        circuitOpen: longestCircuitOpen,
       );
     }
   }
 
   /// 异步检查（读取跨 isolate 持久化状态并合并）；处于冷却期立即抛 [AuthRateLimitException]。
-  Future<void> check(AuthRecoveryDomain domain, {String? account}) async {
-    checkSync(domain, account: account);
+  Future<void> check(
+    AuthRecoveryDomain domain, {
+    String? account,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
+  }) async {
+    final keys = _keysToCheck(domain, account: account, origin: origin);
+    _checkKeysSync(keys);
     if (debugDisableFilePersistence) return;
-    final key = bucketKey(domain, account: account);
-    final persisted = await _readPersistedBucket(key);
-    if (persisted == null) return;
-    final existing = _buckets[key];
-    if (existing == null ||
-        persisted.cooldownUntilWallMs > existing.cooldownUntilWallMs) {
-      _buckets[key] = persisted;
+    for (final key in keys) {
+      final persisted = await _readPersistedBucket(key);
+      if (persisted == null) continue;
+      final existing = _buckets[key];
+      if (existing == null ||
+          persisted.cooldownUntilWallMs > existing.cooldownUntilWallMs) {
+        _buckets[key] = persisted;
+      }
     }
-    final bucket = _buckets[key]!;
-    final wait = _remainingFromBucket(bucket);
-    if (wait > Duration.zero) {
-      throw AuthRateLimitException(
-        remaining: wait,
-        reason: bucket.lastReason.isEmpty ? 'cooldown' : bucket.lastReason,
-        attempt: bucket.failures,
-        circuitOpen: bucket.circuitOpen,
-      );
-    }
+    _checkKeysSync(keys);
   }
 
   /// 计算退避时间：前 `maxFailuresBeforeCircuitBreak - 1` 次采用
@@ -262,52 +317,84 @@ class AuthRateLimiter {
   }
 
   /// 记录一次失败（同步更新内存态并异步持久化，返回本次冷却时长）。
+  ///
+  /// - [serverRateLimited] 为 true（HTTP 429/503）：写入服务端限流桶与自动
+  ///   恢复桶，同时约束人工与自动请求。
+  /// - 非服务端限流且 [origin] 为 [AuthRequestOrigin.manual]：不污染自动
+  ///   退避计数器，也不阻塞后续人工重试，返回 [Duration.zero]。
   Future<Duration> recordFailure(
     AuthRecoveryDomain domain, {
     String? account,
     required String reason,
     Duration? retryAfter,
     Object? routeEpoch,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
+    bool serverRateLimited = false,
   }) async {
-    final key = bucketKey(domain, account: account);
-    final bucket = _buckets.putIfAbsent(key, _RateLimitBucketState.new);
-    if (bucket.failures < maxFailuresBeforeCircuitBreak) {
-      bucket.failures++;
+    if (!serverRateLimited && origin == AuthRequestOrigin.manual) {
+      AppLogger.instance.auth(
+        LogLevel.info,
+        '人工认证遇到异常，跳过自动限流计数 domain=${domain.wireName} reason=$reason',
+      );
+      return Duration.zero;
     }
-    final circuitOpen = bucket.failures >= maxFailuresBeforeCircuitBreak;
-    final delay = computeBackoff(bucket.failures, retryAfter: retryAfter);
-    final nowWallMs = _now().millisecondsSinceEpoch;
-    final newMono = _elapsed() + delay;
-    final newWallMs = nowWallMs + delay.inMilliseconds;
-    if (!bucket.hasMonotonic || newMono > bucket.cooldownUntilMonotonic) {
-      bucket.cooldownUntilMonotonic = newMono;
-      bucket.hasMonotonic = true;
-    }
-    if (newWallMs > bucket.cooldownUntilWallMs) {
-      bucket.cooldownUntilWallMs = newWallMs;
-    }
-    bucket.circuitOpen = bucket.circuitOpen || circuitOpen;
-    bucket.lastReason = reason;
 
-    AppLogger.instance.auth(
-      LogLevel.warn,
-      '认证限流退避 domain=${domain.wireName} reason=$reason '
-      'attempt=${bucket.failures} delayMs=${delay.inMilliseconds} '
-      'circuitOpen=${bucket.circuitOpen} routeEpoch=${routeEpoch ?? "none"}',
-    );
+    final targetKeys = <String>[
+      if (serverRateLimited) serverBucketKey(domain, account: account),
+      bucketKey(domain, account: account),
+    ];
 
-    if (!debugDisableFilePersistence) {
-      await _writePersistedBucket(key, bucket);
+    Duration effectiveDelay = Duration.zero;
+    for (final key in targetKeys) {
+      final bucket = _buckets.putIfAbsent(key, _RateLimitBucketState.new);
+      if (bucket.failures < maxFailuresBeforeCircuitBreak) {
+        bucket.failures++;
+      }
+      final circuitOpen =
+          !serverRateLimited &&
+          bucket.failures >= maxFailuresBeforeCircuitBreak;
+      final delay = computeBackoff(bucket.failures, retryAfter: retryAfter);
+      final nowWallMs = _now().millisecondsSinceEpoch;
+      final newMono = _elapsed() + delay;
+      final newWallMs = nowWallMs + delay.inMilliseconds;
+      if (!bucket.hasMonotonic || newMono > bucket.cooldownUntilMonotonic) {
+        bucket.cooldownUntilMonotonic = newMono;
+        bucket.hasMonotonic = true;
+      }
+      if (newWallMs > bucket.cooldownUntilWallMs) {
+        bucket.cooldownUntilWallMs = newWallMs;
+      }
+      bucket.circuitOpen = bucket.circuitOpen || circuitOpen;
+      bucket.lastReason = reason;
+      if (delay > effectiveDelay) {
+        effectiveDelay = delay;
+      }
+
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '认证限流退避 domain=${domain.wireName} key=$key reason=$reason '
+        'attempt=${bucket.failures} delayMs=${delay.inMilliseconds} '
+        'circuitOpen=${bucket.circuitOpen} routeEpoch=${routeEpoch ?? "none"}',
+      );
+
+      if (!debugDisableFilePersistence) {
+        await _writePersistedBucket(key, bucket);
+      }
     }
-    return delay;
+    return effectiveDelay;
   }
 
-  /// 认证或 challenge 成功恢复后重置对应域+账号桶。
+  /// 认证或 challenge 成功恢复后重置对应域+账号桶（含自动与服务端限流桶）。
   Future<void> reset(AuthRecoveryDomain domain, {String? account}) async {
-    final key = bucketKey(domain, account: account);
-    _buckets.remove(key);
-    if (!debugDisableFilePersistence) {
-      await _deletePersistedBucket(key);
+    final keys = [
+      bucketKey(domain, account: account),
+      serverBucketKey(domain, account: account),
+    ];
+    for (final key in keys) {
+      _buckets.remove(key);
+      if (!debugDisableFilePersistence) {
+        await _deletePersistedBucket(key);
+      }
     }
   }
 
@@ -317,12 +404,13 @@ class AuthRateLimiter {
   Future<T> runSingleflight<T>({
     required AuthRecoveryDomain domain,
     String? account,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
     required String flightKey,
     required Future<T> Function() action,
     CancelToken? cancelToken,
   }) async {
     cancelToken.throwIfCancelled();
-    await check(domain, account: account);
+    await check(domain, account: account, origin: origin);
     cancelToken.throwIfCancelled();
 
     final fullKey = '${bucketKey(domain, account: account)}#$flightKey';

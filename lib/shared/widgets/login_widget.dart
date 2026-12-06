@@ -350,6 +350,7 @@ class _LoginWidgetState extends State<LoginWidget> {
     return ZhengfangAuth.instance.ensureWebVpnGatewaySessionResult(
       syncWebViewCookies: false,
       forceWebVpn: true,
+      origin: AuthRequestOrigin.manual,
     );
   }
 
@@ -613,6 +614,7 @@ class _LoginWidgetState extends State<LoginWidget> {
         final remaining = AuthRateLimiter.instance.remainingFor(
           AuthRecoveryDomain.academic,
           account: ZhengfangAuth.instance.currentStudentId,
+          origin: AuthRequestOrigin.manual,
         );
         if (remaining > Duration.zero) {
           _enterRateLimitUnavailable(

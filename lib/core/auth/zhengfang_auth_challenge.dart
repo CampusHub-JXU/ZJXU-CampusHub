@@ -81,9 +81,13 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
   }) async {
     final txMode = mode ?? _mode;
     final accountAtStart = currentStudentId;
+    final origin = automatic
+        ? AuthRequestOrigin.automatic
+        : AuthRequestOrigin.manual;
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.academic,
       account: accountAtStart,
+      origin: origin,
     );
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
@@ -92,12 +96,14 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       return AuthRateLimiter.instance.runSingleflight<CaptchaChallenge>(
         domain: AuthRecoveryDomain.academic,
         account: accountAtStart,
+        origin: origin,
         flightKey: 'zf_challenge:${txMode.name}:auto',
         cancelToken: cancelToken,
         action: () => _prepareCaptchaChallengeInner(
           cancelToken: cancelToken,
           txMode: txMode,
           automatic: automatic,
+          origin: origin,
           expectedSession: expectedSession,
         ),
       );
@@ -106,6 +112,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       cancelToken: cancelToken,
       txMode: txMode,
       automatic: automatic,
+      origin: origin,
       expectedSession: expectedSession,
     );
   }
@@ -114,6 +121,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     CancelToken? cancelToken,
     required ZhengfangMode txMode,
     required bool automatic,
+    required AuthRequestOrigin origin,
     AcademicSession? expectedSession,
   }) async {
     final store = _challengeStore(automatic: automatic);
@@ -122,6 +130,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.academic,
       account: accountAtStart,
+      origin: origin,
     );
     final trace = _AcademicAuthTrace(
       mode: txMode,
@@ -158,6 +167,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       expectedEpoch: expectedEpoch,
       revisionAtStart: revisionAtStart,
       accountAtStart: accountAtStart,
+      origin: origin,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -183,6 +193,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         expectedEpoch: expectedEpoch,
         revisionAtStart: revisionAtStart,
         accountAtStart: accountAtStart,
+        origin: origin,
         cancelToken: cancelToken,
       );
       cancelToken.throwIfCancelled();
@@ -201,6 +212,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       trace: trace,
       accountAtStart: accountAtStart,
       expectedEpoch: expectedEpoch,
+      origin: origin,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -380,6 +392,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required int expectedEpoch,
     required int revisionAtStart,
     required String? accountAtStart,
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     final loginPageUrl = _loginPageUrlFor(mode);
@@ -427,6 +440,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           reason: 'login_page_http_$status',
           retryAfter: retryAfter,
           routeEpoch: expectedEpoch,
+          origin: origin,
+          serverRateLimited: true,
         );
         throw AuthRateLimitException(
           remaining: delay,
@@ -447,6 +462,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         reason: 'login_page_http_$statusCode',
         retryAfter: retryAfter,
         routeEpoch: expectedEpoch,
+        origin: origin,
+        serverRateLimited: true,
       );
       throw AuthRateLimitException(
         remaining: delay,
@@ -468,6 +485,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         account: accountAtStart,
         reason: 'auth_expired_${expiredKind.name}',
         routeEpoch: expectedEpoch,
+        origin: origin,
       );
       if (expiredKind == LoginPageKind.webVpnGateway) {
         await invalidateWebVpnSession();
@@ -529,6 +547,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required _AcademicAuthTrace trace,
     required String? accountAtStart,
     required int expectedEpoch,
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     final ts = DateTime.now().millisecondsSinceEpoch;
@@ -581,6 +600,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           reason: 'captcha_http_$status',
           retryAfter: retryAfter,
           routeEpoch: expectedEpoch,
+          origin: origin,
+          serverRateLimited: true,
         );
         throw AuthRateLimitException(
           remaining: delay,
@@ -601,6 +622,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         reason: 'captcha_http_$statusCode',
         retryAfter: retryAfter,
         routeEpoch: expectedEpoch,
+        origin: origin,
+        serverRateLimited: true,
       );
       throw AuthRateLimitException(
         remaining: delay,
@@ -621,6 +644,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         account: accountAtStart,
         reason: 'captcha_auth_expired_${expiredCaptchaKind.name}',
         routeEpoch: expectedEpoch,
+        origin: origin,
       );
       if (expiredCaptchaKind == LoginPageKind.webVpnGateway) {
         await invalidateWebVpnSession();
@@ -915,6 +939,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           active: true,
           studentId: username,
           forceRevision: true,
+        );
+        await AuthRateLimiter.instance.reset(
+          AuthRecoveryDomain.academic,
+          account: username,
         );
         // cookie 已提交到本事务模式对应的 jar：全局模式随之收敛，后续业务请求
         // 才会走这套会话。

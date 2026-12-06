@@ -40,6 +40,27 @@ const _zhengfangAuthedHtml = '''
 <a href="/jwglxt/xtgl/index_initMenu.html?jsdm=xs">首页</a>
 ''';
 
+// 与真实 jwzx.zjxu.edu.cn/jwglxt/xtgl/login_slogin.html 线上结构一致：
+// 页面底部包含「统一身份认证登录」跳转链接，但页面本身仍是正方教务登录页。
+const _zhengfangWithCasButtonHtml = '''
+<!doctype html>
+<html lang="zh-CN">
+<head><title>教学管理信息服务平台</title></head>
+<body>
+<form action="/jwglxt/xtgl/login_slogin.html" method="post">
+  <input type="hidden" id="csrftoken" name="csrftoken" value="csrf-1" />
+  <h5>用户登录</h5>
+  <input type="text" id="yhm" name="yhm" />
+  <input type="text" id="mm" name="mm" />
+  <input type="text" id="yzm" name="yzm" />
+  <button type="button" id="dl">登 录</button>
+  <a class="btn btn-primary btn-block" href="https://newca.zjxu.edu.cn/cas/login?service=https://newca.zjxu.edu.cn/casClient/login/jw?xtgl/index_initMenu.html=">统一身份认证登录</a>
+</form>
+<script src="/jwglxt/js/globalweb/login/login.js"></script>
+</body>
+</html>
+''';
+
 const _wrappedCas = 'https://webvpn.zjxu.edu.cn/https/abc/cas/login?service=x';
 
 void main() {
@@ -160,6 +181,7 @@ void main() {
       ('CAS 验证码标记', '<img src="/cas/captcha.html">', LoginPageKind.unifiedAuth),
       ('CAS 标题文案', '<title>统一身份认证</title>', LoginPageKind.unifiedAuth),
       ('教务完整登录页', _zhengfangFullLoginHtml, LoginPageKind.zhengfang),
+      ('含统一身份认证按钮的正方登录页', _zhengfangWithCasButtonHtml, LoginPageKind.zhengfang),
       ('教务最小登录页', _zhengfangMinimalLoginHtml, LoginPageKind.zhengfang),
       ('教务已认证页', _zhengfangAuthedHtml, null),
       ('下游服务页', '<html><body>欢迎进入服务大厅</body></html>', null),
@@ -180,6 +202,18 @@ void main() {
         ),
         isNull,
       );
+      expect(
+        classifyLoginHtml(
+          _zhengfangWithCasButtonHtml,
+          kinds: casAndGatewayLoginKinds,
+        ),
+        isNull,
+      );
+      expect(
+        looksLikeUnifiedAuthLoginHtml(_zhengfangWithCasButtonHtml),
+        isFalse,
+      );
+      expect(looksLikeZhengfangLoginHtml(_zhengfangWithCasButtonHtml), isTrue);
       expect(
         classifyLoginHtml(_casLoginHtml, kinds: {LoginPageKind.zhengfang}),
         isNull,
@@ -339,6 +373,13 @@ void main() {
       expect(
         isWebVpnGatewayLoginBounce(
           'https://webvpn.zjxu.edu.cn/https/abc/x',
+          _zhengfangWithCasButtonHtml,
+        ),
+        isFalse,
+      );
+      expect(
+        isWebVpnGatewayLoginBounce(
+          'https://webvpn.zjxu.edu.cn/https/abc/x',
           '<html>ok</html>',
         ),
         isFalse,
@@ -417,6 +458,10 @@ void main() {
       );
       expect(
         entry(200, html: _zhengfangMinimalLoginHtml),
+        AcademicEntrySessionStatus.academicLoginRequired,
+      );
+      expect(
+        entry(200, html: _zhengfangWithCasButtonHtml),
         AcademicEntrySessionStatus.academicLoginRequired,
       );
       // 正文只在 200 时参与判定。
