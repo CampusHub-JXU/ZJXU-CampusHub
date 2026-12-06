@@ -44,15 +44,15 @@
 ## 背景与目标
 维护者反馈 v1.2.2 在校外教务无法登录，即使 mihomo/Clash 客户端已将 CampusHub 排除仍失败。2026-12-06 实测国内电信校外 IPv4/IPv6 直连及官方 CAS→教务 SSO 成功。WebVPN 体系缺乏维护；本次直接进行 Core Auth & Network 重构，不再把 WebVPN 作为教务默认路径，也不将核心迁移拆成多次对用户发布。实际境外限制、移动网络及具体故障归因尚未证实。
 
-## 实施与验收清单
-- [ ] CAS-first：一卡通统一登录、教务独立会话、官方 ticket 交换、HTTPS 回调、学号正向验证、双 CookieJar 隔离、revision/epoch 守卫、静默恢复、Starting Wizard 单入口。
-- [ ] 教务默认直接走公网，不主动探测或回退 WebVPN；删除不再被调用的教务 WebVPN 路由/恢复/UI 状态机。逐项审计其他服务的 WebVPN 依赖，仍确需的服务保留独立兼容层；原生正方作为明确的兼容入口，不自动循环切换。迁移已有账号和缓存，不强制清除用户数据。
-- [ ] Android Native Direct Transport：Kotlin/OkHttp 或等价原生传输，ConnectivityManager 选择可用非 VPN 网络，使用 Network.getAllByName 与 Network.getSocketFactory（或 bindSocket）使 DNS 与 socket 同路；显式禁用应用层代理，保持 TLS/SNI/证书校验。仅校园业务使用；外部 AI、更新及外部网站遵循各自网络策略。禁止全局 bindProcessToNetwork 影响其他业务。
-- [ ] 尊重系统 VPN 策略：仅在系统允许、用户已授权的校园直连模式下使用非 VPN 网络；always-on/lockdown 或不允许 bypass 时明确提示，禁止尝试突破限制；不承诺对所有 VPN/路由器代理彻底隔离。iOS 与不支持的平台保持明确能力降级。
-- [ ] 网络切换：按 Network handle/generation 重建连接池与 DNS/路由状态，取消过期请求并避免旧连接复用；并发认证和探测 single-flight、退避与熔断复用 #122 / #121；禁止重复提交及认证风暴。
-- [ ] WebView：ProxyController DIRECT 只解决应用层代理；独立验证 WebView 网络进程、Cookie 同步与出口一致性，无法保证时明确降级，不宣称原生 Socket 绑定能覆盖 WebView。
-- [ ] 诊断：对照 VPN 关闭、App 排除、学校域名 DIRECT、允许的原生非 VPN 绑定四组，记录网络 capability/transport、DNS 类型和结果、路由代次、HTTP 状态、脱敏重定向 host/path、认证分类；定位 Fake-IP、DNS、UID 排除、会话误判或缓存问题。不得记录账号、票据、Cookie、verify/query 或凭据。
-- [ ] 真机验收：校园网、校外 Wi-Fi、蜂窝、IPv4/IPv6、切网、mihomo/Clash 分流、VPN 拒绝绕行、外部 AI/更新不受影响；Flutter analyze / 全仓测试、原生网络测试、认证及 WebView 回归。实际无会话与登录成功均需正向验证。
-- [ ] 完成后单次 Core 版本发布，暂不指定版本号；不把未实现或未经真机验证的能力标记为完成。
+## 实施与验收清单（2026-12 重构更新）
+- [x] CAS-first：一卡通统一登录、教务独立会话、`AcademicCasSsoAdapter` 官方 ticket 交换、HTTPS 回调、学号正向验证、双 CookieJar 隔离、revision/epoch 守卫、静默恢复、Starting Wizard 单入口与主题/日历 opt-in（代码与离线单测完成）。
+- [x] 教务默认直接走公网，不主动探测或回退 WebVPN；删除死代码与教务 UI WebVPN 状态机，剩余 WebVPN 兼容隔离至 `WebVpnCompat`；原生正方保留为兼容入口，不自动循环切换；迁移保留既有账号、凭据、Cookie 与缓存（代码与离线测试完成）。
+- [x] Android Native Direct Transport：Kotlin + OkHttp 原生直连（`CampusNetworkSelector` + `CampusDirectHttpClient` + `CampusDirectTransportChannelHandler` + `AndroidDirectHttpAdapter`），物理非 VPN 网络选择、`Network.getAllByName`（含 Fake-IP 检测）与 `network.socketFactory`、显式 `Proxy.NO_PROXY`、完整 TLS/SNI/证书校验、校内外传输分离，不调用 `bindProcessToNetwork`（Kotlin JVM / `MockWebServer` / Dart 通道单测完成）。
+- [x] 尊重系统 VPN 策略：`always-on` / `lockdown` / `vpn_policy_blocked` 明确映射并提示原因，不尝试突破系统限制；非 Android 平台保持安全降级（单测完成）。
+- [x] 网络切换与风暴防护：`generation` 单调更新、连接池驱逐与请求取消、`AuthFailureKind` 12 类细分、`AuthRateLimiter` 人工旁路与退避熔断、`AuthOperationCoordinator` single-flight 与抢占（单测完成）。
+- [x] WebView 边界一致性：`ProxyController` 仅覆盖应用层代理；补充非阻塞 VPN/不支持覆盖提醒及网络世代变更横幅；已验证边界写明于 `docs/network-architecture.md`。
+- [x] 脱敏直连诊断：关于页「校园直连诊断」支持按物理直连与默认路由对比、脱敏报告与 4 组排查矩阵（单测 + Kotlin 诊断单测完成）。
+- [ ] 真机验收：校园网、校外宽带、蜂窝、IPv4/IPv6、切网、mihomo/Clash 4 组对照分流、VPN 拒绝绕行、外部 AI/更新不受影响及 WebView 真实行为（受限于无真机物理代理环境，待维护者真机实测）。
+- [x] 本次重构已收口至 `refactor/core-auth-network`，未修改 `pubspec.yaml` 版本、未合入 `master`、未推送远端及未激活 `update-policy.json`。
 
-关联 Draft PR #123、认证风暴 Issue #121 / PR #122、Starting Wizard #111。
+关联 Draft PR #123、认证风暴 Issue #121 / PR #122、Starting Wizard #111；详细网络与强更审计见 `docs/network-architecture.md`。

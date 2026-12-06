@@ -19,10 +19,9 @@
 - 默认目标是维护现有 Flutter 主线，Kotlin/CMP v0.2 属单独分支；未明确要求时不要启动框架迁移。
 - 结构：lib/app、lib/features、lib/core、lib/shared。保留 feature-first、StatefulWidget + setState；先复用现有 helpers 与组件。不要主动引入 Provider / Bloc / Riverpod。
 - 路由从 lib/app/routes.dart 注册；顶层页面走已有 _appRoute 和命名路由。页面 UI 使用 lib/app/theme.dart、现有 AppFeedback、AppDropdown 与共享设计组件。
-- 登录与教务包含 CAS、正方、WebVPN、Cookie/Session；修改相关功能时再加载认证文档，复用既有分层与路径。
-- Android 有原生平台通道、离线 OCR、系统日历、通知、桌面组件和 APK 更新。只改目标功能，勿顺便重写其它子系统。
-- 开发机、SDK 路径、Android SDK、AVD 名称和可用设备以当前环境实际检测为准，历史路径仅作参考。
-- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat`、`system_settings`、`download`、`app_icon`、`widget`（前台）已迁为 `AndroidJniBridge` + JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`，单测走 Gateway 注入）；其余含双向推送或重型异步的通道（`shortcut`、`deeplink`、`calendar_sync`、`app_update` 及后台插件）按收益评估保留/延后。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
+- 登录与教务以一卡通 **CAS-first** 为默认链路（`AcademicCasSsoAdapter` → `zfssologin` HTTPS 回调 → 业务正向验证），双 CookieJar 隔离，原生正方保留为手动兼容入口，WebVPN 仅留在 `WebVpnCompat` 按需兼容；修改相关功能时再加载认证/网络文档。
+- Android 校园域名（`*.zjxu.edu.cn`）经原生 MethodChannel `edu.zjxu.jxucampushub/campus_network` 绑定物理非 VPN 网络直连，与外部 AI/更新/图书馆传输隔离，不调用 `bindProcessToNetwork`。
+- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat`、`system_settings`、`download`、`app_icon`、`widget`（前台）已迁为 `AndroidJniBridge` + JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`，单测走 Gateway 注入）；其余通道（`shortcut`、`deeplink`、`calendar_sync`、`app_update`、`campus_network` 及后台插件）走 MethodChannel + 后台队列/独立插件。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
 
 ## 三、按需加载索引
 
@@ -34,7 +33,8 @@
 | 构建、运行、模拟器、发行 APK | @docs/agents/build-and-run.md |
 | Dart 风格、Widgets、架构 | @docs/agents/code-style.md |
 | Native / Kotlin / OCR / 平台通道 | @docs/agents/platform-channels.md |
-| 网络、教务认证、Cookie、会话 | @docs/agents/networking-auth-security.md |
+| 网络、教务认证、Cookie、会话 | @docs/agents/networking-auth-security.md、docs/academic-cas-first-design.md |
+| 校园原生直连传输、mihomo 诊断与强更审计 | docs/network-architecture.md |
 | 功能契约、缓存、课表、设计组件 | @docs/agents/features.md |
 | 教务逆向与抓包 | @docs/agents/reverse-engineering.md |
 | 日志与故障 | @docs/agents/logging-errors.md |

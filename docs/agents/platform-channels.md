@@ -4,9 +4,9 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建原生能力（4 个仍走 MethodChannel + 5 个已迁为 JNIgen 直调）**：
+- **App 内建原生能力（5 个仍走 MethodChannel + 5 个已迁为 JNIgen 直调）**：
   - **已迁为 JNIgen 直调（5 个）**：`wechat` / `system_settings` / `download` / `app_icon` / `widget`（前台）。已彻底移除 `MethodChannel` 胶水与 `MainActivity` 注册，Android 运行时统一通过 `lib/core/platform/android_jni_bridge.dart`（`AndroidJniBridge.withActivity`）直接调用 `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/` 下对应 `@Keep` 服务类（绑定生成在 `lib/core/platform/android_platform_bindings.dart`）；单测通过各自 `Gateway` 接口（`setGatewayForTesting`）注入 Fake 替身，非 Android 直接降级返回。Kotlin 侧签名变更后先编译 `:app:compileDebugKotlin`，再执行 `dart run tool/generate_jni_bindings.dart`。
-  - **仍走 MethodChannel（4 个）**：`shortcut` / `deeplink` / `calendar_sync` / `app_update`，在 `MainActivity.kt` 的 `configureFlutterEngine` 中注册（含反向 `invokeMethod` 回调或 `BackgroundTaskQueue` 异步权限/下载状态机）。
+  - **仍走 MethodChannel（5 个）**：`shortcut` / `deeplink` / `calendar_sync` / `app_update` / `campus_network`，在 `MainActivity.kt` 的 `configureFlutterEngine` 中注册（含反向 `invokeMethod` 回调或 `BackgroundTaskQueue` 异步执行）。
 - **本地插件通道（`.../captcha_ocr`、`.../widget_store`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`、`packages/campus_widget_store`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
   主引擎和 WorkManager 创建的后台引擎。它们**不**在 `MainActivity` 注册。`calendar_sync` 与 `app_update` 仅前台主引擎注册。
@@ -25,6 +25,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../calendar_sync` | `lib/core/calendar/` | `checkPermissions` / `requestPermissions` / `createOrGetLocalCalendar` / `listWritableCalendars` / `listOwnedEventCalendars` / `scanOwnedEvents` / `queryOwnedEvents` / `upsertEventBatch` / `deleteOwnedEventsByIds` | 课表事件写入系统日历（仅前台、仅本 App 独占事件） |
 | `.../app_update` | `lib/core/update/apk_update_controller.dart` | `isSupported` / `startDownload` / `queryActiveUpdate` / `cancelActiveUpdate` / `switchSource` / `requestInstall` / `openInstallPermissionSettings` | 应用内一键更新：受管下载（DownloadManager）+ 校验后调起系统安装器（平台调用 / UI 仅前台；OS DownloadManager 下载与 manifest 完成广播可在后台） |
 | `.../app_icon` | `lib/core/system_surface/app_icon_switcher.dart` | `setIconAlias` / `getIconAlias` | 按 `<activity-alias>` 切换 Android 桌面自适应图标（青瓷·黛瓦 / 嘉大红 / 红黑 / 8 套预设主题色） |
+| `.../campus_network` | `lib/core/network/campus_network_controller.dart`、`android_direct_http_adapter.dart`、`campus_network_diagnostics.dart` | `getSnapshot` / `send` / `cancel` / `runDiagnostics` / `onNetworkChanged` | 仅对校园 `*.zjxu.edu.cn` 走原生物理网络直连（OkHttp + `Network.getAllByName` + `socketFactory`，`Proxy.NO_PROXY`，不调用 `bindProcessToNetwork`）；详见 `docs/network-architecture.md` |
 | `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
