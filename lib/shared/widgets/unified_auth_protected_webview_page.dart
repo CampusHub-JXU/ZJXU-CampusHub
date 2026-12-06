@@ -34,6 +34,7 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
     this.warmUpAsResource = false,
     this.preserveSessionOnAuthBounce = false,
     this.prepareAuthenticatedUrl,
+    this.preparationFailureMessage,
     this.authRequiredTitle = '需要统一认证后继续',
     this.authRequiredButtonLabel = '登录统一认证',
   });
@@ -70,6 +71,7 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
 
   /// Establish gateway and business cookies before selecting a network URL.
   final Future<String> Function()? prepareAuthenticatedUrl;
+  final String? preparationFailureMessage;
 
   /// 落到 CAS 登录入口时原生 [AuthRequiredView] 的标题 / 按钮文案。
   ///
@@ -308,6 +310,7 @@ class UnifiedAuthProtectedWebViewPageState
           setState(() {
             _authenticated = UnifiedAuthService.instance.isLoggedIn;
             _preparationFailed = true;
+            _preparationErrorMessage = widget.preparationFailureMessage;
           });
         }
       } finally {

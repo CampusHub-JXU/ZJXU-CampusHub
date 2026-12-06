@@ -17,6 +17,32 @@ import 'library_login_help.dart';
 import 'library_service.dart';
 import 'library_session.dart';
 
+/// 官网按校方当前路由打开，不预先请求移动读者服务的 CAS 回调。
+class LibraryPortalPage extends StatelessWidget {
+  const LibraryPortalPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => WebViewPage(
+    title: '图书馆',
+    url: 'https://lib.zjxu.edu.cn/',
+    emulateDingTalkEnvironment: false,
+    showWebViewBottomBackButton: true,
+    onHomePressed: () => context.goNamed('home'),
+    appBarActions: [
+      IconButton(
+        tooltip: '读者服务（WebVPN）',
+        icon: const Icon(Icons.badge_outlined),
+        onPressed: () => context.pushNamed('library-reader'),
+      ),
+      IconButton(
+        tooltip: '我的借阅',
+        icon: const Icon(Icons.menu_book_outlined),
+        onPressed: () => context.pushNamed('library-borrows'),
+      ),
+    ],
+  );
+}
+
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key});
 
@@ -26,7 +52,7 @@ class LibraryPage extends StatelessWidget {
   ///
   /// 它不是 CAS service，也不是 SSO 入口：站点根只渲染站点自带的
   /// 「一卡通/密码」登录页（`#!/User/Index/login`）。图书馆注册的 CAS
-  /// 校验入口仍是 `Info/Thirdparty/ssoFromDingDing`（见 [prepareEntry]）。
+  /// 回调 `Info/Thirdparty/ssoFromDingDing` 不适用于此入口。
   static const libraryUrl = 'https://libapp.zjxu.edu.cn/';
 
   /// 统一认证成功后，图书馆网页可能仍要求它自己的一卡通 / 卡证密码。
@@ -51,26 +77,8 @@ class LibraryPage extends StatelessWidget {
 
   /// 站内入口准备（PRD 0.7.0 §32）。
   ///
-  /// 图书馆注册的 CAS service 是 `Info/Thirdparty/ssoFromDingDing`：它仍是
-  /// [CasSession.ensure] 的 ticket 消费者。但它只能当 CAS service 用，不能当
-  /// WebView 入口：ticket 签发后该入口落到 CAS `oauth/forward/<token>` 步骤，
-  /// 该步骤执行钉钉容器专属的 OAuth 授权（`dd.runtime.permission.requestAuthCode`），
-  /// 离开钉钉容器永远无法完成，WebView 会在 SSO 中间页之间无限回跳（设备
-  /// 实测；用户报告 2026-09-13）。
-  ///
-  /// 因此 [ProtectedWebEntryPreparer.prepare] 的 `targetUrl` 传 [libraryUrl]
-  /// （站点根）、`serviceUrl` 仍传注册 service：内部按「统一认证主会话 →
-  /// WebVPN 网关 → [CasSession.ensure]（精确 service）→ 同步 WebView Cookie」
-  /// 执行，返回 WebVPN 代理后的站点根（设备实测可渲染站点自带的
-  /// 「一卡通/密码」登录页 `#!/User/Index/login`）。「我的借阅」等个性化页
-  /// 不受影响：令牌仍从本 WebView 自己的 localStorage 捕获
-  /// （[LibrarySession.captureFrom]）。
-  ///
-  /// service URL 是 ticket 消费者而不是业务资源，进入 WebView 前不得再对它
-  /// 调用 [CasAuthBroker.getResource]：那等于在 ensure 之后重跑一次 SSO。
-  /// 会话是否就绪一律由 ensure 三态决定：inactive → [CasAuthExpiredException]
-  /// 走原生登录引导，unknown → [TimeoutException] 给网络重试，都不交给
-  /// WebView 继续 SSO。
+  /// 读者站点有独立登录页，只需建立网关会话后访问站点根。钉钉回调
+  /// 返回 502 不代表网关或站点根不可用，不能用来校验读者服务。
   ///
   /// 准备成功后还会用 [verifyPreparedLanding] 取一次实际响应：只有最终地址
   /// 落在图书馆站点（或其 WebVPN 代理前缀）且不是 CAS / 网关登录页、SSO
@@ -85,7 +93,7 @@ class LibraryPage extends StatelessWidget {
         ? await preparer()
         : await ProtectedWebEntryPreparer.prepare(
             targetUrl: libraryUrl,
-            serviceUrl: CasService.librarySso.serviceUrl,
+            serviceUrl: CasService.webVpnGateway.serviceUrl,
             // 设备日志：libapp 直连探测 302「可达」，但 WebView 直连必被断开
             // （net::ERR_CONNECTION_CLOSED），所以图书馆固定走 WebVPN 代理。
             forceWebVpn: true,
@@ -108,6 +116,9 @@ class LibraryPage extends StatelessWidget {
   static Future<void> verifyPreparedLanding(String url) async {
     final fetcher = debugLandingFetcher ?? _fetchLanding;
     final response = await fetcher(url);
+    if ((response.statusCode ?? 0) >= 400 || response.statusCode == 204) {
+      throw StateError('图书馆读者服务未返回页面');
+    }
     final location = response.headers.value('location');
     final requested = Uri.parse(url);
     final finalUrl = (location != null && location.trim().isNotEmpty)
@@ -195,7 +206,8 @@ class LibraryPage extends StatelessWidget {
     return UnifiedAuthProtectedWebViewPage(
       title: titleText,
       url: libraryUrl,
-      serviceUrl: CasService.librarySso.serviceUrl,
+      serviceUrl: CasService.webVpnGateway.serviceUrl,
+      preparationFailureMessage: '暂时无法通过 WebVPN 打开图书馆读者服务，请稍后重试。返回可浏览图书馆官网。',
       prepareAuthenticatedUrl: prepareEntry,
       loginDescription: authLoginDescription,
       // prepareEntry 已用注册 service 的 CasSession.ensure 确认统一认证主会话

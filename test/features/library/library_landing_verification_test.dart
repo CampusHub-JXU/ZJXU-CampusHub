@@ -121,6 +121,18 @@ void main() {
     );
   });
 
+  test('读者站点地址正确也不能把 502 当作业务页面', () async {
+    LibraryPage.debugLandingFetcher = (url) async => Response<List<int>>(
+      requestOptions: RequestOptions(path: url),
+      statusCode: 502,
+      data: utf8.encode('Bad Gateway'),
+    );
+    await expectLater(
+      LibraryPage.verifyPreparedLanding(proxiedRoot),
+      throwsStateError,
+    );
+  });
+
   test('verifyPreparedLanding 读取真实响应并拒绝 CAS 登录响应', () async {
     LibraryPage.debugLandingFetcher = (url) async => Response<List<int>>(
       data: utf8.encode(

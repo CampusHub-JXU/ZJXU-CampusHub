@@ -274,7 +274,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
       message: '请先在图书馆页面完成一卡通登录，再查看借阅记录',
       buttonLabel: '打开图书馆',
       icon: Icons.menu_book_outlined,
-      onAction: () => context.pushNamed('library'),
+      onAction: () => context.pushNamed('library-reader'),
     );
   }
 
