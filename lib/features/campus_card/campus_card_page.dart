@@ -37,6 +37,7 @@ class CampusCardPage extends StatefulWidget {
 }
 
 class _CampusCardPageState extends State<CampusCardPage> {
+  static const _bindingHint = '请前往官方付款页完成一卡通认证或绑定，再返回刷新余额';
   bool _balanceLoading = false;
   bool _obscured = false;
 
@@ -438,6 +439,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
         '登录已失效，请重新登录统一认证',
         Icons.lock_outline_rounded,
       ),
+      BalanceFailureKind.bindingRequired => (_bindingHint, Icons.link_rounded),
       BalanceFailureKind.serviceUnavailable => (
         '一卡通服务暂时不可用，请稍后重试',
         Icons.info_outline_rounded,
@@ -918,6 +920,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
       message = switch (failure) {
         BalanceFailureKind.authRequired => '请先登录统一认证，再查询校园卡余额',
         BalanceFailureKind.authExpired => '登录已失效，请重新登录统一认证',
+        BalanceFailureKind.bindingRequired => _bindingHint,
         BalanceFailureKind.serviceUnavailable => '刷新失败，仍显示上次余额，请稍后重试',
         BalanceFailureKind.network => '刷新失败，仍显示上次余额，请切换网络后重试',
         BalanceFailureKind.none => '刷新失败，仍显示上次余额，请稍后重试',
@@ -926,6 +929,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
       message = switch (failure) {
         BalanceFailureKind.authRequired => '请先登录统一认证，再查询校园卡余额',
         BalanceFailureKind.authExpired => '登录已失效，请重新登录统一认证',
+        BalanceFailureKind.bindingRequired => _bindingHint,
         BalanceFailureKind.serviceUnavailable => '一卡通服务暂时不可用，请稍后重试',
         BalanceFailureKind.network => '网络不可用，请检查网络后重试',
         BalanceFailureKind.none => '暂未获取到校园卡余额，请稍后重试',
