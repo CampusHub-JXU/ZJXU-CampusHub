@@ -158,8 +158,8 @@ class _MyPageState extends State<MyPage> {
     return '$campus|$academic';
   }
 
-  /// 一卡通磁贴动作：未登录先弹统一认证登录（成功后留在本页）；
-  /// 已登录打开「账号与子系统」证据弹层，主操作进一卡通。
+  /// 一卡通磁贴动作：未登录弹统一认证登录；已登录直达一卡通页面。
+  /// 长按打开子系统状态/诊断弹层，不打断日常点击。
   Future<void> _openCampusCardAction() async {
     if (_logoutBusy || _sheetOpen) return;
     if (!_campusLoggedIn) {
@@ -172,15 +172,26 @@ class _MyPageState extends State<MyPage> {
       _onAuthChanged();
       return;
     }
-    await _openCampusCardSheet();
+    await _navigateToCampusCard();
   }
 
-  /// 教务磁贴动作：始终打开子系统状态/诊断弹层——弹层是教务域的统一入口，
-  /// 未登录时的「重新登录」、未同步时的「从一卡通同步教务会话」都在其中；
-  /// 否则未登录态直弹登录会让同步入口不可达。
+  /// 教务磁贴动作：已登录直达教务系统；未登录但一卡通已登录先静默同步一次，
+  /// 否则弹教务登录。长按打开子系统状态/诊断弹层。
   Future<void> _openAcademicAction() async {
     if (_logoutBusy || _sheetOpen) return;
-    await _openAcademicSheet();
+    if (_academicLoggedIn) {
+      await _navigateToAcademicPortal();
+      return;
+    }
+    if (_campusLoggedIn && !_syncingAcademic) {
+      await _syncAcademicViaCas();
+      if (_academicLoggedIn && mounted) {
+        await _navigateToAcademicPortal();
+        return;
+      }
+    }
+    if (!mounted) return;
+    await _promptAcademicRelogin();
   }
 
   /// 「账号与子系统」弹层的统一宿主：打开前并行读取凭据快照，避免弹层内部
@@ -606,28 +617,27 @@ class _MyPageState extends State<MyPage> {
                     // 学号/年级之外没有可靠来源（姓名/学院），不猜。
                     if (loggedIn) const _IdentitySummary(),
                     const SizedBox(height: AppSpacing.xl),
-                    const PlainSectionHeader('账号与子系统'),
-                    // 主副层级：一卡通（统一身份认证）是主账号，全宽主卡；
-                    // 教务系统由一卡通 CAS 派生，作紧凑次级行紧随其下。
+                    const PlainSectionHeader('账号'),
                     _PrimaryAccountCard(
                       icon: Icons.badge_outlined,
                       title: '一卡通',
-                      subtitle: '统一身份认证 · 主账号',
                       loggedIn: _campusLoggedIn,
                       status: _statusLabel(_campusLoggedIn),
                       statusKey: const Key('my_campus_status'),
-                      // 已登录开证据/操作弹层；未登录先弹统一认证登录。
                       onTap: () => unawaited(_openCampusCardAction()),
+                      onLongPress: _campusLoggedIn
+                          ? () => unawaited(_openCampusCardSheet())
+                          : null,
                     ),
                     const SizedBox(height: _tileGap),
                     _SecondaryAccountRow(
                       icon: Icons.school_outlined,
                       title: '教务系统',
-                      subtitle: _academicLoggedIn ? '已关联一卡通认证' : '由一卡通统一认证派生',
                       loggedIn: _academicLoggedIn,
                       status: _statusLabel(_academicLoggedIn),
                       statusKey: const Key('my_academic_status'),
                       onTap: () => unawaited(_openAcademicAction()),
+                      onLongPress: () => unawaited(_openAcademicSheet()),
                     ),
                     if (loggedIn) ...[
                       const SizedBox(height: _tileGap),
@@ -825,20 +835,20 @@ class _PrimaryAccountCard extends StatelessWidget {
   const _PrimaryAccountCard({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.loggedIn,
     required this.status,
     required this.onTap,
+    this.onLongPress,
     this.statusKey,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
   final bool loggedIn;
   final String status;
   final Key? statusKey;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -854,6 +864,7 @@ class _PrimaryAccountCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           blurred: false,
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -875,13 +886,6 @@ class _PrimaryAccountCard extends StatelessWidget {
                       style: context.appText.rowTitleStrong.copyWith(
                         height: 1.2,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.meta,
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     _AccountStatusLine(
@@ -906,27 +910,24 @@ class _PrimaryAccountCard extends StatelessWidget {
   }
 }
 
-/// 次级账号行（「老二」）：教务系统由一卡通 CAS 派生，作紧凑次级卡片。
-///
-/// 视觉上比主卡更矮、更轻：小徽标 + 单行标题/状态 + 一行派生来源说明。
 class _SecondaryAccountRow extends StatelessWidget {
   const _SecondaryAccountRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.loggedIn,
     required this.status,
     required this.onTap,
+    this.onLongPress,
     this.statusKey,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
   final bool loggedIn;
   final String status;
   final Key? statusKey;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -942,6 +943,7 @@ class _SecondaryAccountRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           blurred: false,
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -952,39 +954,18 @@ class _SecondaryAccountRow extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.appText.rowTitle.copyWith(
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        _AccountStatusLine(
-                          loggedIn: loggedIn,
-                          status: status,
-                          statusKey: statusKey,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.meta,
-                    ),
-                  ],
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.appText.rowTitle.copyWith(height: 1.2),
                 ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              _AccountStatusLine(
+                loggedIn: loggedIn,
+                status: status,
+                statusKey: statusKey,
               ),
               const SizedBox(width: AppSpacing.xs),
               Icon(

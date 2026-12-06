@@ -146,9 +146,9 @@ void main() {
         tempDir;
   }
 
-  /// 已登录态打开教务弹层（返回弹层就位后的 tester 状态）。
+  /// 长按打开教务管理弹层。
   Future<void> openAcademicSheet(WidgetTester tester) async {
-    await tester.tap(find.text('教务系统'));
+    await tester.longPress(find.text('教务系统'));
     await tester.pumpAndSettle();
   }
 
@@ -390,7 +390,7 @@ void main() {
     expect(find.byKey(const Key('my_identity')), findsNothing);
     expect(find.text('一卡通'), findsOneWidget);
     expect(find.text('教务系统'), findsOneWidget);
-    expect(find.text('账号与子系统'), findsOneWidget);
+    expect(find.text('账号'), findsOneWidget);
     expect(find.text('通用'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -401,10 +401,9 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
 
-      expect(find.text('账号与子系统'), findsOneWidget);
-      // 主卡明确「主账号」语义；次级行说明由一卡通 CAS 派生。
-      expect(find.text('统一身份认证 · 主账号'), findsOneWidget);
-      expect(find.text('由一卡通统一认证派生'), findsOneWidget);
+      expect(find.text('账号'), findsOneWidget);
+      expect(find.text('统一身份认证 · 主账号'), findsNothing);
+      expect(find.text('由一卡通统一认证派生'), findsNothing);
 
       final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
       final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
@@ -428,7 +427,7 @@ void main() {
     },
   );
 
-  testWidgets('secondary academic row reflects linkage when logged in', (
+  testWidgets('logged-in academic row shows status without a subtitle', (
     tester,
   ) async {
     ZhengfangAuth.instance.debugSetSession(active: true, studentId: '20250001');
@@ -436,7 +435,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: MyPage()));
     await tester.pumpAndSettle();
 
-    expect(find.text('已关联一卡通认证'), findsOneWidget);
+    expect(find.text('已关联一卡通认证'), findsNothing);
     expect(
       tester.widget<Text>(find.byKey(const Key('my_academic_status'))).data,
       '已登录',
@@ -509,32 +508,36 @@ void main() {
       expect(find.text('校园卡一卡通页'), findsNothing);
     });
 
-    testWidgets('logged-in campus tile opens the evidence sheet', (
-      tester,
-    ) async {
-      await initAcademicLivenessMock();
-      UnifiedAuthService.instance.debugSetSession(
-        active: true,
-        account: '2025001',
-      );
+    testWidgets(
+      'long press on logged-in campus tile opens the evidence sheet',
+      (tester) async {
+        await initAcademicLivenessMock();
+        UnifiedAuthService.instance.debugSetSession(
+          active: true,
+          account: '2025001',
+        );
 
-      await tester.pumpWidget(const MaterialApp(home: MyPage()));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(const MaterialApp(home: MyPage()));
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('一卡通'));
-      await tester.pumpAndSettle();
+        await tester.longPress(find.text('一卡通'));
+        await tester.pumpAndSettle();
 
-      // 三证据分行展示：本地会话记录 / 已验证账号 / 凭据存在性。
-      expect(find.byKey(const Key('my_sheet_cas_session')), findsOneWidget);
-      expect(find.text('已登录（本地记录）'), findsOneWidget);
-      // 学号出现在身份摘要与弹层证据行两处（同一身份的如实呈现）。
-      expect(find.textContaining('2025001'), findsWidgets);
-      expect(find.byKey(const Key('my_sheet_cas_credential')), findsOneWidget);
-      expect(find.text('打开一卡通'), findsOneWidget);
-      expect(find.text('检测会话状态'), findsOneWidget);
-      // 弹层已打开但没有直接导航。
-      expect(find.text('校园卡一卡通页'), findsNothing);
-    });
+        // 三证据分行展示：本地会话记录 / 已验证账号 / 凭据存在性。
+        expect(find.byKey(const Key('my_sheet_cas_session')), findsOneWidget);
+        expect(find.text('已登录（本地记录）'), findsOneWidget);
+        // 学号出现在身份摘要与弹层证据行两处（同一身份的如实呈现）。
+        expect(find.textContaining('2025001'), findsWidgets);
+        expect(
+          find.byKey(const Key('my_sheet_cas_credential')),
+          findsOneWidget,
+        );
+        expect(find.text('打开一卡通'), findsOneWidget);
+        expect(find.text('检测会话状态'), findsOneWidget);
+        // 弹层已打开但没有直接导航。
+        expect(find.text('校园卡一卡通页'), findsNothing);
+      },
+    );
 
     testWidgets('credential evidence reflects saved state without exposing '
         'contents', (tester) async {
@@ -549,7 +552,7 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
 
       expect(
@@ -571,7 +574,7 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
 
       expect(
@@ -608,7 +611,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('my_sheet_cas_open')));
       await tester.pumpAndSettle();
@@ -621,6 +624,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MyPage), findsOneWidget);
       router.dispose();
+    });
+  });
+
+  group('account tile taps', () {
+    for (final tile in ['一卡通', '教务系统']) {
+      testWidgets('logged-in $tile navigates on one tap', (tester) async {
+        UnifiedAuthService.instance.debugSetSession(
+          active: true,
+          account: '2025001',
+        );
+        ZhengfangAuth.instance.debugSetSession(
+          active: true,
+          studentId: '2025001',
+        );
+        final campus = tile == '一卡通';
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const MyPage()),
+            GoRoute(
+              path: '/campus-card',
+              name: 'campus-card',
+              builder: (_, _) => const Text('校园卡页面'),
+            ),
+            GoRoute(
+              path: '/external-webview',
+              name: 'external-webview',
+              builder: (_, state) => Text(
+                (state.extra as Map)['academicEntry'] == true ? '教务门户' : '其他网页',
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(tile));
+        await tester.pumpAndSettle();
+        expect(find.text(campus ? '校园卡页面' : '教务门户'), findsOneWidget);
+      });
+    }
+
+    testWidgets('academic tap syncs via CAS before navigating', (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025001',
+      );
+      var syncCalls = 0;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => MyPage(
+              academicLoginPrompt: (_) async => fail('unexpected login prompt'),
+              academicCasSyncHandler: () async {
+                syncCalls++;
+                ZhengfangAuth.instance.debugSetSession(
+                  active: true,
+                  studentId: '2025001',
+                );
+                return const AcademicCasSsoSuccess(
+                  studentId: '2025001',
+                  receipt: SessionCommitResult(account: '2025001', epoch: 1),
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/external-webview',
+            name: 'external-webview',
+            builder: (_, _) => const Text('教务门户'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('教务系统'));
+      await tester.pumpAndSettle();
+      expect(syncCalls, 1);
+      expect(find.text('教务门户'), findsOneWidget);
+    });
+
+    testWidgets('academic tap without either session prompts login directly', (
+      tester,
+    ) async {
+      var prompts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MyPage(
+            academicCasSyncHandler: () async => fail('unexpected CAS sync'),
+            academicLoginPrompt: (_) async {
+              prompts++;
+              return false;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('教务系统'));
+      await tester.pumpAndSettle();
+      expect(prompts, 1);
+      expect(find.byKey(const Key('my_sheet_academic_relogin')), findsNothing);
     });
   });
 
@@ -739,7 +844,7 @@ void main() {
         '去登录',
       );
 
-      // 未登录点整行开弹层（不直接弹登录），层内才有「重新登录」。
+      // 未登录长按打开弹层，层内可重新登录。
       await openAcademicSheet(tester);
       expect(find.text('登录教务系统'), findsNothing);
       expect(loginPromptCount, 0);
@@ -900,7 +1005,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(validations, 0);
 
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('my_sheet_cas_diagnose')));
       await tester.pumpAndSettle();
@@ -920,7 +1025,7 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('my_sheet_cas_diagnose')));
       // 失效撤销走持久链文件 IO，FakeAsync 区内不会完成（同 _settleLogout）；
@@ -947,7 +1052,7 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('一卡通'));
+      await tester.longPress(find.text('一卡通'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('my_sheet_cas_diagnose')));
       await tester.pumpAndSettle();

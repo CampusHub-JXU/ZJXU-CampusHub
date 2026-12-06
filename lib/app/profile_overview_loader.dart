@@ -55,12 +55,12 @@ bool profileOverviewNeedsRefresh(
   final campus = campusLoggedIn ?? UnifiedAuthService.instance.isLoggedIn;
   if (!academic && !campus) return false;
 
-  // 已登录域缺数据 = 必然需要拉取，不受 TTL 影响。
+  // 已登录域缺任意关键数据 = 必然需要拉取，不受 TTL 影响。
   final academicMissing =
       academic &&
-      overview.gpa == null &&
-      overview.averageScore == null &&
-      overview.earnedCredits == null;
+      (overview.gpa == null ||
+          overview.averageScore == null ||
+          overview.earnedCredits == null);
   final campusMissing = campus && overview.cardBalance == null;
   if (academicMissing || campusMissing) return true;
 
@@ -183,7 +183,7 @@ double? _sumLeafCredits(
   var sum = 0.0;
   var hasValue = false;
   void visit(RequirementNode node) {
-    if (node.isLeaf) {
+    if (node.isLeaf || node.children.isEmpty) {
       final value = pick(node);
       if (value != null) {
         sum += value;
@@ -199,7 +199,19 @@ double? _sumLeafCredits(
   for (final root in roots) {
     visit(root);
   }
-  return hasValue ? sum : null;
+  if (hasValue) return sum;
+
+  // 部分专业培养方案只在顶层大类节点挂 requiredCredits/earnedCredits，末节点无学分值。
+  var rootSum = 0.0;
+  var rootHasValue = false;
+  for (final root in roots) {
+    final value = pick(root);
+    if (value != null) {
+      rootSum += value;
+      rootHasValue = true;
+    }
+  }
+  return rootHasValue ? rootSum : null;
 }
 
 String? _emptyToNull(String? value) {
