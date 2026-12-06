@@ -234,13 +234,13 @@ void main() {
 
   testWidgets('Ready 用 result.url + result.headers 载入 WebView', (tester) async {
     final preparer = _FakePreparer([
-      () async => _ready(_directUrl, headers: {'X-Entry': 'direct'}),
+      () async => _ready(_directUrl, headers: {'Cookie': 'JSESSIONID=fixture'}),
     ]);
     await _pumpPage(tester, preparer: preparer);
 
-    final page = tester.widget<WebViewPage>(find.byType(WebViewPage));
-    expect(page.url, _directUrl);
-    expect(page.initialHeaders, {'X-Entry': 'direct'});
+    final request = _boundParams(tester).initialUrlRequest!;
+    expect(request.url.toString(), _directUrl);
+    expect(request.headers?['Cookie'], 'JSESSIONID=fixture');
     expect(preparer.calls, 1);
   });
 
