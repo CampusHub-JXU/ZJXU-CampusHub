@@ -1,3 +1,79 @@
+class DeltaPatchEntry {
+  const DeltaPatchEntry({
+    required this.abi,
+    required this.baseTag,
+    required this.baseVersion,
+    required this.baseSha256,
+    required this.baseSizeBytes,
+    required this.targetSha256,
+    required this.targetSizeBytes,
+    required this.fileName,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.canonicalUrl,
+  });
+
+  final String abi;
+  final String baseTag;
+  final String baseVersion;
+  final String baseSha256;
+  final int baseSizeBytes;
+  final String targetSha256;
+  final int targetSizeBytes;
+  final String fileName;
+  final int sizeBytes;
+  final String sha256;
+  final String canonicalUrl;
+
+  static DeltaPatchEntry? tryFromManifestJson(
+    Map<String, dynamic> json, {
+    required String targetTag,
+    required String trustedRepoBaseUrl,
+  }) {
+    final abi = _optionalString(json['abi']);
+    final baseTag = _optionalString(json['baseTag']);
+    final baseVersion = _optionalString(json['baseVersion']) ?? '';
+    final baseSha = AppRelease.normalizeSha256(json['baseSha256']);
+    final baseSize = json['baseSize'];
+    final targetSha = AppRelease.normalizeSha256(json['targetSha256']);
+    final targetSize = json['targetSize'];
+    final fileName = _optionalString(json['fileName']);
+    final patchSize = json['size'];
+    final patchSha = AppRelease.normalizeSha256(json['sha256']);
+    if (abi == null ||
+        baseTag == null ||
+        baseSha == null ||
+        baseSize is! int ||
+        baseSize <= 0 ||
+        targetSha == null ||
+        targetSize is! int ||
+        targetSize <= 0 ||
+        fileName == null ||
+        !fileName.toLowerCase().endsWith('.hdiff') ||
+        patchSize is! int ||
+        patchSize <= 0 ||
+        patchSha == null) {
+      return null;
+    }
+    final canonicalUrl =
+        _optionalString(json['canonicalUrl']) ??
+        '$trustedRepoBaseUrl/$targetTag/$fileName';
+    return DeltaPatchEntry(
+      abi: abi,
+      baseTag: baseTag,
+      baseVersion: baseVersion,
+      baseSha256: baseSha,
+      baseSizeBytes: baseSize,
+      targetSha256: targetSha,
+      targetSizeBytes: targetSize,
+      fileName: fileName,
+      sizeBytes: patchSize,
+      sha256: patchSha,
+      canonicalUrl: canonicalUrl,
+    );
+  }
+}
+
 class AppRelease {
   const AppRelease({
     required this.version,
@@ -11,6 +87,7 @@ class AppRelease {
     this.assetSizeBytes,
     this.assetSha256,
     this.r2MirrorAvailable = false,
+    this.deltaPatches = const <DeltaPatchEntry>[],
   });
 
   final String version;
@@ -46,6 +123,31 @@ class AppRelease {
   /// 后才附加）。为 false 时应用**不**尝试 R2 线路，只剩 EdgeOne；元数据不
   /// 指向未确认存在的对象。
   final bool r2MirrorAvailable;
+
+  /// 该版本附带的同 ABI 差分补丁元数据（由 `delta-manifest.json` 解析，
+  /// 缺失或非法时为空列表，自动回退完整 APK）。
+  final List<DeltaPatchEntry> deltaPatches;
+
+  DeltaPatchEntry? findDeltaFor({
+    required String baseSha256,
+    String? abi,
+    String? targetSha256,
+  }) {
+    final normalizedBase = normalizeSha256(baseSha256);
+    if (normalizedBase == null) return null;
+    final normalizedTarget = targetSha256 == null
+        ? null
+        : normalizeSha256(targetSha256);
+    for (final patch in deltaPatches) {
+      if (patch.baseSha256 != normalizedBase) continue;
+      if (abi != null && abi.isNotEmpty && patch.abi != abi) continue;
+      if (normalizedTarget != null && patch.targetSha256 != normalizedTarget) {
+        continue;
+      }
+      return patch;
+    }
+    return null;
+  }
 
   bool get hasDownloadUrl => downloadUrl.isNotEmpty;
 

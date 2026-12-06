@@ -6,11 +6,13 @@ class WebVpnGatewayEnsureResult {
     required this.ready,
     this.selectedMode,
     this.failure,
+    this.rateLimit,
   });
 
   final bool? ready;
   final ZhengfangMode? selectedMode;
   final RouteFailure? failure;
+  final AuthRateLimitException? rateLimit;
 }
 
 /// 受信教务入口业务会话探测结果（fail closed）。
@@ -685,6 +687,13 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
         return const WebVpnGatewayEnsureResult(ready: null);
       }
       return WebVpnGatewayEnsureResult(ready: true, selectedMode: lease.mode);
+    } on AuthRateLimitException catch (rateLimit) {
+      return WebVpnGatewayEnsureResult(
+        ready: null,
+        selectedMode: ZhengfangMode.webVpn,
+        failure: RouteFailure(RouteFailureReason.webVpnGatewayFailed),
+        rateLimit: rateLimit,
+      );
     } on CasAuthExpiredException {
       if (!identityCurrent()) {
         return const WebVpnGatewayEnsureResult(ready: null);
@@ -703,6 +712,12 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
     CancelToken token,
     bool Function() identityCurrent,
   ) async {
+    final account = UnifiedAuthService.instance.currentAccount;
+    final unifiedRevision = UnifiedAuthService.instance.sessionRevision;
+    await AuthRateLimiter.instance.check(
+      AuthRecoveryDomain.cas,
+      account: account,
+    );
     try {
       final active = await UnifiedAuthService.instance.validateSession(
         serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
@@ -710,7 +725,15 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
       );
       token.throwIfCancelled();
       if (!identityCurrent()) throw const CasAuthExpiredException();
-      if (active == false) throw const CasAuthExpiredException();
+      if (active == false) {
+        await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.cas,
+          account: account,
+          reason: 'cas_expired_on_gateway',
+          routeEpoch: unifiedRevision,
+        );
+        throw const CasAuthExpiredException();
+      }
       if (active == null) {
         throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       }
@@ -731,22 +754,70 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
         ),
       );
 
+      final statusCode = response.statusCode;
+      if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
+        final retryAfter = AuthRateLimiter.extractRetryAfter(response.headers);
+        final delay = await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.cas,
+          account: account,
+          reason: 'gateway_http_$statusCode',
+          retryAfter: retryAfter,
+          routeEpoch: unifiedRevision,
+        );
+        throw AuthRateLimitException(
+          remaining: delay,
+          reason: 'gateway_http_$statusCode',
+          attempt: 1,
+          circuitOpen: false,
+        );
+      }
+
       final html = response.data ?? '';
       final realUrl = response.realUri.toString();
-      if (response.statusCode == null || response.statusCode! >= 400) {
+      if (statusCode == null || statusCode >= 400) {
         AppLogger.instance.auth(
           LogLevel.warn,
-          'WebVPN 网关响应异常 status=${response.statusCode} '
+          'WebVPN 网关响应异常 status=$statusCode '
           'at ${response.realUri.host}${_locationPathForLog(realUrl)}',
         );
         throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       }
       if (_looksLikeWebVpnAuthResponse(realUrl, html)) {
         AppLogger.instance.auth(LogLevel.warn, 'WebVPN 网关会话恢复后仍命中登录页');
+        await clearWebVpnGatewayCookies();
+        await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.cas,
+          account: account,
+          reason: 'webvpn_gateway_bounce',
+          routeEpoch: unifiedRevision,
+        );
         throw const CasAuthExpiredException();
       }
+      await AuthRateLimiter.instance.reset(
+        AuthRecoveryDomain.cas,
+        account: account,
+      );
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) rethrow;
+      if (AuthRateLimiter.isRateLimitStatus(e.response?.statusCode)) {
+        final status = e.response!.statusCode!;
+        final retryAfter = AuthRateLimiter.extractRetryAfter(
+          e.response!.headers,
+        );
+        final delay = await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.cas,
+          account: account,
+          reason: 'gateway_http_$status',
+          retryAfter: retryAfter,
+          routeEpoch: unifiedRevision,
+        );
+        throw AuthRateLimitException(
+          remaining: delay,
+          reason: 'gateway_http_$status',
+          attempt: 1,
+          circuitOpen: false,
+        );
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         'WebVPN 网关会话校验失败（网络异常）: ${e.type} at ${e.requestOptions.uri.host}',

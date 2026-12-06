@@ -8,6 +8,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
+import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_filter_chips.dart';
 import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/auth_required_view.dart';
@@ -21,11 +22,18 @@ import 'grades_summary.dart';
 import 'grades_term_resolver.dart';
 import 'progress/academic_progress_view.dart';
 import 'widgets/grades_course_row.dart';
+import 'widgets/grades_detail_sheet.dart';
 import 'widgets/grades_distribution_bar.dart';
 import '../../shared/widgets/app_app_bar.dart';
 
 typedef GradesFetcher = Future<List<GradeEntry>> Function(
   String studentId, {
+  bool forceRefresh,
+});
+
+typedef GradesDetailFetcher = Future<GradeDetailResult> Function(
+  String studentId,
+  GradeEntry grade, {
   bool forceRefresh,
 });
 
@@ -36,11 +44,15 @@ class GradesPage extends StatefulWidget {
   const GradesPage({
     super.key,
     this.fetchGrades,
+    this.fetchGradeDetail,
     this.fetchReport,
     this.initialView = GradesPageView.grades,
   });
 
   final GradesFetcher? fetchGrades;
+
+  /// 单科分项成绩详情查询注入点。
+  final GradesDetailFetcher? fetchGradeDetail;
 
   /// 学业进度分段的测试注入点。
   final AcademicProgressFetcher? fetchReport;
@@ -354,6 +366,40 @@ class _GradesPageState extends State<GradesPage>
     }
   }
 
+  Future<void> _openGradeDetail(GradeEntry grade) async {
+    final owner = _identity.owner;
+    if (owner == null) return;
+    final fetchDetail =
+        widget.fetchGradeDetail ?? GradesService.instance.fetchGradeDetail;
+    await AppFeedback.sheet<void>(
+      context,
+      scrollControlled: true,
+      builder: (_) => GradesDetailSheet(
+        grade: grade,
+        fetchDetail: (target, {bool forceRefresh = false}) =>
+            fetchDetail(owner, target, forceRefresh: forceRefresh),
+        onAuthExpired: (error) {
+          if (!mounted) return;
+          final paused = error is GradesAuthExpiredException
+              ? error.automaticLoginPaused
+              : false;
+          setState(() {
+            _clearIdentityBoundState();
+            _identity = (
+              owner: null,
+              revision: currentAcademicIdentity.revision,
+            );
+            _automaticLoginPaused = paused;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(_presentLoginPrompt(force: true));
+          });
+        },
+      ),
+    );
+  }
+
   Future<void> _presentLoginPrompt({bool force = false}) async {
     if (!mounted || _loginPromptInFlight || _loggedIn) return;
     // 学业进度分段自己负责登录引导，两边不叠弹。
@@ -624,6 +670,7 @@ class _GradesPageState extends State<GradesPage>
                                 grade.semester,
                               )
                             : null,
+                        onTap: () => _openGradeDetail(grade),
                       ),
                     ),
                   );

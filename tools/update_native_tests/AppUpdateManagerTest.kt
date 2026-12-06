@@ -318,5 +318,105 @@ internal fun runManagerTests(root: File) {
         check(runCatching { m.switchSource("failed", 0) }.exceptionOrNull() is AppUpdateException)
         check(task(c) == after)
     }
+
+    fun sha256Hex(bytes: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun deltaParams(baseBytes: ByteArray, patchBytes: ByteArray, fullSize: Long = 1024L): StartParams {
+        return sampleParams().copy(
+            sizeBytes = fullSize,
+            sha256 = sha256Hex("FULL-TARGET".toByteArray()),
+            deltaFileName = "app.hdiff",
+            deltaSizeBytes = patchBytes.size.toLong(),
+            deltaSha256 = sha256Hex(patchBytes),
+            baseSha256 = sha256Hex(baseBytes),
+            deltaSources = listOf(
+                SourceUrl("r2", "https://download.fhfanshu.xyz/v1.0/app.hdiff"),
+                SourceUrl("edgeone", "https://edgeone.gh-proxy.org/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.0/app.hdiff"),
+            ),
+        )
+    }
+
+    case("deltaSuccess_patchesAndVerifiesReconstructedApk") {
+        val c = context()
+        val baseBytes = "BASE-APK-BYTES".toByteArray()
+        val patchBytes = "PATCH".toByteArray()
+        val baseFile = File(c.root, "base.apk").apply { writeBytes(baseBytes) }
+        c.applicationInfo.sourceDir = baseFile.absolutePath
+
+        AppUpdateDeltaPatcher.engine = object : DeltaPatchEngine {
+            override fun patch(baseApkPath: String, patchPath: String, outApkPath: String): Int {
+                File(outApkPath).writeBytes("FULL-TARGET".toByteArray())
+                return 0
+            }
+        }
+        try {
+            val m = newManager(c)
+            val start = m.startDownload(deltaParams(baseBytes, patchBytes))
+            check(start["assetFileName"] == "app.hdiff" && task(c).isDelta)
+            val patchFile = File(c.root, "updates/" + task(c).managedFileName).apply {
+                parentFile.mkdirs()
+                writeBytes(patchBytes)
+            }
+            successful(c)
+            m.queryActive()
+            waitUntil { task(c).stage == Stage.READY && !task(c).isDelta }
+            check(!patchFile.exists())
+            val outApk = File(c.root, "updates/" + task(c).managedFileName)
+            check(outApk.isFile && task(c).fileName == "app.apk")
+        } finally {
+            AppUpdateDeltaPatcher.engine = NativeDeltaPatchEngine
+        }
+    }
+
+    case("deltaCorruptPatch_autoFallsBackToFullApk") {
+        val c = context()
+        val baseBytes = "BASE-APK-BYTES".toByteArray()
+        val patchBytes = "PATCH".toByteArray()
+        val baseFile = File(c.root, "base.apk").apply { writeBytes(baseBytes) }
+        c.applicationInfo.sourceDir = baseFile.absolutePath
+
+        val m = newManager(c)
+        m.startDownload(deltaParams(baseBytes, patchBytes))
+        File(c.root, "updates/" + task(c).managedFileName).apply {
+            parentFile.mkdirs()
+            writeBytes("CORRUPT".toByteArray())
+        }
+        successful(c)
+        m.queryActive()
+        waitUntil { !task(c).isDelta && task(c).stage == Stage.DOWNLOADING }
+        val full = task(c)
+        check(full.fileName == "app.apk" && full.fellBackFrom == "delta" && c.downloads.enqueues == 2)
+    }
+
+    case("deltaSplitApkOrBaseMismatch_startsDirectlyWithFullApk") {
+        val c = context()
+        val baseBytes = "BASE-APK-BYTES".toByteArray()
+        val patchBytes = "PATCH".toByteArray()
+        val baseFile = File(c.root, "base.apk").apply { writeBytes("OTHER-BASE".toByteArray()) }
+        c.applicationInfo.sourceDir = baseFile.absolutePath
+        c.applicationInfo.splitSourceDirs = arrayOf("split_config.arm64.apk")
+
+        val m = newManager(c)
+        val view = m.startDownload(deltaParams(baseBytes, patchBytes))
+        check(!task(c).isDelta && view["assetFileName"] == "app.apk" && view["fellBackFrom"] == "delta")
+    }
+
+    case("deltaCancel_neverTriggersFullApkFallback") {
+        val c = context()
+        val baseBytes = "BASE-APK-BYTES".toByteArray()
+        val patchBytes = "PATCH".toByteArray()
+        val baseFile = File(c.root, "base.apk").apply { writeBytes(baseBytes) }
+        c.applicationInfo.sourceDir = baseFile.absolutePath
+
+        val m = newManager(c)
+        m.startDownload(deltaParams(baseBytes, patchBytes))
+        check(task(c).isDelta)
+        val canceled = m.cancelActive()
+        check(canceled["phase"] == "canceled" && canceled["retired"] == true)
+        check(c.downloads.enqueues == 1)
+    }
     println("AppUpdate Manager/Receiver: " + cases + " scenarios passed")
 }

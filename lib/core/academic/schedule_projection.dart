@@ -10,8 +10,9 @@ const _notificationPreSemesterWindow = Duration(days: 60);
 /// Composes the legacy facade's read model from independently stored inputs.
 ScheduleCacheSnapshot projectScheduleSnapshot(
   ScheduleCacheSnapshot remote,
-  Iterable<ScheduleDateOverride> localOverrides,
-) {
+  Iterable<ScheduleDateOverride> localOverrides, {
+  Iterable<CourseEntry> customCourses = const [],
+}) {
   final scopedRules = remote.changeRules
       .where(
         (rule) =>
@@ -23,7 +24,14 @@ ScheduleCacheSnapshot projectScheduleSnapshot(
         override.termContext == null ||
         override.termContext == remote.termContext,
   );
+  final customList = customCourses.toList();
+  final baseCourses = remote.courses.where((course) => !course.isCustom);
+  final projectedCourses =
+      customList.isEmpty && baseCourses.length == remote.courses.length
+      ? remote.courses
+      : List<CourseEntry>.unmodifiable([...baseCourses, ...customList]);
   return remote.copyWith(
+    courses: projectedCourses,
     changeRules: scopedRules,
     dateOverrides: List.unmodifiable(scopedOverrides),
     clearChangeRulesUpdatedAt: scopedRules.isEmpty,
@@ -230,4 +238,5 @@ CourseEntry _copyLabCourse(
   typeSymbol: typeSymbol ?? course.typeSymbol,
   hasScheduleChange: hasScheduleChange ?? course.hasScheduleChange,
   fromLabSchedule: course.fromLabSchedule,
+  customId: course.customId,
 );

@@ -22,6 +22,7 @@ class FakeApkUpdateTransport implements ApkUpdateTransport {
 
   ApkUpdateState _active;
   ApkUpdateState _startResult;
+  InstalledApkInfo? installedApkInfo;
 
   int startCalls = 0;
   int queryCalls = 0;
@@ -108,6 +109,9 @@ class FakeApkUpdateTransport implements ApkUpdateTransport {
     permissionSettingsCalls++;
     return permissionSettingsResult;
   }
+
+  @override
+  Future<InstalledApkInfo?> getInstalledApkInfo() async => installedApkInfo;
 }
 
 /// 用注入的替身构造控制器：固定为 Android + arm64-v8a，避免测试依赖宿主

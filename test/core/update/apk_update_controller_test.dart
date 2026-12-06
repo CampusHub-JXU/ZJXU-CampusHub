@@ -36,6 +36,7 @@ class _FakeApkUpdateTransport implements ApkUpdateTransport {
   int switchCalls = 0;
   int installCalls = 0;
   int permissionCalls = 0;
+  InstalledApkInfo? installedApkInfo;
   ApkUpdateRequest? lastRequest;
   ApkFallbackReason? lastSwitchReason;
   ApkUpdateState? switchResult;
@@ -90,6 +91,9 @@ class _FakeApkUpdateTransport implements ApkUpdateTransport {
     permissionCalls++;
     return permissionOk;
   }
+
+  @override
+  Future<InstalledApkInfo?> getInstalledApkInfo() async => installedApkInfo;
 }
 
 const String _goodUrl =
@@ -801,6 +805,7 @@ void main() {
         ApkUpdatePhase.downloading,
         ApkUpdatePhase.paused,
         ApkUpdatePhase.verifying,
+        ApkUpdatePhase.patching,
         ApkUpdatePhase.readyToInstall,
         ApkUpdatePhase.permissionRequired,
         ApkUpdatePhase.installerOpened,

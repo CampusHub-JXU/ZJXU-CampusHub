@@ -26,3 +26,6 @@
 -keepclassmembers class * {
   @androidx.annotation.Keep *;
 }
+
+# Keep HDiffPatch JNI entry class for APK incremental patching.
+-keep class com.github.sisong.HPatch { *; }

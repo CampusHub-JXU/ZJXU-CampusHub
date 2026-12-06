@@ -1,11 +1,14 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import '../../core/academic/academic_exceptions.dart';
 import '../../core/academic/zhengfang_query_post.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/academic_request_identity.dart';
+import '../../core/auth/zhengfang_auth.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
 import '../../core/network/dio_client.dart';
@@ -48,6 +51,9 @@ class GradesService {
           'grades_cached_owner',
         ],
       );
+
+  /// 课程分项明细会话级缓存：key 含 owner、revision、学年学期与教学班 ID。
+  final Map<String, GradeDetailResult> _detailCache = {};
 
   /// 测试注入：restore 读取持久 epoch 之后、获取同域锁之前的屏障，
   /// 用于在锁前推进 epoch 以验证 restore 竞态。
@@ -157,7 +163,226 @@ class GradesService {
   }
 
   @visibleForTesting
-  void debugReset() => _cache.debugReset();
+  void debugReset() {
+    _detailCache.clear();
+    _cache.debugReset();
+  }
+
+  /// 查询单门课程的分项成绩构成（平时、期中、期末、总评及比例）。
+  Future<GradeDetailResult> fetchGradeDetail(
+    String studentId,
+    GradeEntry grade, {
+    bool forceRefresh = false,
+  }) async {
+    final owner = studentId.trim();
+    final identity = currentAcademicIdentity;
+    if (identity.owner == null) throw const GradesAuthExpiredException();
+    if (owner != identity.owner) {
+      throw const GradesRequestException('学号与当前登录身份不一致，请重新查询');
+    }
+
+    final xnm = _resolveAcademicYearCode(grade);
+    final xqm = _resolveSemesterCode(grade);
+    final jxbId = grade.teachingClassId.trim();
+    if (jxbId.isEmpty) {
+      return const GradeDetailResult(
+        items: [],
+        unavailableReason: '当前为旧版缓存数据，下拉刷新成绩后可查看分项占比',
+      );
+    }
+
+    final cacheKey =
+        '$owner|${identity.revision}|$xnm|$xqm|$jxbId|${grade.courseName}';
+    if (!forceRefresh && _detailCache.containsKey(cacheKey)) {
+      return _detailCache[cacheKey]!;
+    }
+
+    await DioClient.instance.ensureInitialized();
+    final auth = ZhengfangAuth.instance;
+    try {
+      final guarded = await AcademicAuthGuard.guardRoutedQuery<Object?>(
+        owner: owner,
+        authExpiredException: const GradesAuthExpiredException(),
+        request: (mode) => auth
+            .academicDioFor(mode)
+            .post<Object?>(
+              auth.buildPortalUrl('/cjcx/cjcx_cxCjxqGjh.html', mode: mode),
+              queryParameters: {'gnmkdm': 'N305005', 'su': owner},
+              data:
+                  'xnm=${Uri.encodeQueryComponent(xnm)}'
+                  '&xqm=${Uri.encodeQueryComponent(xqm)}'
+                  '&jxb_id=${Uri.encodeQueryComponent(jxbId)}'
+                  '&kcmc=${Uri.encodeQueryComponent(grade.courseName)}',
+              options: Options(
+                contentType: 'application/x-www-form-urlencoded',
+                followRedirects: false,
+                validateStatus: (status) => status != null && status < 1000,
+                headers: {
+                  'Referer': auth.buildPortalUrl(
+                    '/cjcx/cjcx_cxDgXscj.html',
+                    queryParameters: {'gnmkdm': 'N305005', 'layout': 'default'},
+                    mode: mode,
+                  ),
+                  'X-Requested-With': 'XMLHttpRequest',
+                },
+              ),
+            ),
+      );
+
+      final settledSession = guarded.session;
+      if (settledSession == null || settledSession.owner != owner) {
+        throw const GradesAuthExpiredException();
+      }
+      if (AcademicAuthGuard.responseRouteFailure(guarded.response)
+          case final failure?) {
+        throw failure;
+      }
+      if (AcademicAuthGuard.isAuthExpiredResponse(guarded.response)) {
+        throw const GradesAuthExpiredException();
+      }
+      if (guarded.response.statusCode != 200) {
+        throw GradesRequestException(
+          '成绩明细接口异常（状态码：${guarded.response.statusCode}）',
+        );
+      }
+
+      final items = parseGradeDetailResponse(guarded.response.data);
+      final result = items.isEmpty
+          ? const GradeDetailResult(
+              items: [],
+              unavailableReason: '教务系统未公开该课程的分项成绩占比',
+            )
+          : GradeDetailResult(items: List.unmodifiable(items));
+      _detailCache['$owner|${settledSession.revision}|$xnm|$xqm|$jxbId|${grade.courseName}'] =
+          result;
+      return result;
+    } on GradesAuthExpiredException {
+      rethrow;
+    } on AcademicAuthRecoveryPendingException {
+      rethrow;
+    } on AcademicAuthExpiredException catch (e) {
+      throw GradesAuthExpiredException(
+        automaticLoginPaused: e.automaticLoginPaused,
+      );
+    }
+  }
+
+  static String _resolveAcademicYearCode(GradeEntry grade) {
+    final code = grade.academicYearCode.trim();
+    if (code.isNotEmpty) return code;
+    final match = RegExp(r'(\d{4})').firstMatch(grade.academicYear);
+    return match?.group(1) ?? '';
+  }
+
+  static String _resolveSemesterCode(GradeEntry grade) {
+    final code = grade.semesterCode.trim();
+    if (code.isNotEmpty) return code;
+    final label = grade.semester.trim();
+    if (label == '1' || label.contains('一')) return '3';
+    if (label == '2' || label.contains('二')) return '12';
+    if (label == '3' || label.contains('三') || label.contains('短')) {
+      return '16';
+    }
+    return '';
+  }
+
+  /// 解析正方 `/cjcx/cjcx_cxCjxqGjh.html` 返回的 HTML 表格或 JSON `items`。
+  @visibleForTesting
+  static List<GradeBreakdownItem> parseGradeDetailResponse(Object? data) {
+    if (data == null) return const [];
+    if (data is Map) {
+      final rawItems = data['items'];
+      if (rawItems is! List) return const [];
+      final parsed = <GradeBreakdownItem>[];
+      for (final row in rawItems) {
+        if (row is! Map) continue;
+        final rawName = (row['xmblmc'] ?? row['cjfxmc'] ?? '')
+            .toString()
+            .trim();
+        final rawWeight = (row['xmbl'] ?? row['bl'] ?? '').toString().trim();
+        final rawScore = (row['xmcj'] ?? row['cj'] ?? '').toString().trim();
+        if (rawName.isEmpty && rawScore.isEmpty) continue;
+        final (:name, :weight) = _splitLabelAndWeight(rawName, rawWeight);
+        parsed.add(
+          GradeBreakdownItem(
+            name: name,
+            weight: weight,
+            score: rawScore.isEmpty ? '--' : rawScore,
+          ),
+        );
+      }
+      return parsed;
+    }
+
+    final rawText = data.toString().trim();
+    if (rawText.isEmpty) return const [];
+    if (looksLikeZhengfangLoginHtml(rawText)) {
+      throw const GradesAuthExpiredException();
+    }
+    if (rawText.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(rawText);
+        if (decoded is Map) return parseGradeDetailResponse(decoded);
+      } catch (_) {}
+    }
+
+    final doc = html_parser.parse(rawText);
+    var rows = doc.querySelectorAll('#subtab tbody tr');
+    if (rows.isEmpty) rows = doc.querySelectorAll('table tbody tr');
+    if (rows.isEmpty) rows = doc.querySelectorAll('table tr');
+
+    final items = <GradeBreakdownItem>[];
+    for (final row in rows) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 2) continue;
+      final texts = [
+        for (final cell in cells)
+          cell.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+      ];
+      if (cells.length >= 3) {
+        final (:name, :weight) = _splitLabelAndWeight(texts[0], texts[1]);
+        final score = texts[2];
+        if (name.isEmpty && score.isEmpty) continue;
+        items.add(
+          GradeBreakdownItem(
+            name: name,
+            weight: weight,
+            score: score.isEmpty ? '--' : score,
+          ),
+        );
+      } else {
+        final (:name, :weight) = _splitLabelAndWeight(texts[0], '');
+        final score = texts[1];
+        if (name.isEmpty && score.isEmpty) continue;
+        items.add(
+          GradeBreakdownItem(
+            name: name,
+            weight: weight,
+            score: score.isEmpty ? '--' : score,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  static ({String name, String weight}) _splitLabelAndWeight(
+    String rawName,
+    String rawWeight,
+  ) {
+    var name = rawName.replaceAll('【', '').replaceAll('】', '').trim();
+    var weight = rawWeight.replaceAll('％', '%').trim();
+    final match = RegExp(r'[（(]\s*([0-9]+(?:\.[0-9]+)?\s*[%％])\s*[)）]')
+        .firstMatch(name);
+    if (match != null) {
+      if (weight.isEmpty) {
+        weight = match.group(1)!.replaceAll('％', '%').replaceAll(' ', '');
+      }
+      name = name.replaceFirst(match.group(0)!, '').trim();
+    }
+    name = name.replaceAll(RegExp(r'[:：]+$'), '').trim();
+    return (name: name.isEmpty ? '分项' : name, weight: weight);
+  }
 }
 
 class GradesRequestException extends AcademicRequestException {

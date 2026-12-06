@@ -49,6 +49,26 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "continue-on-error",
         )
 
+    def test_audit_commit_and_delta_guards(self) -> None:
+        self.assertRejected(
+            _mutate("          repository: CampusHub-JXU/ZJXU-CampusHub", "          repository: someone/fork"),
+            "CampusHub-JXU/ZJXU-CampusHub",
+        )
+        self.assertRejected(
+            _mutate("          ref: ${{ env.PUBLIC_COMMIT_SHA }}", "          ref: main"),
+            "env.PUBLIC_COMMIT_SHA",
+        )
+        self.assertRejected(
+            _mutate("_pipeline/tools/apk_delta/generate_deltas.py", "echo skip-delta"),
+            "delta patches",
+        )
+        self.assertRejected(
+            _mutate("          key: nothing", "          ref: main # sync_shuati_pwa.ps1")
+            if "          key: nothing" in REAL
+            else REAL + "\n# FHfanshu/shuatipwa\n",
+            "shuatipwa",
+        )
+
     def test_literal_secret_is_rejected(self) -> None:
         self.assertRejected(
             _mutate("AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}", "AWS_SECRET_ACCESS_KEY: hunter2"),
@@ -104,8 +124,8 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
 
     def test_aws_cli_outside_r2_step_is_rejected(self) -> None:
         self.assertRejected(
-            _mutate("          set -euo pipefail\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]",
-                    "          set -euo pipefail\n          aws s3 ls\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]"),
+            _mutate("          set -euo pipefail\n          set +x\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]",
+                    "          set -euo pipefail\n          set +x\n          aws s3 ls\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]"),
             "Only the R2 steps may call the aws CLI",
         )
 

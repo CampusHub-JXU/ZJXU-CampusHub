@@ -56,6 +56,26 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
     fun detachActivity(activity: Activity) { if (activityRef?.get() === activity) activityRef = null }
     fun isSupported(): Boolean = appContext.getSystemService(DownloadManager::class.java) != null
 
+    fun getInstalledApkInfo(): Map<String, Any?> {
+        val info = try {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        } catch (_: Exception) {
+            null
+        }
+        val appInfo = appContext.applicationInfo
+        val isSplit = appInfo.splitSourceDirs?.isNotEmpty() == true
+        val baseFile = if (!isSplit) installedBaseApkFile() else null
+        val baseSha256 = baseFile?.let { sha256File(it) }
+        val abi = baseFile?.let { detectInstalledApkAbi(it) }
+        return linkedMapOf(
+            "versionCode" to info?.let { versionCode(it) },
+            "versionName" to info?.versionName,
+            "abi" to abi,
+            "baseApkSha256" to baseSha256,
+            "isSplitApk" to isSplit,
+        )
+    }
+
     /** 所有入口先恢复 pending 身份并检查已安装版本，永不凭一次查询故障丢身份。 */
     private fun enter(): View {
         // 先判定是否已被安装：已过期的待对账任务直接退役，不能先重新入队一次下载。
@@ -73,18 +93,20 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
     }
 
     private fun canReenqueue(t: Task): Boolean = t.sources.any { it.source == t.source && it.url == t.url } &&
-        AppUpdateContract.parseCanonicalAssetUrl(t.url, allowTestOrigin)?.let {
+        AppUpdateContract.parseCanonicalAssetUrl(t.url, allowTestOrigin, allowDeltaPatch = t.isDelta)?.let {
             it.tag == t.releaseTag && it.fileName == t.fileName && it.source == t.source
         } == true && AppUpdateOwnership.isManagedFileName(t.managedFileName)
 
     fun startDownload(params: StartParams): Map<String, Any?> {
         val checked = validate(params)
+        val eligibleDelta = isDeltaEligibleOnDevice(checked)
+        val effective = checked.copy(preferDelta = eligibleDelta)
         return synchronized(mutationLock) {
             enter()
             val old = store.read()
-            val generation = if (old != null && old.requestKey == checked.requestKey && old.stage != Stage.FAILED)
+            val generation = if (old != null && old.requestKey == effective.requestKey && old.stage != Stage.FAILED)
                 old.generation else store.nextGeneration()
-            stateMap(dispatch(Event.Start(checked, generation)))!!
+            stateMap(dispatch(Event.Start(effective, generation)))!!
         }
     }
 
@@ -204,10 +226,14 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
             val t = store.read() ?: continue
             view = when (effect) {
                 is Effect.Enqueue -> {
-                    val asset = AppUpdateContract.parseCanonicalAssetUrl(effect.url, allowTestOrigin)
+                    val asset = AppUpdateContract.parseCanonicalAssetUrl(
+                        effect.url,
+                        allowTestOrigin,
+                        allowDeltaPatch = t.isDelta,
+                    )
                     val id = try {
                         check(canReenqueue(t) && asset != null)
-                        enqueue(asset!!, effect.managedFileName)
+                        enqueue(asset!!, effect.managedFileName, isDelta = t.isDelta)
                     } catch (error: Exception) {
                         Log.e(TAG, "enqueue failed: " + error.message)
                         null
@@ -241,7 +267,8 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
 
     private fun executeRetire(effect: Effect.Retire, record: Task): View {
         val confirmed = retireOwned(record)
-        val generation = if (confirmed && record.cleanupIntent == CleanupIntent.SWITCH) store.nextGeneration() else record.generation
+        val needsNextGen = confirmed && record.cleanupIntent in listOf(CleanupIntent.SWITCH, CleanupIntent.FALLBACK_FULL)
+        val generation = if (needsNextGen) store.nextGeneration() else record.generation
         var view = dispatch(Event.RetireResult(effect.gen, confirmed, generation))
         if (confirmed && effect.restart != null && store.read() == null) view = dispatch(effect.restart)
         return view
@@ -255,22 +282,20 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
         executor.execute {
             var result: Verification? = null
             try {
-                val eligible = synchronized(mutationLock) {
+                val stageAtCheck = synchronized(mutationLock) {
                     val current = store.read()
-                    !isStale(current, record.requestKey, record.generation) &&
-                        current!!.stage in listOf(Stage.AWAITING_VERIFY, Stage.READY, Stage.INSTALLER_LAUNCHED)
+                    if (!isStale(current, record.requestKey, record.generation) &&
+                        current!!.stage in listOf(Stage.AWAITING_VERIFY, Stage.PATCHING, Stage.READY, Stage.INSTALLER_LAUNCHED)) {
+                        current.stage
+                    } else null
                 }
-                if (eligible) {
+                if (stageAtCheck != null) {
                     val dm = dmStatus(record.downloadId)
                     if (dm == DmObs.Successful || dm == DmObs.Absent || record.downloadId == 0L) {
-                        val outcome = AppUpdateVerifier.verify(appContext, managedFile(record), record.sizeBytes, record.sha256, record.version)
-                        result = when (outcome) {
-                            is AppUpdateVerifier.Outcome.Failed -> Verification.Failed(outcome.reason)
-                            is AppUpdateVerifier.Outcome.Verified -> {
-                                val info = appContext.packageManager.getPackageArchiveInfo(managedFile(record).absolutePath, 0)
-                                if (info == null) Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
-                                else Verification.Verified(versionCode(info))
-                            }
+                        result = if (record.isDelta && stageAtCheck == Stage.PATCHING) {
+                            patchAndVerifyDelta(record)
+                        } else {
+                            verifyFullApk(record, managedFile(record))
                         }
                     } else if (dm is DmObs.Failed) result = Verification.Failed(dm.reason)
                 }
@@ -293,6 +318,69 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                     }
                 } catch (_: AppUpdateException) { completeInstall(identity, false) }
             }
+        }
+    }
+
+    private fun verifyFullApk(record: Task, apkFile: File): Verification {
+        val expectedSize = if (record.isDelta) record.fullSizeBytes else record.sizeBytes
+        val expectedSha = if (record.isDelta) record.fullSha256 else record.sha256
+        val outcome = AppUpdateVerifier.verify(appContext, apkFile, expectedSize, expectedSha, record.version)
+        return when (outcome) {
+            is AppUpdateVerifier.Outcome.Failed -> Verification.Failed(outcome.reason)
+            is AppUpdateVerifier.Outcome.Verified -> {
+                val info = appContext.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                if (info == null) Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+                else Verification.Verified(versionCode(info))
+            }
+        }
+    }
+
+    private fun patchAndVerifyDelta(record: Task): Verification {
+        val patchFile = managedFile(record)
+        val outFile = reconstructedApkFile(record)
+        try {
+            if (!patchFile.isFile || patchFile.length() <= 0L) {
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            if (record.sizeBytes > 0L && patchFile.length() != record.sizeBytes) {
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            val expectedPatchSha = record.sha256
+            if (expectedPatchSha.isNullOrEmpty() || sha256File(patchFile) != expectedPatchSha) {
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            if (isSplitApk()) {
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            val baseFile = installedBaseApkFile()
+                ?: return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            val expectedBaseSha = record.baseSha256
+            if (expectedBaseSha.isNullOrEmpty() || sha256File(baseFile) != expectedBaseSha) {
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            if (!hasEnoughSpaceFor(record.fullSizeBytes + AppUpdateContract.DELTA_FREE_SPACE_HEADROOM_BYTES)) {
+                return Verification.Failed(AppUpdateReason.STORAGE_INSUFFICIENT)
+            }
+            val patched = AppUpdateDeltaPatcher.applyPatch(baseFile, patchFile, outFile)
+            deleteManagedFile(record)
+            if (!patched) {
+                deleteSafeOutputFile(outFile)
+                return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
+            }
+            val verified = verifyFullApk(record, outFile)
+            if (verified is Verification.Verified) {
+                if (record.downloadId != 0L) {
+                    try { appContext.getSystemService(DownloadManager::class.java)?.remove(record.downloadId) } catch (_: Exception) {}
+                }
+            } else {
+                deleteSafeOutputFile(outFile)
+            }
+            return verified
+        } catch (error: Exception) {
+            Log.e(TAG, "delta patch failed: " + error.message)
+            deleteSafeOutputFile(outFile)
+            deleteManagedFile(record)
+            return Verification.Failed(AppUpdateReason.VERIFICATION_FAILED)
         }
     }
 
@@ -370,7 +458,68 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
         }
         val sha = AppUpdateContract.normalizeSha256(p.sha256)
         if (p.sha256 != null && sha == null) throw AppUpdateException(AppUpdateErrors.INVALID_ARGS, "invalid sha256")
-        return p.copy(version = p.version.trim(), requestKey = p.requestKey.trim(), sources = sources, sha256 = sha)
+
+        var deltaSources = emptyList<SourceUrl>()
+        var deltaFileName: String? = null
+        var deltaSizeBytes = 0L
+        var deltaSha256: String? = null
+        var baseSha256: String? = null
+        if (p.deltaSources.isNotEmpty()) {
+            val dFile = p.deltaFileName?.trim().orEmpty()
+            val dSha = AppUpdateContract.normalizeSha256(p.deltaSha256)
+            val bSha = AppUpdateContract.normalizeSha256(p.baseSha256)
+            if (!AppUpdateContract.isSafePatchFileName(dFile) ||
+                p.deltaSources.size !in 1..3 ||
+                p.deltaSources.map { it.source }.distinct().size != p.deltaSources.size ||
+                p.deltaSizeBytes !in 1..AppUpdateContract.MAX_APK_BYTES ||
+                dSha == null || bSha == null) {
+                throw AppUpdateException(AppUpdateErrors.INVALID_ARGS, "invalid delta update request")
+            }
+            deltaSources = p.deltaSources.map { s ->
+                val asset = AppUpdateContract.parseCanonicalAssetUrl(
+                    s.url,
+                    allowTestOrigin,
+                    allowDeltaPatch = true,
+                )
+                if (asset == null || asset.tag != p.releaseTag || asset.fileName != dFile || asset.source != s.source)
+                    throw AppUpdateException(AppUpdateErrors.UNTRUSTED_ASSET, "untrusted delta asset")
+                SourceUrl(asset.source, asset.url)
+            }
+            deltaFileName = dFile
+            deltaSizeBytes = p.deltaSizeBytes
+            deltaSha256 = dSha
+            baseSha256 = bSha
+        }
+
+        return p.copy(
+            version = p.version.trim(),
+            requestKey = p.requestKey.trim(),
+            sources = sources,
+            sha256 = sha,
+            deltaFileName = deltaFileName,
+            deltaSizeBytes = deltaSizeBytes,
+            deltaSha256 = deltaSha256,
+            baseSha256 = baseSha256,
+            deltaSources = deltaSources,
+        )
+    }
+
+    private fun isDeltaEligibleOnDevice(p: StartParams): Boolean {
+        if (p.deltaSources.isEmpty() || p.deltaFileName.isNullOrEmpty() || p.deltaSizeBytes <= 0L) {
+            return false
+        }
+        if (p.sizeBytes > 0L && p.deltaSizeBytes >= p.sizeBytes) {
+            return false
+        }
+        if (isSplitApk()) return false
+        val baseFile = installedBaseApkFile() ?: return false
+        val actualBaseSha = sha256File(baseFile) ?: return false
+        if (!actualBaseSha.equals(p.baseSha256, ignoreCase = true)) {
+            return false
+        }
+        return hasEnoughSpaceFor(
+            p.deltaSizeBytes + p.sizeBytes + AppUpdateContract.DELTA_FREE_SPACE_HEADROOM_BYTES,
+        )
     }
 
     /** 投影不读写任务；每个 map（包含 canceled）均带 releaseTag。 */
@@ -387,6 +536,7 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
                 else -> AppUpdatePhase.DOWNLOADING
             }
             Stage.AWAITING_VERIFY -> AppUpdatePhase.VERIFYING
+            Stage.PATCHING -> AppUpdatePhase.PATCHING
             Stage.READY -> if (canRequestPackageInstalls()) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.PERMISSION_REQUIRED
             Stage.INSTALLER_LAUNCHED -> AppUpdatePhase.INSTALLER_OPENED
             Stage.FAILED -> AppUpdatePhase.FAILED
@@ -418,7 +568,11 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
         return map
     }
 
-    private fun enqueue(asset: AppUpdateContract.CanonicalAsset, managedFileName: String): Long {
+    private fun enqueue(
+        asset: AppUpdateContract.CanonicalAsset,
+        managedFileName: String,
+        isDelta: Boolean = false,
+    ): Long {
         val dm = appContext.getSystemService(DownloadManager::class.java)
             ?: throw AppUpdateException(AppUpdateErrors.STORAGE, "download manager unavailable")
 
@@ -438,7 +592,10 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
         val request = DownloadManager.Request(Uri.parse(asset.url)).apply {
             setTitle(asset.fileName)
             setDescription(asset.fileName)
-            setMimeType("application/vnd.android.package-archive")
+            setMimeType(
+                if (isDelta) "application/octet-stream"
+                else "application/vnd.android.package-archive",
+            )
             // 只显示进度；完成通知由本通道自己的 receiver / 通知发出。
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             // 应用外部私有目录；绝不写公共目录，绝不注入 Cookie / 认证头。
@@ -630,12 +787,85 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
 
     private fun deleteManagedFile(record: Task) {
         // 只删自己前缀、自己受管目录内的文件，绝不遍历其它下载。
-        if (!record.managedFileName.startsWith(AppUpdateContract.MANAGED_FILE_PREFIX)) return
-        val safePath = AppUpdateOwnership.canonicalManagedPath(managedDirPath(), record.managedFileName) ?: return
-        val file = managedFile(record)
+        deleteSafeFileByName(record.managedFileName)
+    }
+
+    private fun deleteSafeFileByName(name: String) {
+        if (!name.startsWith(AppUpdateContract.MANAGED_FILE_PREFIX)) return
+        val safePath = AppUpdateOwnership.canonicalManagedPath(managedDirPath(), name) ?: return
+        val file = File(managedDir(), name)
         // 防止损坏记录路径/符号链接越出私有目录；只有精确目标可删。
         if (file.canonicalFile.parentFile != managedDir().canonicalFile || file.canonicalPath != safePath) return
         if (file.isFile) file.delete()
+    }
+
+    private fun deleteSafeOutputFile(file: File) {
+        try {
+            if (file.canonicalFile.parentFile == managedDir().canonicalFile && file.isFile) {
+                file.delete()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun reconstructedApkFile(record: Task): File =
+        File(managedDir(), "update_${record.generation}_${record.fullFileName}")
+
+    private fun isSplitApk(): Boolean =
+        appContext.applicationInfo.splitSourceDirs?.isNotEmpty() == true
+
+    private fun installedBaseApkFile(): File? {
+        val path = appContext.applicationInfo.sourceDir ?: return null
+        val file = File(path)
+        return if (file.isFile) file else null
+    }
+
+    private fun hasEnoughSpaceFor(requiredBytes: Long): Boolean {
+        val dir = if (managedDir().exists()) managedDir()
+        else appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return true
+        val usable = dir.usableSpace
+        if (usable <= 0L) return true
+        return usable >= requiredBytes
+    }
+
+    private fun sha256File(file: File): String? {
+        return try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun detectInstalledApkAbi(apkFile: File): String? {
+        val abis = linkedSetOf<String>()
+        try {
+            java.util.zip.ZipFile(apkFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val name = entries.nextElement().name
+                    if (!name.startsWith("lib/")) continue
+                    val parts = name.split('/')
+                    if (parts.size >= 2 && parts[1].isNotEmpty()) {
+                        abis.add(parts[1])
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return when {
+            "arm64-v8a" in abis -> "arm64-v8a"
+            "armeabi-v7a" in abis -> "armeabi-v7a"
+            else -> abis.firstOrNull()
+        }
     }
 
 
@@ -688,6 +918,9 @@ internal class AppUpdateManager private constructor(private val appContext: Cont
 
         // DM 行已确认退役（或确认不存在）→ 只删自己前缀、自己目录内的受管文件。
         deleteManagedFile(record)
+        if (record.isDelta) {
+            deleteSafeOutputFile(reconstructedApkFile(record))
+        }
         return true
     }
 

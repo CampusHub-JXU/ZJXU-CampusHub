@@ -22,6 +22,7 @@ import 'cas_auth_broker.dart';
 import 'cas_routed_access.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
+import 'auth_rate_limiter.dart';
 import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
@@ -34,6 +35,7 @@ import 'unified_auth.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'zhengfang_auth.dart'` 调用点不变。
+export 'auth_rate_limiter.dart' show AuthRateLimitException, AuthRateLimiter;
 export 'login_page_detection.dart'
     show
         isZhengfangGatewayLoginUrl,

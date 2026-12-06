@@ -29,6 +29,7 @@ class AppUpdateChannelHandler internal constructor(
                 guarded(result) {
                     when (call.method) {
                         AppUpdateContract.METHOD_IS_SUPPORTED -> result.success(manager.isSupported())
+                        AppUpdateContract.METHOD_GET_INSTALLED_APK_INFO -> result.success(manager.getInstalledApkInfo())
                         AppUpdateContract.METHOD_START_DOWNLOAD -> result.success(manager.startDownload(parseStart(call)))
                         AppUpdateContract.METHOD_QUERY_ACTIVE_UPDATE -> result.success(manager.queryActive())
                         AppUpdateContract.METHOD_CANCEL_ACTIVE_UPDATE -> result.success(manager.cancelActive())
@@ -57,12 +58,30 @@ class AppUpdateChannelHandler internal constructor(
         }
         val size = call.argument<Any?>("sizeBytes")
         if (size != null && size !is Int && size !is Long) invalid()
+
+        val rawDelta = call.argument<List<*>>("deltaSources")
+        val deltaSources = if (rawDelta == null) {
+            emptyList()
+        } else {
+            rawDelta.map { entry ->
+                val map = entry as? Map<*, *> ?: invalid()
+                SourceUrl(map["source"] as? String ?: invalid(), map["url"] as? String ?: invalid())
+            }
+        }
+        val deltaSize = call.argument<Any?>("deltaSizeBytes")
+        if (deltaSize != null && deltaSize !is Int && deltaSize !is Long) invalid()
+
         return StartParams(
             version = requiredString(call, "version"), releaseTag = requiredString(call, "releaseTag"),
             fileName = requiredString(call, "fileName"), requestKey = requiredString(call, "requestKey"),
             mode = requiredString(call, "mode"), sources = sources,
             sizeBytes = (size as? Number)?.toLong() ?: 0L, sha256 = optionalString(call, "sha256"),
             abi = optionalString(call, "abi"), unavailablePreferred = optionalString(call, "unavailablePreferred"),
+            deltaFileName = optionalString(call, "deltaFileName"),
+            deltaSizeBytes = (deltaSize as? Number)?.toLong() ?: 0L,
+            deltaSha256 = optionalString(call, "deltaSha256"),
+            baseSha256 = optionalString(call, "baseSha256"),
+            deltaSources = deltaSources,
         )
     }
     private fun requiredString(call: MethodCall, name: String): String = optionalString(call, name) ?: invalid()

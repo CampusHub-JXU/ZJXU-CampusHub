@@ -140,6 +140,7 @@ class _HomePageState extends State<HomePage> {
     ApkUpdatePhase.downloading,
     ApkUpdatePhase.paused,
     ApkUpdatePhase.verifying,
+    ApkUpdatePhase.patching,
     ApkUpdatePhase.readyToInstall,
     ApkUpdatePhase.permissionRequired,
   };

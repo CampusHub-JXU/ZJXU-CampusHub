@@ -41,6 +41,7 @@ class ScheduleCourseCell extends StatelessWidget {
     this.onLongPress,
     this.onRequestEdit,
     this.onRequestRevert,
+    this.onRequestCustomDelete,
   });
 
   final CourseEntry course;
@@ -78,6 +79,9 @@ class ScheduleCourseCell extends StatelessWidget {
   /// 详情弹层「快捷回退」；返回是否已恢复原课（false 时弹层保持打开）。
   final Future<bool> Function()? onRequestRevert;
 
+  /// 详情弹层「删除课程」（仅自定义课程）；返回是否删除成功。
+  final Future<bool> Function()? onRequestCustomDelete;
+
   static const _cellBorderRadius = BorderRadius.all(
     Radius.circular(AppRadius.cell),
   );
@@ -86,6 +90,7 @@ class ScheduleCourseCell extends StatelessWidget {
     final override = dateOverride;
     final onRequestEdit = this.onRequestEdit;
     final onRequestRevert = this.onRequestRevert;
+    final onRequestCustomDelete = this.onRequestCustomDelete;
     AppFeedback.sheet<void>(
       context,
       builder: (sheetContext) {
@@ -141,7 +146,8 @@ class ScheduleCourseCell extends StatelessWidget {
                   const SizedBox(height: 12),
                   _DetailRow(
                     icon: Icons.category_outlined,
-                    text: '课程类型：${scheduleCourseTypeLabel(course.typeSymbol)}',
+                    text:
+                        '课程类型：${course.isCustom ? '自定义课程' : scheduleCourseTypeLabel(course.typeSymbol)}',
                   ),
                   const SizedBox(height: 12),
                   _DetailRow(
@@ -163,11 +169,29 @@ class ScheduleCourseCell extends StatelessWidget {
                           '已手动调整（原课：${override.sourceDate} 周${scheduleWeekdayLabels[override.sourceWeekday - 1]} 第${override.sourceStartLesson}-${override.sourceEndLesson}节）',
                     ),
                   ],
-                  if (override != null || onRequestEdit != null) ...[
+                  if (override != null ||
+                      onRequestEdit != null ||
+                      onRequestCustomDelete != null) ...[
                     const SizedBox(height: 20),
                     Row(
                       children: [
-                        if (override != null && onRequestRevert != null)
+                        if (onRequestCustomDelete != null)
+                          Expanded(
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: Theme.of(sheetContext)
+                                    .colorScheme
+                                    .error,
+                              ),
+                              onPressed: () async {
+                                final ok = await onRequestCustomDelete();
+                                if (!sheetContext.mounted) return;
+                                if (ok) Navigator.of(sheetContext).pop();
+                              },
+                              child: const Text('删除课程'),
+                            ),
+                          )
+                        else if (override != null && onRequestRevert != null)
                           Expanded(
                             child: TextButton(
                               onPressed: () async {
@@ -185,7 +209,7 @@ class ScheduleCourseCell extends StatelessWidget {
                                 Navigator.of(sheetContext).pop();
                                 onRequestEdit();
                               },
-                              child: const Text('调整此日课程'),
+                              child: Text(course.isCustom ? '编辑课程' : '调整此日课程'),
                             ),
                           ),
                       ],

@@ -608,6 +608,10 @@ void main() {
         (await failure(t.service, utf8Bytes('x'), 'old.XLS')).code,
         ShuatiImportFailureCode.legacyXls,
       );
+      expect(
+        (await failure(t.service, utf8Bytes('x'), 'old.DOC')).code,
+        ShuatiImportFailureCode.legacyDoc,
+      );
     });
 
     test('空文件 / 超大文件', () async {

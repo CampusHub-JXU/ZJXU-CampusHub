@@ -1,0 +1,197 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/auth_rate_limiter.dart';
+import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
+
+void main() {
+  test(
+    'exponential backoff, positive jitter, and circuit break at 5th failure',
+    () async {
+      var elapsed = Duration.zero;
+      var wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
+      final limiter = AuthRateLimiter(
+        elapsed: () => elapsed,
+        now: () => wall,
+        jitter: (_) => 0,
+        disableFilePersistence: true,
+      );
+
+      final expectedSeconds = [1, 2, 4, 8, 300, 300];
+      for (var i = 0; i < expectedSeconds.length; i++) {
+        await limiter.check(AuthRecoveryDomain.academic, account: '20250001');
+        final delay = await limiter.recordFailure(
+          AuthRecoveryDomain.academic,
+          account: '20250001',
+          reason: 'webvpn_302',
+        );
+        expect(delay, Duration(seconds: expectedSeconds[i]));
+
+        for (var j = 0; j < 20; j++) {
+          await expectLater(
+            () =>
+                limiter.check(AuthRecoveryDomain.academic, account: '20250001'),
+            throwsA(
+              isA<AuthRateLimitException>().having(
+                (e) => e.circuitOpen,
+                'circuitOpen',
+                i >= 4,
+              ),
+            ),
+          );
+        }
+        elapsed += delay;
+        wall = wall.add(delay);
+      }
+
+      await limiter.reset(AuthRecoveryDomain.academic, account: '20250001');
+      final afterReset = await limiter.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: '20250001',
+        reason: 'webvpn_302',
+      );
+      expect(afterReset, const Duration(seconds: 1));
+    },
+  );
+
+  test('positive jitter adds up to 25% without cutting below base', () async {
+    var elapsed = Duration.zero;
+    var wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
+    final limiter = AuthRateLimiter(
+      elapsed: () => elapsed,
+      now: () => wall,
+      jitter: (bound) => bound - 1,
+      disableFilePersistence: true,
+    );
+
+    final delay = await limiter.recordFailure(
+      AuthRecoveryDomain.academic,
+      account: 'u1',
+      reason: 'test',
+    );
+    expect(delay, const Duration(milliseconds: 1250));
+    elapsed += const Duration(milliseconds: 1000);
+    await expectLater(
+      () => limiter.check(AuthRecoveryDomain.academic, account: 'u1'),
+      throwsA(isA<AuthRateLimitException>()),
+    );
+    elapsed += const Duration(milliseconds: 250);
+    await limiter.check(AuthRecoveryDomain.academic, account: 'u1');
+  });
+
+  test('exponential backoff caps at 60s when round limit > 7', () async {
+    final limiter = AuthRateLimiter(
+      jitter: (_) => 0,
+      maxFailuresBeforeCircuitBreak: 10,
+      disableFilePersistence: true,
+    );
+    final expected = [1, 2, 4, 8, 16, 32, 60, 60];
+    for (var i = 0; i < expected.length; i++) {
+      expect(limiter.computeBackoff(i + 1), Duration(seconds: expected[i]));
+    }
+  });
+
+  test('parses Retry-After integer seconds and HTTP-date', () {
+    final now = DateTime.utc(2026, 12, 6, 10, 0, 0);
+    expect(
+      AuthRateLimiter.parseRetryAfter('45', now: now),
+      const Duration(seconds: 45),
+    );
+    expect(AuthRateLimiter.parseRetryAfter('0', now: now), isNull);
+    expect(
+      AuthRateLimiter.parseRetryAfter('999999', now: now),
+      AuthRateLimiter.maxRetryAfter,
+    );
+    final httpDate = HttpDate.format(now.add(const Duration(seconds: 90)));
+    expect(
+      AuthRateLimiter.parseRetryAfter(httpDate, now: now),
+      const Duration(seconds: 90),
+    );
+  });
+
+  test(
+    'singleflight coalesces concurrent calls and isolates cancels',
+    () async {
+      final limiter = AuthRateLimiter(disableFilePersistence: true);
+      var invocations = 0;
+      final gate = Completer<String>();
+
+      Future<String> call({CancelToken? token}) => limiter.runSingleflight(
+        domain: AuthRecoveryDomain.academic,
+        account: 'u1',
+        flightKey: 'test',
+        cancelToken: token,
+        action: () {
+          invocations++;
+          return gate.future;
+        },
+      );
+
+      final cancelToken = CancelToken();
+      final f1 = call();
+      final f2 = call(token: cancelToken);
+      final f3 = call();
+      cancelToken.cancel('caller 2 left');
+
+      await expectLater(f2, throwsA(isA<DioException>()));
+      gate.complete('ok');
+      expect(await f1, 'ok');
+      expect(await f3, 'ok');
+      expect(invocations, 1);
+    },
+  );
+
+  test(
+    'cross-isolate persistence shares cooldown and isolates accounts',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('auth_rl_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
+      final isolateA = AuthRateLimiter(
+        now: () => wall,
+        jitter: (_) => 0,
+        directoryProvider: () async => tempDir,
+      );
+      await isolateA.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: 'accountA',
+        reason: 'http_429',
+        retryAfter: const Duration(seconds: 30),
+      );
+
+      final isolateB = AuthRateLimiter(
+        now: () => wall.add(const Duration(seconds: 10)),
+        jitter: (_) => 0,
+        directoryProvider: () async => tempDir,
+      );
+
+      await expectLater(
+        () => isolateB.check(AuthRecoveryDomain.academic, account: 'accountA'),
+        throwsA(
+          isA<AuthRateLimitException>().having(
+            (e) => e.remaining,
+            'remaining',
+            const Duration(seconds: 20),
+          ),
+        ),
+      );
+
+      // Different account is not blocked.
+      await isolateB.check(AuthRecoveryDomain.academic, account: 'accountB');
+
+      // After cooldown expires on wall clock, accountA is allowed again.
+      final isolateBAfter = AuthRateLimiter(
+        now: () => wall.add(const Duration(seconds: 31)),
+        jitter: (_) => 0,
+        directoryProvider: () async => tempDir,
+      );
+      await isolateBAfter.check(
+        AuthRecoveryDomain.academic,
+        account: 'accountA',
+      );
+    },
+  );
+}

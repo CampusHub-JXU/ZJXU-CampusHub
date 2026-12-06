@@ -15,6 +15,7 @@ class CourseEntry {
     this.courseCode = '',
     this.labProject = '',
     this.fromLabSchedule = false,
+    this.customId = '',
   });
 
   final String courseName;
@@ -34,6 +35,11 @@ class CourseEntry {
 
   /// 来自实验附表的实际排课，而不是按通知推算出的排课。
   final bool fromLabSchedule;
+
+  /// 本地手动添加的自定义课程 ID；非空表示该条课程由用户手动录入。
+  final String customId;
+
+  bool get isCustom => customId.isNotEmpty;
 
   /// 判断课程是否在指定周次（支持"单/双"周修饰符）
   bool isInWeek(int week) {
@@ -100,6 +106,7 @@ class CourseEntry {
       courseCode: (json['courseCode'] ?? json['kch'])?.toString().trim() ?? '',
       labProject: json['labProject'] as String? ?? '',
       fromLabSchedule: json['fromLabSchedule'] == true,
+      customId: json['customId'] as String? ?? '',
       hasScheduleChange:
           json['hasScheduleChange'] == true ||
           json['jxbsftkbj']?.toString() == '1',
@@ -120,6 +127,7 @@ class CourseEntry {
     if (courseCode.isNotEmpty) 'courseCode': courseCode,
     if (labProject.isNotEmpty) 'labProject': labProject,
     if (fromLabSchedule) 'fromLabSchedule': true,
+    if (customId.isNotEmpty) 'customId': customId,
   };
 }
 

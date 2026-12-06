@@ -6,20 +6,23 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      public_commit_sha:
+        description: 公开仓库 CampusHub-JXU/ZJXU-CampusHub 已审核 main 的 40 位 Commit SHA（正式发布必填）
+        required: false
+        type: string
       tag:
-        description: 指定要发布的 tag，留空时使用当前 ref
+        description: 指定要发布的 tag（vX.Y.Z），留空时按触发 ref 推断
+        required: false
+        type: string
+      base_tags:
+        description: 用于生成增量补丁的历史 tag（空格分隔；留空自动取最近 3 个）
         required: false
         type: string
       dry_run:
-        description: 仅构建并校验流程，不向 public GitHub 发布
+        description: 仅构建并校验流程，不向 public GitHub 发布或上传 R2
         required: false
         default: true
         type: boolean
-      shuati_pwa_ref:
-        description: 刷题 PWA 源码 ref（branch/tag/commit）
-        required: false
-        default: main
-        type: string
 
 jobs:
   release:
@@ -29,39 +32,17 @@ jobs:
     permissions:
       contents: read
     env:
+      INPUT_PUBLIC_COMMIT_SHA: ${{ github.event.inputs.public_commit_sha || '' }}
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+      INPUT_BASE_TAGS: ${{ github.event.inputs.base_tags || '' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       PUBLIC_GH_OWNER: CampusHub-JXU
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
       PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
       EXPECTED_RELEASE_CERT_SHA256: 751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980
-      SHUATI_PWA_REF: ${{ github.event.inputs.shuati_pwa_ref || 'main' }}
-      SHUATI_PWA_REPO_TOKEN: ${{ secrets.SHUATI_PWA_REPO_TOKEN }}
+      HDIFFPATCH_VERSION: v5.1.3
     steps:
-      - name: Checkout private repository
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - name: Checkout Shuati PWA source
-        if: env.SHUATI_PWA_REPO_TOKEN == ''
-        uses: actions/checkout@v5
-        with:
-          repository: FHfanshu/shuatipwa
-          path: shuatipwa
-          ref: ${{ env.SHUATI_PWA_REF }}
-
-      - name: Checkout Shuati PWA source with token
-        if: env.SHUATI_PWA_REPO_TOKEN != ''
-        uses: actions/checkout@v5
-        with:
-          repository: FHfanshu/shuatipwa
-          path: shuatipwa
-          ref: ${{ env.SHUATI_PWA_REF }}
-          token: ${{ env.SHUATI_PWA_REPO_TOKEN }}
-
       - name: Validate secrets
         shell: bash
         env:
@@ -70,6 +51,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          set +x
           missing=()
           [ -n "${PUBLIC_REPO_TOKEN}" ] || missing+=(PUBLIC_REPO_TOKEN)
           [ -n "${KEYSTORE_BASE64}" ] || missing+=(RELEASE_KEYSTORE_BASE64)
@@ -79,6 +61,56 @@ jobs:
             echo "Missing required release secrets: ${missing[*]}" >&2
             exit 1
           fi
+
+      - name: Resolve and verify public commit SHA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
+          main_sha="$(gh api "repos/${public_repo}/git/ref/heads/${PUBLIC_TARGET_BRANCH}" -q '.object.sha')"
+          if [ -z "${main_sha}" ]; then
+            echo "Failed to resolve ${PUBLIC_TARGET_BRANCH} in ${public_repo}" >&2
+            exit 1
+          fi
+
+          requested_sha="$(echo "${INPUT_PUBLIC_COMMIT_SHA}" | tr -d '[:space:]')"
+          if [ -n "${requested_sha}" ]; then
+            if ! [[ "${requested_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "public_commit_sha must be a 40-char lowercase hex SHA, got: ${requested_sha}" >&2
+              exit 1
+            fi
+            compare_status="$(gh api "repos/${public_repo}/compare/${requested_sha}...${main_sha}" -q '.status')"
+            if [ "${compare_status}" != "ahead" ] && [ "${compare_status}" != "identical" ]; then
+              echo "Commit ${requested_sha} is not an audited ancestor of ${public_repo}@${PUBLIC_TARGET_BRANCH} (status=${compare_status})" >&2
+              exit 1
+            fi
+            target_sha="${requested_sha}"
+          else
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${DRY_RUN}" != "true" ]; then
+              echo "workflow_dispatch release requires explicit public_commit_sha" >&2
+              exit 1
+            fi
+            target_sha="${main_sha}"
+          fi
+
+          echo "PUBLIC_COMMIT_SHA=${target_sha}" >> "${GITHUB_ENV}"
+          echo "Audited public commit SHA: ${target_sha}"
+
+      - name: Checkout public business repository at audited commit
+        uses: actions/checkout@v5
+        with:
+          repository: CampusHub-JXU/ZJXU-CampusHub
+          ref: ${{ env.PUBLIC_COMMIT_SHA }}
+          fetch-depth: 0
+          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+
+      - name: Checkout private pipeline tooling
+        uses: actions/checkout@v5
+        with:
+          path: _pipeline
+          ref: ${{ github.sha }}
 
       - name: Validate release tag and app version
         shell: bash
@@ -108,6 +140,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
+          set +x
           echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
           test -s "${RUNNER_TEMP}/release.jks"
           echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
@@ -127,19 +160,8 @@ jobs:
           flutter-version: '3.50.0'
           cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: '24'
-          cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' && 'npm' || '' }}
-          cache-dependency-path: shuatipwa/package-lock.json
-
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Build and sync Shuati PWA
-        shell: pwsh
-        run: ./tools/sync_shuati_pwa.ps1 -SourcePath ./shuatipwa -Install
 
       - name: Build split APKs (arm64-v8a + armeabi-v7a)
         env:
@@ -195,18 +217,6 @@ jobs:
           ORT_MINIMAL_LIB_MAX_KIB: "6144"
         run: |
           set -euo pipefail
-          # v0.8.0 regression: the Flutter Gradle plugin enables R8 for release
-          # builds, and R8 removed `ai.onnxruntime.TensorInfo`. ONNX Runtime's
-          # JNI layer resolves that class by literal name, so FindClass returned
-          # null and GetMethodID(null, ...) aborted the process (SIGABRT) on
-          # every captcha OCR call. The keep rules live in
-          # packages/campus_captcha_ocr/android/consumer-rules.pro; this gate
-          # fails the release if they are dropped or stop being applied.
-          #
-          # Since the minimal ONNX Runtime build (tools/ocr_slim/) the gate also
-          # checks every class the ORT JNI layer resolves via FindClass, that the
-          # self-built native libraries and the ORT-format model are packaged, and
-          # that the full runtime / old .onnx model did not sneak back in.
           apk_dir="build/app/outputs/flutter-apk"
           jni_classes="TensorInfo OnnxTensor OnnxValue OrtException SequenceInfo MapInfo OnnxMap OnnxSequence OnnxSparseTensor OnnxModelMetadata NodeInfo"
           max_ort_lib_bytes=$((ORT_MINIMAL_LIB_MAX_KIB * 1024))
@@ -256,9 +266,10 @@ jobs:
           set -euo pipefail
 
           release_tag="${RELEASE_TAG}"
-
           release_name="嘉兴大学 ${release_tag}"
           apk_dir="build/app/outputs/flutter-apk"
+          target_dir="${RUNNER_TEMP}/delta-targets"
+          mkdir -p "${target_dir}"
 
           # Rename split APKs with version tag
           apk_assets=""
@@ -269,16 +280,15 @@ jobs:
             arch="${arch%-release.apk}"
             dest_name="JXU-CampusHub-${release_tag}-${arch}.apk"
             cp "$apk" "${apk_dir}/${dest_name}"
+            cp "$apk" "${target_dir}/${dest_name}"
             apk_assets="${apk_assets}${apk_dir}/${dest_name}#${dest_name} "
           done
 
           previous_tag="$(git tag --sort=-creatordate | grep -Fxv "${release_tag}" | head -n 1 || true)"
           if [ -n "${previous_tag}" ]; then
-            range="${previous_tag}..${release_tag}"
-            compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/${previous_tag}...${release_tag}"
+            range="${previous_tag}..HEAD"
           else
-            range="${release_tag}"
-            compare_url=""
+            range="HEAD"
           fi
 
           release_notes_file="docs/releases/${release_tag}.md"
@@ -291,8 +301,6 @@ jobs:
               changelog='- 本版本暂无可归档的提交记录'
             fi
 
-            # 过滤纯 chore/ci/style 提交（含 chore(scope) 带作用域的写法），
-            # 保留用户可见变更
             filtered_changelog="$(echo "${changelog}" | grep -vE '^- (chore|ci|style)(\(|:)' || true)"
             if [ -z "${filtered_changelog}" ]; then
               filtered_changelog="${changelog}"
@@ -301,7 +309,7 @@ jobs:
             {
               echo "## 更新日志"
               echo
-              echo "版本 \`${release_tag}\`，构建于 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST。"
+              echo "版本 \`${release_tag}\`，构建于 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST（源码 Commit \`${PUBLIC_COMMIT_SHA}\`）。"
               echo
               echo "### 变更内容"
               echo "${filtered_changelog}"
@@ -318,23 +326,63 @@ jobs:
             echo "APK_ASSETS=${apk_assets}"
           } >> "${GITHUB_ENV}"
 
-      - name: Resolve public release target branch
-        if: env.DRY_RUN != 'true'
+      - name: Generate and verify APK delta patches
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
         run: |
           set -euo pipefail
-
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
-          public_target_commitish="${PUBLIC_TARGET_BRANCH}"
+          tools_dir="${RUNNER_TEMP}/hdiffpatch"
+          bases_dir="${RUNNER_TEMP}/delta-bases"
+          out_dir="${RUNNER_TEMP}/delta-out"
+          mkdir -p "${tools_dir}" "${bases_dir}" "${out_dir}"
 
-          if ! gh api "repos/${public_repo}/git/ref/heads/${public_target_commitish}" >/dev/null; then
-            echo "Failed to resolve branch ${public_target_commitish} in ${public_repo}" >&2
+          hdiff_zip="${tools_dir}/hdiffpatch.zip"
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
+            "https://github.com/sisong/HDiffPatch/releases/download/${HDIFFPATCH_VERSION}/hdiffpatch_${HDIFFPATCH_VERSION}_bin_linux64.zip" \
+            -o "${hdiff_zip}"
+          unzip -o -q "${hdiff_zip}" -d "${tools_dir}"
+          hdiffz_bin="$(find "${tools_dir}" -type f -name hdiffz | head -n 1)"
+          hpatchz_bin="$(find "${tools_dir}" -type f -name hpatchz | head -n 1)"
+          [ -n "${hdiffz_bin}" ] && [ -n "${hpatchz_bin}" ] || {
+            echo "Failed to locate hdiffz/hpatchz in HDiffPatch ${HDIFFPATCH_VERSION} archive" >&2
             exit 1
+          }
+          chmod +x "${hdiffz_bin}" "${hpatchz_bin}"
+
+          base_tags="${INPUT_BASE_TAGS}"
+          if [ -z "${base_tags}" ]; then
+            base_tags="$(gh release list --repo "${public_repo}" --limit 10 --json tagName \
+              --jq ".[] | select(.tagName != \"${RELEASE_TAG}\") | .tagName" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 3 | tr '\n' ' ' || true)"
           fi
 
-          echo "PUBLIC_TARGET_COMMITISH=${public_target_commitish}" >> "${GITHUB_ENV}"
+          for base_tag in ${base_tags}; do
+            mkdir -p "${bases_dir}/${base_tag}"
+            for abi in arm64-v8a armeabi-v7a; do
+              base_name="JXU-CampusHub-${base_tag}-${abi}.apk"
+              gh release download "${base_tag}" --repo "${public_repo}" \
+                --pattern "${base_name}" --dir "${bases_dir}/${base_tag}" >/dev/null 2>&1 || true
+            done
+            rmdir "${bases_dir}/${base_tag}" 2>/dev/null || true
+          done
+
+          python3 _pipeline/tools/apk_delta/generate_deltas.py \
+            --target-tag "${RELEASE_TAG}" \
+            --target-dir "${RUNNER_TEMP}/delta-targets" \
+            --bases-dir "${bases_dir}" \
+            --output-dir "${out_dir}" \
+            --hdiffz "${hdiffz_bin}" \
+            --hpatchz "${hpatchz_bin}"
+
+          delta_assets=""
+          for f in "${out_dir}"/*.hdiff "${out_dir}/delta-manifest.json"; do
+            [ -f "$f" ] || continue
+            fname="$(basename "$f")"
+            delta_assets="${delta_assets}${f}#${fname} "
+          done
+          echo "DELTA_ASSETS=${delta_assets}" >> "${GITHUB_ENV}"
+          echo "Generated delta assets: ${delta_assets}"
 
       - name: Ensure tag exists in public repository
         if: env.DRY_RUN != 'true'
@@ -345,16 +393,24 @@ jobs:
           set -euo pipefail
 
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
-          target_ref="heads/${PUBLIC_TARGET_COMMITISH}"
-          target_sha="$(gh api "repos/${public_repo}/git/ref/${target_ref}" -q '.object.sha')"
+          target_sha="${PUBLIC_COMMIT_SHA}"
 
           if [ -z "${target_sha}" ]; then
-            echo "Failed to resolve ${target_ref} in ${public_repo}" >&2
+            echo "Missing PUBLIC_COMMIT_SHA" >&2
             exit 1
           fi
 
-          if gh api "repos/${public_repo}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
-            echo "Tag ${RELEASE_TAG} already exists in ${public_repo}"
+          if existing_ref="$(gh api "repos/${public_repo}/git/ref/tags/${RELEASE_TAG}" 2>/dev/null)"; then
+            obj_type="$(jq -r '.object.type' <<<"${existing_ref}")"
+            obj_sha="$(jq -r '.object.sha' <<<"${existing_ref}")"
+            if [ "${obj_type}" = "tag" ]; then
+              obj_sha="$(gh api "repos/${public_repo}/git/tags/${obj_sha}" -q '.object.sha')"
+            fi
+            if [ "${obj_sha}" != "${target_sha}" ]; then
+              echo "Tag ${RELEASE_TAG} in ${public_repo} points to ${obj_sha}, expected ${target_sha}" >&2
+              exit 1
+            fi
+            echo "Tag ${RELEASE_TAG} already points to ${target_sha} in ${public_repo}"
           else
             gh api -X POST "repos/${public_repo}/git/refs" \
               -f "ref=refs/tags/${RELEASE_TAG}" \
@@ -385,6 +441,7 @@ jobs:
 
           gh release upload "${RELEASE_TAG}" \
             ${APK_ASSETS} \
+            ${DELTA_ASSETS} \
             --repo "${public_repo}" \
             --clobber
 
@@ -392,11 +449,8 @@ jobs:
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
           } >> "${GITHUB_ENV}"
 
-      # Best-effort Cloudflare R2 mirror of the SAME signed APKs that were just
-      # published to the public GitHub release (issue #102). This step never
-      # rebuilds or re-signs anything and must never block the GitHub release:
-      # it runs after the publish step, tolerates every expected failure and
-      # only reports its outcome through R2_STATUS / R2_REASON.
+      # Best-effort Cloudflare R2 mirror of the SAME signed APKs and verified
+      # delta patches/manifest that were published to the public GitHub release.
       - name: Upload APKs to Cloudflare R2 (best effort)
         if: env.DRY_RUN != 'true'
         continue-on-error: true
@@ -410,16 +464,12 @@ jobs:
           AWS_DEFAULT_REGION: auto
           AWS_EC2_METADATA_DISABLED: 'true'
           AWS_PAGER: ''
-          # R2 does not implement every default integrity checksum newer AWS
-          # CLI builds send; only compute them when an operation requires it.
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           set -euo pipefail
           set +x
 
-          # Pessimistic default: if anything below dies unexpectedly the later
-          # steps see "failed" and withdraw any stale r2-mirror.json marker.
           emit() {
             echo "R2_STATUS=$1" >> "${GITHUB_ENV}"
             echo "R2_REASON=$2" >> "${GITHUB_ENV}"
@@ -463,22 +513,27 @@ jobs:
           trap 'rm -rf "${work_dir}"' EXIT
           assets_json='[]'
 
-          # Upload exactly the already-built, already-signed, already-renamed
-          # files from APK_ASSETS ("<path>#<name> ..."); nothing else.
-          for entry in ${APK_ASSETS}; do
+          # Upload only the already-built APKs and generated delta artifacts.
+          for entry in ${APK_ASSETS} ${DELTA_ASSETS}; do
             apk_path="${entry%%#*}"
             apk_name="${entry#*#}"
-            if ! [[ "${apk_name}" =~ ^JXU-CampusHub-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.apk$ ]]; then
+            if [[ "${apk_name}" =~ ^JXU-CampusHub-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.apk$ ]]; then
+              expected_type="${apk_content_type}"
+            elif [[ "${apk_name}" =~ ^JXU-CampusHub-v[0-9]+\.[0-9]+\.[0-9]+-to-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.hdiff$ ]]; then
+              expected_type="application/octet-stream"
+            elif [ "${apk_name}" = "delta-manifest.json" ]; then
+              expected_type="application/json"
+            else
               fail "unexpected release asset name: ${apk_name}"
             fi
-            [ -f "${apk_path}" ] || fail "release APK is missing: ${apk_name}"
+            [ -f "${apk_path}" ] || fail "release asset is missing: ${apk_name}"
             local_size="$(stat -c '%s' "${apk_path}")"
             local_sha="$(sha256sum "${apk_path}" | cut -d' ' -f1)"
             object_key="${RELEASE_TAG}/${apk_name}"
 
             if ! aws s3 cp "${apk_path}" "s3://${R2_BUCKET}/${object_key}" \
               --endpoint-url "${endpoint}" \
-              --content-type "${apk_content_type}" \
+              --content-type "${expected_type}" \
               --cache-control "public, max-age=31536000, immutable" \
               --only-show-errors; then
               fail "upload of ${apk_name} failed"
@@ -494,14 +549,11 @@ jobs:
             if [ "${remote_size}" != "${local_size}" ]; then
               fail "stored size of ${apk_name} does not match the local file"
             fi
-            if [ "${remote_type}" != "${apk_content_type}" ]; then
-              fail "stored content type of ${apk_name} is not ${apk_content_type}"
+            if [ "${remote_type}" != "${expected_type}" ]; then
+              fail "stored content type of ${apk_name} is not ${expected_type}"
             fi
 
             public_file="${work_dir}/${apk_name}"
-            # Try direct connection first (avoids local proxy TLS/stall issues
-            # on self-hosted runners while remaining a no-op on hosted runners),
-            # then fall back to proxy if configured and direct fails.
             curl_args=(
               --fail --silent --show-error
               --proto '=https' --tlsv1.2
@@ -533,7 +585,6 @@ jobs:
             echo "Verified R2 object for ${apk_name} (${local_size} bytes)"
           done
 
-          # Only reached when EVERY APK uploaded and verified.
           jq -n \
             --arg tag "${RELEASE_TAG}" \
             --arg baseUrl "${base_url}" \
@@ -541,12 +592,9 @@ jobs:
             '{schema: 1, tag: $tag, baseUrl: $baseUrl, assets: $assets}' \
             > "${RUNNER_TEMP}/r2-mirror.json"
           test -s "${RUNNER_TEMP}/r2-mirror.json"
-          emit uploaded "all APKs uploaded and verified"
+          emit uploaded "all APKs and deltas uploaded and verified"
           echo "Cloudflare R2 mirror uploaded and verified for ${RELEASE_TAG}"
 
-      # Marker asset consumed by the app (it only checks that the NAME exists).
-      # Published only after a fully verified R2 upload; otherwise a stale
-      # marker is withdrawn so the release never claims an R2 mirror it lacks.
       - name: Reconcile R2 mirror marker on public release
         if: env.DRY_RUN != 'true'
         continue-on-error: true
@@ -574,7 +622,6 @@ jobs:
             exit 0
           fi
 
-          # R2 skipped or failed: make sure no stale marker claims otherwise.
           if ! existing="$(gh release view "${RELEASE_TAG}" \
             --repo "${public_repo}" \
             --json assets \
@@ -599,10 +646,6 @@ jobs:
           fi
 
       - name: Prune old R2 versions (best effort)
-        # Free R2 tier is 10 GB; keep only the newest N version folders so the
-        # bucket cannot grow without bound. Only runs after THIS release was
-        # uploaded and verified, never touches the current tag, and never fails
-        # the release.
         if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
         continue-on-error: true
         shell: bash
@@ -630,7 +673,6 @@ jobs:
             keep=5
           fi
 
-          # Version folders look like "v0.11.4/"; anything else is ignored.
           raw="$(aws s3api list-objects-v2 --bucket "${R2_BUCKET}" --endpoint-url "${endpoint}" \
             --delimiter / --query 'CommonPrefixes[].Prefix' --output text)" || {
             echo "::warning::Could not list R2 version folders; nothing pruned."
@@ -640,8 +682,6 @@ jobs:
           total="$(grep -c . <<<"${versions}" || true)"
           echo "R2 holds ${total} version folder(s); keeping the newest ${keep}."
 
-          # Never delete the version that was just published, even if a re-run of
-          # an old tag makes it fall outside the newest N.
           keep_set="$(head -n "${keep}" <<<"${versions}")"
           pruned=0
           while IFS= read -r version; do
@@ -657,8 +697,7 @@ jobs:
             }
             while IFS= read -r key; do
               [ -n "${key}" ] && [ "${key}" != "None" ] || continue
-              # Only ever delete our own release APKs inside a version folder.
-              if ! [[ "${key}" =~ ^${version}/JXU-CampusHub-${version}-[A-Za-z0-9._-]+\.apk$ ]]; then
+              if ! [[ "${key}" =~ ^${version}/(JXU-CampusHub-${version}-[A-Za-z0-9._-]+\.apk|JXU-CampusHub-v[0-9]+\.[0-9]+\.[0-9]+-to-${version}-[A-Za-z0-9._-]+\.hdiff|delta-manifest\.json)$ ]]; then
                 echo "Skipping unexpected key under ${version}/"
                 continue
               fi
@@ -681,17 +720,19 @@ jobs:
             echo "## Release Distributed"
             echo
             echo "- Tag: ${RELEASE_TAG}"
+            echo "- Audited public commit SHA: ${PUBLIC_COMMIT_SHA}"
             echo "- Dry run: ${DRY_RUN}"
             if [ "${DRY_RUN}" = "true" ]; then
               echo "- Public GitHub release: skipped"
-              echo "- Public GitHub APKs: skipped"
+              echo "- Public GitHub APKs & deltas: skipped"
               echo "- Cloudflare R2 mirror: skipped (dry run)"
               echo "- R2 marker r2-mirror.json: not published (dry run)"
             else
               echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
               echo "- APKs: arm64-v8a, armeabi-v7a"
+              echo "- Delta assets: ${DELTA_ASSETS:-none}"
               case "${R2_STATUS:-}" in
-                uploaded) echo "- Cloudflare R2 mirror: uploaded and verified (objects ${RELEASE_TAG}/JXU-CampusHub-${RELEASE_TAG}-<abi>.apk)" ;;
+                uploaded) echo "- Cloudflare R2 mirror: uploaded and verified (${RELEASE_TAG}/JXU-CampusHub-${RELEASE_TAG}-<abi>.apk + deltas)" ;;
                 skipped) echo "- Cloudflare R2 mirror: skipped (${R2_REASON:-no reason recorded})" ;;
                 failed) echo "- Cloudflare R2 mirror: failed (${R2_REASON:-no reason recorded}); GitHub release unaffected" ;;
                 *) echo "- Cloudflare R2 mirror: not run" ;;
@@ -710,7 +751,6 @@ jobs:
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
 
-      # 自托管 runner 的 RUNNER_TEMP 要到下一个 job 开始才清，签名文件不能留在磁盘上。
       - name: Remove decoded keystore
         if: always()
         shell: bash

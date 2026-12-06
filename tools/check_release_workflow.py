@@ -32,14 +32,17 @@ REQUIRED = [
     (r"lib/\$\{abi\}/libonnxruntime4j_jni\.so", "Release workflow no longer checks the ORT JNI library is packaged"),
     (r"assets/captcha_ocr/common_old_alnum\.ort", "Release workflow no longer checks the .ort captcha model is packaged"),
     (r"ORT_MINIMAL_LIB_MAX_KIB:\s*\"\d+\"", "Release workflow lost the minimal ORT native size ceiling"),
-    (r"FHfanshu/shuatipwa", "Release workflow does not checkout the Shuati PWA source"),
-    (r"sync_shuati_pwa\.ps1", "Release workflow does not sync the Shuati PWA before build"),
+    (r"public_commit_sha", "Release workflow does not accept audited public_commit_sha"),
+    (r"repository:\s*CampusHub-JXU/ZJXU-CampusHub", "Release workflow does not checkout CampusHub-JXU/ZJXU-CampusHub"),
+    (r"ref:\s*\$\{\{\s*env\.PUBLIC_COMMIT_SHA\s*\}\}", "Release workflow does not pin checkout to env.PUBLIC_COMMIT_SHA"),
+    (r"generate_deltas\.py", "Release workflow does not generate verified APK delta patches"),
 ]
 
 # (pattern, failure message) - none of these may match the workflow.
 FORBIDDEN = [
     (r"using debug signing|请先卸载旧版本", "Release workflow still allows a destructive or incompatible upgrade path"),
     (r"GITEE_TOKEN|GITEE_REPO|gitee\.com", "Release workflow still contains Gitee publishing references"),
+    (r"FHfanshu/shuatipwa|sync_shuati_pwa\.ps1", "Release workflow still depends on external shuatipwa checkout/sync (#114)"),
 ]
 
 
@@ -121,17 +124,17 @@ def check_r2_mirror(content: str) -> list[str]:
     ):
         errors.append("R2 step must not echo credentials, account id or bucket")
 
-    # Upload target / content type / cache policy.
+    # Target / content type / cache policy.
     if APK_CONTENT_TYPE not in upload:
         errors.append(f"R2 upload must use content type {APK_CONTENT_TYPE}")
     if "public, max-age=31536000, immutable" not in upload:
         errors.append("R2 upload lost the immutable cache-control header")
     if 's3://${R2_BUCKET}/${object_key}' not in upload or 'object_key="${RELEASE_TAG}/${apk_name}"' not in upload:
-        errors.append("R2 object key must be <tag>/<apk file name>")
+        errors.append("R2 object key must be <tag>/<asset file name>")
     if ".r2.cloudflarestorage.com" not in upload:
         errors.append("R2 step must target the account's r2.cloudflarestorage.com endpoint")
 
-    # Only the already-built APK files may be uploaded; never rebuild.
+    # Only the already-built APK / delta files may be uploaded; never rebuild.
     s3_commands = re.findall(r"^\s*(?:if ! )?aws\s+s3(?:api)?\s+(\S+)", upload, re.MULTILINE)
     s3_commands += re.findall(r'=\s*"\$\(aws\s+s3(?:api)?\s+(\S+)', upload)
     if s3_commands.count("cp") != 1 or any(cmd not in ("cp", "head-object") for cmd in s3_commands):
@@ -178,8 +181,8 @@ def check_r2_mirror(content: str) -> list[str]:
             errors.append("R2 prune must delete objects one by one with delete-object")
         if '[ "${version}" != "${RELEASE_TAG}" ] || continue' not in prune:
             errors.append("R2 prune must never delete the version being released")
-        if "JXU-CampusHub-${version}-" not in prune or ".apk$" not in prune:
-            errors.append("R2 prune must only delete the release APK key pattern")
+        if "JXU-CampusHub-${version}-" not in prune or r"\.apk" not in prune:
+            errors.append("R2 prune must only delete the release APK/delta key pattern")
         if "R2_KEEP_VERSIONS" not in prune or '-lt 2' not in prune:
             errors.append("R2 prune must enforce a minimum of 2 kept versions")
 

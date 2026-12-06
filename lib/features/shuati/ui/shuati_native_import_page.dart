@@ -568,7 +568,7 @@ class _AiConvertHelperSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '支持将 PDF / Word / 截图发给豆包工作、DeepSeek 等外部 AI，转为标准 .json 题库后再回来导入。',
+                    '支持直接导入 .docx / .xlsx / .csv / .json / .txt / .md；如为 PDF、旧版 .doc 或截图，可发给豆包、DeepSeek 等外部 AI 转为标准 .json 题库后再导入。',
                     style: text.secondary,
                   ),
                   const SizedBox(height: AppSpacing.md),

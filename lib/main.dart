@@ -31,6 +31,7 @@ import 'core/notification/background_task_service.dart';
 import 'core/shortcut/app_shortcut_service.dart';
 import 'core/telemetry/dau_telemetry_service.dart';
 import 'core/update/apk_update_controller.dart';
+import 'core/update/mandatory_update_controller.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
 import 'features/dorm_electricity/dorm_usage_background.dart';
 import 'features/schedule/schedule_service.dart';
@@ -122,6 +123,9 @@ Future<void> _onAppResumed(int generation) async {
     );
   }
   if (generation != _lifecycleGeneration) return;
+  if (await MandatoryUpdateController.instance.ensureEvaluatedBeforeNetwork()) {
+    return;
+  }
   CampusRefreshCoordinator.instance.setForeground(true);
   CalendarSyncCoordinator.instance.onAppResumed();
   CourseReminderCoordinator.instance.onAppResumed();
@@ -177,11 +181,19 @@ Future<void> main() async {
       };
 
       await AppBootstrapController.instance.prepareForFirstFrame();
-      ConnectModeResolver.instance.start();
-      // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
-      // 即使系统开了代理，本 App 的 WebView 也直连。
-      WebViewDirectRoute.instance.startGlobal();
+      final mandatoryBlocked = await MandatoryUpdateController.instance
+          .ensureEvaluatedBeforeNetwork();
+      if (!mandatoryBlocked) {
+        ConnectModeResolver.instance.start();
+        // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
+        // 即使系统开了代理，本 App 的 WebView 也直连。
+        WebViewDirectRoute.instance.startGlobal();
+      }
       runApp(JXUCampusHubApp());
+      unawaited(ApkUpdateController.instance.bootstrap());
+      if (mandatoryBlocked) {
+        return;
+      }
       // 课表系统日历同步：仅主引擎前台协调器，监听必须早于暖启动数据变化，
       // 以便身份/课表恢复后立即评估；不注册后台引擎、不触发自动登录。
       // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
@@ -218,10 +230,6 @@ Future<void> main() async {
       CampusWidgetSync.instance.start();
       unawaited(CampusWidgetSync.instance.syncNow());
       unawaited(AppNotificationService.instance.initialize());
-      // 应用内更新：冷启动引导前台轮询与停滞观察（控制器统一持有，独立于
-      // 更新弹窗）。首次查询恢复「后台已入队 / 已就绪」的受管下载投影，此后
-      // 仅在前台且状态活动时以 ~1s 节奏查询原生；失败静默降级，不影响启动。
-      unawaited(ApkUpdateController.instance.bootstrap());
       AppNotificationService.instance.onTap = (payload) {
         _handleNotificationPayload(payload);
       };

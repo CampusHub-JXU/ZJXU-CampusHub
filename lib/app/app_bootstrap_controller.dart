@@ -15,6 +15,7 @@ import '../core/semester/semester_calendar.dart';
 import '../core/theme/app_preferences_controller.dart';
 import '../core/theme/glass_style_controller.dart';
 import '../core/theme/personalization_controller.dart';
+import '../core/update/mandatory_update_controller.dart';
 import '../core/update/update_checker.dart';
 import '../features/campus_card/campus_card_service.dart';
 import '../features/changxing_jiada/changxing_jiada_service.dart';
@@ -126,6 +127,10 @@ class AppBootstrapController {
     _setPhase(AppBootstrapPhase.warming);
 
     await AppLogger.instance.init();
+    if (await MandatoryUpdateController.instance
+        .ensureEvaluatedBeforeNetwork()) {
+      return;
+    }
     await NetworkSettings.instance.ensureInitialized();
     await DioClient.instance.ensureInitialized();
 

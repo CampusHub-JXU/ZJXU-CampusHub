@@ -151,6 +151,14 @@ class _LoginWidgetState extends State<LoginWidget> {
   /// 已变（用户抢先手动切换或重新检测），丢弃过期结果，不回写界面。
   int _pathGeneration = 0;
 
+  /// 当前路线代次内自动回落到一卡通认证的次数；最多允许 1 次，防止
+  /// `教务 <-> 一卡通` 来回切换造成界面抽搐与请求风暴。
+  int _autoUnifiedFallbackCount = 0;
+  bool _skipNextUnifiedPreflight = false;
+  int _cooldownSeconds = 0;
+  bool _cooldownCircuitOpen = false;
+  Timer? _cooldownTimer;
+
   static const _proxyHint = '请求超时，请检查手机系统代理或 VPN 软件';
 
   @override
@@ -186,7 +194,10 @@ class _LoginWidgetState extends State<LoginWidget> {
   }
 
   Future<void> _detectLoginPath() async {
+    if (_cooldownSeconds > 0) return;
     final generation = ++_pathGeneration;
+    _autoUnifiedFallbackCount = 0;
+    _skipNextUnifiedPreflight = false;
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     if (mounted) {
@@ -206,7 +217,7 @@ class _LoginWidgetState extends State<LoginWidget> {
 
       if (directReachable) {
         _setMode(ZhengfangMode.direct);
-        await _enterAcademicStage();
+        await _enterAcademicStage(expectedGeneration: generation);
         return;
       }
 
@@ -224,17 +235,24 @@ class _LoginWidgetState extends State<LoginWidget> {
       }
 
       _setMode(ZhengfangMode.webVpn);
-      final gatewayReady = await _ensureGatewaySession();
+      final gatewayResult = await _ensureGatewaySessionResult();
       if (!mounted || generation != _pathGeneration) return;
 
-      if (gatewayReady) {
-        await _enterAcademicStage();
+      if (gatewayResult.rateLimit case final rateLimit?) {
+        _enterRateLimitUnavailable(rateLimit);
+        return;
+      }
+      if (gatewayResult.ready == true) {
+        await _enterAcademicStage(expectedGeneration: generation);
       } else {
         setState(() {
           _stage = _AcademicLoginStage.unifiedAuth;
           _error = null;
         });
       }
+    } on AuthRateLimitException catch (rateLimit) {
+      if (!mounted || generation != _pathGeneration) return;
+      _enterRateLimitUnavailable(rateLimit);
     } catch (error) {
       if (!mounted || generation != _pathGeneration) return;
       setState(() {
@@ -247,18 +265,22 @@ class _LoginWidgetState extends State<LoginWidget> {
   /// 手动切换为「学号直连登录（校内网络）」：跳过探测直接进教务表单。
   /// 若直连实际不可达，验证码加载失败会在表单内如实报错，用户可再切回。
   Future<void> _switchToDirectLogin() async {
-    if (_loading || _captchaLoading) return;
+    if (_loading || _captchaLoading || _cooldownSeconds > 0) return;
     // 递增代次作废在途的自动探测结果，避免探测完成后回写覆盖手动选择。
-    _pathGeneration += 1;
+    final generation = ++_pathGeneration;
+    _autoUnifiedFallbackCount = 0;
+    _skipNextUnifiedPreflight = false;
     _setMode(ZhengfangMode.direct);
-    await _enterAcademicStage();
+    await _enterAcademicStage(expectedGeneration: generation);
   }
 
   /// 手动切换为「一卡通 + WebVPN 登录（校外网络）」：已有网关会话则直达教务
   /// 表单，否则回到一卡通认证阶段。
   Future<void> _switchToWebVpnLogin() async {
-    if (_loading || _captchaLoading) return;
-    _pathGeneration += 1;
+    if (_loading || _captchaLoading || _cooldownSeconds > 0) return;
+    final generation = ++_pathGeneration;
+    _autoUnifiedFallbackCount = 0;
+    _skipNextUnifiedPreflight = false;
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     if (!mounted) return;
@@ -270,19 +292,26 @@ class _LoginWidgetState extends State<LoginWidget> {
     });
     _setMode(ZhengfangMode.webVpn);
     try {
-      final gatewayReady = await _ensureGatewaySession();
-      if (!mounted) return;
+      final gatewayResult = await _ensureGatewaySessionResult();
+      if (!mounted || generation != _pathGeneration) return;
       if (_stage != _AcademicLoginStage.preparingAcademic) return;
-      if (gatewayReady) {
-        await _enterAcademicStage();
+      if (gatewayResult.rateLimit case final rateLimit?) {
+        _enterRateLimitUnavailable(rateLimit);
+        return;
+      }
+      if (gatewayResult.ready == true) {
+        await _enterAcademicStage(expectedGeneration: generation);
       } else {
         setState(() {
           _stage = _AcademicLoginStage.unifiedAuth;
           _error = null;
         });
       }
+    } on AuthRateLimitException catch (rateLimit) {
+      if (!mounted || generation != _pathGeneration) return;
+      _enterRateLimitUnavailable(rateLimit);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
       if (_stage != _AcademicLoginStage.preparingAcademic) return;
       setState(() {
         _stage = _AcademicLoginStage.unavailable;
@@ -309,19 +338,30 @@ class _LoginWidgetState extends State<LoginWidget> {
     }
   }
 
-  Future<bool> _ensureGatewaySession() async {
-    final result =
-        await widget.gatewaySessionEnsurer?.call() ??
-        await ZhengfangAuth.instance.ensureWebVpnGatewaySession(
-          syncWebViewCookies: false,
-        );
-    return result == true;
+  Future<WebVpnGatewayEnsureResult> _ensureGatewaySessionResult() async {
+    final ensurer = widget.gatewaySessionEnsurer;
+    if (ensurer != null) {
+      final ready = await ensurer.call();
+      return WebVpnGatewayEnsureResult(
+        ready: ready,
+        selectedMode: ZhengfangMode.webVpn,
+      );
+    }
+    return ZhengfangAuth.instance.ensureWebVpnGatewaySessionResult(
+      syncWebViewCookies: false,
+      forceWebVpn: true,
+    );
   }
+
+  Future<bool> _ensureGatewaySession() async =>
+      (await _ensureGatewaySessionResult()).ready == true;
 
   Future<void> _handleUnifiedAuthSuccess() async {
     // 用户抢先手动切走（如改走学号直连）后，迟到的一卡通成功回调不得把
     // 界面拉回 WebVPN 流程。
+    final generation = _pathGeneration;
     if (_mode != ZhengfangMode.webVpn) return;
+    _skipNextUnifiedPreflight = false;
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     if (!mounted) return;
@@ -333,23 +373,30 @@ class _LoginWidgetState extends State<LoginWidget> {
     });
 
     try {
-      final gatewayReady = await _ensureGatewaySession();
-      if (!mounted) return;
+      final gatewayResult = await _ensureGatewaySessionResult();
+      if (!mounted || generation != _pathGeneration) return;
       // 校验期间用户手动切换了登录路线：不再回写 WebVPN 阶段。
       if (_stage != _AcademicLoginStage.preparingAcademic ||
           _mode != ZhengfangMode.webVpn) {
         return;
       }
-      if (!gatewayReady) {
+      if (gatewayResult.rateLimit case final rateLimit?) {
+        _enterRateLimitUnavailable(rateLimit);
+        return;
+      }
+      if (gatewayResult.ready != true) {
         setState(() {
           _stage = _AcademicLoginStage.unavailable;
           _error = '一卡通认证完成，但 WebVPN 会话校验失败，请重新检测';
         });
         return;
       }
-      await _enterAcademicStage();
+      await _enterAcademicStage(expectedGeneration: generation);
+    } on AuthRateLimitException catch (rateLimit) {
+      if (!mounted || generation != _pathGeneration) return;
+      _enterRateLimitUnavailable(rateLimit);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _pathGeneration) return;
       if (_stage != _AcademicLoginStage.preparingAcademic ||
           _mode != ZhengfangMode.webVpn) {
         return;
@@ -364,17 +411,71 @@ class _LoginWidgetState extends State<LoginWidget> {
     }
   }
 
-  Future<void> _enterAcademicStage() async {
+  Future<void> _enterAcademicStage({int? expectedGeneration}) async {
+    if (!mounted) return;
+    if (expectedGeneration != null && expectedGeneration != _pathGeneration) {
+      return;
+    }
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
-    if (!mounted) return;
     setState(() {
       _stage = _AcademicLoginStage.academic;
       _captchaBytes = null;
       _challengeId = null;
       _error = null;
     });
-    await _refreshCaptcha();
+    await _refreshCaptcha(expectedGeneration: expectedGeneration);
+  }
+
+  void _startCooldown(AuthRateLimitException error) {
+    _cooldownTimer?.cancel();
+    final seconds = ((error.remaining.inMilliseconds + 999) ~/ 1000).clamp(
+      1,
+      1800,
+    );
+    _cooldownSeconds = seconds;
+    _cooldownCircuitOpen = error.circuitOpen;
+    _error = AuthRateLimitException.formatMessage(
+      Duration(seconds: seconds),
+      circuitOpen: _cooldownCircuitOpen,
+    );
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() {
+          _cooldownSeconds = 0;
+          _cooldownCircuitOpen = false;
+        });
+        return;
+      }
+      setState(() {
+        _cooldownSeconds--;
+        _error = AuthRateLimitException.formatMessage(
+          Duration(seconds: _cooldownSeconds),
+          circuitOpen: _cooldownCircuitOpen,
+        );
+      });
+    });
+  }
+
+  void _clearCooldown() {
+    _cooldownTimer?.cancel();
+    _cooldownTimer = null;
+    _cooldownSeconds = 0;
+    _cooldownCircuitOpen = false;
+  }
+
+  void _enterRateLimitUnavailable(AuthRateLimitException error) {
+    setState(() {
+      _stage = _AcademicLoginStage.unavailable;
+      _captchaBytes = null;
+      _challengeId = null;
+      _startCooldown(error);
+    });
   }
 
   Future<void> _loadSaved() async {
@@ -387,8 +488,12 @@ class _LoginWidgetState extends State<LoginWidget> {
     }
   }
 
-  Future<void> _refreshCaptcha({bool preserveError = false}) async {
-    if (_loading || _captchaLoading) return;
+  Future<void> _refreshCaptcha({
+    bool preserveError = false,
+    int? expectedGeneration,
+  }) async {
+    if (_loading || _captchaLoading || _cooldownSeconds > 0) return;
+    final pathGenAtStart = expectedGeneration ?? _pathGeneration;
     final previousError = preserveError ? _error : null;
     final requestId = ++_captchaRequestId;
     final token = CancelToken();
@@ -459,7 +564,10 @@ class _LoginWidgetState extends State<LoginWidget> {
       final codec = await ui.instantiateImageCodec(challengeResult.bytes);
       codec.dispose();
 
-      if (!mounted || requestId != _captchaRequestId || token.isCancelled) {
+      if (!mounted ||
+          requestId != _captchaRequestId ||
+          pathGenAtStart != _pathGeneration ||
+          token.isCancelled) {
         return;
       }
 
@@ -468,18 +576,60 @@ class _LoginWidgetState extends State<LoginWidget> {
         _challengeId = challengeResult.id;
         _error = previousError;
       });
+      _clearCooldown();
       armedChallengeId = null;
+    } on AuthRateLimitException catch (error) {
+      if (!mounted ||
+          requestId != _captchaRequestId ||
+          pathGenAtStart != _pathGeneration) {
+        return;
+      }
+      setState(() {
+        _captchaBytes = null;
+        _challengeId = null;
+        _startCooldown(error);
+      });
     } on CaptchaException catch (error) {
-      if (!mounted || requestId != _captchaRequestId) return;
+      if (!mounted ||
+          requestId != _captchaRequestId ||
+          pathGenAtStart != _pathGeneration) {
+        return;
+      }
       if (_mode == ZhengfangMode.webVpn &&
           _stage == _AcademicLoginStage.academic &&
           (error.message.contains('已过期') || error.message.contains('认证'))) {
         ZhengfangAuth.instance.markWebVpnLoggedOut();
+        if (_autoUnifiedFallbackCount == 0) {
+          _autoUnifiedFallbackCount++;
+          _skipNextUnifiedPreflight = true;
+          setState(() {
+            _stage = _AcademicLoginStage.unifiedAuth;
+            _captchaBytes = null;
+            _challengeId = null;
+            _error = '一卡通认证已过期，请重新认证';
+          });
+          return;
+        }
+        final remaining = AuthRateLimiter.instance.remainingFor(
+          AuthRecoveryDomain.academic,
+          account: ZhengfangAuth.instance.currentStudentId,
+        );
+        if (remaining > Duration.zero) {
+          _enterRateLimitUnavailable(
+            AuthRateLimitException(
+              remaining: remaining,
+              reason: 'webvpn_loop_prevented',
+              attempt: 2,
+              circuitOpen: false,
+            ),
+          );
+          return;
+        }
         setState(() {
-          _stage = _AcademicLoginStage.unifiedAuth;
+          _stage = _AcademicLoginStage.unavailable;
           _captchaBytes = null;
           _challengeId = null;
-          _error = '一卡通认证已过期，请重新认证';
+          _error = 'WebVPN 会话校验连续失败，请稍后重新检测或切换登录方式';
         });
         return;
       }
@@ -489,7 +639,11 @@ class _LoginWidgetState extends State<LoginWidget> {
         _error = error.message;
       });
     } on DioException catch (error) {
-      if (!mounted || requestId != _captchaRequestId) return;
+      if (!mounted ||
+          requestId != _captchaRequestId ||
+          pathGenAtStart != _pathGeneration) {
+        return;
+      }
       if (error.type == DioExceptionType.cancel &&
           error.error is! TimeoutException) {
         return;
@@ -500,7 +654,11 @@ class _LoginWidgetState extends State<LoginWidget> {
         _error = _friendlyNetworkMessage(error, fallback: '无法加载验证码，请重试');
       });
     } catch (error) {
-      if (!mounted || requestId != _captchaRequestId) return;
+      if (!mounted ||
+          requestId != _captchaRequestId ||
+          pathGenAtStart != _pathGeneration) {
+        return;
+      }
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
@@ -721,6 +879,7 @@ class _LoginWidgetState extends State<LoginWidget> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     unawaited(_releaseManualAttempt?.call());
     _captchaCancelToken?.cancel('Login page closed');
     _loginCancelToken?.cancel('Login page closed');
@@ -769,9 +928,11 @@ class _LoginWidgetState extends State<LoginWidget> {
             _buildAcademicStage(colorScheme),
           if (_stage == _AcademicLoginStage.unavailable) ...[
             OutlinedButton.icon(
-              onPressed: _detectLoginPath,
+              onPressed: _cooldownSeconds > 0 ? null : _detectLoginPath,
               icon: const Icon(Icons.refresh),
-              label: const Text('重新检测'),
+              label: Text(
+                _cooldownSeconds > 0 ? '请等待 ${_cooldownSeconds}s 后重试' : '重新检测',
+              ),
             ),
             const SizedBox(height: AppSpacing.sm),
             _buildManualRoutePicker(colorScheme),
@@ -825,6 +986,7 @@ class _LoginWidgetState extends State<LoginWidget> {
             title: '登录一卡通',
             description: '先完成统一认证，再登录教务系统',
             sessionPreflight: _ensureGatewaySession,
+            skipSessionPreflight: _skipNextUnifiedPreflight,
             showHeader: false,
             padding: EdgeInsets.zero,
             onLoginSuccess: _handleUnifiedAuthSuccess,
@@ -891,7 +1053,7 @@ class _LoginWidgetState extends State<LoginWidget> {
           focusNode: _captchaFocusNode,
           hintText: '教务验证码',
           bytes: _captchaBytes,
-          loading: _loading,
+          loading: _loading || _cooldownSeconds > 0,
           captchaLoading: _captchaLoading,
           hasError: _error != null,
           onRefresh: _refreshCaptcha,
@@ -961,7 +1123,7 @@ class _LoginWidgetState extends State<LoginWidget> {
     required String label,
     required VoidCallback onTap,
   }) {
-    final enabled = !_loading && !_captchaLoading;
+    final enabled = !_loading && !_captchaLoading && _cooldownSeconds == 0;
     return Align(
       alignment: Alignment.center,
       child: InkWell(

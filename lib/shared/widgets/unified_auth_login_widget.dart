@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_failure.dart';
 import '../../core/auth/auth_operation_coordinator.dart';
+import '../../core/auth/auth_rate_limiter.dart';
 import '../../core/auth/auth_recovery_state_store.dart';
 import '../../core/auth/captcha_challenge.dart';
 import '../../core/auth/credential_store.dart';
@@ -83,6 +84,7 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
     this.challengeLoader,
     this.challengeSubmitter,
     this.challengeInvalidator,
+    this.skipSessionPreflight = false,
     this.showHeader = true,
     this.padding = const EdgeInsets.all(24),
   });
@@ -103,6 +105,10 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
   final UnifiedAuthChallengeLoader? challengeLoader;
   final UnifiedAuthChallengeSubmitHandler? challengeSubmitter;
   final UnifiedAuthChallengeInvalidator? challengeInvalidator;
+
+  /// 当由上游（如教务登录页因 WebVPN/CAS 明确失效回落）挂载时置 true，
+  /// 跳过已有会话预检，强制渲染一卡通登录表单，防止回到上游造成来回切换。
+  final bool skipSessionPreflight;
   final bool showHeader;
   final EdgeInsetsGeometry padding;
 
@@ -131,6 +137,9 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
   /// 「记住账号并自动登录」勾选状态：仅本次会话有效，重新打开默认勾选。
   bool _rememberAccount = true;
   String? _error;
+  int _cooldownSeconds = 0;
+  bool _cooldownCircuitOpen = false;
+  Timer? _cooldownTimer;
 
   static const _proxyHint = '请求超时，请切换网络后重试；如使用代理或 VPN，请检查其设置';
 
@@ -165,12 +174,13 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
   }
 
   Future<bool> _preparePrimaryLoginMode(CancelToken token) async {
+    if (widget.skipSessionPreflight) {
+      return false;
+    }
     if (widget.sessionPreflight != null) {
       final hasActiveSession = await widget.sessionPreflight!.call();
       token.throwIfCancelled();
-      if (!mounted || hasActiveSession) {
-        return hasActiveSession;
-      }
+      return mounted && hasActiveSession;
     } else if (UnifiedAuthService.instance.isLoggedIn) {
       return true;
     }
@@ -188,6 +198,48 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     );
   }
 
+  void _startCooldown(AuthRateLimitException error) {
+    _cooldownTimer?.cancel();
+    final seconds = ((error.remaining.inMilliseconds + 999) ~/ 1000).clamp(
+      1,
+      1800,
+    );
+    _cooldownSeconds = seconds;
+    _cooldownCircuitOpen = error.circuitOpen;
+    _error = AuthRateLimitException.formatMessage(
+      Duration(seconds: seconds),
+      circuitOpen: _cooldownCircuitOpen,
+    );
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() {
+          _cooldownSeconds = 0;
+          _cooldownCircuitOpen = false;
+        });
+        return;
+      }
+      setState(() {
+        _cooldownSeconds--;
+        _error = AuthRateLimitException.formatMessage(
+          Duration(seconds: _cooldownSeconds),
+          circuitOpen: _cooldownCircuitOpen,
+        );
+      });
+    });
+  }
+
+  void _clearCooldown() {
+    _cooldownTimer?.cancel();
+    _cooldownTimer = null;
+    _cooldownSeconds = 0;
+    _cooldownCircuitOpen = false;
+  }
+
   Future<void> _loadSaved(CancelToken token) async {
     final credentials =
         await widget.loadSavedCredentials?.call() ??
@@ -203,7 +255,7 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     bool preserveError = false,
     bool prepare = false,
   }) async {
-    if (_captchaLoading || _loading) return;
+    if (_captchaLoading || _loading || _cooldownSeconds > 0) return;
     final previousError = preserveError ? _error : null;
     final requestId = ++_captchaRequestId;
     final token = CancelToken();
@@ -292,7 +344,15 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
         _challengeId = challengeResult.id;
         _error = previousError;
       });
+      _clearCooldown();
       armedChallengeId = null;
+    } on AuthRateLimitException catch (error) {
+      if (!mounted || requestId != _captchaRequestId) return;
+      setState(() {
+        _captchaBytes = null;
+        _challengeId = null;
+        _startCooldown(error);
+      });
     } on UnifiedAuthCaptchaException catch (error) {
       if (!mounted || requestId != _captchaRequestId) return;
       setState(() {
@@ -546,6 +606,7 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     unawaited(_releaseManualAttempt?.call());
     _captchaCancelToken?.cancel('Login page closed');
     _loginCancelToken?.cancel('Login page closed');
@@ -629,7 +690,7 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             focusNode: _captchaFocusNode,
             hintText: '验证码',
             bytes: _captchaBytes,
-            loading: _loading,
+            loading: _loading || _cooldownSeconds > 0,
             captchaLoading: _captchaLoading,
             hasError: _error != null,
             onRefresh: _refreshCaptcha,

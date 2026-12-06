@@ -14,6 +14,7 @@ import '../core/logging/app_logger.dart';
 import '../core/notice/notice_sync_service.dart';
 import '../core/notice/notice_sync_store.dart';
 import '../core/notification/background_task_service.dart';
+import '../core/update/mandatory_update_controller.dart';
 import '../core/academic/schedule_model.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_usage_background.dart';
@@ -36,6 +37,9 @@ Future<List<CourseEntry>> _loadSecondClassroomCourses() async {
 void appBackgroundTaskDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     DartPluginRegistrant.ensureInitialized();
+    if (await MandatoryUpdateController.instance.shouldBlockBackgroundWork()) {
+      return true;
+    }
     if (task == campusWidgetRefresh) {
       try {
         return await CampusWidgetBackground.instance.run();

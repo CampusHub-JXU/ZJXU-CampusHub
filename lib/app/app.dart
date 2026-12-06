@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../core/logging/app_logger.dart';
 import '../core/network/proxy_mode.dart';
 import '../core/theme/app_preferences_controller.dart';
+import '../core/update/mandatory_update_controller.dart';
 import '../features/welcome/welcome_page.dart';
 import 'app_messenger.dart';
 import 'routes.dart';
@@ -96,6 +97,7 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
 
   Future<void> _requestWelcomeGate() async {
     if (_welcomeGateRequested) return;
+    if (MandatoryUpdateController.instance.isBlocked) return;
     _welcomeGateRequested = true;
 
     final delegate = widget.routerConfig.routerDelegate;

@@ -79,7 +79,7 @@ internal class AppUpdateStore(context: Context, private val allowTestOrigin: Boo
         val id = p.longValue("download_id", 0)
         // 连可供权威退役的目标都没有时，记录没有保留价值。
         if (url.isEmpty() && managed.isEmpty() && id == 0L) return null
-        val asset = AppUpdateContract.parseCanonicalAssetUrl(url, allowTestOrigin)
+        val asset = AppUpdateContract.parseCanonicalAssetUrl(url, allowTestOrigin, allowDeltaPatch = true)
         val source = if (legacy) asset?.source.orEmpty() else s("source")
         val failure = p.stringValue("failure_reason", null)
         var stage = if (legacy) when {
@@ -98,18 +98,31 @@ internal class AppUpdateStore(context: Context, private val allowTestOrigin: Boo
             val parts = it.split('\t')
             if (parts.size == 2) SourceUrl(parts[0], parts[1]) else null
         }
+        val fileName = s("file_name")
+        val sizeBytes = p.longValue("size_bytes", 0)
+        val sha256 = p.stringValue("sha256", null)
+        val isDelta = !legacy && p.booleanValue("is_delta", false)
+        val fullSources = if (legacy) sources else s("full_sources").split('\n').mapNotNull {
+            val parts = it.split('\t')
+            if (parts.size == 2) SourceUrl(parts[0], parts[1]) else null
+        }.ifEmpty { sources }
+        val fullFileName = p.stringValue("full_file_name", null)?.takeIf { it.isNotEmpty() } ?: fileName
+        val fullSizeBytes = if (!legacy && p.longValue("full_size_bytes", -1L) >= 0L) p.longValue("full_size_bytes", 0L) else sizeBytes
+        val fullSha256 = if (!legacy && isDelta) p.stringValue("full_sha256", null) else sha256
+        val baseSha256 = if (!legacy) p.stringValue("base_sha256", null) else null
         val intent = runCatching { CleanupIntent.valueOf(s("cleanup_intent")) }.getOrNull()
         return Task(s("request_key"), s("version"), if (legacy) asset?.tag.orEmpty() else s("release_tag"),
-            s("file_name"), p.longValue("size_bytes", 0), p.stringValue("sha256", null), p.stringValue("abi", null),
+            fileName, sizeBytes, sha256, p.stringValue("abi", null),
             if (legacy) "manual" else s("mode"), sources,
             if (legacy) listOf(source) else s("tried").split(',').filter { it.isNotEmpty() },
             p.intValue("generation", 0), source, url, managed, id, stage,
             if (stage == Stage.FAILED) failure else null,
             if (stage == Stage.CLEANUP_PENDING) intent else null,
             p.stringValue("switch_reason", null)?.takeIf { it in AppUpdateContract.SWITCH_REASONS },
-            p.stringValue("fell_back_from", null)?.takeIf { it in AppUpdateContract.SOURCES },
+            p.stringValue("fell_back_from", null)?.takeIf { it in AppUpdateContract.FALLBACK_SOURCES },
             p.booleanValue(if (legacy) "user_wants_install" else "wants_install", false),
-            if (!legacy && p.longValue("verified_version_code", -1) >= 0) p.longValue("verified_version_code", -1) else null)
+            if (!legacy && p.longValue("verified_version_code", -1) >= 0) p.longValue("verified_version_code", -1) else null,
+            isDelta, fullFileName, fullSizeBytes, fullSha256, fullSources, baseSha256)
     }
 
     private fun validEncoding(p: SharedPreferences, t: Task): Boolean {
@@ -123,8 +136,12 @@ internal class AppUpdateStore(context: Context, private val allowTestOrigin: Boo
         if (!AppUpdateOwnership.isManagedFileName(t.managedFileName)) return false
         if (p.stringValue("sources", "") != t.sources.joinToString("\n") { it.source + "\t" + it.url }) return false
         if (t.sources.any {
-                val a = AppUpdateContract.parseCanonicalAssetUrl(it.url, allowTestOrigin)
+                val a = AppUpdateContract.parseCanonicalAssetUrl(it.url, allowTestOrigin, allowDeltaPatch = t.isDelta)
                 a == null || a.source != it.source || a.tag != t.releaseTag || a.fileName != t.fileName
+            }) return false
+        if (t.isDelta && t.fullSources.any {
+                val a = AppUpdateContract.parseCanonicalAssetUrl(it.url, allowTestOrigin, allowDeltaPatch = false)
+                a == null || a.source != it.source || a.tag != t.releaseTag || a.fileName != t.fullFileName
             }) return false
         if (t.sources.none { it.source == t.source && it.url == t.url }) return false
         if (t.tried.isEmpty() || t.tried.distinct() != t.tried || t.source !in t.tried ||
@@ -161,6 +178,10 @@ internal class AppUpdateStore(context: Context, private val allowTestOrigin: Boo
             .putString("failure_reason", t.failureReason).putString("cleanup_intent", t.cleanupIntent?.name)
             .putString("switch_reason", t.switchReason).putString("fell_back_from", t.fellBackFrom)
             .putBoolean("wants_install", t.wantsInstall).putLong("verified_version_code", t.verifiedVersionCode ?: -1)
+            .putBoolean("is_delta", t.isDelta).putString("full_file_name", t.fullFileName)
+            .putLong("full_size_bytes", t.fullSizeBytes).putString("full_sha256", t.fullSha256)
+            .putString("full_sources", t.fullSources.joinToString("\n") { it.source + "\t" + it.url })
+            .putString("base_sha256", t.baseSha256)
         committed(e.commit())
     }
 }

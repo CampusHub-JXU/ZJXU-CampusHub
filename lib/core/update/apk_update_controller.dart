@@ -39,6 +39,7 @@ abstract final class ApkUpdateProtocol {
   static const String methodRequestInstall = 'requestInstall';
   static const String methodOpenInstallPermissionSettings =
       'openInstallPermissionSettings';
+  static const String methodGetInstalledApkInfo = 'getInstalledApkInfo';
 
   /// 可信公开分发仓库（只信任此仓库的 Release 资产）。
   static const String trustedRepoHost = 'github.com';
@@ -63,6 +64,7 @@ enum ApkUpdatePhase {
   downloading,
   paused,
   verifying,
+  patching,
   readyToInstall,
   permissionRequired,
   installerOpened,
@@ -82,6 +84,7 @@ enum ApkUpdatePhase {
     downloading ||
     paused ||
     verifying ||
+    patching ||
     readyToInstall ||
     permissionRequired ||
     installerOpened ||
@@ -442,8 +445,8 @@ abstract final class ApkUpdateStateCodec {
 /// - [test]：**仅调试构建**的本地端到端测试源（`http://10.0.2.2:<port>/...`），
 ///   由 `AppConfig.updateTestOrigin` 门控，release / profile 永不出现。
 ///
-/// wire 名即枚举名，与原生白名单 `github|edgeone|r2|test` 一致。
-enum ApkDownloadSource { github, edgeone, r2, test }
+/// wire 名即枚举名，与原生白名单 `github|edgeone|r2|test|delta` 一致。
+enum ApkDownloadSource { github, edgeone, r2, test, delta }
 
 /// 可信下载 URL 校验：调用原生前必须通过（与原生
 /// `AppUpdateContract.parseCanonicalAssetUrl` 等价）。
@@ -465,11 +468,11 @@ enum ApkDownloadSource { github, edgeone, r2, test }
 /// `\`、`..` 与非默认端口），因此 Dart 必须先行拒绝，保持两侧一致。
 abstract final class ApkUpdateUrlPolicy {
   /// GitHub 规范资产 URL（形态 1）。
-  static bool isCanonicalAssetUrl(String url) =>
-      _githubAssetTag(url.trim()) != null;
+  static bool isCanonicalAssetUrl(String url, {bool allowDeltaPatch = false}) =>
+      _githubAssetTag(url.trim(), allowDeltaPatch: allowDeltaPatch) != null;
 
   /// EdgeOne 镜像资产 URL（形态 2）：精确前缀 + 形态 1，整串无 query / fragment。
-  static bool isMirrorAssetUrl(String url) {
+  static bool isMirrorAssetUrl(String url, {bool allowDeltaPatch = false}) {
     final trimmed = url.trim();
     if (!trimmed.startsWith(ApkUpdateProtocol.trustedMirrorPrefix)) {
       return false;
@@ -480,11 +483,11 @@ abstract final class ApkUpdateUrlPolicy {
     // 与原生一致：内层必须是小写字面 `https://github.com/` 开头（原生比镜像外的
     // GitHub 规范 URL 更严，不接受大写主机写法）。
     if (!inner.startsWith('https://github.com/')) return false;
-    return _githubAssetTag(inner) != null;
+    return _githubAssetTag(inner, allowDeltaPatch: allowDeltaPatch) != null;
   }
 
   /// R2 资产 URL（形态 3）。
-  static bool isR2AssetUrl(String url) {
+  static bool isR2AssetUrl(String url, {bool allowDeltaPatch = false}) {
     final trimmed = url.trim();
     final uri = _structurallySafeUri(trimmed);
     if (uri == null) return false;
@@ -494,7 +497,7 @@ abstract final class ApkUpdateUrlPolicy {
     if (_isUnsafeSegment(segments[0]) || _isUnsafeSegment(segments[1])) {
       return false;
     }
-    return segments[1].toLowerCase().endsWith('.apk');
+    return _hasAllowedExtension(segments[1], allowDeltaPatch: allowDeltaPatch);
   }
 
   /// 三种形态之一（原生入队前的同一白名单）。
@@ -503,6 +506,12 @@ abstract final class ApkUpdateUrlPolicy {
   /// 非 null（仅 `kDebugMode`）时由 [testUrlFor] 构造，永远不进入生产白名单。
   static bool isTrustedDownloadUrl(String url) =>
       isCanonicalAssetUrl(url) || isMirrorAssetUrl(url) || isR2AssetUrl(url);
+
+  /// 差分补丁（`.hdiff`）或完整 `.apk` 的可信下载 URL 校验。
+  static bool isTrustedDeltaDownloadUrl(String url) =>
+      isCanonicalAssetUrl(url, allowDeltaPatch: true) ||
+      isMirrorAssetUrl(url, allowDeltaPatch: true) ||
+      isR2AssetUrl(url, allowDeltaPatch: true);
 
   /// 规范 GitHub 资产 URL 里的 Release tag；不是形态 1 时返回 null。
   static String? canonicalAssetTag(String url) => _githubAssetTag(url.trim());
@@ -517,7 +526,7 @@ abstract final class ApkUpdateUrlPolicy {
   ///
   /// 这只是形态校验，**不**代表允许使用：是否启用由 `AppConfig.updateTestOrigin`
   /// （`kDebugMode` 门控）决定。
-  static bool isTestAssetUrl(String url) {
+  static bool isTestAssetUrl(String url, {bool allowDeltaPatch = false}) {
     final trimmed = url.trim();
     final match = _testAssetPattern.firstMatch(trimmed);
     if (match == null) return false;
@@ -535,7 +544,7 @@ abstract final class ApkUpdateUrlPolicy {
     final tag = match.group(2)!;
     final file = match.group(3)!;
     if (_isUnsafeSegment(tag) || _isUnsafeSegment(file)) return false;
-    return file.toLowerCase().endsWith('.apk');
+    return _hasAllowedExtension(file, allowDeltaPatch: allowDeltaPatch);
   }
 
   /// 由规范 GitHub 资产 URL 与（已解析的）测试 origin 构造测试源 URL
@@ -543,15 +552,16 @@ abstract final class ApkUpdateUrlPolicy {
   static String? testUrlFor({
     required String origin,
     required String canonicalUrl,
+    bool allowDeltaPatch = false,
   }) {
     final canonical = canonicalUrl.trim();
-    final tag = _githubAssetTag(canonical);
+    final tag = _githubAssetTag(canonical, allowDeltaPatch: allowDeltaPatch);
     if (tag == null) return null;
     final fileName = Uri.parse(canonical).pathSegments.last;
     var base = origin.trim();
     if (base.endsWith('/')) base = base.substring(0, base.length - 1);
     final url = '$base/$tag/$fileName';
-    return isTestAssetUrl(url) ? url : null;
+    return isTestAssetUrl(url, allowDeltaPatch: allowDeltaPatch) ? url : null;
   }
 
   /// 由规范 GitHub 资产 URL 派生 [source] 线路的 URL；不可信 / 不可用返回 null
@@ -562,23 +572,27 @@ abstract final class ApkUpdateUrlPolicy {
     ApkDownloadSource source, {
     required String canonicalUrl,
     required bool r2Available,
+    bool allowDeltaPatch = false,
   }) {
     final canonical = canonicalUrl.trim();
-    final tag = _githubAssetTag(canonical);
+    final tag = _githubAssetTag(canonical, allowDeltaPatch: allowDeltaPatch);
     if (tag == null) return null;
     switch (source) {
       case ApkDownloadSource.github:
         return canonical;
       case ApkDownloadSource.edgeone:
         final url = '${ApkUpdateProtocol.trustedMirrorPrefix}$canonical';
-        return isMirrorAssetUrl(url) ? url : null;
+        return isMirrorAssetUrl(url, allowDeltaPatch: allowDeltaPatch)
+            ? url
+            : null;
       case ApkDownloadSource.r2:
         if (!r2Available) return null;
         final fileName = Uri.parse(canonical).pathSegments.last;
         final url = 'https://${ApkUpdateProtocol.trustedR2Host}/$tag/$fileName';
-        return isR2AssetUrl(url) ? url : null;
+        return isR2AssetUrl(url, allowDeltaPatch: allowDeltaPatch) ? url : null;
       case ApkDownloadSource.test:
-        // 测试源只能经 [testUrlFor] + AppConfig.updateTestOrigin 构造。
+      case ApkDownloadSource.delta:
+        // 测试源只能经 [testUrlFor] 构造；delta 仅用于状态投影。
         return null;
     }
   }
@@ -622,7 +636,10 @@ abstract final class ApkUpdateUrlPolicy {
   }
 
   /// 形态 1 校验；通过返回 tag，否则 null。
-  static String? _githubAssetTag(String trimmed) {
+  static String? _githubAssetTag(
+    String trimmed, {
+    bool allowDeltaPatch = false,
+  }) {
     final uri = _structurallySafeUri(trimmed);
     if (uri == null) return null;
     if (uri.host.toLowerCase() != ApkUpdateProtocol.trustedRepoHost) {
@@ -639,8 +656,19 @@ abstract final class ApkUpdateUrlPolicy {
     final tag = segments[4];
     final file = segments[5];
     if (_isUnsafeSegment(tag) || _isUnsafeSegment(file)) return null;
-    if (!file.toLowerCase().endsWith('.apk')) return null;
+    if (!_hasAllowedExtension(file, allowDeltaPatch: allowDeltaPatch)) {
+      return null;
+    }
     return tag;
+  }
+
+  static bool _hasAllowedExtension(
+    String file, {
+    required bool allowDeltaPatch,
+  }) {
+    final lower = file.toLowerCase();
+    if (lower.endsWith('.apk')) return true;
+    return allowDeltaPatch && lower.endsWith('.hdiff');
   }
 
   /// 取 `https://` 之后的 authority 原文（到首个 `/`、`?`、`#` 为止）；
@@ -694,6 +722,48 @@ class ApkUpdateSourceUrl {
   String toString() => 'ApkUpdateSourceUrl(${source.name})';
 }
 
+/// 当前已安装宿主 APK 的原生指纹（用于匹配同 ABI 差分补丁）。
+@immutable
+class InstalledApkInfo {
+  const InstalledApkInfo({
+    this.versionCode,
+    this.versionName,
+    this.abi,
+    this.baseApkSha256,
+    this.isSplitApk = false,
+  });
+
+  final int? versionCode;
+  final String? versionName;
+  final String? abi;
+  final String? baseApkSha256;
+  final bool isSplitApk;
+
+  static InstalledApkInfo? fromNative(Object? raw) {
+    if (raw is! Map) return null;
+    final versionCodeRaw = raw['versionCode'];
+    final versionCode = versionCodeRaw is int ? versionCodeRaw : null;
+    final versionNameRaw = raw['versionName'];
+    final versionName =
+        versionNameRaw is String && versionNameRaw.trim().isNotEmpty
+        ? versionNameRaw.trim()
+        : null;
+    final abiRaw = raw['abi'];
+    final abi = abiRaw is String && abiRaw.trim().isNotEmpty
+        ? abiRaw.trim()
+        : null;
+    final baseSha = AppRelease.normalizeSha256(raw['baseApkSha256']);
+    final isSplitApk = raw['isSplitApk'] == true;
+    return InstalledApkInfo(
+      versionCode: versionCode,
+      versionName: versionName,
+      abi: abi,
+      baseApkSha256: baseSha,
+      isSplitApk: isSplitApk,
+    );
+  }
+}
+
 /// 受管下载请求（通道参数白名单由本类构造，调用方无法注入任意字段）。
 ///
 /// 任务身份 = 目标 APK 身份（[requestKey]，**不含线路**）；线路只出现在有序候选
@@ -711,6 +781,11 @@ class ApkUpdateRequest {
     this.assetSizeBytes,
     this.sha256,
     this.abi,
+    this.deltaFileName,
+    this.deltaSizeBytes,
+    this.deltaSha256,
+    this.baseSha256,
+    this.deltaSources = const <ApkUpdateSourceUrl>[],
   });
 
   final String version;
@@ -730,6 +805,17 @@ class ApkUpdateRequest {
   final int? assetSizeBytes;
   final String? sha256;
   final String? abi;
+  final String? deltaFileName;
+  final int? deltaSizeBytes;
+  final String? deltaSha256;
+  final String? baseSha256;
+  final List<ApkUpdateSourceUrl> deltaSources;
+
+  bool get hasDelta =>
+      deltaFileName != null &&
+      deltaSha256 != null &&
+      baseSha256 != null &&
+      deltaSources.isNotEmpty;
 
   /// 稳定 idempotency key：`摘要 + assetId/version + ABI + 文件名`，
   /// **不含**任何账号身份，也**不含**线路（换源不换 key）。
@@ -752,6 +838,15 @@ class ApkUpdateRequest {
     if (abi != null) 'abi': abi,
     if (unavailablePreferred != null)
       'unavailablePreferred': unavailablePreferred!.name,
+    if (hasDelta) ...<String, Object?>{
+      'deltaFileName': deltaFileName,
+      if (deltaSizeBytes != null) 'deltaSizeBytes': deltaSizeBytes,
+      'deltaSha256': deltaSha256,
+      'baseSha256': baseSha256,
+      'deltaSources': <Map<String, Object?>>[
+        for (final source in deltaSources) source.toPlatformMap(),
+      ],
+    },
   };
 
   /// 从 release + 线路偏好 [route] 构造受管请求；规范资产 URL / 文件名 / 版本
@@ -770,6 +865,7 @@ class ApkUpdateRequest {
     String? abi,
     required ApkDownloadRoute route,
     String? testOrigin,
+    InstalledApkInfo? installedInfo,
   }) {
     final canonical = release.canonicalAssetUrl;
     if (canonical == null) return null;
@@ -791,6 +887,7 @@ class ApkUpdateRequest {
     }
 
     final sources = <ApkUpdateSourceUrl>[];
+    final selectedLineSources = <ApkDownloadSource>[];
     ApkDownloadSource? unavailablePreferred;
     final origin = testOrigin ?? AppConfig.updateTestOrigin;
     if (origin != null) {
@@ -814,9 +911,77 @@ class ApkUpdateRequest {
         );
         if (url == null) return null;
         sources.add(ApkUpdateSourceUrl(source: source, url: url));
+        selectedLineSources.add(source);
       }
     }
     if (sources.isEmpty) return null;
+
+    final normalizedTargetSha = AppRelease.normalizeSha256(release.assetSha256);
+    final resolvedAbi = (abi != null && abi.trim().isNotEmpty)
+        ? abi.trim()
+        : installedInfo?.abi;
+
+    String? deltaFileName;
+    int? deltaSizeBytes;
+    String? deltaSha256;
+    String? baseSha256;
+    var deltaSources = const <ApkUpdateSourceUrl>[];
+
+    final baseSha = installedInfo?.baseApkSha256;
+    if (installedInfo != null && !installedInfo.isSplitApk && baseSha != null) {
+      final patch = release.findDeltaFor(
+        baseSha256: baseSha,
+        abi: installedInfo.abi ?? resolvedAbi,
+        targetSha256: normalizedTargetSha,
+      );
+      if (patch != null &&
+          patch.fileName.length <= ApkUpdateProtocol.maxAssetFileNameLength &&
+          ApkUpdateUrlPolicy.isCanonicalAssetUrl(
+            patch.canonicalUrl,
+            allowDeltaPatch: true,
+          )) {
+        final patchUri = Uri.parse(patch.canonicalUrl.trim());
+        final patchTag = patchUri.pathSegments[4];
+        if (patchTag == tag) {
+          final builtDeltaSources = <ApkUpdateSourceUrl>[];
+          if (origin != null) {
+            final url = ApkUpdateUrlPolicy.testUrlFor(
+              origin: origin,
+              canonicalUrl: patch.canonicalUrl,
+              allowDeltaPatch: true,
+            );
+            if (url != null) {
+              builtDeltaSources.add(
+                ApkUpdateSourceUrl(source: ApkDownloadSource.test, url: url),
+              );
+            }
+          } else {
+            for (final source in selectedLineSources) {
+              final url = ApkUpdateUrlPolicy.urlFor(
+                source,
+                canonicalUrl: patch.canonicalUrl,
+                r2Available: release.r2MirrorAvailable,
+                allowDeltaPatch: true,
+              );
+              if (url != null) {
+                builtDeltaSources.add(
+                  ApkUpdateSourceUrl(source: source, url: url),
+                );
+              }
+            }
+          }
+          if (builtDeltaSources.isNotEmpty) {
+            deltaFileName = patch.fileName;
+            deltaSizeBytes = patch.sizeBytes > 0 ? patch.sizeBytes : null;
+            deltaSha256 = patch.sha256;
+            baseSha256 = patch.baseSha256;
+            deltaSources = List<ApkUpdateSourceUrl>.unmodifiable(
+              builtDeltaSources,
+            );
+          }
+        }
+      }
+    }
 
     final size = release.assetSizeBytes;
     return ApkUpdateRequest(
@@ -830,8 +995,13 @@ class ApkUpdateRequest {
       unavailablePreferred: unavailablePreferred,
       assetId: release.assetId,
       assetSizeBytes: (size != null && size > 0) ? size : null,
-      sha256: AppRelease.normalizeSha256(release.assetSha256),
-      abi: (abi != null && abi.trim().isNotEmpty) ? abi.trim() : null,
+      sha256: normalizedTargetSha,
+      abi: resolvedAbi,
+      deltaFileName: deltaFileName,
+      deltaSizeBytes: deltaSizeBytes,
+      deltaSha256: deltaSha256,
+      baseSha256: baseSha256,
+      deltaSources: deltaSources,
     );
   }
 
@@ -871,6 +1041,9 @@ abstract interface class ApkUpdateTransport {
 
   /// 打开「未知来源安装」授权设置页；返回是否已发起。
   Future<bool> openInstallPermissionSettings();
+
+  /// 读取当前已安装基础 APK 的 ABI 与 SHA-256 指纹（用于差分补丁匹配；不支持或失败返回 null）。
+  Future<InstalledApkInfo?> getInstalledApkInfo();
 }
 
 /// 默认门面实例（`MethodChannel` 实现）。
@@ -977,6 +1150,19 @@ class MethodChannelApkUpdateTransport implements ApkUpdateTransport {
     level: LogLevel.warn,
     category: LogCategory.general,
   );
+
+  @override
+  Future<InstalledApkInfo?> getInstalledApkInfo() =>
+      safeInvoke<Object, InstalledApkInfo?>(
+        _channel,
+        ApkUpdateProtocol.methodGetInstalledApkInfo,
+        map: InstalledApkInfo.fromNative,
+        missing: null,
+        failed: null,
+        label: '查询已安装 APK 指纹',
+        level: LogLevel.debug,
+        category: LogCategory.general,
+      );
 
   Future<ApkUpdateState> _invokeState(String method, [Object? arguments]) =>
       safeInvoke<Object, ApkUpdateState>(
@@ -1145,30 +1331,32 @@ class ApkUpdateController with WidgetsBindingObserver {
   }) async {
     if (_startInFlight) return;
 
-    final request = ApkUpdateRequest.tryCreate(
-      release,
-      abi: _deviceAbiProvider(),
-      route: route,
-    );
-    if (request == null) {
-      _apply(
-        ApkUpdateState(
-          phase: ApkUpdatePhase.unavailable,
-          reason: ApkUpdateFailureReason.untrustedAsset,
-          version: release.version,
-        ),
-      );
-      return;
-    }
-
-    final current = state.value;
-    if (current.requestKey == request.requestKey && current.phase.isActive) {
-      return;
-    }
-
     _startInFlight = true;
-    _refreshEpoch++; // 使在途 query 结果失效
     try {
+      final installedInfo = await _transport.getInstalledApkInfo();
+      final request = ApkUpdateRequest.tryCreate(
+        release,
+        abi: _deviceAbiProvider(),
+        route: route,
+        installedInfo: installedInfo,
+      );
+      if (request == null) {
+        _apply(
+          ApkUpdateState(
+            phase: ApkUpdatePhase.unavailable,
+            reason: ApkUpdateFailureReason.untrustedAsset,
+            version: release.version,
+          ),
+        );
+        return;
+      }
+
+      final current = state.value;
+      if (current.requestKey == request.requestKey && current.phase.isActive) {
+        return;
+      }
+
+      _refreshEpoch++; // 使在途 query 结果失效
       final next = await _transport.startDownload(request);
       _apply(next);
     } finally {

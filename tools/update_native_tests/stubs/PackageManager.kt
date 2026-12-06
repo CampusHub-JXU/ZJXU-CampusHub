@@ -3,6 +3,8 @@ package android.content.pm
 class ApplicationInfo {
     companion object { const val FLAG_DEBUGGABLE = 2 }
     var flags = 0
+    var sourceDir: String? = null
+    var splitSourceDirs: Array<String>? = null
 }
 class PackageInfo {
     var longVersionCode = 1L

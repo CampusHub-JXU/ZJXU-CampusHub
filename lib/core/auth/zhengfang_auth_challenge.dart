@@ -79,12 +79,50 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     bool automatic = false,
     AcademicSession? expectedSession,
   }) async {
+    final txMode = mode ?? _mode;
+    final accountAtStart = currentStudentId;
+    await AuthRateLimiter.instance.check(
+      AuthRecoveryDomain.academic,
+      account: accountAtStart,
+    );
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
-    final txMode = mode ?? _mode;
+
+    if (automatic) {
+      return AuthRateLimiter.instance.runSingleflight<CaptchaChallenge>(
+        domain: AuthRecoveryDomain.academic,
+        account: accountAtStart,
+        flightKey: 'zf_challenge:${txMode.name}:auto',
+        cancelToken: cancelToken,
+        action: () => _prepareCaptchaChallengeInner(
+          cancelToken: cancelToken,
+          txMode: txMode,
+          automatic: automatic,
+          expectedSession: expectedSession,
+        ),
+      );
+    }
+    return _prepareCaptchaChallengeInner(
+      cancelToken: cancelToken,
+      txMode: txMode,
+      automatic: automatic,
+      expectedSession: expectedSession,
+    );
+  }
+
+  Future<CaptchaChallenge> _prepareCaptchaChallengeInner({
+    CancelToken? cancelToken,
+    required ZhengfangMode txMode,
+    required bool automatic,
+    AcademicSession? expectedSession,
+  }) async {
     final store = _challengeStore(automatic: automatic);
     final revisionAtStart = _sessionRevision;
     final accountAtStart = currentStudentId;
+    await AuthRateLimiter.instance.check(
+      AuthRecoveryDomain.academic,
+      account: accountAtStart,
+    );
     final trace = _AcademicAuthTrace(
       mode: txMode,
       sessionRevision: revisionAtStart,
@@ -161,6 +199,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       session,
       txMode,
       trace: trace,
+      accountAtStart: accountAtStart,
+      expectedEpoch: expectedEpoch,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -179,6 +219,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       stage: 'challenge_armed',
       session: session,
       classification: 'armed',
+    );
+    await AuthRateLimiter.instance.reset(
+      AuthRecoveryDomain.academic,
+      account: accountAtStart,
     );
     return challenge;
   }
@@ -339,34 +383,78 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     CancelToken? cancelToken,
   }) async {
     final loginPageUrl = _loginPageUrlFor(mode);
-    final pageResp = await trace.send<String>(
-      session: session,
-      stage: 'login_page',
-      label: '教务登录页上下文',
-      cancelToken: cancelToken,
-      classify: (response) {
-        final status = response.statusCode ?? 0;
-        final respLocation = response.headers.value('location') ?? '';
-        final expiredKind = _detectExpiredAuthRedirect(
-          response: response,
-          mode: mode,
-          html: response.data,
-        );
-        if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
-        if (isLoginSuccess(status, respLocation, '')) return 'existing_session';
-        return status == 200 ? 'page_received' : 'http_$status';
-      },
-      request: (dio, token) => dio.get<String>(
-        '${_baseUrlFor(mode)}/xtgl/login_slogin.html',
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: {'Referer': loginPageUrl},
+    final Response<String> pageResp;
+    try {
+      pageResp = await trace.send<String>(
+        session: session,
+        stage: 'login_page',
+        label: '教务登录页上下文',
+        cancelToken: cancelToken,
+        classify: (response) {
+          final status = response.statusCode ?? 0;
+          if (AuthRateLimiter.isRateLimitStatus(status)) return 'http_$status';
+          final respLocation = response.headers.value('location') ?? '';
+          final expiredKind = _detectExpiredAuthRedirect(
+            response: response,
+            mode: mode,
+            html: response.data,
+          );
+          if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
+          if (isLoginSuccess(status, respLocation, '')) {
+            return 'existing_session';
+          }
+          return status == 200 ? 'page_received' : 'http_$status';
+        },
+        request: (dio, token) => dio.get<String>(
+          '${_baseUrlFor(mode)}/xtgl/login_slogin.html',
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: {'Referer': loginPageUrl},
+          ),
         ),
-      ),
-    );
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
+      final status = error.response?.statusCode;
+      if (AuthRateLimiter.isRateLimitStatus(status)) {
+        final retryAfter = AuthRateLimiter.extractRetryAfter(
+          error.response!.headers,
+        );
+        final delay = await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
+          reason: 'login_page_http_$status',
+          retryAfter: retryAfter,
+          routeEpoch: expectedEpoch,
+        );
+        throw AuthRateLimitException(
+          remaining: delay,
+          reason: 'login_page_http_$status',
+          attempt: 1,
+          circuitOpen: false,
+        );
+      }
+      rethrow;
+    }
 
     final statusCode = pageResp.statusCode ?? 0;
+    if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
+      final retryAfter = AuthRateLimiter.extractRetryAfter(pageResp.headers);
+      final delay = await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
+        reason: 'login_page_http_$statusCode',
+        retryAfter: retryAfter,
+        routeEpoch: expectedEpoch,
+      );
+      throw AuthRateLimitException(
+        remaining: delay,
+        reason: 'login_page_http_$statusCode',
+        attempt: 1,
+        circuitOpen: false,
+      );
+    }
     final location = pageResp.headers.value('location') ?? '';
     // 统一认证 / 网关掉线不能撤销独立的教务身份；交给路由准备与 CAS 恢复处理。
     final expiredKind = _detectExpiredAuthRedirect(
@@ -375,6 +463,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       html: pageResp.data,
     );
     if (expiredKind != null) {
+      await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
+        reason: 'auth_expired_${expiredKind.name}',
+        routeEpoch: expectedEpoch,
+      );
+      if (expiredKind == LoginPageKind.webVpnGateway) {
+        await invalidateWebVpnSession();
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务登录页命中${_expiredAuthMessage(expiredKind)}',
@@ -430,41 +527,88 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     IsolatedAuthSession session,
     ZhengfangMode mode, {
     required _AcademicAuthTrace trace,
+    required String? accountAtStart,
+    required int expectedEpoch,
     CancelToken? cancelToken,
   }) async {
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final resp = await trace.send<List<int>>(
-      session: session,
-      stage: 'captcha',
-      label: '教务验证码',
-      cancelToken: cancelToken,
-      classify: (response) {
-        final expiredKind = _detectExpiredAuthRedirect(
-          response: response,
-          mode: mode,
-          // bytes 响应：data 为 List<int>，不得当 HTML 判定。
-          html: null,
-        );
-        if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
-        final contentType = response.headers.value('content-type') ?? '';
-        if (contentType.contains('text/html')) return 'html_response';
-        final bytes = response.data;
-        if (bytes == null || bytes.isEmpty) return 'empty_response';
-        if (!ZhengfangAuth._isValidImage(Uint8List.fromList(bytes))) {
-          return 'invalid_image';
-        }
-        return 'image_received';
-      },
-      request: (dio, token) => dio.get<List<int>>(
-        '${_baseUrlFor(mode)}/kaptcha',
-        queryParameters: {'time': ts},
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: {'Referer': _loginPageUrlFor(mode)},
+    final Response<List<int>> resp;
+    try {
+      resp = await trace.send<List<int>>(
+        session: session,
+        stage: 'captcha',
+        label: '教务验证码',
+        cancelToken: cancelToken,
+        classify: (response) {
+          final status = response.statusCode ?? 0;
+          if (AuthRateLimiter.isRateLimitStatus(status)) return 'http_$status';
+          final expiredKind = _detectExpiredAuthRedirect(
+            response: response,
+            mode: mode,
+            // bytes 响应：data 为 List<int>，不得当 HTML 判定。
+            html: null,
+          );
+          if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
+          final contentType = response.headers.value('content-type') ?? '';
+          if (contentType.contains('text/html')) return 'html_response';
+          final bytes = response.data;
+          if (bytes == null || bytes.isEmpty) return 'empty_response';
+          if (!ZhengfangAuth._isValidImage(Uint8List.fromList(bytes))) {
+            return 'invalid_image';
+          }
+          return 'image_received';
+        },
+        request: (dio, token) => dio.get<List<int>>(
+          '${_baseUrlFor(mode)}/kaptcha',
+          queryParameters: {'time': ts},
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: {'Referer': _loginPageUrlFor(mode)},
+          ),
         ),
-      ),
-    );
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
+      final status = error.response?.statusCode;
+      if (AuthRateLimiter.isRateLimitStatus(status)) {
+        final retryAfter = AuthRateLimiter.extractRetryAfter(
+          error.response!.headers,
+        );
+        final delay = await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
+          reason: 'captcha_http_$status',
+          retryAfter: retryAfter,
+          routeEpoch: expectedEpoch,
+        );
+        throw AuthRateLimitException(
+          remaining: delay,
+          reason: 'captcha_http_$status',
+          attempt: 1,
+          circuitOpen: false,
+        );
+      }
+      rethrow;
+    }
+
+    if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
+      final statusCode = resp.statusCode!;
+      final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
+      final delay = await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
+        reason: 'captcha_http_$statusCode',
+        retryAfter: retryAfter,
+        routeEpoch: expectedEpoch,
+      );
+      throw AuthRateLimitException(
+        remaining: delay,
+        reason: 'captcha_http_$statusCode',
+        attempt: 1,
+        circuitOpen: false,
+      );
+    }
 
     final expiredCaptchaKind = _detectExpiredAuthRedirect(
       response: resp,
@@ -472,6 +616,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       html: null,
     );
     if (expiredCaptchaKind != null) {
+      await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
+        reason: 'captcha_auth_expired_${expiredCaptchaKind.name}',
+        routeEpoch: expectedEpoch,
+      );
+      if (expiredCaptchaKind == LoginPageKind.webVpnGateway) {
+        await invalidateWebVpnSession();
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务验证码请求命中${_expiredAuthMessage(expiredCaptchaKind)}',
