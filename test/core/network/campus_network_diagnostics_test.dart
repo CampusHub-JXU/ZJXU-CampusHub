@@ -36,6 +36,18 @@ void main() {
               'redirectTarget': 'http://jwzx.zjxu.edu.cn/jwglxt/zfssologin;jsessionid=JSID?verify=TOKEN&userName=20250001',
               'errorCode': null,
               'latencyMs': 42,
+              'chain': <Object?>[
+                <String, Object?>{
+                  'target': 'https://jwc.zjxu.edu.cn/list.jsp?wbtreeid=SECRET',
+                  'statusCode': 302,
+                  'errorCode': null,
+                },
+                <String, Object?>{
+                  'target': 'http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp;jsessionid=JSID?ticket=ST-SECRET',
+                  'statusCode': 302,
+                  'errorCode': null,
+                },
+              ],
             },
             <String, Object?>{
               'target': 'https://jwzx.zjxu.edu.cn/jwglxt/',
@@ -67,6 +79,14 @@ void main() {
       expect(text, isNot(contains('JSID')));
       expect(text, isNot(contains('TOKEN')));
       expect(text, isNot(contains('20250001')));
+      expect(report.probes.first.redirectChain, hasLength(2));
+      expect(text, contains('hop1 https://jwc.zjxu.edu.cn/list.jsp'));
+      expect(
+        text,
+        contains(
+          'hop2 http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp',
+        ),
+      );
     },
   );
 

@@ -215,6 +215,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       'network_unavailable' => CampusTransportErrorKind.networkUnavailable,
       'connect_failed' => CampusTransportErrorKind.connectFailed,
       'tls_failed' => CampusTransportErrorKind.tlsFailed,
+      'cleartext_blocked' => CampusTransportErrorKind.cleartextBlocked,
       'timeout' => CampusTransportErrorKind.timeout,
       'generation_changed' => CampusTransportErrorKind.networkChanged,
       'cancelled' => CampusTransportErrorKind.cancelled,

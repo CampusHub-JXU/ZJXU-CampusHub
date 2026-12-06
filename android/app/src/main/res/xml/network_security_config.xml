@@ -8,5 +8,11 @@
         <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
         <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
+        <!-- 教务处博达站群的 CAS 回调仍使用 http://jwc.zjxu.edu.cn/
+             system/resource/code/auth/clogin.jsp；仅该站点允许明文，
+             具体路径白名单由 CampusDirectHttpClient 强制。 -->
+        <domain includeSubdomains="false">jwc.zjxu.edu.cn</domain>
+        <!-- 畅行嘉大 CAS 回调仍是 8443 明文；仅该回调路径由原生层放行。 -->
+        <domain includeSubdomains="false">zhx.zjxu.edu.cn</domain>
     </domain-config>
 </network-security-config>

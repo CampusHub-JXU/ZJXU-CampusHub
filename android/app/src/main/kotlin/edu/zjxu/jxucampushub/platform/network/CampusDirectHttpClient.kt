@@ -24,6 +24,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
+import java.net.UnknownServiceException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
@@ -155,6 +156,7 @@ class CampusDirectHttpClient(
                 vpnActive = snapshot.vpnActive,
             )
         }
+        enforceCleartextPolicy(uri, snapshot)
 
         val boundTransport = resolveBoundTransport(snapshot)
             ?: throw CampusDirectTransportException(
@@ -296,6 +298,7 @@ class CampusDirectHttpClient(
         var statusCode: Int? = null
         var redirectTarget: String? = null
         var errorCode: String? = null
+        val chain = mutableListOf<Map<String, Any?>>()
 
         try {
             val client = if (routeMode == "native_direct_bound") {
@@ -310,18 +313,21 @@ class CampusDirectHttpClient(
                         vpnActive = snapshot.vpnActive,
                     )
                 }
-                val audit = performLookup(transport, targetUri.host)
-                dnsSummary = audit.familySummary
-                fakeIp = audit.fakeIpDetected
-                if (fakeIp) {
-                    throw FakeIpDetectedException(targetUri.host)
-                }
                 getOrCreateClient(handle, snapshot.generation, transport)
                     .newBuilder()
                     .dns(
                         object : Dns {
-                            override fun lookup(hostname: String): List<InetAddress> =
-                                audit.addresses
+                            override fun lookup(hostname: String): List<InetAddress> {
+                                val audit = performLookup(transport, hostname)
+                                if (dnsSummary == "none") {
+                                    dnsSummary = audit.familySummary
+                                }
+                                if (audit.fakeIpDetected) {
+                                    fakeIp = true
+                                    throw FakeIpDetectedException(hostname)
+                                }
+                                return audit.addresses
+                            }
                         },
                     )
                     .connectTimeout(6, TimeUnit.SECONDS)
@@ -340,39 +346,56 @@ class CampusDirectHttpClient(
                     .build())
             }
 
-            val req = Request.Builder().url(targetUri.toString()).get().build()
-            client.newCall(req).execute().use { resp ->
-                statusCode = resp.code
-                val rawLocation = resp.header("location")
-                if (!rawLocation.isNullOrBlank()) {
-                    redirectTarget = sanitizeLocationForDiagnostics(targetUri, rawLocation)
+            var current = targetUri
+            for (hop in 0 until MAX_DIAGNOSTIC_HOPS) {
+                if (routeMode == "native_direct_bound") {
+                    try {
+                        enforceCleartextPolicy(current, snapshot)
+                    } catch (policy: CampusDirectTransportException) {
+                        errorCode = policy.code
+                        chain.add(diagnosticHopEntry(current, null, policy.code))
+                        break
+                    }
                 }
+                var rawLocation: String? = null
+                try {
+                    val req = Request.Builder().url(current.toString()).get().build()
+                    client.newCall(req).execute().use { resp ->
+                        statusCode = resp.code
+                        rawLocation = resp.header("location")
+                        if (hop == 0 && !rawLocation.isNullOrBlank()) {
+                            redirectTarget = sanitizeLocationForDiagnostics(current, rawLocation)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    val classified = classifyDiagnosticThrowable(t, snapshot, fakeIp)
+                    errorCode = classified.code
+                    fakeIp = fakeIp || classified.fakeIpDetected
+                    chain.add(diagnosticHopEntry(current, null, classified.code))
+                    break
+                }
+
+                chain.add(diagnosticHopEntry(current, statusCode, null))
+                val location = rawLocation
+                val status = statusCode ?: 0
+                if (location.isNullOrBlank() || status !in 301..308) break
+
+                val next = runCatching { current.resolve(location.trim()) }.getOrNull()
+                if (next == null || (next.scheme != "http" && next.scheme != "https")) {
+                    errorCode = ERROR_POLICY_BLOCKED_REDIRECT
+                    chain.add(
+                        mapOf(
+                            "target" to sanitizeLocationForDiagnostics(current, location),
+                            "statusCode" to null,
+                            "errorCode" to ERROR_POLICY_BLOCKED_REDIRECT,
+                        ),
+                    )
+                    break
+                }
+                current = next
             }
         } catch (t: Throwable) {
-            val classified = when (t) {
-                is CampusDirectTransportException -> t
-                is IOException -> classifyFailure(
-                    error = t,
-                    snapshot = snapshot,
-                    requestGeneration = snapshot.generation,
-                    fakeIpDetected = fakeIp || t is FakeIpDetectedException,
-                    wasCancelled = false,
-                )
-                is SecurityException -> CampusDirectTransportException(
-                    code = ERROR_VPN_POLICY_BLOCKED,
-                    message = "VPN 策略限制直连",
-                    generation = snapshot.generation,
-                    transportType = snapshot.transportType,
-                    vpnActive = snapshot.vpnActive,
-                )
-                else -> CampusDirectTransportException(
-                    code = ERROR_CONNECT_FAILED,
-                    message = t.javaClass.simpleName,
-                    generation = snapshot.generation,
-                    transportType = snapshot.transportType,
-                    vpnActive = snapshot.vpnActive,
-                )
-            }
+            val classified = classifyDiagnosticThrowable(t, snapshot, fakeIp)
             errorCode = classified.code
             fakeIp = fakeIp || classified.fakeIpDetected
         }
@@ -389,6 +412,46 @@ class CampusDirectHttpClient(
             "redirectTarget" to redirectTarget,
             "errorCode" to errorCode,
             "latencyMs" to latencyMs,
+            "chain" to chain,
+        )
+    }
+
+    private fun diagnosticHopEntry(
+        uri: URI,
+        statusCode: Int?,
+        errorCode: String?,
+    ): Map<String, Any?> = mapOf(
+        "target" to "${uri.scheme}://${uri.host}${(uri.rawPath ?: "/").substringBefore(';')}",
+        "statusCode" to statusCode,
+        "errorCode" to errorCode,
+    )
+
+    private fun classifyDiagnosticThrowable(
+        throwable: Throwable,
+        snapshot: CampusNetworkSnapshot,
+        fakeIp: Boolean,
+    ): CampusDirectTransportException = when (throwable) {
+        is CampusDirectTransportException -> throwable
+        is IOException -> classifyFailure(
+            error = throwable,
+            snapshot = snapshot,
+            requestGeneration = snapshot.generation,
+            fakeIpDetected = fakeIp || throwable is FakeIpDetectedException,
+            wasCancelled = false,
+        )
+        is SecurityException -> CampusDirectTransportException(
+            code = ERROR_VPN_POLICY_BLOCKED,
+            message = "VPN 策略限制直连",
+            generation = snapshot.generation,
+            transportType = snapshot.transportType,
+            vpnActive = snapshot.vpnActive,
+        )
+        else -> CampusDirectTransportException(
+            code = ERROR_CONNECT_FAILED,
+            message = throwable.javaClass.simpleName,
+            generation = snapshot.generation,
+            transportType = snapshot.transportType,
+            vpnActive = snapshot.vpnActive,
         )
     }
 
@@ -509,7 +572,7 @@ class CampusDirectHttpClient(
         )
     }
 
-    private fun classifyFailure(
+    internal fun classifyFailure(
         error: IOException,
         snapshot: CampusNetworkSnapshot,
         requestGeneration: Long,
@@ -543,6 +606,16 @@ class CampusDirectHttpClient(
                 code = ERROR_GENERATION_CHANGED,
                 message = "底层网络已切换，旧连接请求中止",
                 generation = selector.currentGeneration,
+                transportType = snapshot.transportType,
+                vpnActive = snapshot.vpnActive,
+                cause = error,
+            )
+        }
+        if (looksLikeCleartextBlock(error)) {
+            return CampusDirectTransportException(
+                code = ERROR_CLEARTEXT_BLOCKED,
+                message = "Android 网络安全策略禁止明文 HTTP 请求",
+                generation = requestGeneration,
                 transportType = snapshot.transportType,
                 vpnActive = snapshot.vpnActive,
                 cause = error,
@@ -640,6 +713,45 @@ class CampusDirectHttpClient(
     private class FakeIpDetectedException(host: String) :
         IOException("Fake-IP address resolved for $host")
 
+    /** OkHttp / Android 网络安全策略给出的明文阻断通常表现为 UnknownServiceException。 */
+    private fun looksLikeCleartextBlock(error: Throwable): Boolean {
+        var cur: Throwable? = error
+        while (cur != null) {
+            if (cur is UnknownServiceException) return true
+            val msg = cur.message?.lowercase() ?: ""
+            if (msg.contains("cleartext") ||
+                msg.contains("plaintext") ||
+                msg.contains("network security policy")
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    /**
+     * 明文 HTTP 白名单：与 `res/xml/network_security_config.xml` 保持一致，
+     * 且 jwc 仅允许 CAS 回调所在路径前缀，禁止整站明文。
+     */
+    private fun enforceCleartextPolicy(uri: URI, snapshot: CampusNetworkSnapshot) {
+        if (!uri.scheme.equals("http", ignoreCase = true)) return
+        val host = uri.host?.lowercase() ?: ""
+        if (allowLoopbackForTests && (host == "127.0.0.1" || host == "localhost")) {
+            return
+        }
+        val path = (uri.rawPath ?: "/").lowercase()
+        if (!isCleartextRequestAllowed(host, path)) {
+            throw CampusDirectTransportException(
+                code = ERROR_CLEARTEXT_BLOCKED,
+                message = "校园直连仅允许特定站点的明文回调，已拒绝 ${uri.scheme}://$host$path",
+                generation = snapshot.generation,
+                transportType = snapshot.transportType,
+                vpnActive = snapshot.vpnActive,
+            )
+        }
+    }
+
     companion object {
         const val ERROR_VPN_POLICY_BLOCKED = "vpn_policy_blocked"
         const val ERROR_FAKE_IP_DETECTED = "fake_ip_detected"
@@ -650,10 +762,47 @@ class CampusDirectHttpClient(
         const val ERROR_TIMEOUT = "timeout"
         const val ERROR_GENERATION_CHANGED = "generation_changed"
         const val ERROR_CANCELLED = "cancelled"
+        const val ERROR_CLEARTEXT_BLOCKED = "cleartext_blocked"
+        const val ERROR_POLICY_BLOCKED_REDIRECT = "blocked_redirect"
+        const val MAX_DIAGNOSTIC_HOPS = 4
+
+        /** 教务处 CAS 回调（`clogin.jsp`）所在路径前缀，仅此前缀允许明文。 */
+        internal const val CLEARTEXT_JWC_AUTH_PATH_PREFIX =
+            "/system/resource/code/auth/"
+
+        /** 畅行嘉大 8443 CAS 回调路径前缀，仅此前缀允许明文。 */
+        internal const val CLEARTEXT_ZHX_AUTH_PATH_PREFIX = "/api/wap/cas_login_back"
+
+        /** 与 network_security_config.xml 对齐的明文站点（整站允许）。 */
+        internal val CLEARTEXT_HOSTS = setOf(
+            "jdhq.wap.zjxu.edu.cn",
+            "ecard.zjxu.edu.cn",
+            "job.zjxu.edu.cn",
+            "jdxljk.zjxu.edu.cn",
+            "lxxt.zjxu.edu.cn",
+            "sjjx.zjxu.edu.cn",
+            "jkjy.zjxu.edu.cn",
+        )
+
+        internal fun isCleartextRequestAllowed(host: String, path: String): Boolean {
+            val normalizedHost = host.lowercase()
+            val normalizedPath = path.lowercase()
+            return when (normalizedHost) {
+                "jwc.zjxu.edu.cn" ->
+                    normalizedPath.startsWith(CLEARTEXT_JWC_AUTH_PATH_PREFIX)
+                "zhx.zjxu.edu.cn" ->
+                    normalizedPath.startsWith(CLEARTEXT_ZHX_AUTH_PATH_PREFIX)
+                in CLEARTEXT_HOSTS -> true
+                else -> false
+            }
+        }
 
         val DEFAULT_DIAGNOSTIC_TARGETS = listOf(
             "https://newca.zjxu.edu.cn/cas/login",
             "https://jwzx.zjxu.edu.cn/jwglxt/",
+            "https://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1046",
+            "http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp",
+            "https://mobilehall.zjxu.edu.cn/",
         )
 
         /**

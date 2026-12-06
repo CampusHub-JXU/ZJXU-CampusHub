@@ -218,10 +218,17 @@ void main() {
           AuthFailureKind.protocolParseError,
           AuthFailureKind.loginPageMisclassified,
           AuthFailureKind.autoRecoveryCircuitOpen,
+          AuthFailureKind.transportPolicyBlocked,
         ]) {
           expect(kind.isIdentityError, isFalse, reason: kind.name);
           expect(kind.canRevokeSession, isFalse, reason: kind.name);
         }
+        expect(
+          AuthFailureKind.transportPolicyBlocked.isNetworkRelated,
+          isFalse,
+          reason:
+              'cleartext policy errors must not trigger network retry loops',
+        );
         expect(AuthFailureKind.invalidCredentials.isIdentityError, isTrue);
         expect(AuthFailureKind.casSessionExpired.canRevokeSession, isTrue);
         expect(AuthFailureKind.academicSessionExpired.canRevokeSession, isTrue);

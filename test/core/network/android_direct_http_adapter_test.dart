@@ -165,6 +165,11 @@ void main() {
             CampusTransportErrorKind.networkChanged,
             AuthFailureKind.staleOperation,
           ),
+          (
+            'cleartext_blocked',
+            CampusTransportErrorKind.cleartextBlocked,
+            AuthFailureKind.transportPolicyBlocked,
+          ),
         ];
 
     for (final (code, expectedKind, expectedAuthKind) in cases) {

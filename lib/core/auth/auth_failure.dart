@@ -25,6 +25,10 @@ enum AuthFailureKind {
   /// 系统 VPN / 代理策略导致的路由失败（例如禁止绕行或 lockdown VPN）。
   vpnRouteFailed,
 
+  /// 传输层永久策略错误（例如 Android 禁止该域名的明文 HTTP）。
+  /// 同参数重试不会成功，也不得据此判定会话失效。
+  transportPolicyBlocked,
+
   /// 请求超时（连接/发送/接收超时或显式 [TimeoutException]）。
   timeout,
 
@@ -152,6 +156,8 @@ class AuthFailureClassifier {
     CampusTransportErrorKind.networkUnavailable ||
     CampusTransportErrorKind.tlsFailed => AuthFailureKind.networkUnavailable,
     CampusTransportErrorKind.timeout => AuthFailureKind.timeout,
+    CampusTransportErrorKind.cleartextBlocked =>
+      AuthFailureKind.transportPolicyBlocked,
     CampusTransportErrorKind.networkChanged ||
     CampusTransportErrorKind.cancelled => AuthFailureKind.staleOperation,
   };

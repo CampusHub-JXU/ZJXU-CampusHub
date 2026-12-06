@@ -261,6 +261,98 @@ class CampusDirectHttpClientTest {
     }
 
     @Test
+    fun `cleartext whitelist allows jwc CAS callback only and keeps other http campus hosts unchanged`() {
+        assertTrue(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "jwc.zjxu.edu.cn",
+                "/system/resource/code/auth/clogin.jsp",
+            ),
+        )
+        assertFalse(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "jwc.zjxu.edu.cn",
+                "/list.jsp",
+            ),
+        )
+        assertFalse(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "newca.zjxu.edu.cn",
+                "/cas/login",
+            ),
+        )
+        assertTrue(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "jkjy.zjxu.edu.cn",
+                "/weixin/login.jsp",
+            ),
+        )
+    }
+
+    @Test
+    fun `http jwc list page is rejected before any socket with cleartext_blocked`() {
+        val provider = TestProvider()
+        val selector = CampusNetworkSelector(provider).apply { start() }
+        val client = CampusDirectHttpClient(
+            selector = selector,
+            allowLoopbackForTests = false,
+            testBoundTransportProvider = { FakeBoundTransport() },
+        )
+
+        val ex = assertThrows(CampusDirectTransportException::class.java) {
+            client.send(
+                CampusDirectRequest(
+                    requestId = "req-jwc-list",
+                    method = "GET",
+                    url = "http://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl",
+                    headers = emptyMap(),
+                    body = null,
+                    connectTimeoutMs = 3_000,
+                    receiveTimeoutMs = 3_000,
+                ),
+            )
+        }
+        assertEquals(CampusDirectHttpClient.ERROR_CLEARTEXT_BLOCKED, ex.code)
+    }
+
+    @Test
+    fun `Android cleartext UnknownServiceException is classified as cleartext_blocked`() {
+        val provider = TestProvider()
+        val selector = CampusNetworkSelector(provider).apply { start() }
+        val client = CampusDirectHttpClient(
+            selector = selector,
+            allowLoopbackForTests = true,
+            testBoundTransportProvider = { FakeBoundTransport() },
+        )
+        val error = java.net.UnknownServiceException(
+            "CLEARTEXT communication to jwc.zjxu.edu.cn not permitted by network security policy",
+        )
+        val classified = client.classifyFailure(
+            error = error,
+            snapshot = selector.currentSnapshot(),
+            requestGeneration = selector.currentGeneration,
+            fakeIpDetected = false,
+            wasCancelled = false,
+        )
+        assertEquals(CampusDirectHttpClient.ERROR_CLEARTEXT_BLOCKED, classified.code)
+    }
+
+    @Test
+    fun `cleartext whitelist allows zhx 8443 CAS callback path`() {
+        assertTrue(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "zhx.zjxu.edu.cn",
+                "/api/wap/cas_login_back",
+            ),
+        )
+        assertFalse(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "zhx.zjxu.edu.cn",
+                "/api/other",
+            ),
+        )
+    }
+
+    @Test
     fun `sanitizeLocationForDiagnostics strips query parameters and tickets`() {
         val sanitized = CampusDirectHttpClient.sanitizeLocationForDiagnostics(
             java.net.URI("https://newca.zjxu.edu.cn/cas/login"),
