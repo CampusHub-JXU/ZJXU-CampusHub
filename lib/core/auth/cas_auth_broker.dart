@@ -518,7 +518,7 @@ class CasAuthBroker {
           }
           if (issuing && expectedService != null && tickets == null) {
             if (login_detection.isCasLoginUrl(next.toString())) {
-              throw const CasAuthExpiredException();
+              throw StateError('CAS 登录跳转未确认主会话状态');
             }
             // A ticketless redirect to the registered callback can reuse an
             // existing session. It still needs positive response evidence.
@@ -542,9 +542,7 @@ class CasAuthBroker {
           allowMalformed: true,
         );
         if (serviceExchange && hop == 0) {
-          if (status == 401 ||
-              status == 901 ||
-              login_detection.looksLikeUnifiedAuthLoginHtml(html)) {
+          if (confirmsCasSessionRejection(response, html)) {
             throw const CasAuthExpiredException();
           }
           throw StateError('CAS 未返回已认证回调');
@@ -562,7 +560,12 @@ class CasAuthBroker {
                       null
                 : isCasLoginExchange(realUrl: current.toString(), html: html));
         if (loginRequired) {
-          if (serviceExchange) throw StateError('CAS 回调未建立业务会话');
+          if (serviceExchange || gatewayExchange) {
+            if (confirmsCasSessionRejection(response, html)) {
+              throw const CasAuthExpiredException();
+            }
+            throw StateError('CAS 回调未建立业务会话');
+          }
           throw const CasAuthExpiredException();
         }
         if (expectedService != null &&

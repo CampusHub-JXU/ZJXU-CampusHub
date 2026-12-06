@@ -19,6 +19,9 @@ enum AuthFailureKind {
   /// 明确的账号或密码错误（仅当服务端返回可靠文案时）。
   invalidCredentials,
 
+  /// 服务端明确提示账号已锁定，不能按本次输错密码计数。
+  accountLocked,
+
   /// DNS 解析失败、Fake-IP DNS 污染或底层 socket 连接失败。
   dnsOrConnectionFailed,
 
@@ -199,6 +202,16 @@ class AuthFailureClassifier {
         )
         .replaceAll(RegExp(r'<[^>]*>'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ');
+    if (RegExp(r'(?:账号|账户|用户)(?:已被|已|被)锁定').hasMatch(visibleText)) {
+      return AuthFailureKind.accountLocked;
+    }
+    if (visibleText.contains('系统维护中') || visibleText.contains('夜间维护中')) {
+      return AuthFailureKind.serverError;
+    }
+    if (visibleText.contains('NoSuchFlowExecutionException') ||
+        visibleText.contains('登录流程已过期')) {
+      return AuthFailureKind.staleOperation;
+    }
     if (_captchaMarkers.any(visibleText.contains)) {
       return AuthFailureKind.captchaRejected;
     }

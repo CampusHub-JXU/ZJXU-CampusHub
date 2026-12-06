@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,50 @@ import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/credential_store_test_ext.dart';
 
 void main() {
+  test('only a ticket-bearing CAS request can confirm primary rejection', () {
+    const endpoint = 'https://newca.zjxu.edu.cn/cas/login';
+    const form = '<form id="fm1" action="/cas/login"></form>';
+    bool rejected(String cookie, {String path = endpoint, int status = 200}) =>
+        confirmsCasSessionRejection(
+          Response<String>(
+            requestOptions: RequestOptions(
+              path: path,
+              headers: {'cookie': cookie},
+            ),
+            statusCode: status,
+          ),
+          form,
+        );
+    expect(rejected('JSESSIONID=x; CASTGC=y'), isTrue);
+    expect(rejected('TGC=y'), isTrue);
+    expect(rejected('CASTGC=; JSESSIONID=x'), isFalse);
+    expect(rejected('JSESSIONID=x'), isFalse);
+    expect(
+      rejected('TGC=y', path: 'https://mobilehall.zjxu.edu.cn/cas/login'),
+      isFalse,
+    );
+    for (final code in [302, 401, 403, 502, 901]) {
+      expect(rejected('TGC=y', status: code), isFalse);
+    }
+  });
+
+  test(
+    'a fresh disk jar restores a session-only CASTGC scoped to /cas',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('cas-jar-');
+      addTearDown(() => directory.delete(recursive: true));
+      PersistCookieJar open() => PersistCookieJar(
+        storage: FileStorage(directory.path),
+        persistSession: true,
+      );
+      final login = Uri.parse('https://newca.zjxu.edu.cn/cas/login');
+      await open().saveFromResponse(login, [
+        Cookie('CASTGC', 'fixture')..path = '/cas',
+      ]);
+      expect((await open().loadForRequest(login)).single.value, 'fixture');
+      expect(await open().loadForRequest(login.replace(path: '/')), isEmpty);
+    },
+  );
   group('Unified auth url classifiers', () {
     test('treats CAS login pages as unauthenticated entry pages', () {
       expect(

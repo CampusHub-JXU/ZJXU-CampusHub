@@ -273,15 +273,21 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       );
     }
     final html = response.data ?? '';
-    final actionUri = _resolveUri(pageUri, _extractFormAction(html));
-    final lt = _extractHiddenField(html, 'lt');
-    final execution = _extractHiddenField(html, 'execution');
+    final (lt, execution, action) = _parseLoginForm(html);
+    final actionUri = _resolveUri(pageUri, action);
     if (lt.isEmpty ||
         execution.isEmpty ||
         actionUri.scheme != 'https' ||
         actionUri.userInfo.isNotEmpty ||
         actionUri.port != 443 ||
         !isUnifiedAuthLoginEntryUrl(actionUri.toString())) {
+      if (AuthFailureClassifier.fromLoginHtml(html) ==
+          AuthFailureKind.serverError) {
+        throw UnifiedAuthIncompleteSessionException(
+          '统一认证正在维护，请稍后重试',
+          failureKind: AuthFailureKind.serverError,
+        );
+      }
       throw UnifiedAuthIncompleteSessionException('统一认证登录页结构异常，请稍后重试');
     }
     return _UnifiedAuthChallengeContext(
@@ -462,12 +468,30 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         return UnifiedAuthLoginFailure('统一认证服务暂不可用，请稍后重试', kind: httpFailure);
       }
       if (isLoginSuccess(response.statusCode, location, html)) {
-        await _followChallengeRedirectChain(
-          context.session,
-          context.actionUri,
-          location,
-          cancelToken: cancelToken,
-        );
+        try {
+          if (location.isNotEmpty) {
+            await _followChallengeRedirectChain(
+              context.session,
+              context.actionUri,
+              location,
+              cancelToken: cancelToken,
+            );
+          }
+        } on DioException catch (error) {
+          cancelToken.throwIfCancelled();
+          final cookies = await context.session.cookiesForRequest(
+            context.actionUri,
+          );
+          if (error.type == DioExceptionType.cancel ||
+              !cookies.any(
+                (c) =>
+                    (c.name == 'TGC' || c.name == 'CASTGC') &&
+                    c.value.isNotEmpty,
+              )) {
+            rethrow;
+          }
+          AppLogger.instance.auth(LogLevel.warn, 'CAS 已签发主会话，下游回调连接失败');
+        }
         cancelToken.throwIfCancelled();
         if (_isAttemptStale(
           revisionAtStart,
