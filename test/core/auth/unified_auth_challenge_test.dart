@@ -496,6 +496,27 @@ void main() {
   );
 
   test(
+    'automatic challenge prepare does not clobber open manual CAS challenge',
+    () async {
+      final adapter = _ChallengeCasAdapter();
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+      final manual = await auth.prepareCaptchaChallenge();
+      final auto = await auth.prepareCaptchaChallenge(automatic: true);
+      expect(auto.id, isNot(manual.id));
+
+      final manualResult = await auth.submitCaptchaChallenge(
+        challengeId: manual.id,
+        username: 'A',
+        password: 'pw',
+        captcha: '1234',
+        syncWebViewCookies: false,
+      );
+      expect(manualResult, isA<UnifiedAuthLoginSuccess>());
+    },
+  );
+
+  test(
     'automatic recovery commits once through the real challenge submit',
     () async {
       final adapter = _ChallengeCasAdapter();

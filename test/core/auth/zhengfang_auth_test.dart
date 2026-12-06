@@ -1,23 +1,23 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 
 void main() {
   tearDown(() {
-    ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
+    WebVpnCompat.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
   });
 
   group('ZhengfangAuth portal urls', () {
-    test('builds an absolute WebVPN gateway login URL', () {
+    test('builds an absolute WebVPN gateway login URL via WebVpnCompat', () {
       expect(
-        ZhengfangAuth.webVpnGatewayLoginUrl,
+        WebVpnCompat.webVpnGatewayLoginUrl,
         'https://webvpn.zjxu.edu.cn/login',
       );
     });
 
-    test('builds direct portal urls in direct mode', () {
-      ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
-
+    test('always builds direct jwzx portal urls', () {
+      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
       expect(
         ZhengfangAuth.instance.buildPortalUrl(
           '/xtgl/index_initMenu.html',
@@ -27,55 +27,44 @@ void main() {
       );
     });
 
-    test('builds webvpn portal urls in webvpn mode', () {
-      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-
-      expect(
-        ZhengfangAuth.instance.buildPortalUrl(
-          '/xtgl/index_initMenu.html',
-          queryParameters: {'jsdm': 'xs'},
-        ),
-        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
-      );
-    });
-
-    test('rewrites direct jwglxt urls to webvpn urls in webvpn mode', () {
-      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-
+    test('upgrades direct http jwzx urls to https in resolvePortalUrl', () {
       expect(
         ZhengfangAuth.instance.resolvePortalUrl(
-          'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+          'http://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
         ),
         ZhengfangAuth.instance.academicServiceUrl,
       );
     });
 
-    test('builds generic webvpn proxy urls for external services', () {
-      expect(
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(
-          'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5',
-        ),
-        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fdf843952b3560517204c7b6924d367bdd166b13aa07/webroot/decision/view/form?op=h5',
-      );
-      expect(
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(
-          'https://twdekt.zjxu.edu.cn/dekt/wx/index?_WXFTL=0',
-        ),
-        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421e4e045992c24264a74109ce29d51367bc8e6/dekt/wx/index?_WXFTL=0',
-      );
-      expect(
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(
-          'https://libapp.zjxu.edu.cn/Info/Thirdparty/ssoFromDingDing',
-        ),
-        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fcfe439d3720264a74109ce29d51367b2b47/Info/Thirdparty/ssoFromDingDing',
-      );
-      expect(
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(
-          'http://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao',
-        ),
-        'https://webvpn.zjxu.edu.cn/http/77726476706e69737468656265737421e3fd4b84692a62486b468ca88d1b203b/sjjx/morenews.aspx?NewsType=gonggao',
-      );
-    });
+    test(
+      'builds generic webvpn proxy urls via WebVpnCompat for intranet services',
+      () {
+        expect(
+          WebVpnCompat.instance.buildProxyUrl(
+            'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5',
+          ),
+          'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fdf843952b3560517204c7b6924d367bdd166b13aa07/webroot/decision/view/form?op=h5',
+        );
+        expect(
+          WebVpnCompat.instance.buildProxyUrl(
+            'https://twdekt.zjxu.edu.cn/dekt/wx/index?_WXFTL=0',
+          ),
+          'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421e4e045992c24264a74109ce29d51367bc8e6/dekt/wx/index?_WXFTL=0',
+        );
+        expect(
+          WebVpnCompat.instance.buildProxyUrl(
+            'https://libapp.zjxu.edu.cn/Info/Thirdparty/ssoFromDingDing',
+          ),
+          'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fcfe439d3720264a74109ce29d51367b2b47/Info/Thirdparty/ssoFromDingDing',
+        );
+        expect(
+          WebVpnCompat.instance.buildProxyUrl(
+            'http://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao',
+          ),
+          'https://webvpn.zjxu.edu.cn/http/77726476706e69737468656265737421e3fd4b84692a62486b468ca88d1b203b/sjjx/morenews.aspx?NewsType=gonggao',
+        );
+      },
+    );
   });
 
   group('zhengfang auth url classifiers', () {

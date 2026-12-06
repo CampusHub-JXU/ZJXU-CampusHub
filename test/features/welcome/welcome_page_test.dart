@@ -9,6 +9,7 @@ import 'package:jxu_campus_hub/core/calendar/calendar_sync_models.dart';
 import 'package:jxu_campus_hub/core/system_surface/campus_widget_bridge.dart';
 import 'package:jxu_campus_hub/core/system_surface/system_settings_launcher.dart';
 import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
+import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
 import '../../helpers/test_setup.dart';
@@ -102,8 +103,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
+    expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
@@ -149,8 +152,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
+    expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
@@ -207,8 +212,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
+    expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
@@ -600,7 +607,52 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('欢迎使用嘉兴大学'), findsOneWidget);
+    expect(find.byKey(const Key('welcome_theme_selector')), findsOneWidget);
     expect(find.text('开始使用'), findsOneWidget);
+  });
+
+  testWidgets('支持在引导页切换外观主题并同步到 AppPreferencesController', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: WelcomePage()));
+    await tester.pumpAndSettle();
+
+    expect(
+      AppPreferencesController.instance.state.themeMode,
+      AppThemePreference.system,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('welcome_theme_selector')),
+      120,
+    );
+    await tester.tap(find.widgetWithText(ChoiceChip, '深色'));
+    await tester.pumpAndSettle();
+
+    expect(
+      AppPreferencesController.instance.state.themeMode,
+      AppThemePreference.dark,
+    );
+    expect(find.text('使用校园一卡通统一登录，自动开通教务与校园服务'), findsOneWidget);
+  });
+
+  testWidgets('升级用户保留既有偏好并仅展示新特性，跳过不会触发任何日历写入', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      welcomeCompletedPrefsKey: true,
+      welcomeSeenRevisionPrefsKey: 2,
+      'custom_user_pref': 'kept',
+    });
+    final fakeCalendar = _FakeCalendarSyncChannel();
+    expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.whatsNew);
+
+    await tester.pumpWidget(
+      MaterialApp(home: WelcomePage(calendarChannel: fakeCalendar)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('custom_user_pref'), 'kept');
+    expect(fakeCalendar.requestCount, 0);
   });
 }
 

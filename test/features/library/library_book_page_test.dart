@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/features/library/library_book_page.dart';
+import 'package:jxu_campus_hub/features/library/library_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/test_setup.dart';
@@ -38,7 +39,7 @@ void main() {
       ],
       'isLogin': false,
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -60,7 +61,7 @@ void main() {
     adapter.registerJson('GET', '/book/detail', <String, Object?>{
       'code': 'book_not_exists',
     }, statusCode: 500);
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await tester.pumpWidget(
       const MaterialApp(home: LibraryBookPage(bid: '1123876')),

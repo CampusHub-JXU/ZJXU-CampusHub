@@ -13,25 +13,19 @@ import 'package:pointycastle/export.dart';
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
-import '../network/network_settings.dart';
 import '../network/proxy_fallback.dart';
-import '../network/proxy_mode.dart';
 import '../network/route_failure.dart';
-import '../network/route_gate.dart';
-import 'cas_auth_broker.dart';
-import 'cas_routed_access.dart';
+import 'academic_cas_sso_adapter.dart';
+import 'academic_request_identity.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
 import 'auth_rate_limiter.dart';
-import 'academic_request_identity.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';
 import 'credential_store.dart';
-import 'connect_mode_resolver.dart';
 import 'isolated_auth_session.dart';
 import 'login_page_detection.dart';
-import 'unified_auth.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'zhengfang_auth.dart'` 调用点不变。
@@ -308,43 +302,9 @@ class ZhengfangAuth extends ChangeNotifier {
   static const _directLoginPath = '/jwglxt/xtgl/login_slogin.html';
   static const _directBase = 'https://jwzx.zjxu.edu.cn/jwglxt';
 
-  static const _webVpnBase = 'https://webvpn.zjxu.edu.cn';
-  static const webVpnGatewayServiceUrl =
-      'https://webvpn.zjxu.edu.cn/login?cas_login=true';
-  static const _portalPrefix =
-      '/https/77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b';
-  static const _webVpnJwglxtPrefix = '$_portalPrefix/jwglxt';
-  static const _webVpnLoginPath =
-      '$_portalPrefix/jwglxt/xtgl/login_slogin.html';
-  static const _webVpnHostPrefixes = <String, String>{
-    'jwzx.zjxu.edu.cn':
-        '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b',
-    'twdekt.zjxu.edu.cn':
-        '77726476706e69737468656265737421e4e045992c24264a74109ce29d51367bc8e6',
-    'libapp.zjxu.edu.cn':
-        '77726476706e69737468656265737421fcfe439d3720264a74109ce29d51367b2b47',
-    'zhx.zjxu.edu.cn':
-        '77726476706e69737468656265737421eaff59d23d3a7045300d8db9d6562d',
-    'newca.zjxu.edu.cn':
-        '77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a',
-    'sjjx.zjxu.edu.cn':
-        '77726476706e69737468656265737421e3fd4b84692a62486b468ca88d1b203b',
-    'jkjy.zjxu.edu.cn':
-        '77726476706e69737468656265737421fafc4b85692a62486b468ca88d1b203b',
-    'mobilehall.zjxu.edu.cn': '77726476706e69737468656265737421fdf843952b3560517204c7b6924d367bdd166b13aa07',
-    'ecard.zjxu.edu.cn':
-        '77726476706e69737468656265737421f5f4408e237e725a661dc7a99c406d363e',
-  };
-
-  /// WebVPN CAS 登录路径
-  static const _webVpnCasPath = '/login';
-  static const webVpnGatewayLoginUrl = '$_webVpnBase$_webVpnCasPath';
-
-  ZhengfangMode _mode = ZhengfangMode.direct;
-  ZhengfangMode get mode => _mode;
+  ZhengfangMode get mode => ZhengfangMode.direct;
 
   bool _sessionActive = false;
-  bool _webVpnSessionActive = false;
   String? currentStudentId;
 
   /// 身份修订号：login/logout/切账号/恢复时递增，供调用方丢弃过期结果。
@@ -400,27 +360,12 @@ class ZhengfangAuth extends ChangeNotifier {
     _invalidateAllChallenges();
   }
 
-  Dio get _dio => _mode == ZhengfangMode.webVpn
-      ? DioClient.instance.unifiedAuthDio
-      : DioClient.instance.dio;
+  Dio get _dio => DioClient.instance.dio;
 
-  /// 当前连接模式对应的教务请求客户端。
-  ///
-  /// WebVPN 模式必须复用统一认证 CookieJar，否则业务接口虽然请求了
-  /// WebVPN URL，却不会携带网关 ticket。
-  Dio get academicDio => _dio;
+  /// 教务请求客户端（直连 `jwzx.zjxu.edu.cn`，携带 `zhengfangCookieJar`）。
+  Dio get academicDio => DioClient.instance.dio;
 
-  Dio academicDioFor(ZhengfangMode mode) => _dioFor(mode);
   PersistCookieJar get _cookieJar => DioClient.instance.zhengfangCookieJar;
-  PersistCookieJar get _webVpnCookieJar =>
-      DioClient.instance.unifiedAuthCookieJar;
-
-  Dio _dioFor(ZhengfangMode mode) => mode == ZhengfangMode.webVpn
-      ? DioClient.instance.unifiedAuthDio
-      : DioClient.instance.dio;
-
-  PersistCookieJar _cookieJarFor(ZhengfangMode mode) =>
-      mode == ZhengfangMode.webVpn ? _webVpnCookieJar : _cookieJar;
 
   void _notifyAuthListeners() => notifyListeners();
 
@@ -428,35 +373,20 @@ class ZhengfangAuth extends ChangeNotifier {
     required String label,
     required Future<Response<T>> Function(Dio dio, CancelToken token) request,
     CancelToken? cancelToken,
-    ZhengfangMode? mode,
   }) {
-    final effectiveMode = mode ?? _mode;
     return sendWithSystemProxyFallback<T>(
-      primary: _dioFor(effectiveMode),
-      createFallback: () => createSystemProxyFallbackDio(
-        template: _dioFor(effectiveMode),
-        jar: _cookieJarFor(effectiveMode),
-      ),
+      primary: _dio,
+      createFallback: () =>
+          createSystemProxyFallbackDio(template: _dio, jar: _cookieJar),
       label: label,
       request: request,
       cancelToken: cancelToken,
     );
   }
 
-  String _baseUrlFor(ZhengfangMode mode) => mode == ZhengfangMode.direct
-      ? _directBase
-      : '$_webVpnBase$_webVpnJwglxtPrefix';
+  String get _baseUrl => _directBase;
 
-  String _loginPageUrlFor(ZhengfangMode mode) => mode == ZhengfangMode.direct
-      ? '$_directOrigin$_directLoginPath'
-      : '$_webVpnBase$_webVpnLoginPath';
-
-  String _originFor(ZhengfangMode mode) =>
-      mode == ZhengfangMode.direct ? _directOrigin : _webVpnBase;
-
-  String get _baseUrl => _baseUrlFor(_mode);
-
-  String get _loginPageUrl => _loginPageUrlFor(_mode);
+  String get _loginPageUrl => '$_directOrigin$_directLoginPath';
 
   String get academicServiceUrl => buildPortalUrl(
     '/xtgl/index_initMenu.html',
@@ -466,17 +396,9 @@ class ZhengfangAuth extends ChangeNotifier {
   static const directAcademicServiceUrl =
       'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs';
 
-  // Gateway setup is a prerequisite of the business gate and of automatic
-  // login. Its own queue keeps prerequisite calls from waiting on themselves.
-  static final _gatewayRoutes = RouteGate();
-
-  String buildPortalUrl(
-    String path, {
-    Map<String, dynamic>? queryParameters,
-    ZhengfangMode? mode,
-  }) {
+  String buildPortalUrl(String path, {Map<String, dynamic>? queryParameters}) {
     final normalizedPath = path.startsWith('/') ? path : '/$path';
-    final uri = Uri.parse('${_baseUrlFor(mode ?? _mode)}$normalizedPath');
+    final uri = Uri.parse('$_directBase$normalizedPath');
     if (queryParameters == null || queryParameters.isEmpty) {
       return uri.toString();
     }
@@ -498,42 +420,11 @@ class ZhengfangAuth extends ChangeNotifier {
     if (!uri.hasScheme) {
       return buildPortalUrl(uri.path, queryParameters: uri.queryParameters);
     }
-    if (_mode != ZhengfangMode.webVpn ||
-        uri.host.toLowerCase() != 'jwzx.zjxu.edu.cn') {
-      return raw;
+    if (uri.scheme.toLowerCase() == 'http' &&
+        uri.host.toLowerCase() == 'jwzx.zjxu.edu.cn') {
+      return uri.replace(scheme: 'https', port: null).toString();
     }
-
-    return Uri.parse('$_webVpnBase$_portalPrefix${uri.path}')
-        .replace(
-          queryParameters: uri.queryParameters.isEmpty
-              ? null
-              : uri.queryParameters,
-        )
-        .toString();
-  }
-
-  String buildWebVpnProxyUrl(String rawUrl) {
-    final url = rawUrl.trim();
-    if (url.isEmpty) return url;
-
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return url;
-    }
-    if (uri.host.toLowerCase() == 'webvpn.zjxu.edu.cn') {
-      return url;
-    }
-
-    final protocol = uri.scheme.toLowerCase();
-    final portSegment = uri.hasPort ? '-${uri.port}' : '';
-    final encryptedHost = _webVpnHostPrefixes[uri.host.toLowerCase()];
-    if (encryptedHost == null) {
-      return url;
-    }
-    final query = uri.hasQuery ? '?${uri.query}' : '';
-    final fragment = uri.hasFragment ? '#${uri.fragment}' : '';
-
-    return '$_webVpnBase/$protocol$portSegment/$encryptedHost${uri.path}$query$fragment';
+    return raw;
   }
 
   // ── RSA encryption ──────────────────────────────────────────────────────────
@@ -573,100 +464,6 @@ class ZhengfangAuth extends ChangeNotifier {
     if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) return true;
     if (data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46) return true;
     return false;
-  }
-
-  // ── 连通性检测 ────────────────────────────────────────────────────────────────
-
-  /// 测试直连教务系统是否可达
-  static Future<bool> checkDirectReachable() async {
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 5),
-        receiveTimeout: const Duration(seconds: 5),
-        followRedirects: false,
-        validateStatus: (s) => s != null && s < 500,
-      ),
-    );
-    applyProxyModeToDio(
-      dio,
-      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
-    );
-    try {
-      final resp = await dio.get<String>('$_directOrigin$_directLoginPath');
-      final statusCode = resp.statusCode ?? 0;
-
-      // 检查是否有重定向到 WebVPN
-      final location = resp.headers.value('location') ?? '';
-      final isRedirectedToWebVpn = location.contains('webvpn.zjxu.edu.cn');
-
-      if (isRedirectedToWebVpn) {
-        AppLogger.instance.auth(
-          LogLevel.warn,
-          '教务系统直连: 被重定向到 WebVPN，需要 WebVPN 登录',
-        );
-        return false;
-      }
-
-      final reachable =
-          statusCode < 400 && statusCode != 302 && statusCode != 303;
-      AppLogger.instance.auth(
-        LogLevel.info,
-        '教务系统直连: ${reachable ? "可达" : "不可达"} ($statusCode)',
-      );
-      return reachable;
-    } catch (e) {
-      AppLogger.instance.auth(LogLevel.warn, '教务系统直连不可达: $e');
-      return false;
-    } finally {
-      dio.close(force: true);
-    }
-  }
-
-  /// 测试 WebVPN 是否可达
-  static Future<bool> checkWebVpnReachable() async =>
-      await probeWebVpnFailure() == null;
-
-  static Future<RouteFailureReason?> probeWebVpnFailure() async {
-    final token = CancelToken();
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 6),
-        receiveTimeout: const Duration(seconds: 6),
-        followRedirects: false,
-        validateStatus: (s) => s != null && s < 600,
-      ),
-    );
-    applyProxyModeToDio(
-      dio,
-      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
-    );
-    try {
-      final resp = await dio
-          .get<String>(webVpnGatewayLoginUrl, cancelToken: token)
-          .timeout(
-            const Duration(seconds: 8),
-            onTimeout: () {
-              token.cancel('WebVPN reachability probe timed out');
-              throw TimeoutException('WebVPN reachability probe timed out');
-            },
-          );
-      final uri = resp.realUri;
-      AppLogger.instance.auth(
-        LogLevel.info,
-        'WebVPN 连通性 status=${resp.statusCode} at ${uri.host}${uri.path}',
-      );
-      return (resp.statusCode ?? 0) < 400
-          ? null
-          : RouteFailureReason.webVpnGatewayFailed;
-    } catch (e) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        'WebVPN 不可达 webvpn.zjxu.edu.cn: ${e is DioException ? e.type : e.runtimeType}',
-      );
-      return RouteFailureReason.connectionFailed;
-    } finally {
-      dio.close(force: true);
-    }
   }
 
   // Remaining ZhengfangAuth members are split into part files to keep source files under 1000 lines.

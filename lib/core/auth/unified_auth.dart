@@ -177,12 +177,20 @@ class UnifiedAuthService extends ChangeNotifier {
 
   final CaptchaChallengeStore<_UnifiedAuthChallengeContext> _captchaChallenges =
       CaptchaChallengeStore<_UnifiedAuthChallengeContext>();
+  final CaptchaChallengeStore<_UnifiedAuthChallengeContext>
+  _automaticCaptchaChallenges =
+      CaptchaChallengeStore<_UnifiedAuthChallengeContext>();
+
+  CaptchaChallengeStore<_UnifiedAuthChallengeContext> _challengeStore({
+    required bool automatic,
+  }) => automatic ? _automaticCaptchaChallenges : _captchaChallenges;
+
+  void _invalidateAllChallenges() {
+    _captchaChallenges.invalidate();
+    _automaticCaptchaChallenges.invalidate();
+  }
 
   void _touchSessionRevision() => _sessionRevision++;
-
-  /// 供 part 扩展在登录提交成功后触发通知（extension 不能直接调用
-  /// protected 的 [notifyListeners]）。
-  void _notifyLoginSuccess() => notifyListeners();
 
   /// 同状态不 bump；空白账号不得写成已登录。
   void _applySessionIdentity({required bool active, String? account}) {
@@ -193,9 +201,13 @@ class UnifiedAuthService extends ChangeNotifier {
     _touchSessionRevision();
     _sessionActive = nextActive;
     currentAccount = nextAccount;
-    // 身份变化：已备好的验证码事务立即失效（单次提交 + 旧 revision 丢弃）。
-    _captchaChallenges.invalidate();
+    // 身份变化：已备好的验证码事务（人工与自动两条通道）立即失效。
+    _invalidateAllChallenges();
   }
+
+  /// 供 part 扩展在登录提交成功后触发通知（extension 不能直接调用
+  /// protected 的 [notifyListeners]）。
+  void _notifyLoginSuccess() => notifyListeners();
 
   Future<void>? _cookieSyncFuture;
   final Map<String, Future<bool?>> _sessionValidationFutures = {};
@@ -314,14 +326,14 @@ class UnifiedAuthService extends ChangeNotifier {
       final statusCode = response.statusCode ?? 0;
       final location = response.headers.value('location') ?? '';
       final html = response.data ?? '';
-      final hasActiveSession = (statusCode == 302 || statusCode == 303)
-          ? isUnifiedAuthAuthenticatedUrl(
-                  _resolveUri(loginUri, location).toString(),
-                ) ||
-                urlHasCasTicket(location)
-          : statusCode >= 200 &&
-                statusCode < 300 &&
-                !looksLikeUnifiedAuthLoginHtml(html);
+      // Fail-closed：只有明确签发 ST 票据或 302/303 跳向受信已认证业务入口
+      // 才证明 CAS 会话有效；任意未知 200（如门户/维护/拦截页）绝不能当作有效。
+      final hasActiveSession =
+          (statusCode == 302 || statusCode == 303) &&
+          (urlHasCasTicket(location) ||
+              isUnifiedAuthAuthenticatedUrl(
+                _resolveUri(loginUri, location).toString(),
+              ));
 
       if (!hasActiveSession) {
         final explicitlyExpired =
@@ -342,7 +354,14 @@ class UnifiedAuthService extends ChangeNotifier {
       if (location.isNotEmpty) {
         try {
           await _followRedirectChain(loginUri, location);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.instance.auth(
+            LogLevel.warn,
+            '统一认证会话校验下游票据兑换失败',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
       }
 
       if (revisionAtStart != _sessionRevision) return null;
@@ -472,7 +491,10 @@ class UnifiedAuthService extends ChangeNotifier {
   }
 
   /// 同步 [targetUrl] 所需 Cookie；目标 host 写入失败向上抛。
-  Future<void> syncCookiesToWebViewForUrl(String targetUrl) async {
+  Future<void> syncCookiesToWebViewForUrl(
+    String targetUrl, {
+    bool verify = false,
+  }) async {
     final override = debugSyncCookiesToWebViewForUrlOverride;
     if (override != null) {
       await override(targetUrl);
@@ -484,6 +506,16 @@ class UnifiedAuthService extends ChangeNotifier {
     final cookies = await _cookieJar.loadForRequest(uri);
     for (final cookie in cookies) {
       await _setWebViewCookie(uri, cookie);
+    }
+    if (verify && cookies.isNotEmpty) {
+      final synced = await (_cookieManager ??= CookieManager.instance())
+          .getCookies(url: WebUri('${uri.scheme}://${uri.host}${uri.path}'));
+      final syncedValues = {for (final c in synced) c.name: c.value};
+      for (final cookie in cookies) {
+        if (syncedValues[cookie.name] != cookie.value) {
+          throw StateError('WebView Cookie 同步校验未通过: ${uri.host}${uri.path}');
+        }
+      }
     }
   }
 
@@ -521,10 +553,11 @@ class UnifiedAuthService extends ChangeNotifier {
   Future<void> markLoggedOut() async {
     // 先改内存并通知；登出也 bump revision，避免 in-flight restore 复活会话。
     _touchSessionRevision();
+    final logoutRevision = _sessionRevision;
     _sessionActive = false;
     currentAccount = null;
 
-    _captchaChallenges.invalidate();
+    _invalidateAllChallenges();
     notifyListeners();
     try {
       // 持久撤销：写 inactive 并推进 epoch，使任何携带旧 epoch 的迟到登录
@@ -540,6 +573,40 @@ class UnifiedAuthService extends ChangeNotifier {
         stackTrace: stackTrace,
       );
     }
+    if (_sessionRevision != logoutRevision) return;
+    try {
+      if (DioClient.instance.isInitialized) {
+        await _clearCasOriginCookies();
+      }
+    } catch (_) {}
+    if (_sessionRevision != logoutRevision) return;
+    await _clearWebViewCasCookies();
+  }
+
+  Future<void> _clearWebViewCasCookies() async {
+    try {
+      final manager = _cookieManager ??= CookieManager.instance();
+      const origins = [
+        'https://newca.zjxu.edu.cn/',
+        'https://newca.zjxu.edu.cn/cas/',
+      ];
+      for (final rootUrl in origins) {
+        final cookies = await manager.getCookies(url: WebUri(rootUrl));
+        for (final cookie in cookies) {
+          final domain = (cookie.domain ?? '').trim();
+          final candidate = domain.isNotEmpty ? domain : 'newca.zjxu.edu.cn';
+          if (candidate.startsWith('.zjxu.edu.cn')) continue;
+          await manager.deleteCookie(
+            url: WebUri(rootUrl),
+            name: cookie.name,
+            domain: candidate,
+            path: (cookie.path ?? '').trim().isNotEmpty
+                ? cookie.path!.trim()
+                : '/',
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   /// 冷恢复会话元数据。同账号不通知；revision 漂移则丢弃本次读取。
@@ -607,14 +674,31 @@ class UnifiedAuthService extends ChangeNotifier {
   }
 
   Future<void> _setWebViewCookie(Uri uri, io.Cookie cookie) async {
+    final manager = _cookieManager ??= CookieManager.instance();
     final domain = (cookie.domain ?? '').trim();
+    final targetDomain = domain.isNotEmpty ? domain : uri.host;
     final path = (cookie.path ?? '').trim();
-    await (_cookieManager ??= CookieManager.instance()).setCookie(
+    final targetPath = path.isNotEmpty ? path : '/';
+    // Android CookieManager 对 HttpOnly Cookie 原位覆盖不可靠，写入前先定向删除同名旧 Cookie。
+    for (final candidate in {
+      targetDomain,
+      targetDomain.replaceFirst(RegExp(r'^\.'), ''),
+    }) {
+      try {
+        await manager.deleteCookie(
+          url: WebUri('${uri.scheme}://${uri.host}/'),
+          name: cookie.name,
+          domain: candidate,
+          path: targetPath,
+        );
+      } catch (_) {}
+    }
+    await manager.setCookie(
       url: WebUri('${uri.scheme}://${uri.host}/'),
       name: cookie.name,
       value: cookie.value,
-      domain: domain.isNotEmpty ? domain : uri.host,
-      path: path.isNotEmpty ? path : '/',
+      domain: targetDomain,
+      path: targetPath,
       isSecure: cookie.secure,
       isHttpOnly: cookie.httpOnly,
       expiresDate: cookie.expires?.millisecondsSinceEpoch,
@@ -625,8 +709,7 @@ class UnifiedAuthService extends ChangeNotifier {
     String serviceUrl, {
     CancelToken? cancelToken,
   }) async {
-    // 重新获取登录页会刷新 lt/execution；任何已备好的验证码事务立即失效，
-    // 防止「图片与表单上下文不匹配」的提交（提交前禁止偷偷 refetch）。
+    // 重新获取登录页会刷新 lt/execution；兼容 path 仅失效人工通道，不波及自动恢复通道。
     _captchaChallenges.invalidate();
     if (isLoggedIn) {
       return _UnifiedAuthLoginContext(
@@ -898,7 +981,7 @@ class UnifiedAuthService extends ChangeNotifier {
     _cookieSyncFuture = null;
     _sessionValidationFutures.clear();
     _sessionValidationSyncWebViewCookies.clear();
-    _captchaChallenges.invalidate();
+    _invalidateAllChallenges();
     debugSessionValidator = null;
     debugSessionMetadataLoader = null;
     debugProxyFallbackAdapter = null;

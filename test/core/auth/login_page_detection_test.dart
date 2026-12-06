@@ -106,6 +106,24 @@ void main() {
       ),
       ('WebVPN 非 /login 路径', 'https://webvpn.zjxu.edu.cn/login/other', null),
       ('CAS 已认证客户端路径', 'https://newca.zjxu.edu.cn/casclient/login', null),
+      (
+        '业务 URL query 含 CAS 路径',
+        'https://jwzx.zjxu.edu.cn/jwglxt/x?next=/cas/login',
+        null,
+      ),
+      ('未知域名 CAS 路径', 'https://example.com/cas/login', null),
+      ('CAS client 桥接路径', 'https://newca.zjxu.edu.cn/casClient/login/jw', null),
+      ('CAS 路径后缀非登录入口', 'https://newca.zjxu.edu.cn/cas/login/other', null),
+      (
+        'query 含正方登录或验证码路径不误判',
+        'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?next=/xtgl/login_slogin.html&img=kaptcha',
+        null,
+      ),
+      (
+        '未知域名正方路径不误判',
+        'https://example.com/jwglxt/xtgl/login_slogin.html',
+        null,
+      ),
       ('空串', '', null),
       ('空白', '   ', null),
     ];
@@ -178,8 +196,20 @@ void main() {
   group('HTML 判定', () {
     final cases = <(String, String, LoginPageKind?)>[
       ('CAS 登录表单', _casLoginHtml, LoginPageKind.unifiedAuth),
-      ('CAS 验证码标记', '<img src="/cas/captcha.html">', LoginPageKind.unifiedAuth),
-      ('CAS 标题文案', '<title>统一身份认证</title>', LoginPageKind.unifiedAuth),
+      ('孤立 CAS 验证码图片', '<img src="/cas/captcha.html">', null),
+      ('CAS 标题文案', '<title>统一身份认证</title>', null),
+      ('孤立 CAS 字段', '<input name="execution">', null),
+      ('孤立 fm1 表单', '<form id="fm1"></form>', null),
+      (
+        '普通业务页中的 CAS 链接',
+        '<a href="https://newca.zjxu.edu.cn/cas/login">统一身份认证</a>',
+        null,
+      ),
+      (
+        '正方页包含额外 CAS 标记',
+        '$_zhengfangWithCasButtonHtml<input name="execution">',
+        LoginPageKind.zhengfang,
+      ),
       ('教务完整登录页', _zhengfangFullLoginHtml, LoginPageKind.zhengfang),
       ('含统一身份认证按钮的正方登录页', _zhengfangWithCasButtonHtml, LoginPageKind.zhengfang),
       ('教务最小登录页', _zhengfangMinimalLoginHtml, LoginPageKind.zhengfang),
@@ -236,9 +266,9 @@ void main() {
         LoginPageKind.webVpnGateway,
       ),
       (
-        '302 跳 CAS（相对）',
+        '教务 302 同源相对 CAS 路径不属于真实 CAS 域',
         {'statusCode': 302, 'location': '/cas/login?service=x'},
-        LoginPageKind.unifiedAuth,
+        null,
       ),
       (
         '303 跳 WebVPN 代理 CAS',

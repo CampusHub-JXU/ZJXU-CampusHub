@@ -23,6 +23,7 @@ import 'core/calendar/calendar_reminder_settings.dart';
 import 'core/deep_link/campus_deep_link_service.dart';
 import 'core/logging/app_logger.dart';
 import 'core/notice/notice_sync_service.dart';
+import 'core/network/campus_network_controller.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/webview_direct_route.dart';
 import 'core/theme/glass_refraction.dart';
@@ -32,6 +33,7 @@ import 'core/shortcut/app_shortcut_service.dart';
 import 'core/telemetry/dau_telemetry_service.dart';
 import 'core/update/apk_update_controller.dart';
 import 'core/update/mandatory_update_controller.dart';
+import 'core/update/mandatory_update_lifecycle_gate.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
 import 'features/dorm_electricity/dorm_usage_background.dart';
 import 'features/schedule/schedule_service.dart';
@@ -72,65 +74,158 @@ void _handleNotificationPayload(String payload) {
   }
 }
 
-/// 生命周期代际：每次生命周期状态变化递增。`_onAppResumed` 要等最多 5 秒的
-/// 后台对账，期间应用可能又退到后台；旧任务醒来时代际已变，必须放弃，不得再把
-/// 前台刷新 / 自动登录重新打开。
+/// 生命周期代际：每次生命周期状态变化递增。`_onAppResumed` 在等待异步对账期间
+/// 应用可能又退到后台；旧任务醒来时代际已变，必须放弃，不得再启动前台工作。
 int _lifecycleGeneration = 0;
 
-/// 回到前台：先向后台会话恢复让位并对账其留下的变更，再启动前台刷新。
-///
-/// 对账失败只记日志，绝不阻断前台恢复。[generation] 是触发本次恢复时的
-/// [_lifecycleGeneration]，任一 await 之后它若已变化就不再启动前台工作。
-Future<void> _onAppResumed(int generation) async {
-  try {
-    final change = await BackgroundSessionGate.instance.enterForeground();
-    if (change != null) {
-      final auth = UnifiedAuthService.instance;
-      switch (change.kind) {
-        case BackgroundSessionChangeKind.refreshed:
-          await DioClient.instance.reloadPersistedCookies();
-          await auth.restoreSession(clearIfInactive: true);
-          await ZhengfangAuth.instance.restoreSession(clearIfInactive: true);
-          await reloadBackgroundWidgetCaches();
-        case BackgroundSessionChangeKind.committed:
-          // 后台已重登并把 Cookie 写盘：丢弃前台过期的内存镜像，重读磁盘，
-          // 再把新 Cookie 同步进 WebView。
-          await DioClient.instance.reloadPersistedCookies();
-          await auth.restoreSession();
-        case BackgroundSessionChangeKind.revoked:
-          // 后台探测到服务端会话过期并持久登出、且未能重登：前台内存身份对账，
-          // 随后由前台刷新协调器按既有逻辑（opt-in / 冷却）自动恢复。
-          // 记录可能迟到：只在前台当前账号与持久 epoch 仍是被撤销的那一个时
-          // 才登出，否则用户已在此期间重新登录，不得踢掉新会话。
-          if (auth.isLoggedIn) {
-            final currentEpoch = await AuthSessionPersistence.instance
-                .readEpoch(CredentialSessionDomain.unified);
-            if (change.revokedStillApplies(
-              currentAccount: auth.currentAccount,
-              currentEpoch: currentEpoch,
-            )) {
-              await auth.markLoggedOut();
-            }
-          }
-      }
-    }
-  } catch (error, stackTrace) {
-    AppLogger.instance.auth(
-      LogLevel.warn,
-      '回到前台时对账后台会话变更失败',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
-  if (generation != _lifecycleGeneration) return;
-  if (await MandatoryUpdateController.instance.ensureEvaluatedBeforeNetwork()) {
-    return;
-  }
-  CampusRefreshCoordinator.instance.setForeground(true);
-  CalendarSyncCoordinator.instance.onAppResumed();
-  CourseReminderCoordinator.instance.onAppResumed();
-  CampusWidgetSync.instance.requestSync();
+bool _preUiNetworkStarted = false;
+
+void _ensurePreUiNetworkStarted() {
+  if (_preUiNetworkStarted) return;
+  _preUiNetworkStarted = true;
+  unawaited(CampusNetworkController.instance.start());
+  ConnectModeResolver.instance.start();
+  // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
+  // 即使系统开了代理，本 App 的 WebView 也直连。
+  WebViewDirectRoute.instance.startGlobal();
+}
+
+Future<void> _startNormalAppServices() async {
+  _ensurePreUiNetworkStarted();
+  // 课表系统日历同步：仅主引擎前台协调器，监听必须早于暖启动数据变化，
+  // 以便身份/课表恢复后立即评估；不注册后台引擎、不触发自动登录。
+  // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
+  await CalendarReminderSettings.instance.load();
+  await DauTelemetryService.instance.init();
   unawaited(DauTelemetryService.instance.reportIfNeeded());
+  CalendarSyncCoordinator.instance.start();
+  CourseReminderCoordinator.instance.start();
+  SecondClassroomSubscriptionService.courseLoader = _loadSecondClassroomCourses;
+  CampusRefreshCoordinator.instance.start();
+  // 寝室电费身份对账：仅主引擎前台安装统一认证监听，登出 / 换号 /
+  // 同号重登时串行取消残留的每日提醒与周期任务；监听同样早于认证暖
+  // 启动。不注册后台引擎、不在 WorkManager isolate 调用。
+  DormElectricityBackground.instance.start();
+  unawaited(
+    AppShortcutService.instance.initialize(
+      navigationReady: AppBootstrapController.instance.navigationReady,
+      navigateToNamedRoute: appRouter.pushNamed,
+    ),
+  );
+  unawaited(
+    AppShortcutService.instance.syncDynamicShortcuts(
+      AppShortcutService.defaultDynamicShortcuts,
+    ),
+  );
+  unawaited(
+    CampusDeepLinkService.instance.initialize(
+      navigationReady: AppBootstrapController.instance.navigationReady,
+      dispatch: AppActionDispatcher.dispatch,
+    ),
+  );
+  // 桌面组件：订阅全局状态变化 + 启动时推一次缓存快照（PRD §14）。
+  CampusWidgetSync.instance.start();
+  unawaited(CampusWidgetSync.instance.syncNow());
+  unawaited(AppNotificationService.instance.initialize());
+  AppNotificationService.instance.onTap = (payload) {
+    _handleNotificationPayload(payload);
+  };
+  // Handle cold-start from notification tap.
+  final pending = AppNotificationService.instance.pendingPayload;
+  if (pending != null) {
+    AppNotificationService.instance.clearPendingPayload();
+    _handleNotificationPayload(pending);
+  }
+  AppBootstrapController.instance.scheduleWarmUpAfterFirstFrame();
+
+  // 初始化失败时 helper 降级返回 false，不会在未初始化的 WorkManager
+  // 上继续注册，也不会向上抛出破坏启动；各 feature 注册项内部逐项
+  // 隔离异常。
+  await initializeAndScheduleBackgroundTasks(
+    initialize: () => BackgroundTaskService.instance.initialize(
+      callbackDispatcher: appBackgroundTaskDispatcher,
+    ),
+  );
+}
+
+Future<void> _suspendBackgroundTasksForMandatoryUpdate() async {
+  await BackgroundTaskService.instance.cancelTask(
+    campusBackgroundMaintenanceTask,
+  );
+}
+
+final MandatoryUpdateLifecycleGate _mandatoryUpdateGate =
+    MandatoryUpdateLifecycleGate(
+      controller: MandatoryUpdateController.instance,
+      startNormalServices: _startNormalAppServices,
+      suspendBackgroundTasks: _suspendBackgroundTasksForMandatoryUpdate,
+      onError: (error, stackTrace) {
+        AppLogger.instance.log(
+          LogLevel.warn,
+          LogCategory.general,
+          '强制更新取消后台调度失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      },
+    );
+
+/// 回到前台：先评估强制更新策略；允许运行后才向后台会话恢复让位并启动前台刷新。
+Future<void> _onAppResumed(int generation) async {
+  await _mandatoryUpdateGate.handleAppResumed(
+    generation: generation,
+    currentGeneration: () => _lifecycleGeneration,
+    onAllowedForegroundWork: () async {
+      try {
+        final change = await BackgroundSessionGate.instance.enterForeground();
+        if (change != null) {
+          final auth = UnifiedAuthService.instance;
+          switch (change.kind) {
+            case BackgroundSessionChangeKind.refreshed:
+              await DioClient.instance.reloadPersistedCookies();
+              await auth.restoreSession(clearIfInactive: true);
+              await ZhengfangAuth.instance.restoreSession(
+                clearIfInactive: true,
+              );
+              await reloadBackgroundWidgetCaches();
+            case BackgroundSessionChangeKind.committed:
+              // 后台已重登并把 Cookie 写盘：丢弃前台过期的内存镜像，重读磁盘，
+              // 再把新 Cookie 同步进 WebView。
+              await DioClient.instance.reloadPersistedCookies();
+              await auth.restoreSession();
+            case BackgroundSessionChangeKind.revoked:
+              // 后台探测到服务端会话过期并持久登出、且未能重登：前台内存身份对账，
+              // 随后由前台刷新协调器按既有逻辑（opt-in / 冷却）自动恢复。
+              // 记录可能迟到：只在前台当前账号与持久 epoch 仍是被撤销的那一个时
+              // 才登出，否则用户已在此期间重新登录，不得踢掉新会话。
+              if (auth.isLoggedIn) {
+                final currentEpoch = await AuthSessionPersistence.instance
+                    .readEpoch(CredentialSessionDomain.unified);
+                if (change.revokedStillApplies(
+                  currentAccount: auth.currentAccount,
+                  currentEpoch: currentEpoch,
+                )) {
+                  await auth.markLoggedOut();
+                }
+              }
+          }
+        }
+      } catch (error, stackTrace) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '回到前台时对账后台会话变更失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      if (generation != _lifecycleGeneration) return;
+      CampusRefreshCoordinator.instance.setForeground(true);
+      CalendarSyncCoordinator.instance.onAppResumed();
+      CourseReminderCoordinator.instance.onAppResumed();
+      CampusWidgetSync.instance.requestSync();
+      unawaited(DauTelemetryService.instance.reportIfNeeded());
+    },
+  );
 }
 
 Future<void> main() async {
@@ -184,65 +279,14 @@ Future<void> main() async {
       final mandatoryBlocked = await MandatoryUpdateController.instance
           .ensureEvaluatedBeforeNetwork();
       if (!mandatoryBlocked) {
-        ConnectModeResolver.instance.start();
-        // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
-        // 即使系统开了代理，本 App 的 WebView 也直连。
-        WebViewDirectRoute.instance.startGlobal();
+        _ensurePreUiNetworkStarted();
       }
       runApp(JXUCampusHubApp());
       unawaited(ApkUpdateController.instance.bootstrap());
-      if (mandatoryBlocked) {
-        return;
-      }
-      // 课表系统日历同步：仅主引擎前台协调器，监听必须早于暖启动数据变化，
-      // 以便身份/课表恢复后立即评估；不注册后台引擎、不触发自动登录。
-      // 先恢复持久化的提醒提前量，保证首轮投影即用用户选择的值（默认 20）。
-      await CalendarReminderSettings.instance.load();
-      await DauTelemetryService.instance.init();
-      unawaited(DauTelemetryService.instance.reportIfNeeded());
-      CalendarSyncCoordinator.instance.start();
-      CourseReminderCoordinator.instance.start();
-      SecondClassroomSubscriptionService.courseLoader =
-          _loadSecondClassroomCourses;
-      CampusRefreshCoordinator.instance.start();
-      // 寝室电费身份对账：仅主引擎前台安装统一认证监听，登出 / 换号 /
-      // 同号重登时串行取消残留的每日提醒与周期任务；监听同样早于认证暖
-      // 启动。不注册后台引擎、不在 WorkManager isolate 调用。
-      DormElectricityBackground.instance.start();
-      unawaited(
-        AppShortcutService.instance.initialize(
-          navigationReady: AppBootstrapController.instance.navigationReady,
-          navigateToNamedRoute: appRouter.pushNamed,
-        ),
-      );
-      unawaited(
-        AppShortcutService.instance.syncDynamicShortcuts(
-          AppShortcutService.defaultDynamicShortcuts,
-        ),
-      );
-      unawaited(
-        CampusDeepLinkService.instance.initialize(
-          navigationReady: AppBootstrapController.instance.navigationReady,
-          dispatch: AppActionDispatcher.dispatch,
-        ),
-      );
-      // 桌面组件：订阅全局状态变化 + 启动时推一次缓存快照（PRD §14）。
-      CampusWidgetSync.instance.start();
-      unawaited(CampusWidgetSync.instance.syncNow());
-      unawaited(AppNotificationService.instance.initialize());
-      AppNotificationService.instance.onTap = (payload) {
-        _handleNotificationPayload(payload);
-      };
-      // Handle cold-start from notification tap.
-      final pending = AppNotificationService.instance.pendingPayload;
-      if (pending != null) {
-        AppNotificationService.instance.clearPendingPayload();
-        _handleNotificationPayload(pending);
-      }
-      AppBootstrapController.instance.scheduleWarmUpAfterFirstFrame();
 
-      // 前台生命周期兜底必须先于后台初始化安装：后台初始化 / 注册失败
-      // 时仍能在 resumed 时执行前台检查。
+      // 前台生命周期监听与强更状态监听始终安装：即使冷启动命中强更，
+      // 策略回滚放行或回到前台复检后也能恢复正常业务服务，且严格幂等。
+      _mandatoryUpdateGate.attach();
       final lifecycleListener = AppLifecycleListener(
         onStateChange: (state) {
           final rapid = SecondClassroomRapidService.instance;
@@ -275,14 +319,7 @@ Future<void> main() async {
       // ignore: unused_local_variable
       lifecycleListener;
 
-      // 初始化失败时 helper 降级返回 false，不会在未初始化的 WorkManager
-      // 上继续注册，也不会向上抛出破坏启动；各 feature 注册项内部逐项
-      // 隔离异常。
-      await initializeAndScheduleBackgroundTasks(
-        initialize: () => BackgroundTaskService.instance.initialize(
-          callbackDispatcher: appBackgroundTaskDispatcher,
-        ),
-      );
+      await _mandatoryUpdateGate.startNormalServicesIfAllowed();
     },
     (error, stackTrace) {
       AppLogger.instance.log(

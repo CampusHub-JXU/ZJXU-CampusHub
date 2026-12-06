@@ -257,13 +257,30 @@ class MandatoryUpdateController {
   }
 
   /// 后台 isolate（WorkManager）执行业务请求前的硬性闸门：
-  /// 从磁盘重载持久化策略，已被标记强更或缓存策略命中时立即跳过后台业务任务，
-  /// 避免旧版本继续向教务 / 学校服务器发包。
+  /// 1. 先从磁盘重载持久化策略，已被标记强更或缓存策略命中时立即跳过后台任务；
+  /// 2. 若缓存已过期（超过 [policyRefreshTtl]）且未禁用远端刷新，则执行有界远端
+  ///    拉取并在命中时立即阻断（离线 / 超时对未阻断版本仍保持 fail-open）。
   Future<bool> shouldBlockBackgroundWork() async {
     if (await evaluateCacheOnly(forceReloadPrefs: true)) {
       return true;
     }
-    return false;
+    if (debugSkipRemoteRefresh) {
+      return false;
+    }
+    final snapshot = await _store.load();
+    final fetchedAt = snapshot.fetchedAt;
+    final cacheExpired =
+        fetchedAt == null ||
+        nowProvider().difference(fetchedAt) >= policyRefreshTtl;
+    if (!cacheExpired) {
+      return false;
+    }
+    try {
+      return await ensureEvaluatedBeforeNetwork(forceRefresh: false)
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      return isBlocked;
+    }
   }
 
   @visibleForTesting

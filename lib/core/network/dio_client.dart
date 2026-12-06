@@ -1,12 +1,15 @@
+import 'dart:io' show HttpClient;
+
 import 'package:flutter/foundation.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
+import 'android_direct_http_adapter.dart';
 import 'cookie_interceptor.dart';
 import 'network_settings.dart';
-import 'proxy_mode.dart';
 
 class DioClient {
   DioClient._();
@@ -23,6 +26,12 @@ class DioClient {
   Future<void>? _initFuture;
   Future<void>? _reloadFuture;
   VoidCallback? _proxyModeListener;
+
+  bool get isInitialized =>
+      _zhengfangDio != null &&
+      _unifiedAuthDio != null &&
+      _zhengfangCookieJar != null &&
+      _unifiedAuthCookieJar != null;
 
   PersistCookieJar get zhengfangCookieJar =>
       _zhengfangCookieJar ??
@@ -197,9 +206,17 @@ class DioClient {
 
   void _applyProxyMode(Dio client) {
     final previous = client.httpClientAdapter;
-    applyProxyModeToDio(
-      client,
-      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
+    final ignoreSystemProxy = NetworkSettings.instance.ignoreSystemProxy.value;
+    client.httpClientAdapter = AndroidDirectHttpAdapter(
+      fallbackAdapter: IOHttpClientAdapter(
+        createHttpClient: () {
+          final httpClient = HttpClient();
+          if (ignoreSystemProxy) {
+            httpClient.findProxy = (_) => 'DIRECT';
+          }
+          return httpClient;
+        },
+      ),
     );
     if (!identical(previous, client.httpClientAdapter)) {
       // Close idle sockets only. force:true would abort in-flight requests.

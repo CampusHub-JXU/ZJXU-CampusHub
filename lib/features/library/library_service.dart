@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
-import '../../core/network/dio_client.dart';
+import '../../core/network/proxy_mode.dart';
 import 'library_models.dart';
 
 /// 图书馆数据服务（PRD 0.7.0 §32–§34）。
@@ -18,6 +19,30 @@ class LibraryService {
   LibraryService._();
 
   static final LibraryService instance = LibraryService._();
+
+  Dio? _dio;
+
+  /// 外部图书馆 API 使用独立 Dio（遵循系统代理配置，绝不共享教务 CookieJar）。
+  @visibleForTesting
+  Dio get dio => _dio ??= _createDio();
+
+  @visibleForTesting
+  void debugReset() {
+    _dio?.close(force: true);
+    _dio = null;
+  }
+
+  static Dio _createDio() {
+    final client = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: const <String, String>{'Accept': 'application/json'},
+      ),
+    );
+    applyProxyModeToDio(client, ignoreSystemProxy: false);
+    return client;
+  }
 
   static const String host = 'https://api.huitu.zhishulib.com';
   static const int orgId = 101;
@@ -53,8 +78,7 @@ class LibraryService {
     if (trimmed.isEmpty) {
       throw const LibraryApiException('缺少书目号');
     }
-    await DioClient.instance.ensureInitialized();
-    final response = await DioClient.instance.dio.get<Object?>(
+    final response = await dio.get<Object?>(
       '$host/book/detail',
       queryParameters: <String, Object?>{
         'bid': padBid(trimmed),
@@ -80,9 +104,8 @@ class LibraryService {
     if (token.isEmpty) {
       throw const LibraryApiException('缺少图书馆登录凭据');
     }
-    await DioClient.instance.ensureInitialized();
     try {
-      final response = await DioClient.instance.dio.get<Object?>(
+      final response = await dio.get<Object?>(
         history ? '$host/user/borrows/history' : '$host/user/borrows',
         queryParameters: <String, Object?>{
           'orgId': orgId,
@@ -116,9 +139,8 @@ class LibraryService {
     if (renewId.isEmpty) {
       throw const LibraryApiException('缺少续借参数');
     }
-    await DioClient.instance.ensureInitialized();
     try {
-      await DioClient.instance.dio.post<Object?>(
+      await dio.post<Object?>(
         '$host/book/renew',
         data: <String, Object?>{'cid': renewId},
         options: Options(

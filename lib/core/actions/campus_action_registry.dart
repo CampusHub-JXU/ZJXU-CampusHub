@@ -13,7 +13,7 @@ class CampusActionRegistry {
   static final CampusActionRegistry instance = CampusActionRegistry._();
 
   static const _resetPasswordUrl =
-      'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a/security/start/index.html#/business/security/mResetPassword';
+      'https://newca.zjxu.edu.cn/security/start/index.html#/business/security/mResetPassword';
 
   static const _microLifeUrl =
       'http://jdhq.wap.zjxu.edu.cn/Base/Center/center/account_id/6';
@@ -98,8 +98,7 @@ class CampusActionRegistry {
     const CampusAction(
       id: CampusActionIds.campusCardResetPassword,
       title: '忘记密码',
-      // 资源型 WebVPN 页面：走受保护 WebView 并预热业务 Cookie，
-      // 不能当 CAS service 传给 ensure。
+      // 统一认证直连找回密码页面：走受保护 WebView。
       target: RouteActionTarget(
         'external-webview',
         extra: <String, Object?>{

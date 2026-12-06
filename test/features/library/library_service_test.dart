@@ -55,7 +55,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     final detail = await LibraryService.instance.fetchBookDetail('1123876');
 
@@ -82,7 +82,7 @@ void main() {
   test('fetchBookDetail 解析失败时抛 LibraryApiException', () async {
     final adapter = MockHttpClientAdapter();
     adapter.registerJson('GET', '/book/detail', <String, Object?>{'foo': 1});
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     expect(
       () => LibraryService.instance.fetchBookDetail('1123876'),
@@ -124,7 +124,7 @@ void main() {
       'pageSize': 20,
       'nextUrl': '',
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     final current = await LibraryService.instance.fetchBorrows(
       accessToken: 'token-abc',
@@ -166,7 +166,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     await LibraryService.instance.renewBorrow(
       accessToken: 'token-abc',
@@ -190,7 +190,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     expect(
       () => LibraryService.instance.renewBorrow(
@@ -217,7 +217,7 @@ void main() {
         },
       );
     });
-    DioClient.instance.dio.httpClientAdapter = adapter;
+    LibraryService.instance.dio.httpClientAdapter = adapter;
 
     expect(
       () => LibraryService.instance.renewBorrow(
@@ -298,6 +298,17 @@ void main() {
         Uri.parse('https://webvpn.zjxu.edu.cn/https/abc/Content/Index/index'),
       ),
       isNull,
+    );
+  });
+
+  test('LibraryService 独立于教务 Dio 与 CookieJar', () {
+    expect(
+      identical(LibraryService.instance.dio, DioClient.instance.dio),
+      isFalse,
+    );
+    expect(
+      identical(LibraryService.instance.dio, DioClient.instance.unifiedAuthDio),
+      isFalse,
     );
   });
 }

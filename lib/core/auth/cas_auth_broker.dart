@@ -6,9 +6,9 @@ import 'package:flutter/foundation.dart';
 
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
+import '../network/webvpn_compat.dart';
 import 'login_page_detection.dart' as login_detection;
 import 'unified_auth.dart';
-import 'zhengfang_auth.dart';
 
 /// 统一认证（newca CAS）业务接入注册表。
 ///
@@ -44,8 +44,13 @@ enum CasService {
   /// （端口段 `-8443`）改写。
   changxing('http://zhx.zjxu.edu.cn:8443/api/wap/cas_login_back'),
 
-  /// WebVPN 网关会话（教务两阶段登录的第一阶段，见 ZhengfangAuth）。
-  webVpnGateway(ZhengfangAuth.webVpnGatewayServiceUrl),
+  /// 教务系统（正方）官方 CAS 桥接入口（casClient/jw）。
+  academic(
+    'https://newca.zjxu.edu.cn/casClient/login/jw?xtgl/index_initMenu.html=',
+  ),
+
+  /// WebVPN 网关会话（确需 WebVPN 的校内业务使用）。
+  webVpnGateway(WebVpnCompat.webVpnGatewayServiceUrl),
 
   /// 第二课堂微信门户的 CAS ticket 回调。
   ///
@@ -183,15 +188,10 @@ class CasAuthBroker {
     try {
       for (var hop = 0; hop < 16; hop++) {
         token.throwIfCancelled();
-        // WebVPN 的 CAS 代理域没有 newca 的 SSO Cookie；回到真实 CAS 域，
-        // 保留网关提供的 service 参数，再由其回调建立 WebVPN 会话。
-        final proxiedCas = Uri.parse(
-          ZhengfangAuth.instance.buildWebVpnProxyUrl(
-            'http://newca.zjxu.edu.cn/cas/login',
-          ),
-        );
-        if (current.host == proxiedCas.host &&
-            current.path == proxiedCas.path) {
+        // WebVPN 的 CAS 代理域（无论 /http/ 还是 /https/ 前缀）都没有 newca 的
+        // SSO Cookie；回到真实 CAS 域，保留网关提供的 service 参数，再由其
+        // 回调建立 WebVPN 会话。
+        if (_isWebVpnProxiedCasLoginUri(current)) {
           current = Uri.https(
             'newca.zjxu.edu.cn',
             '/cas/login',
@@ -250,6 +250,19 @@ class CasAuthBroker {
     } finally {
       budgetTimer?.cancel();
     }
+  }
+
+  static bool _isWebVpnProxiedCasLoginUri(Uri uri) {
+    if (uri.host.toLowerCase() != 'webvpn.zjxu.edu.cn') return false;
+    final segments = uri.pathSegments
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (segments.length != 4) return false;
+    final proto = segments[0].toLowerCase();
+    return (proto == 'http' || proto == 'https') &&
+        segments[1].isNotEmpty &&
+        segments[2].toLowerCase() == 'cas' &&
+        segments[3].toLowerCase() == 'login';
   }
 
   /// 判定一次 HTTP 交换是否命中统一认证登录页/登录跳转。

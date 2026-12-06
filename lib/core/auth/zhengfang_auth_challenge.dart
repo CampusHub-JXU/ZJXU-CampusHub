@@ -9,11 +9,10 @@ part of 'zhengfang_auth.dart';
 /// login_page_detection.dart，这里只做组合与 portal 加判。
 LoginPageKind? _detectExpiredAuthRedirect({
   required Response<dynamic> response,
-  required ZhengfangMode mode,
   String? html,
 }) {
   final location = response.headers.value('location');
-  var kind = classifyLoginExchange(
+  return classifyLoginExchange(
     realUrl: response.realUri.toString(),
     statusCode: response.statusCode,
     location: location,
@@ -21,22 +20,12 @@ LoginPageKind? _detectExpiredAuthRedirect({
     html: html,
     kinds: casAndGatewayLoginKinds,
   );
-  if (kind == null && mode == ZhengfangMode.webVpn) {
-    final resolvedLocation = (location == null || location.isEmpty)
-        ? ''
-        : response.requestOptions.uri.resolve(location).toString();
-    if (isWebVpnPortalUrl(resolvedLocation) ||
-        isWebVpnPortalUrl(response.realUri.toString())) {
-      kind = LoginPageKind.webVpnGateway;
-    }
-  }
-  return kind;
 }
 
 String _expiredAuthMessage(LoginPageKind kind) =>
     kind == LoginPageKind.unifiedAuth
     ? '统一认证会话已过期，请重新登录'
-    : 'WebVPN 认证已过期，请重新登录';
+    : '当前网络重定向至校内认证网关，请检查直连网络或尝试一卡通统一登录';
 
 /// 登录 POST 判成功后、提交前的会话校验结论。
 enum _PostLoginVerdict {
@@ -79,7 +68,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     bool automatic = false,
     AcademicSession? expectedSession,
   }) async {
-    final txMode = mode ?? _mode;
+    const txMode = ZhengfangMode.direct;
     final accountAtStart = currentStudentId;
     final origin = automatic
         ? AuthRequestOrigin.automatic
@@ -124,14 +113,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required AuthRequestOrigin origin,
     AcademicSession? expectedSession,
   }) async {
+    // prepareCaptchaChallenge 已检查限流冷却；自动通道另经 runSingleflight 检查。
     final store = _challengeStore(automatic: automatic);
     final revisionAtStart = _sessionRevision;
     final accountAtStart = currentStudentId;
-    await AuthRateLimiter.instance.check(
-      AuthRecoveryDomain.academic,
-      account: accountAtStart,
-      origin: origin,
-    );
     final trace = _AcademicAuthTrace(
       mode: txMode,
       sessionRevision: revisionAtStart,
@@ -150,9 +135,9 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     }
 
     var session = await IsolatedAuthSession.create(
-      sourceJar: _cookieJarFor(txMode),
-      seedUris: _challengeSeedUris(txMode),
-      template: _dioFor(txMode),
+      sourceJar: _cookieJar,
+      seedUris: _challengeSeedUris(),
+      template: _dio,
     );
     trace.recordEvent(
       stage: 'transaction_start',
@@ -231,10 +216,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       stage: 'challenge_armed',
       session: session,
       classification: 'armed',
-    );
-    await AuthRateLimiter.instance.reset(
-      AuthRecoveryDomain.academic,
-      account: accountAtStart,
     );
     return challenge;
   }
@@ -326,18 +307,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       _captchaChallenges.hasChallenge ||
       _automaticCaptchaChallenges.hasChallenge;
 
-  List<Uri> _challengeSeedUris(ZhengfangMode mode) {
-    if (mode == ZhengfangMode.webVpn) {
-      return [
-        Uri.parse('${ZhengfangAuth._webVpnBase}/'),
-        Uri.parse(
-          '${ZhengfangAuth._webVpnBase}${ZhengfangAuth._webVpnLoginPath}',
-        ),
-        Uri.parse(
-          '${ZhengfangAuth._webVpnBase}${ZhengfangAuth._webVpnJwglxtPrefix}/',
-        ),
-      ];
-    }
+  List<Uri> _challengeSeedUris() {
     return [
       Uri.parse('${ZhengfangAuth._directOrigin}/'),
       Uri.parse(
@@ -347,42 +317,17 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     ];
   }
 
-  /// 为残留会话换一个可登录的隔离会话；只作用于本事务，不动共享 jar。
-  ///
-  /// 直连：换成空 cookie 会话，服务端会签发新会话，旧会话原样留在共享 jar，
-  /// 登录成功后才被覆盖。WebVPN：后端会话挂在网关 cookie 上，无法靠换 jar
-  /// 得到新会话，只能在本隔离会话内注销教务账号（保留网关 cookie）。
+  /// 为残留会话换一个全新的隔离直连会话；只作用于本事务，不动共享 jar。
   Future<IsolatedAuthSession> _resetStaleChallengeSession(
     IsolatedAuthSession session,
     ZhengfangMode mode, {
     CancelToken? cancelToken,
   }) async {
-    if (mode == ZhengfangMode.direct) {
-      return IsolatedAuthSession.create(
-        sourceJar: CookieJar(),
-        seedUris: _challengeSeedUris(mode),
-        template: _dioFor(mode),
-      );
-    }
-    try {
-      await session.send<String>(
-        label: '教务残留会话注销',
-        cancelToken: cancelToken,
-        request: (dio, token) => dio.post<String>(
-          '${_baseUrlFor(mode)}/xtgl/login_logoutAccount.html',
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.plain,
-            headers: {'Referer': _loginPageUrlFor(mode)},
-          ),
-        ),
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
-      // 注销失败不在此处判定；重新取登录页仍跳转时统一报错。
-      AppLogger.instance.auth(LogLevel.warn, '教务残留会话注销请求失败', error: error);
-    }
-    return session;
+    return IsolatedAuthSession.create(
+      sourceJar: CookieJar(),
+      seedUris: _challengeSeedUris(),
+      template: _dio,
+    );
   }
 
   Future<_ZhengfangChallengeContext> _buildChallengeContext(
@@ -395,7 +340,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
-    final loginPageUrl = _loginPageUrlFor(mode);
+    final loginPageUrl = _loginPageUrl;
     final Response<String> pageResp;
     try {
       pageResp = await trace.send<String>(
@@ -409,7 +354,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           final respLocation = response.headers.value('location') ?? '';
           final expiredKind = _detectExpiredAuthRedirect(
             response: response,
-            mode: mode,
             html: response.data,
           );
           if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
@@ -419,7 +363,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           return status == 200 ? 'page_received' : 'http_$status';
         },
         request: (dio, token) => dio.get<String>(
-          '${_baseUrlFor(mode)}/xtgl/login_slogin.html',
+          '$_baseUrl/xtgl/login_slogin.html',
           cancelToken: token,
           options: Options(
             responseType: ResponseType.plain,
@@ -434,7 +378,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           error.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.academic,
           account: accountAtStart,
           reason: 'login_page_http_$status',
@@ -443,11 +387,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
           reason: 'login_page_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       rethrow;
@@ -456,7 +400,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     final statusCode = pageResp.statusCode ?? 0;
     if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
       final retryAfter = AuthRateLimiter.extractRetryAfter(pageResp.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.academic,
         account: accountAtStart,
         reason: 'login_page_http_$statusCode',
@@ -465,18 +409,17 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
         reason: 'login_page_http_$statusCode',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
     final location = pageResp.headers.value('location') ?? '';
     // 统一认证 / 网关掉线不能撤销独立的教务身份；交给路由准备与 CAS 恢复处理。
     final expiredKind = _detectExpiredAuthRedirect(
       response: pageResp,
-      mode: mode,
       html: pageResp.data,
     );
     if (expiredKind != null) {
@@ -487,9 +430,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         routeEpoch: expectedEpoch,
         origin: origin,
       );
-      if (expiredKind == LoginPageKind.webVpnGateway) {
-        await invalidateWebVpnSession();
-      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务登录页命中${_expiredAuthMessage(expiredKind)}',
@@ -504,9 +444,9 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       AppLogger.instance.auth(LogLevel.info, '检测到教务已有有效会话（未凭跳转绑定身份）');
       return _ZhengfangChallengeContext(
         mode: mode,
-        baseUrl: _baseUrlFor(mode),
+        baseUrl: _baseUrl,
         loginPageUrl: loginPageUrl,
-        origin: _originFor(mode),
+        origin: ZhengfangAuth._directOrigin,
         csrfToken: '',
         timestampMs: DateTime.now().millisecondsSinceEpoch,
         session: session,
@@ -530,9 +470,9 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     }
     return _ZhengfangChallengeContext(
       mode: mode,
-      baseUrl: _baseUrlFor(mode),
+      baseUrl: _baseUrl,
       loginPageUrl: loginPageUrl,
-      origin: _originFor(mode),
+      origin: ZhengfangAuth._directOrigin,
       csrfToken: csrfToken,
       timestampMs: DateTime.now().millisecondsSinceEpoch,
       session: session,
@@ -563,7 +503,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           if (AuthRateLimiter.isRateLimitStatus(status)) return 'http_$status';
           final expiredKind = _detectExpiredAuthRedirect(
             response: response,
-            mode: mode,
             // bytes 响应：data 为 List<int>，不得当 HTML 判定。
             html: null,
           );
@@ -578,12 +517,12 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           return 'image_received';
         },
         request: (dio, token) => dio.get<List<int>>(
-          '${_baseUrlFor(mode)}/kaptcha',
+          '$_baseUrl/kaptcha',
           queryParameters: {'time': ts},
           cancelToken: token,
           options: Options(
             responseType: ResponseType.bytes,
-            headers: {'Referer': _loginPageUrlFor(mode)},
+            headers: {'Referer': _loginPageUrl},
           ),
         ),
       );
@@ -594,7 +533,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           error.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.academic,
           account: accountAtStart,
           reason: 'captcha_http_$status',
@@ -603,11 +542,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.academic,
+          account: accountAtStart,
           reason: 'captcha_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       rethrow;
@@ -616,7 +555,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
       final statusCode = resp.statusCode!;
       final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.academic,
         account: accountAtStart,
         reason: 'captcha_http_$statusCode',
@@ -625,17 +564,16 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.academic,
+        account: accountAtStart,
         reason: 'captcha_http_$statusCode',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
 
     final expiredCaptchaKind = _detectExpiredAuthRedirect(
       response: resp,
-      mode: mode,
       html: null,
     );
     if (expiredCaptchaKind != null) {
@@ -646,9 +584,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         routeEpoch: expectedEpoch,
         origin: origin,
       );
-      if (expiredCaptchaKind == LoginPageKind.webVpnGateway) {
-        await invalidateWebVpnSession();
-      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务验证码请求命中${_expiredAuthMessage(expiredCaptchaKind)}',
@@ -658,12 +593,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
 
     final contentType = resp.headers.value('content-type') ?? '';
     if (contentType.contains('text/html')) {
-      AppLogger.instance.auth(LogLevel.warn, '验证码返回 HTML，可能未在校园网环境');
-      if (mode == ZhengfangMode.direct) {
-        throw CaptchaException('无法连接到教务系统，请确保在校园网环境或已连接VPN');
-      } else {
-        throw CaptchaException('WebVPN 认证已过期，请重新登录');
-      }
+      AppLogger.instance.auth(LogLevel.warn, '验证码返回 HTML，教务直连可能不可达');
+      throw CaptchaException('无法连接教务系统，请检查当前网络或代理/VPN 设置');
     }
 
     final bytes = resp.data;
@@ -673,12 +604,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
 
     final data = Uint8List.fromList(bytes);
     if (!ZhengfangAuth._isValidImage(data)) {
-      AppLogger.instance.auth(LogLevel.warn, '验证码数据非有效图片，可能未在校园网环境');
-      if (mode == ZhengfangMode.direct) {
-        throw CaptchaException('无法连接到教务系统，请确保在校园网环境或已连接VPN');
-      } else {
-        throw CaptchaException('WebVPN 连接异常，请重试');
-      }
+      AppLogger.instance.auth(LogLevel.warn, '验证码数据非有效图片，教务直连可能异常');
+      throw CaptchaException('无法连接教务系统，请检查当前网络或代理/VPN 设置');
     }
 
     AppLogger.instance.auth(LogLevel.info, '验证码获取成功, ${data.length} 字节');
@@ -736,7 +663,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         classify: (response) {
           final expiredKind = _detectExpiredAuthRedirect(
             response: response,
-            mode: mode,
             // JSON 响应：data 为 Map（HTML 时为空），不当 HTML 判定。
             html: null,
           );
@@ -770,11 +696,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
 
       final publicKeyExpiredKind = _detectExpiredAuthRedirect(
         response: keyResp,
-        mode: mode,
         html: null,
       );
       if (publicKeyExpiredKind != null) {
-        return LoginFailure(_expiredAuthMessage(publicKeyExpiredKind));
+        return LoginFailure(
+          _expiredAuthMessage(publicKeyExpiredKind),
+          kind: publicKeyExpiredKind == LoginPageKind.unifiedAuth
+              ? AuthFailureKind.casSessionExpired
+              : AuthFailureKind.unknown,
+        );
       }
       final modulus = keyResp.data?['modulus'] as String?;
       final exponent = keyResp.data?['exponent'] as String?;
@@ -797,7 +727,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           final respHtml = response.data ?? '';
           final expiredKind = _detectExpiredAuthRedirect(
             response: response,
-            mode: mode,
             html: respHtml,
           );
           if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
@@ -849,7 +778,6 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       );
       final submitExpiredKind = _detectExpiredAuthRedirect(
         response: loginResp,
-        mode: mode,
         html: html,
       );
       if (submitExpiredKind != null) {
@@ -857,7 +785,12 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           LogLevel.warn,
           '教务系统登录命中${_expiredAuthMessage(submitExpiredKind)}',
         );
-        return LoginFailure(_expiredAuthMessage(submitExpiredKind));
+        return LoginFailure(
+          _expiredAuthMessage(submitExpiredKind),
+          kind: submitExpiredKind == LoginPageKind.unifiedAuth
+              ? AuthFailureKind.casSessionExpired
+              : AuthFailureKind.unknown,
+        );
       }
       if (isLoginSuccess(loginResp.statusCode, location, html)) {
         // POST 被判成功不等于服务端保留了会话（移动网络 / 高铁换 IP 时会话会被
@@ -880,7 +813,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
               kind: AuthFailureKind.sessionNotRetained,
             );
           case _PostLoginVerdict.gatewayExpired:
-            return LoginFailure('WebVPN 认证已过期，请重新登录');
+            return LoginFailure(
+              '统一认证会话已过期，请重新登录',
+              kind: AuthFailureKind.casSessionExpired,
+            );
           case _PostLoginVerdict.networkError:
             return LoginFailure(
               '登录结果无法确认（网络异常），请重试',
@@ -944,14 +880,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           AuthRecoveryDomain.academic,
           account: username,
         );
-        // cookie 已提交到本事务模式对应的 jar：全局模式随之收敛，后续业务请求
-        // 才会走这套会话。
-        _adoptMode(mode);
 
-        AppLogger.instance.auth(
-          LogLevel.info,
-          '教务系统登录成功 [${mode == ZhengfangMode.direct ? "直连" : "WebVPN"}]',
-        );
+        AppLogger.instance.auth(LogLevel.info, '教务系统登录成功 [直连]');
         context.trace.recordEvent(
           stage: 'login_result',
           session: context.session,
@@ -1156,7 +1086,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         expectedSessionEpoch: expectedEpoch,
         sessionDomain: CredentialSessionDomain.academic,
         session: context.session,
-        target: _cookieJarFor(context.mode),
+        target: _cookieJar,
       );
     }
     return AuthSessionPersistence.instance.commitWithIsolatedSession(
@@ -1164,7 +1094,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       account: account,
       expectedEpoch: expectedEpoch,
       session: context.session,
-      target: _cookieJarFor(context.mode),
+      target: _cookieJar,
     );
   }
 

@@ -1,5 +1,5 @@
 import '../../core/auth/unified_auth.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/network/webvpn_compat.dart';
 
 /// 统一认证登录入口（CAS 登录页），WebVPN 代理登录页 URL 还原时使用。
 const _unifiedAuthLoginUrl = 'https://newca.zjxu.edu.cn/cas/login';
@@ -19,7 +19,7 @@ String normalizeChangxingSsoRedirectUrl(String url) {
   if (uri == null) return raw;
   final host = uri.host.toLowerCase();
   if (host == 'zhx.zjxu.edu.cn' && uri.path.contains('/cas_login_back')) {
-    return ZhengfangAuth.instance.buildWebVpnProxyUrl(raw);
+    return WebVpnCompat.instance.buildProxyUrl(raw);
   }
   return raw;
 }

@@ -162,6 +162,37 @@ void main() {
     );
   });
 
+  test('WebVPN /https/ CAS proxy is also unwrapped to real CAS origin', () async {
+    const proxy =
+        '/https/77726476706e69737468656265737421fef2569f267e725a661dc7a99c406d362a/cas/login';
+    final adapter = MockHttpClientAdapter()
+      ..registerText(
+        'GET',
+        '/resource',
+        '',
+        statusCode: 302,
+        headers: {
+          'location': [
+            'https://webvpn.zjxu.edu.cn$proxy?service=https%3A%2F%2Fwebvpn.zjxu.edu.cn%2Flogin%3Fcas_login%3Dtrue',
+          ],
+        },
+      );
+    adapter.register('GET', '/cas/login', (request) async {
+      expect(request.uri.host, 'newca.zjxu.edu.cn');
+      return ResponseBody.fromString(
+        '<form id="fm1" action="/cas/login"><input name="execution" value="e1"></form>',
+        200,
+      );
+    });
+    await expectLater(
+      CasAuthBroker.getResource(
+        'https://sjjx.zjxu.edu.cn/resource',
+        dio: Dio()..httpClientAdapter = adapter,
+      ),
+      throwsA(isA<CasAuthExpiredException>()),
+    );
+  });
+
   test(
     'shared deadline cancels the in-flight hop instead of Future.timeout',
     () async {

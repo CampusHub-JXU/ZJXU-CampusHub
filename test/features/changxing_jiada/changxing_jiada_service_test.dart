@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/changxing_jiada/changxing_jiada_service.dart';
 
 import '../../helpers/gated_secure_storage.dart';
@@ -150,7 +150,7 @@ void main() {
 
       expect(
         ChangxingJiadaService.normalizeSsoRedirectUrl(callbackUrl),
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(callbackUrl),
+        WebVpnCompat.instance.buildProxyUrl(callbackUrl),
       );
     });
   });

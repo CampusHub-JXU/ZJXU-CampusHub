@@ -9,6 +9,7 @@ import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -1085,7 +1086,7 @@ void main() {
 
   test('jkjy host 映射生成抓包路径', () {
     expect(
-      ZhengfangAuth.instance.buildWebVpnProxyUrl(
+      WebVpnCompat.instance.buildProxyUrl(
         'http://jkjy.zjxu.edu.cn/weixin/main.jsp',
       ),
       'https://webvpn.zjxu.edu.cn/http/'

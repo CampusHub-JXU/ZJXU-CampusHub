@@ -10,6 +10,8 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/app/theme.dart';
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
@@ -1381,6 +1383,73 @@ void main() {
       expect(stepCalls[LogoutStep.casSession], 1);
       expect(stepCalls[LogoutStep.academicSession], 1);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'shows CAS-to-academic sync tile when CAS logged in and academic logged out',
+    (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025001',
+      );
+      UnifiedAuthService.instance.debugSessionValidator = (_) async => true;
+      var syncCalls = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MyPage(
+            academicCasSyncHandler: () async {
+              syncCalls++;
+              if (syncCalls == 1) {
+                return const AcademicCasSsoFailure(
+                  '同步教务失败，请稍后重试',
+                  kind: AuthFailureKind.networkUnavailable,
+                );
+              }
+              ZhengfangAuth.instance.debugSetSession(
+                active: true,
+                studentId: '2025000001',
+              );
+              return const AcademicCasSsoSuccess(
+                studentId: '2025000001',
+                receipt: SessionCommitResult(account: '2025000001', epoch: 1),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final syncFinder = find.byKey(const Key('my_sync_academic_via_cas'));
+      expect(syncFinder, findsOneWidget);
+      expect(find.text('从一卡通同步教务会话'), findsOneWidget);
+      // 绝不泄露一卡通号或学号数字。
+      expect(find.textContaining('2025001'), findsNothing);
+      expect(find.textContaining('2025000001'), findsNothing);
+
+      // 第一次失败显示提示，磁贴仍保留可重试。
+      await tester.tap(syncFinder);
+      await tester.pump();
+      await tester.pump();
+      expect(syncCalls, 1);
+      expect(find.text('同步教务失败，请稍后重试'), findsOneWidget);
+      expect(syncFinder, findsOneWidget);
+
+      // 第二次同步成功，教务状态更新为已登录且磁贴收起。
+      await tester.tap(syncFinder);
+      await tester.pump();
+      await tester.pump();
+      expect(syncCalls, 2);
+      expect(find.text('已从一卡通同步教务会话'), findsOneWidget);
+      expect(syncFinder, findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('my_academic_status'))).data,
+        '已登录',
+      );
+      expect(find.textContaining('2025001'), findsNothing);
+      expect(find.textContaining('2025000001'), findsNothing);
     },
   );
 }

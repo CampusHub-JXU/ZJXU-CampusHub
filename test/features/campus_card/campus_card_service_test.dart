@@ -17,6 +17,7 @@ import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -238,15 +239,11 @@ void main() {
 
       expect(
         await service.prepareStatusPage(),
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(
-          CampusCardService.statusPageUrl,
-        ),
+        WebVpnCompat.instance.buildProxyUrl(CampusCardService.statusPageUrl),
       );
-      expect(services, [
-        ZhengfangAuth.webVpnGatewayServiceUrl,
-        CasService.campusCardStatus.serviceUrl,
-      ]);
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.webVpn);
+      expect(services, [CasService.campusCardStatus.serviceUrl]);
+      expect(WebVpnCompat.instance.isGatewayLoggedIn, isTrue);
+      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
     });
   });
 

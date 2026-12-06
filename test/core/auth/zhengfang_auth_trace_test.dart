@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -26,7 +27,6 @@ void main() {
   });
 
   tearDown(() async {
-    auth.setMode(ZhengfangMode.direct);
     auth.debugReset();
     DioClient.instance.debugReset();
     await resetTestEnvironment();
@@ -56,7 +56,6 @@ void main() {
       () async {
         final baseline = existingTraceIds();
         await DioClient.instance.ensureInitialized();
-        auth.setMode(ZhengfangMode.direct);
 
         final adapter = _ZhengfangTraceAdapter();
         DioClient.instance.dio.httpClientAdapter = adapter;
@@ -115,7 +114,6 @@ void main() {
     test('failed captcha login still emits login_result stage', () async {
       final baseline = existingTraceIds();
       await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.direct);
 
       final adapter = _ZhengfangTraceAdapter(forceCaptchaFailure: true);
       DioClient.instance.dio.httpClientAdapter = adapter;
@@ -136,15 +134,14 @@ void main() {
     });
   });
 
-  group('webvpn auth-expired detection', () {
+  group('direct cas redirect detection', () {
     test('cas login redirect during captcha preparation reports unified auth expired', () async {
       await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.webVpn);
 
       final adapter = _ZhengfangTraceAdapter(
-        loginPageRedirect: 'https://webvpn.zjxu.edu.cn/https/77726476706e697374686562657321fef2569f267e725a661dc7a99c406d362a/cas/login?service=x',
+        loginPageRedirect: 'https://newca.zjxu.edu.cn/cas/login?service=x',
       );
-      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      DioClient.instance.dio.httpClientAdapter = adapter;
 
       await expectLater(
         auth.fetchCaptcha(),
@@ -158,62 +155,25 @@ void main() {
       );
     });
 
-    test('webvpn portal redirect during captcha preparation reports webvpn expired', () async {
-      await DioClient.instance.ensureInitialized();
-      auth.setMode(ZhengfangMode.webVpn);
-
-      final adapter = _ZhengfangTraceAdapter(
-        loginPageRedirect: 'https://webvpn.zjxu.edu.cn/m/portal',
-      );
-      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-      await expectLater(
-        auth.fetchCaptcha(),
-        throwsA(
-          isA<CaptchaException>().having(
-            (e) => e.message,
-            'message',
-            'WebVPN 认证已过期，请重新登录',
-          ),
-        ),
-      );
-    });
-
     test(
       'cas login redirect on login POST reports unified auth expired',
       () async {
         await DioClient.instance.ensureInitialized();
-        auth.setMode(ZhengfangMode.webVpn);
 
         final adapter = _ZhengfangTraceAdapter(
-          loginPostRedirect: 'https://webvpn.zjxu.edu.cn/https/77726476706e697374686562657321fef2569f267e725a661dc7a99c406d362a/cas/login?service=x',
+          loginPostRedirect: 'https://newca.zjxu.edu.cn/cas/login?service=x',
         );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+        DioClient.instance.dio.httpClientAdapter = adapter;
 
         await auth.fetchCaptcha();
         final result = await auth.login('2024001', 'password123', '2468');
 
         expect(result, isA<LoginFailure>());
-        expect((result as LoginFailure).message, '统一认证会话已过期，请重新登录');
-      },
-    );
-
-    test(
-      'webvpn portal redirect on login POST reports webvpn expired',
-      () async {
-        await DioClient.instance.ensureInitialized();
-        auth.setMode(ZhengfangMode.webVpn);
-
-        final adapter = _ZhengfangTraceAdapter(
-          loginPostRedirect: 'https://webvpn.zjxu.edu.cn/m/portal',
+        expect(
+          (result as LoginFailure).kind,
+          AuthFailureKind.casSessionExpired,
         );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-        await auth.fetchCaptcha();
-        final result = await auth.login('2024001', 'password123', '2468');
-
-        expect(result, isA<LoginFailure>());
-        expect((result as LoginFailure).message, 'WebVPN 认证已过期，请重新登录');
+        expect(result.message, '统一认证会话已过期，请重新登录');
       },
     );
 
@@ -221,18 +181,21 @@ void main() {
       'cas login redirect on public key request reports unified auth expired',
       () async {
         await DioClient.instance.ensureInitialized();
-        auth.setMode(ZhengfangMode.webVpn);
 
         final adapter = _ZhengfangTraceAdapter(
-          publicKeyRedirect: 'https://webvpn.zjxu.edu.cn/https/77726476706e697374686562657321fef2569f267e725a661dc7a99c406d362a/cas/login',
+          publicKeyRedirect: 'https://newca.zjxu.edu.cn/cas/login',
         );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+        DioClient.instance.dio.httpClientAdapter = adapter;
 
         await auth.fetchCaptcha();
         final result = await auth.login('2024001', 'password123', '2468');
 
         expect(result, isA<LoginFailure>());
-        expect((result as LoginFailure).message, '统一认证会话已过期，请重新登录');
+        expect(
+          (result as LoginFailure).kind,
+          AuthFailureKind.casSessionExpired,
+        );
+        expect(result.message, '统一认证会话已过期，请重新登录');
       },
     );
   });

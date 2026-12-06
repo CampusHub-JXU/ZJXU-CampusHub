@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/logging/app_logger.dart';
+import '../../core/network/campus_network_diagnostics.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/perf/frame_timing_collector.dart';
 import '../../core/theme/app_typography.dart';
@@ -165,6 +166,171 @@ class _AboutPageState extends State<AboutPage> {
     } catch (_) {
       AppFeedback.toastOn(messenger, '导出失败，请重试');
     }
+  }
+
+  Future<void> _showCampusNetworkDiagnostics(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var reportFuture = CampusNetworkDiagnostics.instance.run();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final cs = Theme.of(sheetContext).colorScheme;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: FutureBuilder<CampusNetworkDiagnosticsReport>(
+                  future: reportFuture,
+                  builder: (sheetContext, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 32),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: 14),
+                            Text('正在对比物理直连与系统默认路由...'),
+                          ],
+                        ),
+                      );
+                    }
+                    final report = snapshot.data;
+                    if (report == null) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Text('未获取到诊断数据，请重试'),
+                      );
+                    }
+                    final snap = report.snapshot;
+                    return SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '校园直连诊断',
+                            style: Theme.of(sheetContext).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            snap == null
+                                ? '原生网络快照不可用'
+                                : '网络世代 #${snap.generation} · '
+                                      '物理通道=${snap.transportType} · '
+                                      'VPN=${snap.vpnActive ? "开启" : "关闭"} · '
+                                      '策略=${snap.vpnBypassPolicyStatus}',
+                            style: Theme.of(sheetContext).textTheme.bodyMedium,
+                          ),
+                          if (snap != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'IPv4=${snap.hasIpv4} / IPv6=${snap.hasIpv6} · '
+                              'Private DNS=${snap.privateDnsActive ? (snap.privateDnsServerName ?? "开启") : "关闭"}',
+                              style: Theme.of(sheetContext).textTheme.bodySmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                          if (report.note != null &&
+                              report.note!.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              report.note!,
+                              style: Theme.of(sheetContext).textTheme.bodySmall
+                                  ?.copyWith(color: cs.error),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          for (final probe in report.probes)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest.withValues(
+                                  alpha: 0.45,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${probe.routeMode} → ${probe.target}',
+                                    style: Theme.of(sheetContext)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'HTTP=${probe.statusCode ?? '-'} · '
+                                    'DNS=${probe.dnsSummary} · '
+                                    'FakeIP=${probe.fakeIpDetected} · '
+                                    '${probe.latencyMs}ms'
+                                    '${probe.errorCode != null ? ' · 错误=${probe.errorCode}' : ''}'
+                                    '${probe.redirectTarget != null ? '\n跳转=${probe.redirectTarget}' : ''}',
+                                    style: Theme.of(sheetContext)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () {
+                                    setSheetState(() {
+                                      reportFuture = CampusNetworkDiagnostics
+                                          .instance
+                                          .run();
+                                    });
+                                  },
+                                  child: const Text('重新探测'),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: FilledButton(
+                                  onPressed: () async {
+                                    try {
+                                      await Clipboard.setData(
+                                        ClipboardData(
+                                          text: report.formatReport(),
+                                        ),
+                                      );
+                                      AppFeedback.toastOn(
+                                        messenger,
+                                        '脱敏网络诊断报告已复制',
+                                      );
+                                    } catch (_) {
+                                      AppFeedback.toastOn(messenger, '复制失败');
+                                    }
+                                  },
+                                  child: const Text('复制报告'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Widget _buildHeader(BuildContext context) {
@@ -402,6 +568,11 @@ class _AboutPageState extends State<AboutPage> {
                     ),
                   );
                 },
+              ),
+              PlainListRow(
+                title: '校园直连诊断',
+                subtitle: '对比物理直连与默认路由可达性（已脱敏）',
+                onTap: () => _showCampusNetworkDiagnostics(context),
               ),
               // 性能诊断是内部工具：未以 --dart-define 启用时整行不出现。
               if (kPerfDiagnosticsEnabled)

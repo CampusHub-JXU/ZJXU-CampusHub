@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
 import '../network/route_gate.dart';
+import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
 import 'login_page_detection.dart';
 import 'unified_auth.dart';
@@ -24,10 +25,9 @@ class CasRoute {
   bool get isWebVpn => mode == ZhengfangMode.webVpn;
 
   /// 把直连形态的资源 URL 重建为本次路由的实际请求地址。
-  /// WebVPN 下按 `ZhengfangAuth` 的 host 映射改写；无映射的 host 原样返回。
-  String url(String directUrl) => isWebVpn
-      ? ZhengfangAuth.instance.buildWebVpnProxyUrl(directUrl)
-      : directUrl;
+  /// WebVPN 下按 [WebVpnCompat] 的 host 映射改写；无映射的 host 原样返回。
+  String url(String directUrl) =>
+      isWebVpn ? WebVpnCompat.instance.buildProxyUrl(directUrl) : directUrl;
 }
 
 /// 「统一认证 CAS 业务接入」的共享选路入口。

@@ -224,39 +224,46 @@ void main() {
     );
   });
 
-  test(
-    'CAS validation preserves the durable epoch without a login exchange',
-    () async {
-      UnifiedAuthService.instance.debugSetSession(
-        active: true,
-        account: 'AUDIT_CAS',
-      );
-      await CredentialStore.instance.saveUnifiedAuthSession('AUDIT_CAS');
-      final before = await AuthSessionPersistence.instance.readEpoch(
+  test('CAS validation preserves the durable epoch without a login exchange', () async {
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: 'AUDIT_CAS',
+    );
+    await CredentialStore.instance.saveUnifiedAuthSession('AUDIT_CAS');
+    final before = await AuthSessionPersistence.instance.readEpoch(
+      CredentialSessionDomain.unified,
+    );
+    final revision = UnifiedAuthService.instance.sessionRevision;
+    DioClient
+        .instance
+        .unifiedAuthDio
+        .httpClientAdapter = MockHttpClientAdapter()
+      ..registerText(
+        'GET',
+        '/cas/login',
+        '',
+        statusCode: 302,
+        headers: const {
+          'location': [
+            'https://webvpn.zjxu.edu.cn/login?cas_login=true&ticket=ST-valid-1',
+          ],
+        },
+      )
+      ..registerText('GET', '/login', '<html><body>webvpn ok</body></html>');
+    expect(
+      await UnifiedAuthService.instance.validateSession(
+        syncWebViewCookies: false,
+      ),
+      isTrue,
+    );
+    expect(
+      await AuthSessionPersistence.instance.readEpoch(
         CredentialSessionDomain.unified,
-      );
-      final revision = UnifiedAuthService.instance.sessionRevision;
-      DioClient.instance.unifiedAuthDio.httpClientAdapter =
-          MockHttpClientAdapter()..registerText(
-            'GET',
-            '/cas/login',
-            '<html>existing session resource</html>',
-          );
-      expect(
-        await UnifiedAuthService.instance.validateSession(
-          syncWebViewCookies: false,
-        ),
-        isTrue,
-      );
-      expect(
-        await AuthSessionPersistence.instance.readEpoch(
-          CredentialSessionDomain.unified,
-        ),
-        before,
-      );
-      expect(UnifiedAuthService.instance.sessionRevision, revision);
-    },
-  );
+      ),
+      before,
+    );
+    expect(UnifiedAuthService.instance.sessionRevision, revision);
+  });
 
   test(
     'confirmed probe has one bounded retry; a second expiry terminates',

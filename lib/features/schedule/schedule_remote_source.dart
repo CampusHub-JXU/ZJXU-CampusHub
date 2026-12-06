@@ -39,12 +39,7 @@ class ScheduleRemoteSource {
     required int term,
     required int revision,
   }) async {
-    final route = await AcademicAuthGuard.acquireRoute(recoverSession: false);
-    if (!isScheduleIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
     final raw = await _postScheduleQuery(
-      mode: route.mode,
       studentId: studentId,
       year: year,
       term: term,
@@ -54,7 +49,6 @@ class ScheduleRemoteSource {
     }
     final main = _parseScheduleCourses(raw);
     final labs = await _loadLabSchedule(
-      mode: route.mode,
       studentId: studentId,
       revision: revision,
       year: year,
@@ -92,22 +86,13 @@ class ScheduleRemoteSource {
       throw const ScheduleAuthExpiredException();
     }
 
-    late ZhengfangMode settledMode;
     AcademicGuardedResponse<dynamic> guarded;
     try {
       guarded = await AcademicAuthGuard.guardRoutedQuery<dynamic>(
         owner: studentId,
         authExpiredException: const ScheduleAuthExpiredException(),
-        request: (mode) async {
-          final response = await _postScheduleQuery(
-            mode: mode,
-            studentId: studentId,
-            year: year,
-            term: term,
-          );
-          settledMode = mode;
-          return response;
-        },
+        request: (_) =>
+            _postScheduleQuery(studentId: studentId, year: year, term: term),
       );
     } on AcademicAuthRecoveryPendingException {
       rethrow;
@@ -125,7 +110,6 @@ class ScheduleRemoteSource {
     }
     final main = _parseScheduleCourses(guarded.response);
     final labs = await _loadLabSchedule(
-      mode: settledMode,
       studentId: studentId,
       revision: guarded.revision,
       year: year,
@@ -141,39 +125,35 @@ class ScheduleRemoteSource {
     );
   }
 
-  /// 每次调用都按当前模式重建 URL / Referer（guard 恢复可能切换直连/WebVPN）。
   Future<Response<dynamic>> _postScheduleQuery({
-    required ZhengfangMode mode,
     required String studentId,
     required int year,
     required int term,
   }) {
     final auth = ZhengfangAuth.instance;
-    final referer = _scheduleReferer(auth, mode, studentId);
-    return auth
-        .academicDioFor(mode)
-        .post<dynamic>(
-          auth.buildPortalUrl('/kbcx/xskbcx_cxXsKb.html', mode: mode),
-          queryParameters: {'gnmkdm': 'N2151', 'su': studentId},
-          data: 'xnm=$year&xqm=$term&kzlx=ck',
-          options: Options(
-            contentType: 'application/x-www-form-urlencoded',
-            followRedirects: false,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
-          ),
-        );
+    final referer = _scheduleReferer(auth, studentId);
+    return auth.academicDio.post<dynamic>(
+      auth.buildPortalUrl('/kbcx/xskbcx_cxXsKb.html'),
+      queryParameters: {'gnmkdm': 'N2151', 'su': studentId},
+      data: 'xnm=$year&xqm=$term&kzlx=ck',
+      options: Options(
+        contentType: 'application/x-www-form-urlencoded',
+        followRedirects: false,
+        validateStatus: (status) => status != null && status < 1000,
+        headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
+      ),
+    );
   }
 
-  String _scheduleReferer(
-    ZhengfangAuth auth,
-    ZhengfangMode mode,
-    String studentId,
-  ) => auth.buildPortalUrl(
-    '/kbcx/xskbcx_cxXskbcxIndex.html',
-    mode: mode,
-    queryParameters: {'gnmkdm': 'N2151', 'layout': 'default', 'su': studentId},
-  );
+  String _scheduleReferer(ZhengfangAuth auth, String studentId) =>
+      auth.buildPortalUrl(
+        '/kbcx/xskbcx_cxXskbcxIndex.html',
+        queryParameters: {
+          'gnmkdm': 'N2151',
+          'layout': 'default',
+          'su': studentId,
+        },
+      );
 
   List<CourseEntry> _parseScheduleCourses(Response<dynamic> resp) {
     final statusCode = resp.statusCode ?? 0;
@@ -224,13 +204,8 @@ class ScheduleRemoteSource {
       throw const ScheduleAuthExpiredException();
     }
     final auth = ZhengfangAuth.instance;
-    final route = await AcademicAuthGuard.acquireRoute(recoverSession: false);
-    if (!isScheduleIdentityCurrent(studentId, revision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-    final mode = route.mode;
     final messages = <ScheduleChangeMessage>[
-      ...await _fetchInboxChangeMessages(mode),
+      ...await _fetchInboxChangeMessages(),
     ];
     // inbox 过期即停止：不再发 AreaThree（不再套 guard / OCR）。
     if (!isScheduleIdentityCurrent(studentId, revision)) {
@@ -239,26 +214,23 @@ class ScheduleRemoteSource {
 
     final referer = auth.buildPortalUrl(
       '/xtgl/index_initMenu.html',
-      mode: mode,
       queryParameters: {'jsdm': 'xs'},
     );
-    final resp = await auth
-        .academicDioFor(mode)
-        .post<String>(
-          auth.buildPortalUrl('/xtgl/index_cxAreaThree.html', mode: mode),
-          queryParameters: {
-            'localeKey': 'zh_CN',
-            'gnmkdm': 'index',
-            'su': studentId,
-          },
-          options: Options(
-            responseType: ResponseType.plain,
-            followRedirects: false,
-            contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
-          ),
-        );
+    final resp = await auth.academicDio.post<String>(
+      auth.buildPortalUrl('/xtgl/index_cxAreaThree.html'),
+      queryParameters: {
+        'localeKey': 'zh_CN',
+        'gnmkdm': 'index',
+        'su': studentId,
+      },
+      options: Options(
+        responseType: ResponseType.plain,
+        followRedirects: false,
+        contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+        validateStatus: (status) => status != null && status < 1000,
+        headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
+      ),
+    );
 
     if (!isScheduleIdentityCurrent(studentId, revision)) {
       throw const ScheduleAuthExpiredException();
@@ -285,28 +257,23 @@ class ScheduleRemoteSource {
     return parseScheduleChangeMessageEntries(messages);
   }
 
-  Future<List<ScheduleChangeMessage>> _fetchInboxChangeMessages(
-    ZhengfangMode mode,
-  ) async {
+  Future<List<ScheduleChangeMessage>> _fetchInboxChangeMessages() async {
     final auth = ZhengfangAuth.instance;
-    final resp = await auth
-        .academicDioFor(mode)
-        .post<dynamic>(
-          auth.buildPortalUrl('/xtgl/index_cxDbsy.html', mode: mode),
-          queryParameters: {'flag': '1'},
-          options: Options(
-            validateStatus: (status) => status != null && status < 1000,
-            followRedirects: false,
-            headers: {
-              'Referer': auth.buildPortalUrl(
-                '/xtgl/index_initMenu.html',
-                mode: mode,
-                queryParameters: {'jsdm': 'xs'},
-              ),
-              'X-Requested-With': 'XMLHttpRequest',
-            },
+    final resp = await auth.academicDio.post<dynamic>(
+      auth.buildPortalUrl('/xtgl/index_cxDbsy.html'),
+      queryParameters: {'flag': '1'},
+      options: Options(
+        validateStatus: (status) => status != null && status < 1000,
+        followRedirects: false,
+        headers: {
+          'Referer': auth.buildPortalUrl(
+            '/xtgl/index_initMenu.html',
+            queryParameters: {'jsdm': 'xs'},
           ),
-        );
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      ),
+    );
 
     final statusCode = resp.statusCode ?? 0;
     if (AcademicAuthGuard.isAuthExpiredResponse(resp)) {

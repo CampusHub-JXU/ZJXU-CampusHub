@@ -8,7 +8,7 @@ import 'package:html/parser.dart' as html_parser;
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/network/webvpn_compat.dart';
 import 'sjjx_notice_model.dart';
 
 const _sjjxNoticeBaseUrl = 'http://sjjx.zjxu.edu.cn/sjjx/';
@@ -146,7 +146,7 @@ class SjjxNoticeService {
                 .map(
                   (notice) => SjjxNotice(
                     title: notice.title,
-                    url: ZhengfangAuth.instance.buildWebVpnProxyUrl(notice.url),
+                    url: WebVpnCompat.instance.buildProxyUrl(notice.url),
                     category: notice.category,
                     date: notice.date,
                   ),
@@ -206,7 +206,7 @@ class SjjxNoticeService {
     // 校外直连可能只落到网关首页，使用已登记并经浏览器验证的代理路径。
     if (response.realUri.host == 'webvpn.zjxu.edu.cn') {
       return CasAuthBroker.getResource(
-        ZhengfangAuth.instance.buildWebVpnProxyUrl(url),
+        WebVpnCompat.instance.buildProxyUrl(url),
         dio: _testDio,
         needsLogin: looksLikeSjjxResponseNeedsUnifiedAuth,
       );

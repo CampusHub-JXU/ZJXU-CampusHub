@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
 
 DioException _dioError(DioExceptionType type) => DioException(
   requestOptions: RequestOptions(path: '/'),
@@ -154,5 +156,76 @@ void main() {
         AuthFailureKind.unknown,
       );
     });
+  });
+
+  group('Independent error categories & invariants', () {
+    test(
+      'maps DNS, VPN, 5xx, 429 cleanly without identity error or revocation',
+      () {
+        expect(
+          AuthFailureClassifier.fromTransport(
+            const SocketException('Failed host lookup'),
+          ),
+          AuthFailureKind.dnsOrConnectionFailed,
+        );
+        expect(
+          AuthFailureClassifier.fromTransport(
+            DioException(
+              requestOptions: RequestOptions(path: '/'),
+              type: DioExceptionType.connectionError,
+              error: const CampusTransportException(
+                kind: CampusTransportErrorKind.vpnPolicyBlocked,
+                message: 'lockdown vpn',
+              ),
+            ),
+          ),
+          AuthFailureKind.vpnRouteFailed,
+        );
+        expect(
+          AuthFailureClassifier.fromTransport(
+            DioException(
+              requestOptions: RequestOptions(path: '/'),
+              type: DioExceptionType.badResponse,
+              response: Response(
+                requestOptions: RequestOptions(path: '/'),
+                statusCode: 502,
+              ),
+            ),
+          ),
+          AuthFailureKind.serverError,
+        );
+        expect(
+          AuthFailureClassifier.fromTransport(
+            DioException(
+              requestOptions: RequestOptions(path: '/'),
+              type: DioExceptionType.badResponse,
+              response: Response(
+                requestOptions: RequestOptions(path: '/'),
+                statusCode: 429,
+              ),
+            ),
+          ),
+          AuthFailureKind.serverRateLimited,
+        );
+
+        for (final kind in const [
+          AuthFailureKind.dnsOrConnectionFailed,
+          AuthFailureKind.networkUnavailable,
+          AuthFailureKind.vpnRouteFailed,
+          AuthFailureKind.timeout,
+          AuthFailureKind.serverError,
+          AuthFailureKind.serverRateLimited,
+          AuthFailureKind.protocolParseError,
+          AuthFailureKind.loginPageMisclassified,
+          AuthFailureKind.autoRecoveryCircuitOpen,
+        ]) {
+          expect(kind.isIdentityError, isFalse, reason: kind.name);
+          expect(kind.canRevokeSession, isFalse, reason: kind.name);
+        }
+        expect(AuthFailureKind.invalidCredentials.isIdentityError, isTrue);
+        expect(AuthFailureKind.casSessionExpired.canRevokeSession, isTrue);
+        expect(AuthFailureKind.academicSessionExpired.canRevokeSession, isTrue);
+      },
+    );
   });
 }

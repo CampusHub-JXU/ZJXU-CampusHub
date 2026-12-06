@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:pointycastle/export.dart';
 
 import '../../core/auth/login_page_detection.dart';
-import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/network/webvpn_compat.dart';
 
 class EcardService {
   EcardService._();
@@ -97,10 +97,10 @@ class EcardService {
       }
     }
 
-    final auth = ZhengfangAuth.instance;
-    if (!operation.webVpnReady || !auth.isWebVpnLoggedIn) {
+    final webVpn = WebVpnCompat.instance;
+    if (!operation.webVpnReady || !webVpn.isGatewayLoggedIn) {
       // 普通 ensure 允许直连探测成功时直接返回 true，无法证明网关会话就绪。
-      final session = await auth.ensureWebVpnGatewaySessionResult(
+      final session = await webVpn.ensureGatewaySessionResult(
         targetUrl: _baseUrl,
         forceWebVpn: true,
         syncWebViewCookies: false,
@@ -116,7 +116,7 @@ class EcardService {
       }
     }
 
-    final proxyUrl = auth.buildWebVpnProxyUrl(directUrl);
+    final proxyUrl = webVpn.buildProxyUrl(directUrl);
     if (proxyUrl == directUrl) {
       const message = '旧版服务未配置 WebVPN 代理地址';
       AppLogger.instance.network(LogLevel.warn, 'ecard $path $message');
@@ -173,7 +173,7 @@ class EcardService {
           followRedirects: false,
           validateStatus: (status) => status != null,
           headers: {
-            'Referer': ZhengfangAuth.instance.buildWebVpnProxyUrl(
+            'Referer': WebVpnCompat.instance.buildProxyUrl(
               '$_baseUrl/index.html',
             ),
             'Origin': Uri.parse(proxyUrl).origin,

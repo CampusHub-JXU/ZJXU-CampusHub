@@ -6,16 +6,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
-import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
+import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -97,72 +99,86 @@ void main() {
     AuthSessionPersistence.instance.debugReset();
     AcademicAuthGuard.debugAutomaticLoginOverride = null;
     AcademicAuthGuard.debugAutomaticLoginReceiptOverride = null;
-    final resolver = ConnectModeResolver.instance;
-    resolver.debugReset();
-    resolver.directReachabilityChecker = () async => false;
-    resolver.webVpnReachabilityChecker = () async => false;
+    ConnectModeResolver.instance.debugReset();
   });
 
   test(
-    'cold academic queries wait for one gateway and academic session check',
+    'concurrent guarded direct queries share a single CAS SSO recovery attempt',
     () async {
       const student = '2025000001';
-      final auth = ZhengfangAuth.instance;
-      auth.debugSetSession(active: true, studentId: student);
-      final unified = UnifiedAuthService.instance;
-      unified.debugSetSession(active: true, account: student);
-      addTearDown(unified.debugReset);
-      ConnectModeResolver.instance.directVerdictChecker = (_) async =>
-          RouteVerdict.webVpnRedirected;
-      final gatewayStarted = Completer<void>();
-      final release = Completer<void>();
-      var gatewayCalls = 0;
-      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
-        gatewayCalls++;
-        gatewayStarted.complete();
-        await release.future;
-      };
-      addTearDown(() => CasRoutedAccess.debugGatewayEnsurer = null);
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'U2025',
+      );
+      addTearDown(UnifiedAuthService.instance.debugReset);
       DioClient.instance.debugUseMemoryCookieStorage = true;
-      DioClient.instance.debugCookieDirectoryPathProvider = (
-        folderName,
-      ) async => 'jxuc_academic_guard_test/$folderName/';
       AuthSessionPersistence.instance.debugDisableFileLock = true;
       await DioClient.instance.ensureInitialized();
-      final proxyMenu = Uri.parse(
-        auth.buildPortalUrl(
-          '/xtgl/index_initMenu.html',
-          mode: ZhengfangMode.webVpn,
-        ),
-      );
-      final adapter = MockHttpClientAdapter()
-        ..registerText(
-          'GET',
-          proxyMenu.path,
-          '<a href="/xtgl/index_initMenu.html">菜单</a>',
-        );
-      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-      final sent = <ZhengfangMode>[];
-      Future<AcademicGuardedResponse<Map<String, dynamic>>> query() =>
+
+      final ssoStarted = Completer<void>();
+      final ssoRelease = Completer<void>();
+      var ssoCalls = 0;
+      addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+      AcademicCasSsoAdapter.instance.debugEstablishOverride =
+          ({
+            required bool automatic,
+            required bool syncWebViewCookies,
+            recoveryTicket,
+            expectedAcademicSession,
+            CancelToken? cancelToken,
+          }) async {
+            ssoCalls++;
+            if (!ssoStarted.isCompleted) ssoStarted.complete();
+            await ssoRelease.future;
+            final epochBefore = await AuthSessionPersistence.instance.readEpoch(
+              CredentialSessionDomain.academic,
+            );
+            final receipt = await AuthSessionPersistence.instance.commit(
+              CredentialSessionDomain.academic,
+              account: student,
+              expectedEpoch: epochBefore,
+            );
+            ZhengfangAuth.instance.debugSetSession(
+              active: true,
+              studentId: student,
+              forceRevision: true,
+            );
+            return AcademicCasSsoSuccess(studentId: student, receipt: receipt!);
+          };
+
+      var q1Calls = 0;
+      var q2Calls = 0;
+      Future<AcademicGuardedResponse<Map<String, dynamic>>> runQ1() =>
           AcademicAuthGuard.guardRoutedQuery(
             owner: student,
             authExpiredException: const AcademicAuthExpiredException(),
             request: (mode) async {
-              sent.add(mode);
-              return _okResponse();
+              expect(mode, ZhengfangMode.direct);
+              q1Calls++;
+              return q1Calls == 1 ? _redirectResponse() : _okResponse();
+            },
+          );
+      Future<AcademicGuardedResponse<Map<String, dynamic>>> runQ2() =>
+          AcademicAuthGuard.guardRoutedQuery(
+            owner: student,
+            authExpiredException: const AcademicAuthExpiredException(),
+            request: (mode) async {
+              expect(mode, ZhengfangMode.direct);
+              q2Calls++;
+              return q2Calls == 1 ? _redirectResponse() : _okResponse();
             },
           );
 
-      final first = query();
-      await gatewayStarted.future;
-      final second = query();
-      expect(auth.mode, ZhengfangMode.direct);
-      expect(sent, isEmpty);
-      release.complete();
-      await Future.wait([first, second]);
-      expect(sent, [ZhengfangMode.webVpn, ZhengfangMode.webVpn]);
-      expect(gatewayCalls, 1);
-      expect(adapter.requestLog, hasLength(1));
+      final first = runQ1();
+      final second = runQ2();
+      await ssoStarted.future;
+      ssoRelease.complete();
+
+      final results = await Future.wait([first, second]);
+      expect(results[0].response.statusCode, 200);
+      expect(results[1].response.statusCode, 200);
+      expect(ssoCalls, 1, reason: '同会话并发过期只发起一次 CAS 静默换票');
     },
   );
 
@@ -207,28 +223,84 @@ void main() {
     expect(ZhengfangAuth.instance.isLoggedIn, isFalse);
   });
 
-  test('过期恢复探测到 WebVPN 但网关未建成：不改全局模式', () async {
-    ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-    final resolver = ConnectModeResolver.instance;
-    resolver.webVpnReachabilityChecker = () async => true;
-    expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
-    AcademicAuthGuard.debugAutomaticLoginOverride = (
-      domain, {
-      String? expectedAccount,
-    }) async => AutomaticLoginOutcome.notEligible;
+  test('CAS 会话有效时：901 自动走 CAS 静默换票并重试，不撤销 CAS 会话', () async {
+    const student = '2025000001';
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+    UnifiedAuthService.instance.debugSetSession(active: true, account: 'U2025');
+    addTearDown(UnifiedAuthService.instance.debugReset);
+    AuthSessionPersistence.instance.debugDisableFileLock = true;
+
+    var ssoCalls = 0;
+    addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+    AcademicCasSsoAdapter.instance.debugEstablishOverride =
+        ({
+          required bool automatic,
+          required bool syncWebViewCookies,
+          recoveryTicket,
+          expectedAcademicSession,
+          CancelToken? cancelToken,
+        }) async {
+          ssoCalls++;
+          expect(automatic, isTrue);
+          expect(syncWebViewCookies, isFalse);
+          final epochBefore = await AuthSessionPersistence.instance.readEpoch(
+            CredentialSessionDomain.academic,
+          );
+          final receipt = await AuthSessionPersistence.instance.commit(
+            CredentialSessionDomain.academic,
+            account: student,
+            expectedEpoch: epochBefore,
+          );
+          ZhengfangAuth.instance.debugSetSession(
+            active: true,
+            studentId: student,
+            forceRevision: true,
+          );
+          return AcademicCasSsoSuccess(studentId: student, receipt: receipt!);
+        };
+
+    var requestCalls = 0;
+    final resp = await AcademicAuthGuard.guardRequest<Map<String, dynamic>>(
+      request: () async {
+        requestCalls++;
+        return requestCalls == 1 ? _status901Response() : _okResponse();
+      },
+    );
+
+    expect(resp.statusCode, 200);
+    expect(requestCalls, 2);
+    expect(ssoCalls, 1);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+  });
+
+  test('CAS 静默换票遇到网络错误时抛 recoveryPending 且保留双方会话', () async {
+    const student = '2025000001';
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+    UnifiedAuthService.instance.debugSetSession(active: true, account: 'U2025');
+    addTearDown(UnifiedAuthService.instance.debugReset);
+
+    addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+    AcademicCasSsoAdapter.instance.debugEstablishOverride =
+        ({
+          required bool automatic,
+          required bool syncWebViewCookies,
+          recoveryTicket,
+          expectedAcademicSession,
+          CancelToken? cancelToken,
+        }) async => const AcademicCasSsoFailure(
+          '连接教务失败',
+          kind: AuthFailureKind.dnsOrConnectionFailed,
+        );
 
     await expectLater(
       AcademicAuthGuard.guardRequest<Map<String, dynamic>>(
         authExpiredException: const _Marker(),
-        request: () async => _redirectResponse(),
+        request: () async => _status901Response(),
       ),
-      throwsA(isA<_Marker>()),
+      throwsA(isA<AcademicAuthRecoveryPendingException>()),
     );
-    expect(
-      ZhengfangAuth.instance.mode,
-      ZhengfangMode.direct,
-      reason: '恢复未证实有效前不得把全局模式切到 WebVPN',
-    );
+    expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
 
   group('isAuthExpiredResponse', () {
@@ -444,12 +516,7 @@ void main() {
     });
   });
 
-  group('直连被改道到 WebVPN（isRouteMovedResponse）', () {
-    const webVpnResource =
-        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421'
-        'fae05b84692a62486b468ca88d1b203b//jwglxt/cjcx/cjcx_cxDgXscj.html'
-        '?doType=query';
-
+  group('responseRouteFailure（直连重定向与后端异常）', () {
     Response<Object?> moved(String requestUrl, String location) =>
         Response<Object?>(
           requestOptions: RequestOptions(path: requestUrl),
@@ -460,195 +527,36 @@ void main() {
           data: '<html>302 Found</html>',
         );
 
-    test('jwzx 302 到 WebVPN 代理资源识别为改道，而非登录过期', () {
-      final response = moved(
-        'https://jwzx.zjxu.edu.cn/jwglxt/cjcx/cjcx_cxDgXscj.html',
-        webVpnResource,
-      );
-      expect(AcademicAuthGuard.isRouteMovedResponse(response), isTrue);
-      expect(AcademicAuthGuard.isAuthExpiredResponse(response), isFalse);
-      expect(
-        AcademicAuthGuard.isRouteMovedResponse(
-          moved(
-            'https://jwzx.zjxu.edu.cn:8443/x',
-            ZhengfangAuth.instance.buildWebVpnProxyUrl(
-              'https://jwzx.zjxu.edu.cn:8443/x',
-            ),
-          ),
-        ),
-        isTrue,
-        reason: '带端口的代理路径同样是改道',
-      );
-    });
-
-    test('WebVPN 登录页 / 教务登录页 / WebVPN 自身请求 / 非 3xx 不算改道', () {
-      final cases = <Response<Object?>>[
-        moved('https://jwzx.zjxu.edu.cn/x', 'https://webvpn.zjxu.edu.cn/login'),
-        moved('https://jwzx.zjxu.edu.cn/x', '/jwglxt/xtgl/login_slogin.html'),
-        moved('https://webvpn.zjxu.edu.cn/https/abc/x', webVpnResource),
+    test('跨域未知重定向识别为 unknownRedirect，CAS 登录跳转不判未知重定向', () {
+      final unknown = AcademicAuthGuard.responseRouteFailure(
         moved(
-          'https://jwzx.zjxu.edu.cn/x',
-          'https://webvpn.zjxu.edu.cn/https/abc/cas/login?service=x',
-        ),
-        // 跳到其它校内站点（如图书馆 libapp）的 WebVPN 包装，不是本次改道。
-        moved(
-          'https://jwzx.zjxu.edu.cn/x',
-          ZhengfangAuth.instance.buildWebVpnProxyUrl(
-            'https://libapp.zjxu.edu.cn/x',
-          ),
-        ),
-        moved(
-          'https://jwzx.zjxu.edu.cn/x',
-          'https://webvpn.zjxu.edu.cn/https/abc/x',
-        ),
-        Response<Object?>(
-          requestOptions: RequestOptions(path: 'https://jwzx.zjxu.edu.cn/x'),
-          statusCode: 200,
-          headers: Headers.fromMap({
-            'location': [webVpnResource],
-          }),
-        ),
-      ];
-      for (final response in cases) {
-        expect(
-          AcademicAuthGuard.isRouteMovedResponse(response),
-          isFalse,
-          reason: '${response.statusCode} → ${response.headers['location']}',
-        );
-      }
-      expect(AcademicAuthGuard.isRouteMovedResponse<Object?>(null), isFalse);
-    });
-
-    test('真实 Dio：302 HTML 响应体不再变成 DioException，恢复后重试一次', () async {
-      final dio = Dio(
-        BaseOptions(
-          followRedirects: false,
-          validateStatus: (status) => status != null && status < 400,
-        ),
-      );
-      final adapter = MockHttpClientAdapter();
-      var hits = 0;
-      adapter.register('POST', '/jwglxt/cjcx/cjcx_cxDgXscj.html', (_) async {
-        hits++;
-        if (hits == 1) {
-          return ResponseBody.fromString(
-            '<html><body>302 Found</body></html>',
-            302,
-            headers: <String, List<String>>{
-              'location': <String>[webVpnResource],
-              Headers.contentTypeHeader: <String>['text/html'],
-            },
-          );
-        }
-        return ResponseBody.fromString(
-          '{"items":[]}',
-          200,
-          headers: <String, List<String>>{
-            Headers.contentTypeHeader: <String>['application/json'],
-          },
-        );
-      });
-      dio.httpClientAdapter = adapter;
-      ZhengfangAuth.instance.debugSetSession(
-        active: true,
-        studentId: '2025000001',
-      );
-
-      var autoLoginCalls = 0;
-      AcademicAuthGuard.debugAutomaticLoginReceiptOverride =
-          (domain, {String? expectedAccount}) async {
-            autoLoginCalls++;
-            return _commitAcademicSession('2025000001');
-          };
-
-      final guarded = await AcademicAuthGuard.guardWithSession<Object?>(
-        request: () => dio.post<Object?>(
           'https://jwzx.zjxu.edu.cn/jwglxt/cjcx/cjcx_cxDgXscj.html',
+          'https://evil.example.com/portal',
         ),
       );
+      expect(unknown?.reason, RouteFailureReason.unknownRedirect);
 
-      expect(guarded.response.statusCode, 200);
-      expect((guarded.response.data as Map)['items'], isA<List>());
-      expect(hits, 2, reason: '改道后只重试一次');
-      expect(autoLoginCalls, 1);
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
-    });
-
-    test('重新选路后仍被改道：抛恢复中异常，不撤销会话', () async {
-      ZhengfangAuth.instance.debugSetSession(
-        active: true,
-        studentId: '2025000001',
-      );
-      AcademicAuthGuard.debugAutomaticLoginReceiptOverride = (
-        domain, {
-        String? expectedAccount,
-      }) async => _commitAcademicSession('2025000001');
-      var calls = 0;
-
-      await expectLater(
-        AcademicAuthGuard.guardWithSession<Object?>(
-          request: () async {
-            calls++;
-            return moved(
-              'https://jwzx.zjxu.edu.cn/jwglxt/cjcx/cjcx_cxDgXscj.html',
-              webVpnResource,
-            );
-          },
+      final casRedirect = AcademicAuthGuard.responseRouteFailure(
+        moved(
+          'https://jwzx.zjxu.edu.cn/jwglxt/cjcx/cjcx_cxDgXscj.html',
+          'https://newca.zjxu.edu.cn/cas/login?service=x',
         ),
-        throwsA(isA<AcademicAuthRecoveryPendingException>()),
       );
-      expect(calls, 2);
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue, reason: '改道不得撤销会话');
+      expect(casRedirect, isNull);
     });
 
-    test('改道后恢复失败且无法自动登录：不撤销会话', () async {
-      for (final outcome in [
-        AutomaticLoginOutcome.notEligible,
-        AutomaticLoginOutcome.manualRequired,
-      ]) {
-        ZhengfangAuth.instance.debugSetSession(
-          active: true,
-          studentId: '2025000001',
-        );
-        // 恢复链路会把全局模式切到 WebVPN；网关建不起来时必须回滚。
-        final resolver = ConnectModeResolver.instance;
-        resolver.webVpnReachabilityChecker = () async => true;
-        resolver.targetDirectReachabilityChecker = (_) async => false;
-        expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
-        AcademicAuthGuard.debugAutomaticLoginReceiptOverride = null;
-        AcademicAuthGuard.debugAutomaticLoginOverride = (
-          domain, {
-          String? expectedAccount,
-        }) async => outcome;
-
-        await expectLater(
-          AcademicAuthGuard.guardWithSession<Object?>(
-            request: () async => moved(
-              'https://jwzx.zjxu.edu.cn/jwglxt/cjcx/cjcx_cxDgXscj.html',
-              webVpnResource,
-            ),
-          ),
-          outcome == AutomaticLoginOutcome.manualRequired
-              ? throwsA(
-                  isA<AcademicAuthExpiredException>().having(
-                    (e) => e.automaticLoginPaused,
-                    'automaticLoginPaused',
-                    isTrue,
-                  ),
-                )
-              : throwsA(isA<AcademicAuthRecoveryPendingException>()),
-        );
-        expect(
-          ZhengfangAuth.instance.isLoggedIn,
-          isTrue,
-          reason: '$outcome：改道恢复失败不得撤销会话',
-        );
-        expect(
-          ZhengfangAuth.instance.mode,
-          ZhengfangMode.direct,
-          reason: '$outcome：改道恢复失败后回滚恢复链路切换的模式',
-        );
-      }
+    test('5xx 与 ERR4998 识别为 schoolBackendError', () {
+      expect(
+        AcademicAuthGuard.responseRouteFailure(_response<Object?>(502, null))
+            ?.reason,
+        RouteFailureReason.schoolBackendError,
+      );
+      expect(
+        AcademicAuthGuard.responseRouteFailure(
+          _response<Map<String, dynamic>>(200, {'code': 'ERR4998'}),
+        )?.reason,
+        RouteFailureReason.schoolBackendError,
+      );
     });
   });
 
@@ -854,11 +762,17 @@ void main() {
             autoLoginCalls++;
             return AutomaticLoginOutcome.committed;
           };
-      // 恢复探测（模式判定）期间并发换号到 B，且判定为不可达。
-      ConnectModeResolver.instance.directReachabilityChecker = () async {
-        ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
-        return false;
-      };
+      // 恢复探测期间并发换号到 B，且探测结果为非登录态。
+      final adapter = MockHttpClientAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        '<html><title>error</title></html>',
+        statusCode: 500,
+      );
+      DioClient.instance.debugUseMemoryCookieStorage = true;
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.dio.httpClientAdapter = adapter;
       var calls = 0;
 
       await expectLater(
@@ -866,6 +780,12 @@ void main() {
           authExpiredException: const _Marker(),
           request: () async {
             calls++;
+            if (calls == 1) {
+              ZhengfangAuth.instance.debugSetSession(
+                active: true,
+                studentId: 'B',
+              );
+            }
             return _status901Response();
           },
         ),

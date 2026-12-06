@@ -13,6 +13,7 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -38,51 +39,52 @@ void main() {
   });
 
   tearDown(() {
-    ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
+    WebVpnCompat.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
     ConnectModeResolver.instance.debugReset();
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
   });
 
-  test('ensureWebVpnGatewaySession returns true and stays direct when direct reachable', () async {
+  test('ensureGatewaySessionResult returns true and keeps ZhengfangAuth direct when direct reachable', () async {
     await DioClient.instance.ensureInitialized();
-    ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
     final resolver = ConnectModeResolver.instance;
     resolver.invalidate();
-    resolver.directReachabilityChecker = () async => true;
+    resolver.targetDirectReachabilityChecker = (_) async => true;
     resolver.webVpnReachabilityChecker = () async => false;
 
-    final result = await ZhengfangAuth.instance.ensureWebVpnGatewaySession(
+    final result = await WebVpnCompat.instance.ensureGatewaySessionResult(
+      targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
       syncWebViewCookies: false,
     );
 
-    expect(result, true);
+    expect(result.ready, true);
+    expect(result.selectedMode, ZhengfangMode.direct);
     expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
   });
 
   test(
-    'ensureWebVpnGatewaySession returns unknown when both unreachable',
+    'ensureGatewaySessionResult returns unknown when both unreachable',
     () async {
       await DioClient.instance.ensureInitialized();
       final resolver = ConnectModeResolver.instance;
       resolver.invalidate();
-      resolver.directReachabilityChecker = () async => false;
+      resolver.targetDirectReachabilityChecker = (_) async => false;
       resolver.webVpnReachabilityChecker = () async => false;
 
-      final result = await ZhengfangAuth.instance.ensureWebVpnGatewaySession(
+      final result = await WebVpnCompat.instance.ensureGatewaySessionResult(
+        targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
         syncWebViewCookies: false,
       );
 
-      expect(result, isNull);
+      expect(result.ready, isNull);
     },
   );
 
   test(
-    'ensureWebVpnGatewaySessionResult uses targetUrl not jwzx reachability',
+    'ensureGatewaySessionResult uses targetUrl not jwzx reachability',
     () async {
       await DioClient.instance.ensureInitialized();
-      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
       ZhengfangAuth.instance.debugSetSession(
         active: true,
         studentId: '20250001',
@@ -93,11 +95,10 @@ void main() {
       resolver.targetDirectReachabilityChecker = (_) async => true;
       resolver.webVpnReachabilityChecker = () async => true;
 
-      final byTarget = await ZhengfangAuth.instance
-          .ensureWebVpnGatewaySessionResult(
-            syncWebViewCookies: false,
-            targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
-          );
+      final byTarget = await WebVpnCompat.instance.ensureGatewaySessionResult(
+        syncWebViewCookies: false,
+        targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
+      );
       expect(byTarget.ready, true);
       expect(byTarget.selectedMode, ZhengfangMode.direct);
       expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
@@ -105,7 +106,7 @@ void main() {
     },
   );
 
-  test('ensureWebVpnGatewaySessionResult forceWebVpn overrides direct reachability', () async {
+  test('ensureGatewaySessionResult forceWebVpn overrides direct reachability without mutating ZhengfangAuth', () async {
     await DioClient.instance.ensureInitialized();
     ZhengfangAuth.instance.debugSetSession(active: true, studentId: '20250001');
     final resolver = ConnectModeResolver.instance;
@@ -114,48 +115,34 @@ void main() {
     resolver.targetDirectReachabilityChecker = (_) async => true;
     resolver.webVpnReachabilityChecker = () async => true;
 
-    final forced = await ZhengfangAuth.instance
-        .ensureWebVpnGatewaySessionResult(
-          syncWebViewCookies: false,
-          targetUrl:
-              'https://libapp.zjxu.edu.cn/Info/Thirdparty/ssoFromDingDing',
-          forceWebVpn: true,
-        );
-
-    // 忽略直连提前返回，进入 WebVPN 分支（网关校验结果视网络而定）。
-    expect(forced.selectedMode, ZhengfangMode.webVpn);
-    // 全局模式只在网关会话建成后切换；未建成时保持发起前的直连。
-    expect(
-      ZhengfangAuth.instance.mode,
-      forced.ready == true ? ZhengfangMode.webVpn : ZhengfangMode.direct,
+    final forced = await WebVpnCompat.instance.ensureGatewaySessionResult(
+      syncWebViewCookies: false,
+      targetUrl: 'https://libapp.zjxu.edu.cn/Info/Thirdparty/ssoFromDingDing',
+      forceWebVpn: true,
     );
+
+    expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
+    expect(forced.selectedMode, ZhengfangMode.webVpn);
   });
 
-  test(
-    'ensureWebVpnGatewaySessionResult null does not log out zhengfang',
-    () async {
-      await DioClient.instance.ensureInitialized();
-      ZhengfangAuth.instance.debugSetSession(
-        active: true,
-        studentId: '20250001',
-      );
-      final resolver = ConnectModeResolver.instance;
-      resolver.invalidate();
-      resolver.directReachabilityChecker = () async => true;
-      resolver.targetDirectReachabilityChecker = (_) async => false;
-      resolver.webVpnReachabilityChecker = () async => false;
+  test('ensureGatewaySessionResult null does not log out zhengfang', () async {
+    await DioClient.instance.ensureInitialized();
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: '20250001');
+    final resolver = ConnectModeResolver.instance;
+    resolver.invalidate();
+    resolver.directReachabilityChecker = () async => true;
+    resolver.targetDirectReachabilityChecker = (_) async => false;
+    resolver.webVpnReachabilityChecker = () async => false;
 
-      final result = await ZhengfangAuth.instance
-          .ensureWebVpnGatewaySessionResult(
-            syncWebViewCookies: false,
-            targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
-          );
+    final result = await WebVpnCompat.instance.ensureGatewaySessionResult(
+      syncWebViewCookies: false,
+      targetUrl: 'https://mobilehall.zjxu.edu.cn/ykt',
+    );
 
-      expect(result.ready, isNull);
-      expect(result.selectedMode, isNull);
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
-    },
-  );
+    expect(result.ready, isNull);
+    expect(result.selectedMode, isNull);
+    expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+  });
 
   group('validateSession 的 owner/revision 边界', () {
     test('失效探测记录状态、Cookie 名称和指纹，隐藏所有凭据', () async {

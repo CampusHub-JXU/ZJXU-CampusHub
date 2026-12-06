@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/changxing_jiada/changxing_jiada_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -27,7 +28,7 @@ const _loginHtml = '''
 ''';
 
 String _proxy(String directUrl) =>
-    ZhengfangAuth.instance.buildWebVpnProxyUrl(directUrl);
+    WebVpnCompat.instance.buildProxyUrl(directUrl);
 
 String _proxyPath(String directUrl) => Uri.parse(_proxy(directUrl)).path;
 

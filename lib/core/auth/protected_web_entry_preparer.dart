@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../network/dio_client.dart';
+import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
@@ -29,12 +30,11 @@ class ProtectedWebEntryPreparer {
       throw const CasAuthExpiredException();
     }
 
-    final gateway = await ZhengfangAuth.instance
-        .ensureWebVpnGatewaySessionResult(
-          syncWebViewCookies: true,
-          targetUrl: targetUrl,
-          forceWebVpn: forceWebVpn,
-        );
+    final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
+      syncWebViewCookies: true,
+      targetUrl: targetUrl,
+      forceWebVpn: forceWebVpn,
+    );
     if (gateway.ready == false) throw const CasAuthExpiredException();
     if (gateway.ready == null) throw TimeoutException(gatewayTimeoutMessage);
 
@@ -50,7 +50,7 @@ class ProtectedWebEntryPreparer {
     }
 
     final url = gateway.selectedMode == ZhengfangMode.webVpn
-        ? ZhengfangAuth.instance.buildWebVpnProxyUrl(targetUrl)
+        ? WebVpnCompat.instance.buildProxyUrl(targetUrl)
         : targetUrl;
     await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(url);
     return url;

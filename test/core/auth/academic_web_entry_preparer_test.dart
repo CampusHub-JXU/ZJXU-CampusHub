@@ -7,10 +7,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
 import 'package:jxu_campus_hub/core/auth/academic_web_entry_preparer.dart';
-import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
-import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
-import 'package:jxu_campus_hub/core/network/route_failure.dart';
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -121,18 +121,10 @@ class _FakePlatformCookieManager extends iaw.PlatformCookieManager {
   }
 }
 
-Future<void> _seedJar(
-  String origin,
-  String name,
-  String value, {
-  bool webVpn = false,
-}) async {
+Future<void> _seedJar(String origin, String name, String value) async {
   await DioClient.instance.ensureInitialized();
   final uri = Uri.parse(origin);
-  final jar = webVpn
-      ? DioClient.instance.unifiedAuthCookieJar
-      : DioClient.instance.zhengfangCookieJar;
-  await jar.saveFromResponse(uri, [
+  await DioClient.instance.zhengfangCookieJar.saveFromResponse(uri, [
     io.Cookie(name, value)
       ..domain = uri.host
       ..path = '/',
@@ -151,20 +143,23 @@ const _zhengfangLoginHtml =
 
 /// 默认成功适配器：所有网络 / Cookie 副作用都被窄接口替身接管。
 AcademicWebEntryPreparer _preparer({
-  AcademicModeResolver? modeResolver,
-  AcademicGatewaySessionEnsurer? gatewaySessionEnsurer,
   AcademicSessionProber? academicSessionProber,
   AcademicCookieSyncer? cookieSyncer,
   AcademicHeaderBuilder? headerBuilder,
+  AcademicCasSsoEstablisher? casSsoEstablisher,
 }) {
   return AcademicWebEntryPreparer(
-    modeResolver: modeResolver ?? (_) async => ZhengfangMode.direct,
-    gatewaySessionEnsurer: gatewaySessionEnsurer ?? (_, _) async {},
     academicSessionProber:
         academicSessionProber ??
         (_, _, _) async => AcademicEntrySessionStatus.authenticated,
     cookieSyncer: cookieSyncer ?? (_, _) async {},
     headerBuilder: headerBuilder ?? (_, _) async => const {'Referer': 'test'},
+    casSsoEstablisher:
+        casSsoEstablisher ??
+        (_) async => const AcademicCasSsoFailure(
+          'CAS expired',
+          kind: AuthFailureKind.casSessionExpired,
+        ),
   );
 }
 
@@ -185,7 +180,6 @@ void main() {
     NetworkSettings.instance.debugReset();
     UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
-    ConnectModeResolver.instance.debugReset();
     DioClient.instance.debugReset();
     DioClient.instance.debugUseMemoryCookieStorage = true;
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async {
@@ -199,7 +193,6 @@ void main() {
   tearDown(() {
     UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
-    ConnectModeResolver.instance.debugReset();
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
   });
@@ -269,16 +262,16 @@ void main() {
     });
 
     test('非法 jsdm 直接拒绝，不发起任何网络判定', () async {
-      var resolverCalled = false;
+      var proberCalled = false;
       final result = await _preparer(
-        modeResolver: (_) async {
-          resolverCalled = true;
-          return ZhengfangMode.direct;
+        academicSessionProber: (_, _, _) async {
+          proberCalled = true;
+          return AcademicEntrySessionStatus.authenticated;
         },
       ).prepare(jsdm: 'admin');
 
       expect(result, isA<AcademicWebEntryDenied>());
-      expect(resolverCalled, isFalse);
+      expect(proberCalled, isFalse);
     });
 
     test('trustedEntryUrl 只为白名单值返回受信 URL', () {
@@ -291,28 +284,19 @@ void main() {
     });
   });
 
-  group('目标 origin 选路', () {
-    test('默认用 target-origin 解析器判定直连并返回就绪', () async {
+  group('直连与 CAS 静默换票建立教务会话', () {
+    test('直连探测通过后返回直连 Ready', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
 
-      String? probedTarget;
-      final resolver = ConnectModeResolver.instance;
-      resolver.targetDirectReachabilityChecker = (url) async {
-        probedTarget = url;
-        return true;
-      };
-      resolver.webVpnReachabilityChecker = () async => true;
-
       final modes = <ZhengfangMode>[];
       final urls = <String>[];
-      // 不注入 modeResolver：走生产默认的 ConnectModeResolver（target-origin）。
-      final result = await AcademicWebEntryPreparer(
-        gatewaySessionEnsurer: (_, _) async {
-          fail('direct 模式不应建立 WebVPN 网关会话');
+      final result = await _preparer(
+        academicSessionProber: (mode, url, _) async {
+          expect(mode, ZhengfangMode.direct);
+          expect(url, _trustedXs);
+          return AcademicEntrySessionStatus.authenticated;
         },
-        academicSessionProber: (_, _, _) async =>
-            AcademicEntrySessionStatus.authenticated,
         cookieSyncer: (mode, _) async => modes.add(mode),
         headerBuilder: (mode, url) async {
           urls.add(url);
@@ -320,156 +304,95 @@ void main() {
         },
       ).prepare();
 
-      expect(probedTarget, _trustedXs);
       final ready = result as AcademicWebEntryReady;
       expect(ready.selectedMode, ZhengfangMode.direct);
       expect(ready.url, _trustedXs);
-      expect(ready.isWebVpn, isFalse);
       expect(ready.headers['Referer'], 'direct');
       expect(modes, [ZhengfangMode.direct]);
       expect(urls, [_trustedXs]);
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
     });
 
-    test('解析器判定 webVpn 时走网关 + 代理地址', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+    test('教务会话缺失且 CAS 已登录：自动走 CAS SSO 换票后探测并就绪', () async {
+      ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
 
-      var gatewayCalls = 0;
-      DateTime? gatewayDeadline;
-      final proxied = ZhengfangAuth.instance.buildWebVpnProxyUrl(_trustedXs);
-      String? probedUrl;
+      var ssoCalls = 0;
+      var probeCalls = 0;
       final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, deadline) async {
-          gatewayCalls++;
-          gatewayDeadline = deadline;
+        casSsoEstablisher: (_) async {
+          ssoCalls++;
+          ZhengfangAuth.instance.debugSetSession(
+            active: true,
+            studentId: '2025000001',
+            forceRevision: true,
+          );
+          return const AcademicCasSsoSuccess(
+            studentId: '2025000001',
+            receipt: SessionCommitResult(account: '2025000001', epoch: 1),
+          );
         },
         academicSessionProber: (mode, url, _) async {
-          expect(mode, ZhengfangMode.webVpn);
-          probedUrl = url;
-          return AcademicEntrySessionStatus.authenticated;
-        },
-      ).prepare();
-
-      expect(gatewayCalls, 1);
-      expect(gatewayDeadline, isNotNull);
-      final ready = result as AcademicWebEntryReady;
-      expect(ready.selectedMode, ZhengfangMode.webVpn);
-      expect(ready.url, proxied);
-      expect(Uri.parse(proxied).host, 'webvpn.zjxu.edu.cn');
-      expect(probedUrl, proxied);
-      // 页面级准备绝不改全局教务模式。
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
-    });
-
-    test('WebVPN 网关失败后重新确认直连，再准备直连 H5', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
-      var directProbes = 0;
-      ConnectModeResolver.instance.directVerdictChecker = (_) async {
-        directProbes++;
-        return RouteVerdict.direct;
-      };
-      final modes = <ZhengfangMode>[];
-      final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, _) async =>
-            throw RouteFailure(RouteFailureReason.webVpnGatewayFailed),
-        academicSessionProber: (mode, url, _) async {
-          modes.add(mode);
+          probeCalls++;
+          expect(mode, ZhengfangMode.direct);
           expect(url, _trustedXs);
           return AcademicEntrySessionStatus.authenticated;
         },
       ).prepare();
 
-      expect(
-        result,
-        isA<AcademicWebEntryReady>().having(
-          (ready) => ready.didFallback,
-          'didFallback',
-          isTrue,
-        ),
-      );
-      expect(modes, [ZhengfangMode.direct]);
-      expect(directProbes, 1);
+      expect(ssoCalls, 1);
+      expect(probeCalls, 1);
+      expect(result, isA<AcademicWebEntryReady>());
+      expect((result as AcademicWebEntryReady).url, _trustedXs);
     });
 
-    test('forceWebVpn 跳过直连偏好，不再调用解析器', () async {
+    test('教务直连探测发现登录失效但 CAS 已登录：静默换票后复查并就绪', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
 
-      var resolverCalled = false;
+      var ssoCalls = 0;
+      var probeCalls = 0;
       final result = await _preparer(
-        modeResolver: (_) async {
-          resolverCalled = true;
-          return ZhengfangMode.direct;
+        casSsoEstablisher: (_) async {
+          ssoCalls++;
+          ZhengfangAuth.instance.debugSetSession(
+            active: true,
+            studentId: 'A',
+            forceRevision: true,
+          );
+          return const AcademicCasSsoSuccess(
+            studentId: 'A',
+            receipt: SessionCommitResult(account: 'A', epoch: 1),
+          );
         },
-      ).prepare(forceWebVpn: true);
+        academicSessionProber: (_, _, _) async {
+          probeCalls++;
+          return probeCalls == 1
+              ? AcademicEntrySessionStatus.academicLoginRequired
+              : AcademicEntrySessionStatus.authenticated;
+        },
+      ).prepare();
 
-      expect(resolverCalled, isFalse);
-      final ready = result as AcademicWebEntryReady;
-      expect(ready.selectedMode, ZhengfangMode.webVpn);
-      expect(ready.url, contains('webvpn.zjxu.edu.cn'));
-    });
-
-    test('两者均不可达 -> unavailable，不推断登录失效', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-      final result = await _preparer(modeResolver: (_) async => null).prepare();
-
-      expect(result, isA<AcademicWebEntryUnavailable>());
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+      expect(ssoCalls, 1);
+      expect(probeCalls, 2);
+      expect(result, isA<AcademicWebEntryReady>());
     });
   });
 
   group('统一认证 / 教务登录判定', () {
-    test('webVpn 需要 CAS：内存无统一认证 -> needsUnifiedLogin，不联网', () async {
-      UnifiedAuthService.instance.debugSetSession(active: false, account: null);
-      // 磁盘仍有可恢复身份，但页面级准备禁止 restoreSession 复活登出态。
-      UnifiedAuthService.instance.debugSessionMetadataLoader = () async => 'U';
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-
-      var gatewayCalls = 0;
-      final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, _) async {
-          gatewayCalls++;
-        },
-      ).prepare();
-
-      expect(result, isA<AcademicWebEntryNeedsUnifiedLogin>());
-      expect(gatewayCalls, 0);
-      expect(UnifiedAuthService.instance.isLoggedIn, isFalse);
-    });
-
-    test('网关明确要求 CAS -> needsUnifiedLogin，且不登出统一认证', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
-
-      var probeCalls = 0;
-      final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, _) async =>
-            throw const CasAuthExpiredException(),
-        academicSessionProber: (_, _, _) async {
-          probeCalls++;
-          return AcademicEntrySessionStatus.authenticated;
-        },
-      ).prepare();
-
-      expect(result, isA<AcademicWebEntryNeedsUnifiedLogin>());
-      expect(probeCalls, 0);
-      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
-    });
-
-    test('网关就绪但教务会话缺失 -> needsAcademicLogin，不谎报就绪', () async {
+    test('教务与统一认证均未登录 -> needsAcademicLogin，不联网', () async {
       ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
-      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+      UnifiedAuthService.instance.debugSetSession(active: false, account: null);
 
       var probeCalls = 0;
+      var ssoCalls = 0;
       final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
+        casSsoEstablisher: (_) async {
+          ssoCalls++;
+          return const AcademicCasSsoFailure(
+            'expired',
+            kind: AuthFailureKind.casSessionExpired,
+          );
+        },
         academicSessionProber: (_, _, _) async {
           probeCalls++;
           return AcademicEntrySessionStatus.authenticated;
@@ -478,11 +401,32 @@ void main() {
 
       expect(result, isA<AcademicWebEntryNeedsAcademicLogin>());
       expect(probeCalls, 0);
+      expect(ssoCalls, 0);
     });
 
-    test('教务入口回跳登录页 -> needsAcademicLogin，不登出', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+    test('教务缺失且 CAS 已过期 -> needsUnifiedLogin', () async {
+      ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+
+      var probeCalls = 0;
+      final result = await _preparer(
+        casSsoEstablisher: (_) async => const AcademicCasSsoFailure(
+          'CAS expired',
+          kind: AuthFailureKind.casSessionExpired,
+        ),
+        academicSessionProber: (_, _, _) async {
+          probeCalls++;
+          return AcademicEntrySessionStatus.authenticated;
+        },
+      ).prepare();
+
+      expect(result, isA<AcademicWebEntryNeedsUnifiedLogin>());
+      expect(probeCalls, 0);
+    });
+
+    test('教务入口回跳登录页且无 CAS 会话 -> needsAcademicLogin，不登出', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      UnifiedAuthService.instance.debugSetSession(active: false, account: null);
       final result = await _preparer(
         academicSessionProber: (mode, url, _) async {
           expect(mode, ZhengfangMode.direct);
@@ -495,11 +439,10 @@ void main() {
       expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
     });
 
-    test('探测到统一认证 / 网关登录 -> needsUnifiedLogin，不误判教务登录', () async {
+    test('探测到统一认证登录 -> needsUnifiedLogin，不误判教务登录', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
       final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
         academicSessionProber: (_, _, _) async =>
             AcademicEntrySessionStatus.unifiedLoginRequired,
       ).prepare();
@@ -521,42 +464,42 @@ void main() {
       expect(ZhengfangAuth.instance.currentStudentId, 'A');
     });
 
-    test('网关网络异常 -> unavailable，统一认证与教务标记都不动', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+    test('CAS SSO 换票遇到网络异常 -> unavailable，双方会话都不动', () async {
+      ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
       final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, _) async => throw DioException(
-          requestOptions: RequestOptions(path: '/login'),
-          type: DioExceptionType.connectionError,
+        casSsoEstablisher: (_) async => const AcademicCasSsoFailure(
+          '连接失败',
+          kind: AuthFailureKind.dnsOrConnectionFailed,
         ),
       ).prepare();
 
       expect(result, isA<AcademicWebEntryUnavailable>());
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
     });
   });
 
   group('身份变化 / 取消 / 预算', () {
-    test('网关等待期间教务换号 -> stale(identityChanged)，不污染新会话', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+    test('CAS SSO 期间换号 -> stale(identityChanged)', () async {
+      ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
 
       final started = Completer<void>();
       final release = Completer<void>();
       final preparer = _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
-        gatewaySessionEnsurer: (_, _) async {
+        casSsoEstablisher: (_) async {
           started.complete();
           await release.future;
+          return const AcademicCasSsoSuccess(
+            studentId: 'A',
+            receipt: SessionCommitResult(account: 'A', epoch: 1),
+          );
         },
       );
 
       final future = preparer.prepare();
       await started.future;
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U2');
       release.complete();
 
       final result = await future;
@@ -565,8 +508,7 @@ void main() {
         (result as AcademicWebEntryStale).reason,
         AcademicWebEntryStaleReason.identityChanged,
       );
-      expect(ZhengfangAuth.instance.currentStudentId, 'B');
-      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+      expect(UnifiedAuthService.instance.currentAccount, 'U2');
     });
 
     test('探测等待期间统一认证换号 -> stale(identityChanged)', () async {
@@ -677,35 +619,13 @@ void main() {
     });
   });
 
-  group('全局状态零副作用', () {
-    test('webVpn 准备不改写全局教务模式（保持 direct）', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
-      ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
-
-      await _preparer(modeResolver: (_) async => ZhengfangMode.webVpn)
-          .prepare();
-
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
-    });
-
-    test('direct 准备不改写全局教务模式（保持 webVpn）', () async {
-      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
-      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-
-      await _preparer(modeResolver: (_) async => ZhengfangMode.direct)
-          .prepare();
-
-      expect(ZhengfangAuth.instance.mode, ZhengfangMode.webVpn);
-    });
-
-    test('Cookie 同步收到显式 mode 与身份守卫', () async {
+  group('Cookie 同步守卫', () {
+    test('Cookie 同步收到直连 mode 与身份守卫', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
       ZhengfangMode? seenMode;
       bool? guardResult;
       final result = await _preparer(
-        modeResolver: (_) async => ZhengfangMode.webVpn,
         cookieSyncer: (mode, guard) async {
           seenMode = mode;
           guardResult = guard();
@@ -713,7 +633,7 @@ void main() {
       ).prepare();
 
       expect(result, isA<AcademicWebEntryReady>());
-      expect(seenMode, ZhengfangMode.webVpn);
+      expect(seenMode, ZhengfangMode.direct);
       expect(guardResult, isTrue);
     });
   });
@@ -952,30 +872,6 @@ void main() {
 
       expect(result, AcademicEntrySessionStatus.connectionFailed);
     });
-
-    test('WebVPN 代理回跳网关登录页 -> unifiedLoginRequired', () async {
-      await DioClient.instance.ensureInitialized();
-      final proxyUrl = ZhengfangAuth.instance.buildWebVpnProxyUrl(_trustedXs);
-      final path = Uri.parse(proxyUrl).path;
-      final adapter = MockHttpClientAdapter()
-        ..registerText(
-          'GET',
-          path,
-          '',
-          statusCode: 302,
-          headers: {
-            'location': ['/login'],
-          },
-        );
-      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-      final result = await ZhengfangAuth.instance.probeTrustedEntrySession(
-        mode: ZhengfangMode.webVpn,
-        requestUrl: proxyUrl,
-      );
-
-      expect(result, AcademicEntrySessionStatus.unifiedLoginRequired);
-    });
   });
 
   group('严格 Cookie 同步（fail closed，仅入口准备使用）', () {
@@ -1062,24 +958,10 @@ void main() {
     });
 
     test('旧 syncDirectCookiesToWebView 保留最佳努力行为', () async {
-      ZhengfangAuth.instance.setMode(ZhengfangMode.direct);
       await _seedJar('https://jwzx.zjxu.edu.cn/', 'JSESSIONID', 'abc');
       webViewPlatform.cookieManager.throwOnSet = true;
 
       await ZhengfangAuth.instance.syncDirectCookiesToWebView();
-    });
-
-    test('旧 syncWebVpnCookiesToWebView 保留最佳努力行为', () async {
-      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-      await _seedJar(
-        'https://webvpn.zjxu.edu.cn/',
-        'wengine_vpn_ticket',
-        'abc',
-        webVpn: true,
-      );
-      webViewPlatform.cookieManager.throwOnSet = true;
-
-      await ZhengfangAuth.instance.syncWebVpnCookiesToWebView();
     });
 
     test('入口准备走生产严格同步：写失败 -> 不返回 Ready', () async {
@@ -1089,7 +971,6 @@ void main() {
       webViewPlatform.cookieManager.throwOnSet = true;
 
       final result = await AcademicWebEntryPreparer(
-        modeResolver: (_) async => ZhengfangMode.direct,
         academicSessionProber: (_, _, _) async =>
             AcademicEntrySessionStatus.authenticated,
         // 不注入 cookieSyncer：走生产严格实现。
@@ -1104,7 +985,6 @@ void main() {
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
 
       final result = await AcademicWebEntryPreparer(
-        modeResolver: (_) async => ZhengfangMode.direct,
         academicSessionProber: (_, _, _) async =>
             AcademicEntrySessionStatus.authenticated,
       ).prepare();

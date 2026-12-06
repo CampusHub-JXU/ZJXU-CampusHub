@@ -270,7 +270,6 @@ void main() {
     );
     _log('step3.academicEntry.status', status);
     _log('step3.academicEntry.mode', entryState.debugReadyMode);
-    _log('step3.academicEntry.fallbackUsed', entryState.debugFallbackUsed);
     _log('step3.academicEntry.readyUrl', entryState.debugReadyUrl);
     _log('step3.academicEntry.errorRetryable', entryState.debugErrorRetryable);
     _log('step3.academicEntry.generation', entryState.debugGeneration);
@@ -298,22 +297,15 @@ void main() {
     if (status == AcademicEntryPageStatus.ready) {
       final String? url = entryState.debugReadyUrl;
       expect(url, isNotNull, reason: 'ready 却没有 debugReadyUrl');
-      final Uri? uri = Uri.tryParse(url!);
       final String? trusted = AcademicWebEntryPreparer.trustedEntryUrl();
       final bool directOk = url == trusted;
-      final bool webVpnOk =
-          uri != null &&
-          uri.host.toLowerCase() == 'webvpn.zjxu.edu.cn' &&
-          uri.path.contains('/jwglxt/xtgl/index_initMenu.html');
       _log('step3.readyUrl.directOk', directOk);
-      _log('step3.readyUrl.webVpnOk', webVpnOk);
       expect(
-        directOk || webVpnOk,
+        directOk,
         isTrue,
         reason:
-            'ready 的 debugReadyUrl 不是受信入口：url=$url，'
+            'ready 的 debugReadyUrl 不是受信直连入口：url=$url，'
             'mode=${entryState.debugReadyMode}，'
-            'fallbackUsed=${entryState.debugFallbackUsed}，'
             'directExpected=$trusted',
       );
     }

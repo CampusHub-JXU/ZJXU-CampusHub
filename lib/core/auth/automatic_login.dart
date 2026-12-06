@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../captcha/captcha_recognizer.dart';
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
+import '../update/mandatory_update_controller.dart';
 import 'auth_failure.dart';
 import 'background_auth_context.dart';
 import 'auth_operation_coordinator.dart';
@@ -14,7 +15,6 @@ import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'captcha_challenge.dart';
 import 'credential_store.dart';
-import 'connect_mode_resolver.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -183,6 +183,21 @@ class AutomaticLoginService {
     CancelToken? cancelToken,
     AcademicSession? academicSession,
   }) async {
+    if (MandatoryUpdateController.instance.isBlocked) {
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.notEligible,
+      );
+    }
+    if (AuthRateLimiter.instance.remainingFor(
+          domain,
+          account: expectedAccount,
+          origin: AuthRequestOrigin.automatic,
+        ) >
+        Duration.zero) {
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.cooldown,
+      );
+    }
     if (academicSession != null &&
         (domain != AuthRecoveryDomain.academic ||
             academicSession.owner != expectedAccount ||
@@ -455,60 +470,12 @@ class AutomaticLoginService {
     AcademicSession? academicSession,
   }) async {
     final auth = ZhengfangAuth.instance;
-    var mode = await ConnectModeResolver.instance.resolve(
-      targetUrl: ZhengfangAuth.directAcademicServiceUrl,
-    );
-    token.throwIfCancelled();
-    if (mode == null) {
-      return const _AutomaticExchangeResult(
-        failureKind: AuthFailureKind.networkUnavailable,
-      );
-    }
-    // 不改全局模式：模式只绑定到本次 challenge，提交成功后才由
-    // ZhengfangAuth 收敛全局模式，避免打断用户正在进行的人工登录。
-    if (mode == ZhengfangMode.webVpn) {
-      var gateway = await auth.ensureWebVpnGatewaySessionResult(
-        syncWebViewCookies: false,
-        updateMode: false,
-        cancelToken: token,
-      );
-      if (gateway.rateLimit != null) {
-        return const _AutomaticExchangeResult(
-          failureKind: AuthFailureKind.rateLimited,
-        );
-      }
-      if (gateway.ready == false) {
-        await attemptWithReceipt(
-          AuthRecoveryDomain.cas,
-          expectedAccount: UnifiedAuthService.instance.currentAccount,
-          cancelToken: token,
-        );
-        token.throwIfCancelled();
-        gateway = await auth.ensureWebVpnGatewaySessionResult(
-          syncWebViewCookies: false,
-          updateMode: false,
-          cancelToken: token,
-        );
-        if (gateway.rateLimit != null) {
-          return const _AutomaticExchangeResult(
-            failureKind: AuthFailureKind.rateLimited,
-          );
-        }
-      }
-      if (gateway.ready != true || gateway.selectedMode == null) {
-        return const _AutomaticExchangeResult(
-          failureKind: AuthFailureKind.networkUnavailable,
-        );
-      }
-      mode = gateway.selectedMode!;
-    }
-
     var last = const _AutomaticExchangeResult();
     for (var attempt = 1; attempt <= maxCaptchaChallenges; attempt++) {
       token.throwIfCancelled();
       final challenge = await auth.prepareCaptchaChallenge(
         cancelToken: token,
-        mode: mode,
+        mode: ZhengfangMode.direct,
         automatic: true,
         expectedSession: academicSession,
       );

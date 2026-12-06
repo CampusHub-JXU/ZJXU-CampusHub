@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
@@ -84,24 +83,31 @@ class AuthAutomaticOutcome<T> {
 class AuthOperationCoordinator {
   AuthOperationCoordinator._({
     required AuthRecoveryStateStore stateStore,
+    AuthRateLimiter? rateLimiter,
     Future<Directory> Function()? directoryProvider,
   }) : _store = stateStore,
+       _rateLimiter = rateLimiter ?? AuthRateLimiter.instance,
        debugDirectoryProvider = directoryProvider;
 
   static final AuthOperationCoordinator instance = AuthOperationCoordinator._(
     stateStore: AuthRecoveryStateStore.instance,
+    rateLimiter: AuthRateLimiter.instance,
   );
 
   @visibleForTesting
   static AuthOperationCoordinator debugNew({
     required AuthRecoveryStateStore store,
+    AuthRateLimiter? rateLimiter,
     required Future<Directory> Function() directoryProvider,
   }) => AuthOperationCoordinator._(
     stateStore: store,
+    rateLimiter:
+        rateLimiter ?? AuthRateLimiter(directoryProvider: directoryProvider),
     directoryProvider: directoryProvider,
   );
 
   final AuthRecoveryStateStore _store;
+  final AuthRateLimiter _rateLimiter;
 
   /// 同 isolate 内正在运行的交换域；用于「取消不合作的交换真正结束前不得
   /// 开始第二次交换」的保证。这是**唯一**的运行时非重入机制（跨 isolate 由
@@ -112,12 +118,6 @@ class AuthOperationCoordinator {
   /// 否则它会在后台继续 prepare/提交（最长 deadline 90s），顶掉用户的验证码。
   final Map<AuthRecoveryDomain, _ExchangeHandle> _activeExchanges =
       <AuthRecoveryDomain, _ExchangeHandle>{};
-
-  /// 连续瞬时失败计数（前台单 isolate 内存态，不持久化），用于 1/2/5 分钟
-  /// 退避阶梯；成功或凭据变更时清零。
-  final Map<AuthRecoveryDomain, int> _transientFailures =
-      <AuthRecoveryDomain, int>{};
-  final math.Random _jitterRandom = math.Random();
 
   @visibleForTesting
   Future<Directory> Function()? debugDirectoryProvider;
@@ -132,7 +132,8 @@ class AuthOperationCoordinator {
     debugCredentialLoader = null;
     _runningExchanges.clear();
     _activeExchanges.clear();
-    _transientFailures.clear();
+    // ignore: invalid_use_of_visible_for_testing_member
+    _rateLimiter.debugReset();
     for (final timer in _manualTimers.values) {
       timer.cancel();
     }
@@ -173,19 +174,28 @@ class AuthOperationCoordinator {
 
   /// 记录一次**瞬时/识别失败**（OCR 未识别、验证码被拒、网络、超时等）。
   ///
-  /// **OCR 认错 ≠ 身份错**：只按 1/2/5 分钟阶梯推进冷却，**不**累计身份失败
-  /// 计数，因此连续识别失败不会把用户推进「需手动登录」。`cooldown` 显式给出
-  /// 时优先于阶梯。
+  /// 统一由 [_rateLimiter] 计算退避（单一限流真源），绝不计入身份失败。
   Future<void> recordTransientFailure(
     AuthRecoveryDomain domain, {
     required AuthFailureKind kind,
+    String? account,
     Duration? cooldown,
   }) async {
+    final effectiveCooldown =
+        cooldown ??
+        await _rateLimiter.recordFailure(
+          domain,
+          account: account,
+          reason: kind.name,
+          origin: AuthRequestOrigin.automatic,
+          failureKind: kind,
+          serverRateLimited: kind == AuthFailureKind.serverRateLimited,
+        );
     await _store.recordTransientFailure(
       domain,
       kind: kind,
       now: DateTime.now(),
-      cooldown: _failureCooldown(domain, cooldown),
+      cooldown: effectiveCooldown,
     );
   }
 
@@ -205,14 +215,20 @@ class AuthOperationCoordinator {
     cooldown: cooldown,
   );
 
-  /// 自动或手动成功：清零身份失败计数与冷却，重新武装自动恢复。
-  Future<void> recordSuccess(AuthRecoveryDomain domain) async {
-    _transientFailures.remove(domain);
+  /// 自动或手动成功：清零身份失败计数、限流冷却与自动恢复暂停状态。
+  Future<void> recordSuccess(
+    AuthRecoveryDomain domain, {
+    String? account,
+  }) async {
+    await _rateLimiter.reset(domain, account: account);
     await _store.recordSuccess(domain);
   }
 
-  Future<void> onCredentialsChanged(AuthRecoveryDomain domain) async {
-    _transientFailures.remove(domain);
+  Future<void> onCredentialsChanged(
+    AuthRecoveryDomain domain, {
+    String? account,
+  }) async {
+    await _rateLimiter.reset(domain, account: account);
     await _store.onCredentialsChanged(domain);
   }
 
@@ -233,16 +249,21 @@ class AuthOperationCoordinator {
   final _manualHolders = <AuthRecoveryDomain, int>{};
   final _manualTimers = <AuthRecoveryDomain, Timer>{};
 
-  Duration _failureCooldown(AuthRecoveryDomain domain, Duration? specified) {
-    final failures = (_transientFailures[domain] ?? 0) + 1;
-    _transientFailures[domain] = failures;
-    if (specified != null) return specified;
-    final base = AuthRecoveryStateStore.transientBackoffFor(failures);
-    final jitterBound = math.min(
-      30000,
-      math.max(1, base.inMilliseconds ~/ 4 + 1),
-    );
-    return base + Duration(milliseconds: _jitterRandom.nextInt(jitterBound));
+  /// 同时为多个域获取人工持有窗口（如 CAS-first 登录同时暂停 CAS 与教务自动恢复）。
+  Future<void> Function() acquireManualAttempts(
+    Iterable<AuthRecoveryDomain> domains,
+  ) {
+    final releases = [
+      for (final domain in domains) acquireManualAttempt(domain),
+    ];
+    var released = false;
+    return () async {
+      if (released) return;
+      released = true;
+      // Synchronously invoke every domain release up to its first await so all
+      // periodic renewal timers are cancelled immediately inside Widget.dispose().
+      await Future.wait(releases.reversed.map((release) => release()));
+    };
   }
 
   /// 页面持有人工验证码期间续租；多个页面关闭其中一个不会释放另一个的窗口。
@@ -525,6 +546,15 @@ class AuthOperationCoordinator {
         );
       } on _ExchangeAborted {
         if (abandoned()) return await abortCaller();
+        final cooldown =
+            recoveryCooldown ??
+            await _rateLimiter.recordFailure(
+              domain,
+              account: account,
+              reason: 'exchange_aborted_timeout',
+              origin: AuthRequestOrigin.automatic,
+              failureKind: AuthFailureKind.timeout,
+            );
         await _store.completeAttempt(
           domain,
           ticketId: ticket.id,
@@ -532,7 +562,7 @@ class AuthOperationCoordinator {
           scope: AuthFailureScope.transient,
           failureKind: AuthFailureKind.timeout,
           now: now,
-          cooldown: _failureCooldown(domain, recoveryCooldown),
+          cooldown: cooldown,
         );
         return AuthAutomaticOutcome<T>(
           decision: AuthRecoveryDecision.aborted,
@@ -542,13 +572,24 @@ class AuthOperationCoordinator {
       } catch (error) {
         if (abandoned()) return await abortCaller();
         final failureKind = error is AuthRateLimitException
-            ? AuthFailureKind.rateLimited
+            ? error.failureKind
             : AuthFailureClassifier.fromTransport(error);
         final specifiedCooldown = error is AuthRateLimitException
             ? (recoveryCooldown != null && recoveryCooldown > error.remaining
                   ? recoveryCooldown
                   : error.remaining)
             : recoveryCooldown;
+        final cooldown =
+            specifiedCooldown ??
+            await _rateLimiter.recordFailure(
+              domain,
+              account: account,
+              reason: 'exchange_error_${failureKind.name}',
+              origin: AuthRequestOrigin.automatic,
+              failureKind: failureKind,
+              serverRateLimited:
+                  failureKind == AuthFailureKind.serverRateLimited,
+            );
         await _store.completeAttempt(
           domain,
           ticketId: ticket.id,
@@ -556,7 +597,7 @@ class AuthOperationCoordinator {
           scope: AuthFailureScope.transient,
           failureKind: failureKind,
           now: now,
-          cooldown: _failureCooldown(domain, specifiedCooldown),
+          cooldown: cooldown,
         );
         if (rethrowExchangeErrors) rethrow;
         return AuthAutomaticOutcome<T>(
@@ -588,8 +629,16 @@ class AuthOperationCoordinator {
         }
         final kind = failureOf?.call(value) ?? AuthFailureKind.unknown;
         final identityFailure = kind == AuthFailureKind.invalidCredentials;
-        final failures = (_transientFailures[domain] ?? 0) + 1;
-        if (!identityFailure) _transientFailures[domain] = failures;
+        final cooldown =
+            recoveryCooldown ??
+            await _rateLimiter.recordFailure(
+              domain,
+              account: account,
+              reason: 'exchange_failed_${kind.name}',
+              origin: AuthRequestOrigin.automatic,
+              failureKind: kind,
+              serverRateLimited: kind == AuthFailureKind.serverRateLimited,
+            );
         await _store.completeAttempt(
           domain,
           ticketId: ticket.id,
@@ -599,9 +648,7 @@ class AuthOperationCoordinator {
               : AuthFailureScope.transient,
           failureKind: kind,
           now: now,
-          cooldown:
-              recoveryCooldown ??
-              AuthRecoveryStateStore.transientBackoffFor(failures),
+          cooldown: cooldown,
         );
         return AuthAutomaticOutcome<T>(
           decision: AuthRecoveryDecision.exchangeFailed,
@@ -644,7 +691,7 @@ class AuthOperationCoordinator {
         success: true,
         scope: AuthFailureScope.transient,
       );
-      _transientFailures.remove(domain);
+      await _rateLimiter.reset(domain, account: account);
       return AuthAutomaticOutcome<T>(
         decision: AuthRecoveryDecision.committed,
         value: value,

@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(WelcomePage), findsOneWidget);
-    expect(find.text('欢迎来到 v1.2.0'), findsOneWidget);
+    expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));

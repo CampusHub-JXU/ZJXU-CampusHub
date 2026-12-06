@@ -14,6 +14,7 @@ import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/network/webvpn_compat.dart';
 import '../../core/system_surface/campus_data_change_bus.dart';
 import 'campus_card_bill_gateway.dart';
 import 'campus_card_consumption.dart';
@@ -753,11 +754,10 @@ class CampusCardService {
     if (!UnifiedAuthService.instance.isLoggedIn) {
       throw const CasAuthExpiredException();
     }
-    final gateway = await ZhengfangAuth.instance
-        .ensureWebVpnGatewaySessionResult(
-          syncWebViewCookies: true,
-          targetUrl: statusPageUrl,
-        );
+    final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
+      syncWebViewCookies: true,
+      targetUrl: statusPageUrl,
+    );
     if (gateway.ready == false) throw const CasAuthExpiredException();
     if (gateway.ready == null) throw TimeoutException('校园卡网关暂时无法连接');
 
@@ -771,10 +771,11 @@ class CampusCardService {
     if (sessionStatus == CasSessionStatus.unknown) {
       throw TimeoutException('校园卡认证暂时无法连接');
     }
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(statusPageUrl);
-    return gateway.selectedMode == ZhengfangMode.webVpn
-        ? ZhengfangAuth.instance.buildWebVpnProxyUrl(statusPageUrl)
+    final resolvedUrl = gateway.selectedMode == ZhengfangMode.webVpn
+        ? WebVpnCompat.instance.buildProxyUrl(statusPageUrl)
         : statusPageUrl;
+    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(resolvedUrl);
+    return resolvedUrl;
   }
 
   String formatBalance(double? balance) {

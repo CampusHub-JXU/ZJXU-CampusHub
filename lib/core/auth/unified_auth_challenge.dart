@@ -80,16 +80,13 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
     }
 
-    final challenge = _captchaChallenges.arm(
+    final store = _challengeStore(automatic: automatic);
+    final challenge = store.arm(
       domain: CaptchaChallengeDomain.unifiedAuth,
       accountRevision: sessionRevision,
       bytes: bytes,
       context: context,
       serviceUrl: serviceUrl,
-    );
-    await AuthRateLimiter.instance.reset(
-      AuthRecoveryDomain.cas,
-      account: currentAccount,
     );
     return challenge;
   }
@@ -115,10 +112,12 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     bool syncWebViewCookies = true,
   }) async {
     final revisionAtStart = sessionRevision;
-    final attempt = _captchaChallenges.consume(
-      challengeId,
-      accountRevision: revisionAtStart,
-    );
+    var store = _captchaChallenges;
+    var attempt = store.consume(challengeId, accountRevision: revisionAtStart);
+    if (attempt == null) {
+      store = _automaticCaptchaChallenges;
+      attempt = store.consume(challengeId, accountRevision: revisionAtStart);
+    }
     if (attempt == null) {
       return UnifiedAuthLoginFailure(
         '验证码已失效，请刷新后重试',
@@ -145,6 +144,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       captcha: captcha,
       revisionAtStart: revisionAtStart,
       attemptGeneration: attempt.generation,
+      challengeStore: store,
       cancelToken: cancelToken,
       recoveryTicket: recoveryTicket,
       syncWebViewCookies: syncWebViewCookies,
@@ -160,10 +160,16 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
 
   /// 使 challenge 失效。
   ///
-  /// 传 [challengeId] 时只失效该 id（不误清更新 widget 已建立的 challenge）；
-  /// 不传则失效当前 challenge。
-  void invalidateChallenge({String? challengeId}) =>
+  /// 传 [challengeId] 时只失效匹配通道里的该 id（不误清对方通道已建的 challenge）；
+  /// 不传则只失效人工通道 challenge（传入 [automatic]: true 时失效自动通道）。
+  void invalidateChallenge({String? challengeId, bool automatic = false}) {
+    if (challengeId != null) {
       _captchaChallenges.invalidate(challengeId: challengeId);
+      _automaticCaptchaChallenges.invalidate(challengeId: challengeId);
+      return;
+    }
+    _challengeStore(automatic: automatic).invalidate();
+  }
 
   @visibleForTesting
   bool get hasActiveCaptchaChallenge => _captchaChallenges.hasChallenge;
@@ -206,7 +212,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     final statusCode = response.statusCode ?? 0;
     if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
       final retryAfter = AuthRateLimiter.extractRetryAfter(response.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.cas,
         account: currentAccount,
         reason: 'cas_login_http_$statusCode',
@@ -215,11 +221,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.cas,
+        account: currentAccount,
         reason: 'cas_login_http_$statusCode',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
     final location = response.headers.value('location') ?? '';
@@ -299,7 +305,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         final retryAfter = AuthRateLimiter.extractRetryAfter(
           error.response!.headers,
         );
-        final delay = await AuthRateLimiter.instance.recordFailure(
+        await AuthRateLimiter.instance.recordFailure(
           AuthRecoveryDomain.cas,
           account: currentAccount,
           reason: 'cas_captcha_http_$status',
@@ -308,11 +314,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           origin: origin,
           serverRateLimited: true,
         );
-        throw AuthRateLimitException(
-          remaining: delay,
+        throw AuthRateLimiter.instance.buildException(
+          AuthRecoveryDomain.cas,
+          account: currentAccount,
           reason: 'cas_captcha_http_$status',
-          attempt: 1,
-          circuitOpen: false,
+          serverRateLimited: true,
         );
       }
       rethrow;
@@ -320,7 +326,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
       final status = resp.statusCode!;
       final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
-      final delay = await AuthRateLimiter.instance.recordFailure(
+      await AuthRateLimiter.instance.recordFailure(
         AuthRecoveryDomain.cas,
         account: currentAccount,
         reason: 'cas_captcha_http_$status',
@@ -329,11 +335,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         origin: origin,
         serverRateLimited: true,
       );
-      throw AuthRateLimitException(
-        remaining: delay,
+      throw AuthRateLimiter.instance.buildException(
+        AuthRecoveryDomain.cas,
+        account: currentAccount,
         reason: 'cas_captcha_http_$status',
-        attempt: 1,
-        circuitOpen: false,
+        serverRateLimited: true,
       );
     }
 
@@ -365,6 +371,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     required String captcha,
     required int revisionAtStart,
     required int? attemptGeneration,
+    CaptchaChallengeStore<_UnifiedAuthChallengeContext>? challengeStore,
     CancelToken? cancelToken,
     AuthRecoveryTicket? recoveryTicket,
     bool syncWebViewCookies = true,
@@ -414,7 +421,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       );
 
       cancelToken.throwIfCancelled();
-      if (_isAttemptStale(revisionAtStart, attemptGeneration)) {
+      if (_isAttemptStale(
+        revisionAtStart,
+        attemptGeneration,
+        challengeStore: challengeStore,
+      )) {
         return UnifiedAuthLoginFailure(
           '登录状态已变化，请重试',
           kind: AuthFailureKind.staleOperation,
@@ -431,7 +442,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           cancelToken: cancelToken,
         );
         cancelToken.throwIfCancelled();
-        if (_isAttemptStale(revisionAtStart, attemptGeneration)) {
+        if (_isAttemptStale(
+          revisionAtStart,
+          attemptGeneration,
+          challengeStore: challengeStore,
+        )) {
           return UnifiedAuthLoginFailure(
             '登录状态已变化，请重试',
             kind: AuthFailureKind.staleOperation,
@@ -468,7 +483,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
             kind: AuthFailureKind.staleOperation,
           );
         }
-        if (_isAttemptStale(revisionAtStart, attemptGeneration)) {
+        if (_isAttemptStale(
+          revisionAtStart,
+          attemptGeneration,
+          challengeStore: challengeStore,
+        )) {
           // 本提交已写入但已过期：只在 envelope 仍是本次提交时条件撤销。
           await AuthSessionPersistence.instance.revokeIfCurrent(
             CredentialSessionDomain.unified,
@@ -508,7 +527,11 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         kind: AuthFailureKind.protocolChanged,
       );
     } on DioException catch (error) {
-      if (_isAttemptStale(revisionAtStart, attemptGeneration)) {
+      if (_isAttemptStale(
+        revisionAtStart,
+        attemptGeneration,
+        challengeStore: challengeStore,
+      )) {
         return UnifiedAuthLoginFailure(
           '登录状态已变化，请重试',
           kind: AuthFailureKind.staleOperation,
@@ -561,10 +584,16 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     }
   }
 
-  bool _isAttemptStale(int revisionAtStart, int? attemptGeneration) {
+  bool _isAttemptStale(
+    int revisionAtStart,
+    int? attemptGeneration, {
+    CaptchaChallengeStore<_UnifiedAuthChallengeContext>? challengeStore,
+  }) {
     if (revisionAtStart != sessionRevision) return true;
     if (attemptGeneration != null &&
-        !_captchaChallenges.isAttemptCurrent(attemptGeneration)) {
+        !(challengeStore ?? _captchaChallenges).isAttemptCurrent(
+          attemptGeneration,
+        )) {
       return true;
     }
     return false;

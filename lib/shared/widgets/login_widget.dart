@@ -5,11 +5,13 @@ import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/academic_cas_sso_adapter.dart';
 import '../../core/auth/auth_failure.dart';
 import '../../core/auth/auth_operation_coordinator.dart';
 import '../../core/auth/auth_recovery_state_store.dart';
 import '../../core/auth/captcha_challenge.dart';
 import '../../core/auth/credential_store.dart';
+import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/cancel_token_x.dart';
@@ -21,10 +23,11 @@ import 'unified_auth_login_widget.dart';
 
 /// 教务系统（正方）官方找回密码页面（教务登录页「忘记密码？」直达地址）。
 const String kAcademicForgotPasswordUrl =
-    'http://jwzx.zjxu.edu.cn/jwglxt/pwdmgr/retake/index.zf';
+    'https://jwzx.zjxu.edu.cn/jwglxt/pwdmgr/retake/index.zf';
 
-typedef AcademicReachabilityChecker = Future<bool> Function();
-typedef AcademicGatewaySessionEnsurer = Future<bool?> Function();
+typedef AcademicCasSsoHandler = Future<AcademicCasSsoResult> Function({
+  CancelToken? cancelToken,
+});
 typedef AcademicCaptchaLoader = Future<Uint8List> Function();
 typedef AcademicLoginHandler = Future<LoginResult> Function(
   String username,
@@ -72,9 +75,8 @@ class LoginWidget extends StatefulWidget {
     required this.onLoginSuccess,
     this.showHeader = true,
     this.padding = const EdgeInsets.all(24),
-    this.directReachabilityChecker,
-    this.webVpnReachabilityChecker,
-    this.gatewaySessionEnsurer,
+    this.initialLegacyMode = false,
+    this.casSsoHandler,
     this.captchaLoader,
     this.loginHandler,
     this.challengeLoader,
@@ -93,9 +95,8 @@ class LoginWidget extends StatefulWidget {
   final VoidCallback onLoginSuccess;
   final bool showHeader;
   final EdgeInsetsGeometry padding;
-  final AcademicReachabilityChecker? directReachabilityChecker;
-  final AcademicReachabilityChecker? webVpnReachabilityChecker;
-  final AcademicGatewaySessionEnsurer? gatewaySessionEnsurer;
+  final bool initialLegacyMode;
+  final AcademicCasSsoHandler? casSsoHandler;
   final AcademicCaptchaLoader? captchaLoader;
   final AcademicLoginHandler? loginHandler;
   final AcademicChallengeLoader? challengeLoader;
@@ -114,13 +115,7 @@ class LoginWidget extends StatefulWidget {
   State<LoginWidget> createState() => _LoginWidgetState();
 }
 
-enum _AcademicLoginStage {
-  detecting,
-  unifiedAuth,
-  preparingAcademic,
-  academic,
-  unavailable,
-}
+enum _AcademicLoginStage { casAutoSso, casLogin, legacyDirect }
 
 class _LoginWidgetState extends State<LoginWidget> {
   final _usernameCtrl = TextEditingController();
@@ -136,30 +131,23 @@ class _LoginWidgetState extends State<LoginWidget> {
   int _syntheticChallengeCounter = 0;
   bool _loading = false;
   bool _captchaLoading = false;
+  bool _ssoBusy = false;
   CancelToken? _captchaCancelToken;
   CancelToken? _loginCancelToken;
+  CancelToken? _ssoCancelToken;
   bool _obscurePassword = true;
 
   /// 「记住账号并自动登录」勾选状态：仅本次会话有效，重新打开默认勾选。
   bool _rememberAccount = true;
   String? _error;
   final GlobalKey _errorKey = GlobalKey();
-  ZhengfangMode _mode = ZhengfangMode.direct;
-  _AcademicLoginStage _stage = _AcademicLoginStage.detecting;
+  _AcademicLoginStage _stage = _AcademicLoginStage.casLogin;
 
-  /// 登录路线切换代次：手动切换 / 重新检测都会递增。异步探测完成后若代次
-  /// 已变（用户抢先手动切换或重新检测），丢弃过期结果，不回写界面。
+  /// 路由 / CAS-SSO 切换代次：作废过期异步结果，避免覆盖用户手动切换。
   int _pathGeneration = 0;
-
-  /// 当前路线代次内自动回落到一卡通认证的次数；最多允许 1 次，防止
-  /// `教务 <-> 一卡通` 来回切换造成界面抽搐与请求风暴。
-  int _autoUnifiedFallbackCount = 0;
-  bool _skipNextUnifiedPreflight = false;
   int _cooldownSeconds = 0;
   bool _cooldownCircuitOpen = false;
   Timer? _cooldownTimer;
-
-  static const _proxyHint = '请求超时，请检查手机系统代理或 VPN 软件';
 
   @override
   void initState() {
@@ -179,237 +167,176 @@ class _LoginWidgetState extends State<LoginWidget> {
     ZhengfangAuth.instance.invalidateChallenge(challengeId: challengeId);
   }
 
+  bool get _hasLegacyOverride =>
+      widget.initialLegacyMode ||
+      widget.captchaLoader != null ||
+      widget.challengeLoader != null ||
+      widget.loginHandler != null ||
+      widget.challengeLoginHandler != null;
+
   Future<void> _bootstrap() async {
-    final release = AuthOperationCoordinator.instance.acquireManualAttempt(
+    final release = AuthOperationCoordinator.instance.acquireManualAttempts([
+      AuthRecoveryDomain.cas,
       AuthRecoveryDomain.academic,
-    );
+    ]);
     if (!mounted) {
       await release();
       return;
     }
     _releaseManualAttempt = release;
-    await _loadSaved();
-    if (!mounted) return;
-    await _detectLoginPath();
-  }
-
-  Future<void> _detectLoginPath() async {
-    if (_cooldownSeconds > 0) return;
-    final generation = ++_pathGeneration;
-    _autoUnifiedFallbackCount = 0;
-    _skipNextUnifiedPreflight = false;
-    _captchaCancelToken?.cancel('Stage changed');
-    _invalidateChallenge(_challengeId);
-    if (mounted) {
-      setState(() {
-        _stage = _AcademicLoginStage.detecting;
-        _captchaBytes = null;
-        _challengeId = null;
-        _error = null;
-      });
+    if (_hasLegacyOverride) {
+      await _switchToLegacyDirect();
+      return;
     }
-
-    try {
-      final directReachable =
-          await widget.directReachabilityChecker?.call() ??
-          await ZhengfangAuth.checkDirectReachable();
-      if (!mounted || generation != _pathGeneration) return;
-
-      if (directReachable) {
-        _setMode(ZhengfangMode.direct);
-        await _enterAcademicStage(expectedGeneration: generation);
-        return;
-      }
-
-      final webVpnReachable =
-          await widget.webVpnReachabilityChecker?.call() ??
-          await ZhengfangAuth.checkWebVpnReachable();
-      if (!mounted || generation != _pathGeneration) return;
-
-      if (!webVpnReachable) {
-        setState(() {
-          _stage = _AcademicLoginStage.unavailable;
-          _error = '无法连接教务系统，请检查网络连接';
-        });
-        return;
-      }
-
-      _setMode(ZhengfangMode.webVpn);
-      final gatewayResult = await _ensureGatewaySessionResult();
-      if (!mounted || generation != _pathGeneration) return;
-
-      if (gatewayResult.rateLimit case final rateLimit?) {
-        _enterRateLimitUnavailable(rateLimit);
-        return;
-      }
-      if (gatewayResult.ready == true) {
-        await _enterAcademicStage(expectedGeneration: generation);
-      } else {
-        setState(() {
-          _stage = _AcademicLoginStage.unifiedAuth;
-          _error = null;
-        });
-      }
-    } on AuthRateLimitException catch (rateLimit) {
-      if (!mounted || generation != _pathGeneration) return;
-      _enterRateLimitUnavailable(rateLimit);
-    } catch (error) {
-      if (!mounted || generation != _pathGeneration) return;
-      setState(() {
-        _stage = _AcademicLoginStage.unavailable;
-        _error = _friendlyNetworkMessage(error, fallback: '教务系统初始化失败，请稍后重试');
-      });
-    }
-  }
-
-  /// 手动切换为「学号直连登录（校内网络）」：跳过探测直接进教务表单。
-  /// 若直连实际不可达，验证码加载失败会在表单内如实报错，用户可再切回。
-  Future<void> _switchToDirectLogin() async {
-    if (_loading || _captchaLoading || _cooldownSeconds > 0) return;
-    // 递增代次作废在途的自动探测结果，避免探测完成后回写覆盖手动选择。
-    final generation = ++_pathGeneration;
-    _autoUnifiedFallbackCount = 0;
-    _skipNextUnifiedPreflight = false;
-    _setMode(ZhengfangMode.direct);
-    await _enterAcademicStage(expectedGeneration: generation);
-  }
-
-  /// 手动切换为「一卡通 + WebVPN 登录（校外网络）」：已有网关会话则直达教务
-  /// 表单，否则回到一卡通认证阶段。
-  Future<void> _switchToWebVpnLogin() async {
-    if (_loading || _captchaLoading || _cooldownSeconds > 0) return;
-    final generation = ++_pathGeneration;
-    _autoUnifiedFallbackCount = 0;
-    _skipNextUnifiedPreflight = false;
-    _captchaCancelToken?.cancel('Stage changed');
-    _invalidateChallenge(_challengeId);
-    if (!mounted) return;
-    setState(() {
-      _stage = _AcademicLoginStage.preparingAcademic;
-      _captchaBytes = null;
-      _challengeId = null;
-      _error = null;
-    });
-    _setMode(ZhengfangMode.webVpn);
-    try {
-      final gatewayResult = await _ensureGatewaySessionResult();
-      if (!mounted || generation != _pathGeneration) return;
-      if (_stage != _AcademicLoginStage.preparingAcademic) return;
-      if (gatewayResult.rateLimit case final rateLimit?) {
-        _enterRateLimitUnavailable(rateLimit);
-        return;
-      }
-      if (gatewayResult.ready == true) {
-        await _enterAcademicStage(expectedGeneration: generation);
-      } else {
-        setState(() {
-          _stage = _AcademicLoginStage.unifiedAuth;
-          _error = null;
-        });
-      }
-    } on AuthRateLimitException catch (rateLimit) {
-      if (!mounted || generation != _pathGeneration) return;
-      _enterRateLimitUnavailable(rateLimit);
-    } catch (error) {
-      if (!mounted || generation != _pathGeneration) return;
-      if (_stage != _AcademicLoginStage.preparingAcademic) return;
-      setState(() {
-        _stage = _AcademicLoginStage.unavailable;
-        _error = _friendlyNetworkMessage(
-          error,
-          fallback: 'WebVPN 会话建立失败，请重新检测',
-        );
-      });
-    }
-  }
-
-  void _setMode(ZhengfangMode mode) {
-    if (_mode != mode) {
-      _invalidateChallenge(_challengeId);
-      _challengeId = null;
-      _captchaBytes = null;
-    }
-    _mode = mode;
-    final setter = widget.modeSetter;
-    if (setter != null) {
-      setter(mode);
+    if (UnifiedAuthService.instance.isLoggedIn) {
+      await _runCasAutoSso();
     } else {
-      ZhengfangAuth.instance.setMode(mode);
+      _enterCasLoginStage();
     }
   }
 
-  Future<WebVpnGatewayEnsureResult> _ensureGatewaySessionResult() async {
-    final ensurer = widget.gatewaySessionEnsurer;
-    if (ensurer != null) {
-      final ready = await ensurer.call();
-      return WebVpnGatewayEnsureResult(
-        ready: ready,
-        selectedMode: ZhengfangMode.webVpn,
-      );
-    }
-    return ZhengfangAuth.instance.ensureWebVpnGatewaySessionResult(
-      syncWebViewCookies: false,
-      forceWebVpn: true,
-      origin: AuthRequestOrigin.manual,
-    );
-  }
-
-  Future<bool> _ensureGatewaySession() async =>
-      (await _ensureGatewaySessionResult()).ready == true;
-
-  Future<void> _handleUnifiedAuthSuccess() async {
-    // 用户抢先手动切走（如改走学号直连）后，迟到的一卡通成功回调不得把
-    // 界面拉回 WebVPN 流程。
-    final generation = _pathGeneration;
-    if (_mode != ZhengfangMode.webVpn) return;
-    _skipNextUnifiedPreflight = false;
-    _captchaCancelToken?.cancel('Stage changed');
+  void _enterCasLoginStage({String? error}) {
+    if (!mounted || _loading) return;
+    ++_pathGeneration;
+    _ssoCancelToken?.cancel('Entered CAS login stage');
+    _captchaCancelToken?.cancel('Entered CAS login stage');
     _invalidateChallenge(_challengeId);
-    if (!mounted) return;
     setState(() {
-      _stage = _AcademicLoginStage.preparingAcademic;
+      _stage = _AcademicLoginStage.casLogin;
+      _ssoBusy = false;
+      _captchaLoading = false;
+      _captchaBytes = null;
+      _challengeId = null;
+      _error = error;
+    });
+  }
+
+  Future<void> _runCasAutoSso() async {
+    if (!mounted || _ssoBusy || _cooldownSeconds > 0) return;
+    final generation = ++_pathGeneration;
+    _ssoCancelToken?.cancel('New CAS SSO attempt');
+    final token = CancelToken();
+    _ssoCancelToken = token;
+    _captchaCancelToken?.cancel('Switched to CAS SSO');
+    _invalidateChallenge(_challengeId);
+    widget.modeSetter?.call(ZhengfangMode.direct);
+
+    setState(() {
+      _stage = _AcademicLoginStage.casAutoSso;
+      _ssoBusy = true;
+      _captchaLoading = false;
       _captchaBytes = null;
       _challengeId = null;
       _error = null;
     });
 
     try {
-      final gatewayResult = await _ensureGatewaySessionResult();
-      if (!mounted || generation != _pathGeneration) return;
-      // 校验期间用户手动切换了登录路线：不再回写 WebVPN 阶段。
-      if (_stage != _AcademicLoginStage.preparingAcademic ||
-          _mode != ZhengfangMode.webVpn) {
+      final result =
+          await (widget.casSsoHandler ??
+              (({CancelToken? cancelToken}) =>
+                  ZhengfangAuth.instance.establishSessionViaCas(
+                    automatic: false,
+                    cancelToken: cancelToken,
+                  )))(cancelToken: token);
+      if (!mounted || generation != _pathGeneration || token.isCancelled) {
         return;
       }
-      if (gatewayResult.rateLimit case final rateLimit?) {
-        _enterRateLimitUnavailable(rateLimit);
-        return;
+      switch (result) {
+        case AcademicCasSsoSuccess():
+          try {
+            await (widget.recordAutoLoginSuccess?.call() ??
+                AuthOperationCoordinator.instance.recordSuccess(
+                  AuthRecoveryDomain.academic,
+                ));
+          } catch (error, stackTrace) {
+            _logAutoLoginFailure('记录教务 CAS 登录成功失败', error, stackTrace);
+          }
+          if (!mounted) return;
+          widget.onLoginSuccess();
+        case AcademicCasSsoFailure(
+          :final message,
+          :final kind,
+          :final rateLimit,
+        ):
+          if (rateLimit != null) {
+            setState(() {
+              _ssoBusy = false;
+              _startCooldown(rateLimit);
+            });
+            return;
+          }
+          if (kind == AuthFailureKind.casSessionExpired) {
+            _enterCasLoginStage(
+              error: message.isNotEmpty ? message : '一卡通会话已过期，请重新登录统一认证',
+            );
+            return;
+          }
+          setState(() {
+            _ssoBusy = false;
+            _error = message.isNotEmpty ? message : '一卡通同步教务会话失败，请重试或切换学号兼容模式';
+          });
       }
-      if (gatewayResult.ready != true) {
-        setState(() {
-          _stage = _AcademicLoginStage.unavailable;
-          _error = '一卡通认证完成，但 WebVPN 会话校验失败，请重新检测';
-        });
-        return;
-      }
-      await _enterAcademicStage(expectedGeneration: generation);
     } on AuthRateLimitException catch (rateLimit) {
       if (!mounted || generation != _pathGeneration) return;
-      _enterRateLimitUnavailable(rateLimit);
-    } catch (error) {
+      setState(() {
+        _ssoBusy = false;
+        _startCooldown(rateLimit);
+      });
+    } on DioException catch (error) {
       if (!mounted || generation != _pathGeneration) return;
-      if (_stage != _AcademicLoginStage.preparingAcademic ||
-          _mode != ZhengfangMode.webVpn) {
+      if (error.type == DioExceptionType.cancel &&
+          error.error is! TimeoutException) {
         return;
       }
       setState(() {
-        _stage = _AcademicLoginStage.unavailable;
+        _ssoBusy = false;
         _error = _friendlyNetworkMessage(
           error,
-          fallback: 'WebVPN 会话建立失败，请重新检测',
+          fallback: '一卡通同步教务会话失败，请重试或切换学号兼容模式',
         );
       });
+    } catch (error) {
+      if (!mounted || generation != _pathGeneration) return;
+      setState(() {
+        _ssoBusy = false;
+        _error = _friendlyNetworkMessage(
+          error,
+          fallback: '一卡通同步教务会话失败，请重试或切换学号兼容模式',
+        );
+      });
+    } finally {
+      token.cancel('CAS SSO finished');
+      if (mounted && generation == _pathGeneration && _ssoBusy) {
+        setState(() => _ssoBusy = false);
+      }
     }
+  }
+
+  Future<void> _handleCasLoginSuccess() async {
+    if (!mounted) return;
+    await _runCasAutoSso();
+  }
+
+  Future<void> _returnToCasFlow() async {
+    if (_loading || _captchaLoading || _ssoBusy || _cooldownSeconds > 0) return;
+    if (UnifiedAuthService.instance.isLoggedIn) {
+      await _runCasAutoSso();
+    } else {
+      _enterCasLoginStage();
+    }
+  }
+
+  /// 手动切换为兼容模式：「学号 + 密码 + 教务验证码」直连正方登录。
+  Future<void> _switchToLegacyDirect() async {
+    if (_loading || _captchaLoading || _ssoBusy || _cooldownSeconds > 0) return;
+    final generation = ++_pathGeneration;
+    _ssoCancelToken?.cancel('Switched to legacy mode');
+    widget.modeSetter?.call(ZhengfangMode.direct);
+    if (_usernameCtrl.text.isEmpty && _passwordCtrl.text.isEmpty) {
+      await _loadSaved();
+    }
+    if (!mounted || generation != _pathGeneration) return;
+    await _enterAcademicStage(expectedGeneration: generation);
   }
 
   Future<void> _enterAcademicStage({int? expectedGeneration}) async {
@@ -420,7 +347,8 @@ class _LoginWidgetState extends State<LoginWidget> {
     _captchaCancelToken?.cancel('Stage changed');
     _invalidateChallenge(_challengeId);
     setState(() {
-      _stage = _AcademicLoginStage.academic;
+      _stage = _AcademicLoginStage.legacyDirect;
+      _ssoBusy = false;
       _captchaBytes = null;
       _challengeId = null;
       _error = null;
@@ -468,15 +396,6 @@ class _LoginWidgetState extends State<LoginWidget> {
     _cooldownTimer = null;
     _cooldownSeconds = 0;
     _cooldownCircuitOpen = false;
-  }
-
-  void _enterRateLimitUnavailable(AuthRateLimitException error) {
-    setState(() {
-      _stage = _AcademicLoginStage.unavailable;
-      _captchaBytes = null;
-      _challengeId = null;
-      _startCooldown(error);
-    });
   }
 
   Future<void> _loadSaved() async {
@@ -539,10 +458,9 @@ class _LoginWidgetState extends State<LoginWidget> {
                   id: 'synthetic-challenge-${++_syntheticChallengeCounter}',
                 );
               }
-              // 显式绑定本页探测出的模式：并发的后台恢复改全局模式不影响本事务。
               final ch = await ZhengfangAuth.instance.prepareCaptchaChallenge(
                 cancelToken: token,
-                mode: _mode,
+                mode: ZhengfangMode.direct,
               );
               if (!mounted ||
                   requestId != _captchaRequestId ||
@@ -596,45 +514,6 @@ class _LoginWidgetState extends State<LoginWidget> {
           pathGenAtStart != _pathGeneration) {
         return;
       }
-      if (_mode == ZhengfangMode.webVpn &&
-          _stage == _AcademicLoginStage.academic &&
-          (error.message.contains('已过期') || error.message.contains('认证'))) {
-        ZhengfangAuth.instance.markWebVpnLoggedOut();
-        if (_autoUnifiedFallbackCount == 0) {
-          _autoUnifiedFallbackCount++;
-          _skipNextUnifiedPreflight = true;
-          setState(() {
-            _stage = _AcademicLoginStage.unifiedAuth;
-            _captchaBytes = null;
-            _challengeId = null;
-            _error = '一卡通认证已过期，请重新认证';
-          });
-          return;
-        }
-        final remaining = AuthRateLimiter.instance.remainingFor(
-          AuthRecoveryDomain.academic,
-          account: ZhengfangAuth.instance.currentStudentId,
-          origin: AuthRequestOrigin.manual,
-        );
-        if (remaining > Duration.zero) {
-          _enterRateLimitUnavailable(
-            AuthRateLimitException(
-              remaining: remaining,
-              reason: 'webvpn_loop_prevented',
-              attempt: 2,
-              circuitOpen: false,
-            ),
-          );
-          return;
-        }
-        setState(() {
-          _stage = _AcademicLoginStage.unavailable;
-          _captchaBytes = null;
-          _challengeId = null;
-          _error = 'WebVPN 会话校验连续失败，请稍后重新检测或切换登录方式';
-        });
-        return;
-      }
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
@@ -677,27 +556,12 @@ class _LoginWidgetState extends State<LoginWidget> {
     }
   }
 
-  String _friendlyNetworkMessage(Object error, {required String fallback}) {
-    final text = error.toString().toLowerCase();
-    if (error is TimeoutException) {
-      return '$_proxyHint，然后重试登录';
-    }
-    if (text.contains('handshakeexception') ||
-        text.contains('connection terminated during handshake')) {
-      return '无法连接教务系统，请检查系统代理、VPN 或网络证书环境后重试';
-    }
-    if (error is DioException) {
-      if (error.type == DioExceptionType.connectionTimeout ||
-          error.type == DioExceptionType.receiveTimeout) {
-        return '$_proxyHint，然后重试登录';
-      }
-      if (error.type == DioExceptionType.connectionError) {
-        return '无法连接教务系统，请检查网络或系统代理设置';
-      }
-      return '网络错误：${error.message ?? "请稍后重试"}';
-    }
-    return fallback;
-  }
+  String _friendlyNetworkMessage(Object error, {required String fallback}) =>
+      friendlyLoginNetworkMessage(
+        error,
+        domainName: '教务系统',
+        fallback: fallback,
+      );
 
   Future<void> _login() async {
     if (_loading ||
@@ -883,6 +747,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   void dispose() {
     _cooldownTimer?.cancel();
     unawaited(_releaseManualAttempt?.call());
+    _ssoCancelToken?.cancel('Login page closed');
     _captchaCancelToken?.cancel('Login page closed');
     _loginCancelToken?.cancel('Login page closed');
     _invalidateChallenge(_challengeId);
@@ -905,13 +770,7 @@ class _LoginWidgetState extends State<LoginWidget> {
         children: [
           if (widget.showHeader) ...[
             const SizedBox(height: 16),
-            Icon(
-              _mode == ZhengfangMode.direct
-                  ? Icons.school_outlined
-                  : Icons.vpn_lock_outlined,
-              size: 52,
-              color: colorScheme.primary,
-            ),
+            Icon(Icons.school_outlined, size: 52, color: colorScheme.primary),
             const SizedBox(height: 12),
             Text(
               '登录教务系统',
@@ -921,24 +780,12 @@ class _LoginWidgetState extends State<LoginWidget> {
             ),
             const SizedBox(height: 20),
           ],
-          if (_stage == _AcademicLoginStage.detecting ||
-              _stage == _AcademicLoginStage.preparingAcademic)
-            _buildProgressState(colorScheme),
-          if (_stage == _AcademicLoginStage.unifiedAuth)
+          if (_stage == _AcademicLoginStage.casAutoSso)
+            _buildCasAutoSsoStage(colorScheme),
+          if (_stage == _AcademicLoginStage.casLogin)
             _buildUnifiedAuthStage(context, colorScheme),
-          if (_stage == _AcademicLoginStage.academic)
+          if (_stage == _AcademicLoginStage.legacyDirect)
             _buildAcademicStage(colorScheme),
-          if (_stage == _AcademicLoginStage.unavailable) ...[
-            OutlinedButton.icon(
-              onPressed: _cooldownSeconds > 0 ? null : _detectLoginPath,
-              icon: const Icon(Icons.refresh),
-              label: Text(
-                _cooldownSeconds > 0 ? '请等待 ${_cooldownSeconds}s 后重试' : '重新检测',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _buildManualRoutePicker(colorScheme),
-          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             KeyedSubtree(
@@ -955,21 +802,47 @@ class _LoginWidgetState extends State<LoginWidget> {
     );
   }
 
-  Widget _buildProgressState(ColorScheme colorScheme) {
-    final preparingAcademic = _stage == _AcademicLoginStage.preparingAcademic;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32),
-      child: Column(
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(
-            preparingAcademic ? '正在建立 WebVPN 会话...' : '正在检测网络环境...',
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: colorScheme.onSurfaceVariant),
+  Widget _buildCasAutoSsoStage(ColorScheme colorScheme) {
+    if (_ssoBusy) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        child: Column(
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              '正在通过校园一卡通同步教务会话...',
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildStepLabel(colorScheme, label: '校园一卡通一键登录'),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _cooldownSeconds > 0 ? null : _runCasAutoSso,
+          icon: const Icon(Icons.sync_rounded),
+          label: Text(
+            _cooldownSeconds > 0 ? '请等待 ${_cooldownSeconds}s 后重试' : '重试一卡通一键登录',
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '切换一卡通账号',
+          onTap: _enterCasLoginStage,
+        ),
+        _buildRouteSwitchLink(
+          colorScheme,
+          label: '使用学号密码登录（兼容模式）',
+          onTap: _switchToLegacyDirect,
+        ),
+      ],
     );
   }
 
@@ -978,28 +851,24 @@ class _LoginWidgetState extends State<LoginWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildStepLabel(colorScheme, label: '第 1 步：一卡通认证'),
+        _buildStepLabel(colorScheme, label: '校园一卡通统一登录（推荐）'),
         const SizedBox(height: 12),
         if (builder != null)
-          builder(context, _handleUnifiedAuthSuccess)
+          builder(context, _handleCasLoginSuccess)
         else
           UnifiedAuthLoginWidget(
-            serviceUrl: ZhengfangAuth.webVpnGatewayServiceUrl,
             title: '登录一卡通',
-            description: '先完成统一认证，再登录教务系统',
-            sessionPreflight: _ensureGatewaySession,
-            skipSessionPreflight: _skipNextUnifiedPreflight,
+            description: '使用一卡通账号即可同步登录教务系统',
+            skipSessionPreflight: true,
             showHeader: false,
             padding: EdgeInsets.zero,
-            onLoginSuccess: _handleUnifiedAuthSuccess,
+            onLoginSuccess: _handleCasLoginSuccess,
           ),
         const SizedBox(height: AppSpacing.xs),
-        // 校外路线逃生口：探测走到一卡通，但人在校内可直连的用户可直接
-        // 切回学号登录，不必先完成一卡通认证。
         _buildRouteSwitchLink(
           colorScheme,
-          label: '在校内？使用学号直连登录',
-          onTap: _switchToDirectLogin,
+          label: '使用学号密码登录（兼容模式）',
+          onTap: _switchToLegacyDirect,
         ),
       ],
     );
@@ -1009,10 +878,6 @@ class _LoginWidgetState extends State<LoginWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_mode == ZhengfangMode.webVpn) ...[
-          _buildStepLabel(colorScheme, label: '第 2 步：教务系统登录'),
-          const SizedBox(height: 16),
-        ],
         TextField(
           controller: _usernameCtrl,
           focusNode: _usernameFocusNode,
@@ -1104,16 +969,10 @@ class _LoginWidgetState extends State<LoginWidget> {
           url: kAcademicForgotPasswordUrl,
           logPrefix: '教务登录',
         ),
-        // 当前登录路线（直连 / 一卡通+WebVPN）始终明示，并提供反向切换：
-        // 探测误判时用户可以自助纠正，不会被锁死在单一路线上。
         _buildRouteSwitchLink(
           colorScheme,
-          label: _mode == ZhengfangMode.direct
-              ? '校内直连 · 校外？改用一卡通 + WebVPN 登录'
-              : '一卡通 + WebVPN · 校内？改用学号直连登录',
-          onTap: _mode == ZhengfangMode.direct
-              ? _switchToWebVpnLogin
-              : _switchToDirectLogin,
+          label: '返回一卡通统一登录（推荐）',
+          onTap: _returnToCasFlow,
         ),
       ],
     );
@@ -1125,7 +984,8 @@ class _LoginWidgetState extends State<LoginWidget> {
     required String label,
     required VoidCallback onTap,
   }) {
-    final enabled = !_loading && !_captchaLoading && _cooldownSeconds == 0;
+    final enabled =
+        !_loading && !_captchaLoading && !_ssoBusy && _cooldownSeconds == 0;
     return Align(
       alignment: Alignment.center,
       child: InkWell(
@@ -1149,34 +1009,6 @@ class _LoginWidgetState extends State<LoginWidget> {
           ),
         ),
       ),
-    );
-  }
-
-  /// 「无法连接教务系统」时的手动选路：两条路线平铺给出，用户按自己所在
-  /// 网络自助选择，不再只能反复重新检测。
-  Widget _buildManualRoutePicker(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          '或按你的网络环境直接选择：',
-          textAlign: TextAlign.center,
-          style: context.appText.meta.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        _buildRouteSwitchLink(
-          colorScheme,
-          label: '学号直连登录（校内网络）',
-          onTap: _switchToDirectLogin,
-        ),
-        _buildRouteSwitchLink(
-          colorScheme,
-          label: '一卡通 + WebVPN 登录（校外网络）',
-          onTap: _switchToWebVpnLogin,
-        ),
-      ],
     );
   }
 

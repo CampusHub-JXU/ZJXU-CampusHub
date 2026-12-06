@@ -69,22 +69,17 @@ class _ChallengeZfAdapter extends MockHttpClientAdapter {
     this.firstCaptchaGate,
     this.onFirstCaptcha,
     this.menuHandler,
-    this.pathPrefix = '',
   }) {
     var nonce = 0;
     // 登录后会话校验（隔离会话 GET 受信菜单入口）：默认返回已认证菜单页。
-    register('GET', '$pathPrefix/jwglxt/xtgl/index_initMenu.html', (
-      options,
-    ) async {
+    register('GET', '/jwglxt/xtgl/index_initMenu.html', (options) async {
       menuChecks++;
       menuUris.add(options.uri);
       final custom = menuHandler;
       if (custom != null) return custom(options);
       return _authenticatedMenuResponse();
     });
-    register('GET', '$pathPrefix/jwglxt/xtgl/login_slogin.html', (
-      options,
-    ) async {
+    register('GET', '/jwglxt/xtgl/login_slogin.html', (options) async {
       final n = 'n${nonce++}';
       return ResponseBody.fromString(
         '<html><input type="hidden" id="csrftoken" name="csrftoken" '
@@ -96,7 +91,7 @@ class _ChallengeZfAdapter extends MockHttpClientAdapter {
         },
       );
     });
-    register('GET', '$pathPrefix/jwglxt/kaptcha', (options) async {
+    register('GET', '/jwglxt/kaptcha', (options) async {
       final isFirst = _captchaCount++ == 0;
       if (isFirst) onFirstCaptcha?.call();
       if (isFirst && firstCaptchaGate != null) {
@@ -110,13 +105,11 @@ class _ChallengeZfAdapter extends MockHttpClientAdapter {
         },
       );
     });
-    registerJson('GET', '$pathPrefix/jwglxt/xtgl/login_getPublicKey.html', {
+    registerJson('GET', '/jwglxt/xtgl/login_getPublicKey.html', {
       'modulus': _modulus,
       'exponent': _exponent,
     });
-    register('POST', '$pathPrefix/jwglxt/xtgl/login_slogin.html', (
-      options,
-    ) async {
+    register('POST', '/jwglxt/xtgl/login_slogin.html', (options) async {
       loginPosts++;
       if (beforePost != null) await beforePost!();
       final csrf = _fieldFromBody(options.data, 'csrftoken');
@@ -131,15 +124,12 @@ class _ChallengeZfAdapter extends MockHttpClientAdapter {
         '',
         302,
         headers: <String, List<String>>{
-          'location': <String>[
-            '$pathPrefix/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
-          ],
+          'location': <String>['/jwglxt/xtgl/index_initMenu.html?jsdm=xs'],
         },
       );
     });
   }
 
-  final String pathPrefix;
   final List<Uri> menuUris = <Uri>[];
   final Future<void> Function()? beforePost;
   final Completer<void>? firstCaptchaGate;
@@ -175,12 +165,10 @@ void main() {
       ..debugReset()
       ..debugDirectoryProvider = () async => lockDir;
     AuthOperationCoordinator.instance.debugReset();
-    auth.setMode(ZhengfangMode.direct);
     await DioClient.instance.ensureInitialized();
   });
 
   tearDown(() async {
-    auth.setMode(ZhengfangMode.direct);
     auth.debugReset();
     AuthSessionPersistence.instance.debugReset();
     AuthRecoveryStateStore.instance.debugReset();
@@ -346,18 +334,18 @@ void main() {
   });
 
   test(
-    'verification redirecting to the gateway login reports gateway expiry',
+    'verification redirecting to unified login reports CAS expiry',
     () async {
       DioClient.instance.dio.httpClientAdapter = _ChallengeZfAdapter(
         menuHandler: (_) async =>
-            menuRedirect('https://webvpn.zjxu.edu.cn/login'),
+            menuRedirect('https://newca.zjxu.edu.cn/cas/login?service=x'),
       );
 
       final result = await submitFresh();
 
       final failure = result as LoginFailure;
-      expect(failure.kind, isNot(AuthFailureKind.sessionNotRetained));
-      expect(failure.message, contains('WebVPN'));
+      expect(failure.kind, AuthFailureKind.casSessionExpired);
+      expect(failure.message, contains('统一认证'));
       expect(auth.isLoggedIn, isFalse);
     },
   );
@@ -406,75 +394,6 @@ void main() {
       expect(auth.isLoggedIn, isFalse, reason: '$status');
       expect(await envelopeActive(), isFalse, reason: '$status');
     }
-  });
-
-  group('WebVPN mode verification', () {
-    const webVpnPrefix =
-        '/https/77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b';
-
-    Future<LoginResult> submitWebVpn() async {
-      final challenge = await auth.prepareCaptchaChallenge(
-        mode: ZhengfangMode.webVpn,
-      );
-      return auth.submitCaptchaChallenge(
-        challengeId: challenge.id,
-        username: '2024001',
-        password: 'pw',
-        captcha: '2468',
-      );
-    }
-
-    test(
-      'GET goes to the WebVPN proxied menu entry; verified commits',
-      () async {
-        final adapter = _ChallengeZfAdapter(pathPrefix: webVpnPrefix);
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-        final result = await submitWebVpn();
-
-        expect(result, isA<LoginSuccess>());
-        expect(adapter.menuUris, hasLength(1));
-        final uri = adapter.menuUris.single;
-        expect(uri.host, 'webvpn.zjxu.edu.cn');
-        expect(uri.path, '$webVpnPrefix/jwglxt/xtgl/index_initMenu.html');
-        expect(uri.queryParameters['jsdm'], 'xs');
-        expect(auth.isLoggedIn, isTrue);
-        expect(auth.currentStudentId, '2024001');
-        expect(await envelopeActive(), isTrue);
-      },
-    );
-
-    test('bounce to the gateway / CAS login reports WebVPN expiry, nothing committed', () async {
-      for (final location in <String>[
-        'https://webvpn.zjxu.edu.cn/login',
-        'https://webvpn.zjxu.edu.cn/https/abc/cas/login?service=x',
-      ]) {
-        auth.debugReset();
-        AuthSessionPersistence.instance.debugReset();
-        AuthSessionPersistence.instance.debugDirectoryProvider = () async =>
-            lockDir;
-        final adapter = _ChallengeZfAdapter(
-          pathPrefix: webVpnPrefix,
-          menuHandler: (_) async => menuRedirect(location),
-        );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-        var notifications = 0;
-        void listener() => notifications++;
-        auth.addListener(listener);
-
-        final result = await submitWebVpn();
-        auth.removeListener(listener);
-
-        final failure = result as LoginFailure;
-        expect(adapter.menuChecks, 1, reason: location);
-        expect(failure.message, contains('WebVPN 认证已过期'), reason: location);
-        expect(failure.kind, isNot(AuthFailureKind.sessionNotRetained));
-        expect(auth.isLoggedIn, isFalse, reason: location);
-        expect(auth.currentStudentId, isNull, reason: location);
-        expect(notifications, 0, reason: location);
-        expect(await envelopeActive(), isFalse, reason: location);
-      }
-    });
   });
 
   test('cancel during the verification GET is a quiet stale result', () async {
@@ -703,33 +622,6 @@ void main() {
     expect(auth.currentStudentId, isNull);
     expect(notifications.length, 1);
   });
-
-  test(
-    'global mode change after prepare keeps the challenge on its own mode',
-    () async {
-      // 后台恢复 / guard 并发切全局模式，不得让用户正在填的验证码作废；
-      // 事务按 prepare 时绑定的模式提交，成功后全局模式收敛回该模式。
-      final adapter = _ChallengeZfAdapter();
-      DioClient.instance.dio.httpClientAdapter = adapter;
-      final challenge = await auth.prepareCaptchaChallenge(
-        mode: ZhengfangMode.direct,
-      );
-
-      auth.setMode(ZhengfangMode.webVpn);
-      expect(auth.hasActiveCaptchaChallenge, isTrue);
-
-      final result = await auth.submitCaptchaChallenge(
-        challengeId: challenge.id,
-        username: '2024001',
-        password: 'pw',
-        captcha: '2468',
-      );
-      expect(result, isA<LoginSuccess>());
-      expect(adapter.sessionMismatches, 0);
-      expect(auth.isLoggedIn, isTrue);
-      expect(auth.mode, ZhengfangMode.direct);
-    },
-  );
 
   test('automatic challenge lane does not replace the manual one', () async {
     DioClient.instance.dio.httpClientAdapter = _ChallengeZfAdapter();
@@ -1336,7 +1228,7 @@ void main() {
     );
   });
 
-  test('prepare 期间切号：WebVPN 网关失效响应不登出新会话', () async {
+  test('prepare 期间切号：CAS 重定向异常响应不登出新会话', () async {
     final gate = Completer<void>();
     final adapter = MockHttpClientAdapter()
       ..register('GET', '/jwglxt/xtgl/login_slogin.html', (options) async {
@@ -1345,7 +1237,9 @@ void main() {
           '',
           302,
           headers: <String, List<String>>{
-            'location': <String>['https://webvpn.zjxu.edu.cn/login'],
+            'location': <String>[
+              'https://newca.zjxu.edu.cn/cas/login?service=x',
+            ],
           },
         );
       });

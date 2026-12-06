@@ -8,6 +8,7 @@ import android.view.Display
 import edu.zjxu.jxucampushub.platform.app_icon.AppIconChannelHandler
 import edu.zjxu.jxucampushub.platform.calendar.CalendarSyncChannelHandler
 import edu.zjxu.jxucampushub.platform.deeplink.DeepLinkChannelHandler
+import edu.zjxu.jxucampushub.platform.network.CampusDirectTransportChannelHandler
 import edu.zjxu.jxucampushub.platform.reminder.CourseReminderChannelHandler
 import edu.zjxu.jxucampushub.platform.shortcut.ShortcutChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateChannelHandler
@@ -65,6 +66,7 @@ class MainActivity : FlutterActivity() {
         calendarHandler.register(messenger)
         CourseReminderChannelHandler(this).register(messenger)
         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
+        CampusDirectTransportChannelHandler.get(applicationContext).register(messenger)
         ForegroundMonitorService.register(this, flutterEngine)
     }
 

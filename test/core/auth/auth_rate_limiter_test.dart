@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_rate_limiter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 
@@ -293,6 +294,121 @@ void main() {
       AuthRecoveryDomain.academic,
       account: '20250001',
       origin: AuthRequestOrigin.manual,
+    );
+  });
+
+  test('server 429/503 does not open automatic circuit break & reset clears anonymous', () async {
+    var elapsed = Duration.zero;
+    final limiter = AuthRateLimiter(
+      elapsed: () => elapsed,
+      jitter: (_) => 0,
+      disableFilePersistence: true,
+    );
+
+    // Anonymous failure before username is known.
+    await limiter.recordFailure(
+      AuthRecoveryDomain.cas,
+      reason: 'pre_login_fail',
+      origin: AuthRequestOrigin.automatic,
+    );
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.cas,
+        origin: AuthRequestOrigin.automatic,
+      ),
+      greaterThan(Duration.zero),
+    );
+    // Resetting with the authenticated account also clears anonymous bucket.
+    await limiter.reset(AuthRecoveryDomain.cas, account: 'u100');
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.cas,
+        origin: AuthRequestOrigin.automatic,
+      ),
+      Duration.zero,
+    );
+
+    // 6 repeated HTTP 429s must NOT trip circuitOpen=true or jump to 5-min auto circuit break.
+    for (var i = 0; i < 6; i++) {
+      final delay = await limiter.recordFailure(
+        AuthRecoveryDomain.academic,
+        account: 'u100',
+        reason: 'http_429',
+        serverRateLimited: true,
+        origin: AuthRequestOrigin.automatic,
+      );
+      expect(delay, lessThanOrEqualTo(const Duration(seconds: 60)));
+      expect(
+        limiter.isAutoCircuitOpen(AuthRecoveryDomain.academic, account: 'u100'),
+        isFalse,
+      );
+      final ex = limiter.buildException(
+        AuthRecoveryDomain.academic,
+        account: 'u100',
+        reason: 'http_429',
+        serverRateLimited: true,
+      );
+      expect(ex.circuitOpen, isFalse);
+      expect(ex.serverRateLimited, isTrue);
+      elapsed += delay;
+    }
+  });
+
+  test('onNetworkChanged clears network-related backoff while preserving server 429 and non-network limits', () async {
+    final limiter = AuthRateLimiter(
+      jitter: (_) => 0,
+      disableFilePersistence: true,
+    );
+
+    await limiter.recordFailure(
+      AuthRecoveryDomain.academic,
+      account: 'netUser',
+      reason: 'dns_fail',
+      origin: AuthRequestOrigin.automatic,
+      failureKind: AuthFailureKind.dnsOrConnectionFailed,
+      networkGeneration: 1,
+    );
+    await limiter.recordFailure(
+      AuthRecoveryDomain.cas,
+      account: 'serverUser',
+      reason: 'http_429',
+      retryAfter: const Duration(seconds: 45),
+      origin: AuthRequestOrigin.automatic,
+      serverRateLimited: true,
+    );
+    await limiter.recordFailure(
+      AuthRecoveryDomain.cas,
+      account: 'captchaUser',
+      reason: 'captcha',
+      origin: AuthRequestOrigin.automatic,
+      failureKind: AuthFailureKind.captchaRejected,
+    );
+
+    await limiter.onNetworkChanged(2);
+
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.academic,
+        account: 'netUser',
+        origin: AuthRequestOrigin.automatic,
+      ),
+      Duration.zero,
+    );
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.cas,
+        account: 'serverUser',
+        origin: AuthRequestOrigin.manual,
+      ),
+      greaterThan(const Duration(seconds: 40)),
+    );
+    expect(
+      limiter.remainingFor(
+        AuthRecoveryDomain.cas,
+        account: 'captchaUser',
+        origin: AuthRequestOrigin.automatic,
+      ),
+      greaterThan(Duration.zero),
     );
   });
 }

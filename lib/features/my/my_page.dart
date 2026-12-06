@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../core/auth/academic_cas_sso_adapter.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
@@ -33,6 +34,7 @@ const Duration _silentRetryDelay = Duration(seconds: 5);
 /// 真实 [LoginWidget] 无法离线驱动到登录成功，测试注入替代件以验证
 /// 「登录成功后留在本页、不自动跳转」的接线。
 typedef AcademicLoginPrompt = Future<bool> Function(BuildContext context);
+typedef AcademicCasSyncHandler = Future<AcademicCasSsoResult> Function();
 
 /// 登出步骤标识：测试经 [MyPage.logoutStepGate] 按步确定性暂停/放行或注入失败。
 @visibleForTesting
@@ -55,7 +57,12 @@ enum LogoutStep {
 typedef LogoutStepGate = Future<void> Function(LogoutStep step);
 
 class MyPage extends StatefulWidget {
-  const MyPage({super.key, this.academicLoginPrompt, this.logoutStepGate});
+  const MyPage({
+    super.key,
+    this.academicLoginPrompt,
+    this.logoutStepGate,
+    this.academicCasSyncHandler,
+  });
 
   /// 测试注入点：替换教务登录弹窗。为 null 时走生产弹窗
   /// [showAcademicSystemLoginModal]，默认行为不变。
@@ -66,6 +73,10 @@ class MyPage extends StatefulWidget {
   @visibleForTesting
   final LogoutStepGate? logoutStepGate;
 
+  /// 测试注入点：从已登录的一卡通 CAS 会话同步教务会话。
+  @visibleForTesting
+  final AcademicCasSyncHandler? academicCasSyncHandler;
+
   @override
   State<MyPage> createState() => _MyPageState();
 }
@@ -73,6 +84,7 @@ class MyPage extends StatefulWidget {
 class _MyPageState extends State<MyPage> {
   bool _campusLoggedIn = false;
   bool _academicLoggedIn = false;
+  bool _syncingAcademic = false;
   int _statusRefreshVersion = 0;
 
   /// 测活网络异常时的一次性静默重试；页面不展示「未知」。
@@ -202,13 +214,43 @@ class _MyPageState extends State<MyPage> {
       await showUnifiedAuthLoginModal(
         context,
         title: '登录一卡通',
-        description: '登录后可查看一卡通余额与账单',
+        description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
+        alsoEstablishAcademicSession: true,
       );
       _onAuthChanged();
       return;
     }
     await context.pushNamed('campus-card');
     await _refreshAfterReturn();
+  }
+
+  Future<void> _syncAcademicViaCas() async {
+    if (_logoutBusy || _syncingAcademic || !_campusLoggedIn) return;
+    setState(() => _syncingAcademic = true);
+    try {
+      final result =
+          await (widget.academicCasSyncHandler?.call() ??
+              ZhengfangAuth.instance.establishSessionViaCas(automatic: false));
+      if (!mounted) return;
+      switch (result) {
+        case AcademicCasSsoSuccess():
+          _onAuthChanged();
+          AppFeedback.toast(context, '已从一卡通同步教务会话');
+        case AcademicCasSsoFailure(:final message):
+          AppFeedback.toast(
+            context,
+            message.isNotEmpty ? message : '同步教务会话失败，请稍后重试',
+          );
+      }
+    } catch (_) {
+      if (mounted) {
+        AppFeedback.toast(context, '同步教务会话失败，请检查网络或一卡通状态');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _syncingAcademic = false);
+      }
+    }
   }
 
   /// 教务行动作：已登录直达 H5 门户；未登录先弹教务登录，登录成功后
@@ -529,6 +571,15 @@ class _MyPageState extends State<MyPage> {
                         ],
                       ),
                     ),
+                    if (_campusLoggedIn && !_academicLoggedIn) ...[
+                      const SizedBox(height: _tileGap),
+                      _MyTile(
+                        key: const Key('my_sync_academic_via_cas'),
+                        icon: Icons.sync_rounded,
+                        title: _syncingAcademic ? '正在同步教务会话...' : '从一卡通同步教务会话',
+                        onTap: () => unawaited(_syncAcademicViaCas()),
+                      ),
+                    ],
                     const SizedBox(height: _tileGap),
                     _MyTile(
                       icon: Icons.settings_outlined,
@@ -802,7 +853,12 @@ class _MyAccountTile extends StatelessWidget {
 /// 独立磁贴：与首页功能区宽磁贴同一配方（[AppHardTileShell] + [AppTileSurface]
 /// 实底无模糊 + 裸图标 + 标题 + 淡色微箭头）。
 class _MyTile extends StatelessWidget {
-  const _MyTile({required this.icon, required this.title, required this.onTap});
+  const _MyTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String title;
