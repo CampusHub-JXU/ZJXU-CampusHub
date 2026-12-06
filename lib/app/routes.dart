@@ -138,8 +138,11 @@ final GoRouter appRouter = GoRouter(
             GoRoute(
               path: '/my',
               name: 'my',
-              builder: (context, state) =>
-                  const MyPage(overviewLoader: restoreProfileOverview),
+              builder: (context, state) => const MyPage(
+                overviewLoader: restoreProfileOverview,
+                overviewRefresher: refreshProfileOverview,
+                overviewNeedsAutoRefresh: profileOverviewNeedsRefresh,
+              ),
             ),
           ],
         ),

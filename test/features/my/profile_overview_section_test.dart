@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -212,6 +214,162 @@ void main() {
     expect(find.text('128.5/160.5'), findsOneWidget);
     expect(find.text('￥1234.56'), findsOneWidget);
     expect(find.text('更新于 3 小时前'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty cache auto-refreshes once and shows remote data', (
+    tester,
+  ) async {
+    var refreshes = 0;
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(),
+        refresher: () async {
+          refreshes++;
+          return const ProfileOverview(gpa: 3.66, cardBalance: 12);
+        },
+        needsAutoRefresh: (_) => true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 1);
+    expect(find.text('3.66'), findsOneWidget);
+    expect(find.text('￥12'), findsOneWidget);
+    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsNothing);
+  });
+
+  testWidgets('auto-refresh runs at most once per identity/session', (
+    tester,
+  ) async {
+    var refreshes = 0;
+    Future<ProfileOverview> refresher() async {
+      refreshes++;
+      return const ProfileOverview(gpa: 3.5);
+    }
+
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(),
+        refresher: refresher,
+        needsAutoRefresh: (_) => true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+
+    // 同 State 重建（enabled 恒为 true）不应再次自动刷新。
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(),
+        refresher: refresher,
+        needsAutoRefresh: (_) => true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+  });
+
+  testWidgets('manual refresh button refetches and updates the overview', (
+    tester,
+  ) async {
+    var refreshes = 0;
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(gpa: 3.10),
+        refresher: () async {
+          refreshes++;
+          return const ProfileOverview(gpa: 3.95);
+        },
+        needsAutoRefresh: (_) => false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 0);
+    expect(find.text('3.10'), findsOneWidget);
+    expect(find.byKey(const Key('profile_overview_refresh')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('profile_overview_refresh')));
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 1);
+    expect(find.text('3.95'), findsOneWidget);
+    expect(find.text('3.10'), findsNothing);
+  });
+
+  testWidgets('refresh shows a spinner while in flight', (tester) async {
+    final completer = Completer<ProfileOverview>();
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(gpa: 3.10),
+        refresher: () => completer.future,
+        needsAutoRefresh: (_) => false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('profile_overview_refresh')));
+    await tester.pump();
+
+    expect(
+      find.byKey(const Key('profile_overview_refreshing')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('profile_overview_refresh')), findsNothing);
+
+    completer.complete(const ProfileOverview(gpa: 3.95));
+    await tester.pumpAndSettle();
+    expect(find.text('3.95'), findsOneWidget);
+  });
+
+  testWidgets('refresh failure keeps last overview and never fabricates data', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(gpa: 3.10),
+        refresher: () async => throw StateError('remote down'),
+        needsAutoRefresh: (_) => false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('profile_overview_refresh')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3.10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('auto-refresh failure leaves an honest empty state', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      ProfileOverviewSection(
+        enabled: true,
+        loader: () async => const ProfileOverview(),
+        refresher: () async => throw StateError('remote down'),
+        needsAutoRefresh: (_) => true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsOneWidget);
+    expect(find.text('--'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

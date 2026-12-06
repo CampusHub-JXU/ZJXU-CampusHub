@@ -27,6 +27,7 @@ import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/my/my_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/fake_inappwebview.dart';
@@ -391,6 +392,55 @@ void main() {
     expect(find.text('教务系统'), findsOneWidget);
     expect(find.text('账号与子系统'), findsOneWidget);
     expect(find.text('通用'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'account section renders primary 一卡通 card above secondary 教务 row',
+    (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: MyPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('账号与子系统'), findsOneWidget);
+      // 主卡明确「主账号」语义；次级行说明由一卡通 CAS 派生。
+      expect(find.text('统一身份认证 · 主账号'), findsOneWidget);
+      expect(find.text('由一卡通统一认证派生'), findsOneWidget);
+
+      final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
+      final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
+      expect(primaryTop, lessThan(secondaryTop));
+
+      final primarySurface = tester.getSize(
+        find.ancestor(
+          of: find.text('一卡通'),
+          matching: find.byType(AppTileSurface),
+        ),
+      );
+      final secondarySurface = tester.getSize(
+        find.ancestor(
+          of: find.text('教务系统'),
+          matching: find.byType(AppTileSurface),
+        ),
+      );
+      // 主卡更高更重，次级行更紧凑。
+      expect(primarySurface.height, greaterThan(secondarySurface.height));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('secondary academic row reflects linkage when logged in', (
+    tester,
+  ) async {
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: '20250001');
+
+    await tester.pumpWidget(const MaterialApp(home: MyPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已关联一卡通认证'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('my_academic_status'))).data,
+      '已登录',
+    );
     expect(tester.takeException(), isNull);
   });
 
