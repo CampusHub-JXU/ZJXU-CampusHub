@@ -19,6 +19,7 @@ import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
+import 'widgets/profile_overview_section.dart';
 
 /// 版本号签名到底栏上缘的留白（底部 inset 已含 58dp `GlassNavBar` 高度）。
 const double _footerDockGap = 12;
@@ -128,6 +129,17 @@ class _MyPageState extends State<MyPage> {
       campusLoggedIn: UnifiedAuthService.instance.isLoggedIn,
       academicLoggedIn: ZhengfangAuth.instance.isLoggedIn,
     );
+    // 换号时两行状态可能都是「已登录」不变，上面的条件 setState 不重建；
+    // 概览区块按身份 key 隔离，必须重建才能让新账号重新读取缓存。
+    if (mounted) setState(() {});
+  }
+
+  /// 概览区块的身份 key 组成：统一认证账号优先，其次教务学号。
+  /// 只用于隔离 State，不参与任何鉴权判断。
+  String get _overviewIdentityKey {
+    final campus = UnifiedAuthService.instance.verifiedAccount ?? '';
+    final academic = ZhengfangAuth.instance.verifiedStudentId ?? '';
+    return '$campus|$academic';
   }
 
   /// 先按本地会话渲染，再测活校正。
@@ -570,6 +582,14 @@ class _MyPageState extends State<MyPage> {
                           ),
                         ],
                       ),
+                    ),
+                    if (_campusLoggedIn || _academicLoggedIn)
+                      const SizedBox(height: _tileGap),
+                    ProfileOverviewSection(
+                      // 按当前已验证身份重建：换号时新 State 会重新读缓存，
+                      // 旧账号的 GPA / 余额绝不残留在新账号的概览里。
+                      key: ValueKey('profile-overview-$_overviewIdentityKey'),
+                      enabled: _campusLoggedIn || _academicLoggedIn,
                     ),
                     if (_campusLoggedIn && !_academicLoggedIn) ...[
                       const SizedBox(height: _tileGap),
