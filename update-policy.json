@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
-  "minSupportedVersionCode": 1,
+  "minSupportedVersionCode": 2075,
   "minSupportedVersionCodeByAbi": {
-    "armeabi-v7a": 1,
-    "arm64-v8a": 1
+    "armeabi-v7a": 3075,
+    "arm64-v8a": 4075
   },
-  "updatedAt": "2026-12-06T00:00:00Z",
-  "releaseTag": "v1.2.2"
+  "updatedAt": "2026-12-06T17:18:00Z",
+  "message": "v1.3.0 及更早版本存在严重兼容问题，请更新至 v1.3.1 后继续使用。",
+  "releaseTag": "v1.3.1"
 }
