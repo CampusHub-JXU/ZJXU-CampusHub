@@ -29,11 +29,11 @@
 
 ### 方式 B：Bearer Token 鉴权
 
-通过 Wrangler 或 `cf` CLI 写入 Secret：
+通过 `cf` CLI 写入 Secret（推荐优先使用 `cf` CLI）：
 
 ```bash
 cd workers/telemetry
-npx wrangler secret put TELEMETRY_ADMIN_TOKEN
+cf workers secrets update TELEMETRY_ADMIN_TOKEN --script-name jxuc-dau-worker --type secret_text --text "<你的随机管理员密钥>"
 ```
 
 打开 `/dashboard` 后若未通过 Access 鉴权，界面会弹出 Bearer Token 输入框，仅保存在当前浏览器标签页的 `sessionStorage` 中，关闭标签页即清除。
@@ -45,9 +45,9 @@ cd workers/telemetry
 npm run check
 npm test
 
-# 初始化 D1 表结构（首次部署）
-npx wrangler d1 execute jxuc-dau-db --remote --file=schema.sql
+# 初始化 D1 表结构（首次部署，按 schema.sql 执行建表 SQL）
+cf d1 query cac0a098-1040-4ac9-b0d8-6c83df3c7675 --sql "CREATE TABLE IF NOT EXISTS dau_daily (...)"
 
-# 部署 Worker
-npx wrangler deploy
+# 部署 Worker（使用 cf CLI）
+cf deploy
 ```
