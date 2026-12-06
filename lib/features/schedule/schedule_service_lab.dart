@@ -15,7 +15,6 @@ extension on ScheduleRemoteSource {
     required int term,
   }) async {
     final auth = ZhengfangAuth.instance;
-    final referer = _scheduleReferer(auth, studentId);
     final courses = <CourseEntry>[];
     final rowIds = <String>{};
     int? totalPages;
@@ -24,22 +23,30 @@ extension on ScheduleRemoteSource {
     try {
       for (var page = 1; page <= _maxLabPages; page++) {
         if (!isScheduleIdentityCurrent(studentId, revision)) return null;
-        final response = await auth.academicDio.post<dynamic>(
-          auth.buildPortalUrl(_labSchedulePath),
-          queryParameters: {
-            'doType': 'query',
-            'gnmkdm': 'N2151',
-            'su': studentId,
-          },
-          data:
-              'xnm=$year&xqm=$term&kzlx=ck&_search=false'
-              '&queryModel.showCount=$_labPageSize&queryModel.currentPage=$page'
-              '&queryModel.sortName=&queryModel.sortOrder=asc',
-          options: Options(
-            contentType: 'application/x-www-form-urlencoded',
-            followRedirects: false,
-            headers: {'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'},
-          ),
+        final response = await AcademicAuthGuard.queryDirectFirst(
+          (mode) => auth
+              .academicDioForMode(mode)
+              .post<dynamic>(
+                auth.buildPortalUrl(_labSchedulePath, mode: mode),
+                queryParameters: {
+                  'doType': 'query',
+                  'gnmkdm': 'N2151',
+                  'su': studentId,
+                },
+                data:
+                    'xnm=$year&xqm=$term&kzlx=ck&_search=false'
+                    '&queryModel.showCount=$_labPageSize&queryModel.currentPage=$page'
+                    '&queryModel.sortName=&queryModel.sortOrder=asc',
+                options: Options(
+                  contentType: 'application/x-www-form-urlencoded',
+                  followRedirects: false,
+                  headers: {
+                    'Referer': _scheduleReferer(auth, studentId, mode),
+                    'X-Requested-With': 'XMLHttpRequest',
+                  },
+                ),
+              ),
+          const ScheduleAuthExpiredException(),
         );
         if (!isScheduleIdentityCurrent(studentId, revision) ||
             response.statusCode != 200 ||

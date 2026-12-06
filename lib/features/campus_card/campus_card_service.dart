@@ -29,6 +29,7 @@ enum BalanceFailureKind {
   none,
   authRequired,
   authExpired,
+  bindingRequired,
   serviceUnavailable,
   network,
 }
@@ -598,6 +599,9 @@ class CampusCardService {
       } on EpaySessionUnavailableException {
         _recordBalanceFailure(request, BalanceFailureKind.authExpired);
         return _clearCachedBalanceIfCurrent(request);
+      } on EpayBindingRequiredException {
+        _recordBalanceFailure(request, BalanceFailureKind.bindingRequired);
+        return null;
       } on EpayGatewayException catch (error, stackTrace) {
         _recordBalanceFailure(request, BalanceFailureKind.serviceUnavailable);
         AppLogger.instance.network(
@@ -634,6 +638,9 @@ class CampusCardService {
       _recordBalanceFailure(request, BalanceFailureKind.authExpired);
       // 明确会话失效：只在该请求仍是当前 owner / epoch / generation 时清理。
       return _clearCachedBalanceIfCurrent(request);
+    } on EpayBindingRequiredException {
+      _recordBalanceFailure(request, BalanceFailureKind.bindingRequired);
+      return null;
     } on EpayGatewayException catch (error, stackTrace) {
       _recordBalanceFailure(request, BalanceFailureKind.serviceUnavailable);
       AppLogger.instance.network(

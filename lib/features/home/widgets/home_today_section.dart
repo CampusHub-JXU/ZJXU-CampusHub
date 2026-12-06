@@ -4,6 +4,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_surface_style.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_presentation.dart';
 
@@ -16,12 +17,6 @@ String formatTodayLesson(String raw) {
   }
   return compact;
 }
-
-/// 地点文本与 Hero 保持同一格式：`校区 楼栋教室` 原样展示（如
-/// `梁林校区 博学楼(8号楼)501`），只做首尾空白清理；截断容差交给
-/// 两行渲染解决，不重排顺序。
-@visibleForTesting
-String formatTodayLocation(String raw) => raw.trim();
 
 /// Today Section（方案 A · 瑞士时间轴主卡）：当天剩余课程 + 今天考试；
 /// 今天没有剩余安排时由 resolver 降级为次日预览形态（标题变为「开学首日 · …」
@@ -46,6 +41,7 @@ class HomeTodaySection extends StatelessWidget {
   /// 时间列基准宽度，随系统字号倍率适度放大以维持等宽对齐。
   static const double _baseTimeColumnWidth = 44;
   static const double _railColumnWidth = 12;
+  static const double _railGap = 8;
 
   /// 最多展示的行数（考试 + 课程合计），超出部分折叠进「查看全部」。
   static const int _maxRows = 3;
@@ -88,8 +84,8 @@ class HomeTodaySection extends StatelessWidget {
         blurred: false,
         borderRadius: AppRadius.cardBorder,
         padding: today.isCollapsed
-            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
-            : EdgeInsets.fromLTRB(12, today.title != '今天' ? 8 : 2, 12, 2),
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+            : EdgeInsets.fromLTRB(14, today.title != '今天' ? 10 : 6, 14, 6),
         onTap: onOpenSchedule,
         child: section,
       ),
@@ -272,7 +268,7 @@ class HomeTodaySection extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final compact = today.isPreview;
-    final verticalPad = compact ? 7.0 : 9.0;
+    final verticalPad = compact ? 7.0 : 8.0;
 
     final isExam = entry.exam != null;
     final course = entry.course;
@@ -327,7 +323,8 @@ class HomeTodaySection extends StatelessWidget {
         : (course!.timeText, formatTodayLesson(course.lessonText));
 
     final String rawTitle = isExam ? exam!.courseName : course!.courseName;
-    final String formattedLocation = formatTodayLocation(
+    final String formattedLocation = PreferredCampusScope.location(
+      context,
       isExam ? exam!.locationText : course!.locationText,
     );
 
@@ -342,10 +339,12 @@ class HomeTodaySection extends StatelessWidget {
       nodeKind = _TimelineNodeKind.upcoming;
     }
 
-    final railColor = cs.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.78);
-    final upcomingRingColor = cs.outline.withValues(
-      alpha: isDark ? 0.75 : 0.85,
-    );
+    final railColor = cs.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.72);
+    final isNextHighlight =
+        isFirst && !today.isPreview && !isDone && !isOngoing && !isExam;
+    final upcomingRingColor = isNextHighlight
+        ? cs.primary.withValues(alpha: isDark ? 0.90 : 0.85)
+        : cs.outline.withValues(alpha: isDark ? 0.72 : 0.82);
     final doneDotColor = secondaryTextColor.withValues(alpha: 0.35);
 
     // 「进行中」不打胶囊：强调色时间 + 实心节点已足够表达状态。
@@ -357,128 +356,129 @@ class HomeTodaySection extends StatelessWidget {
           )
         : null;
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: timeColumnWidth,
-            child: Padding(
-              padding: EdgeInsets.only(
-                top: verticalPad + timeTopOffset,
-                bottom: verticalPad,
+    return Stack(
+      children: [
+        if (!isSingle)
+          PositionedDirectional(
+            start: timeColumnWidth + _railGap,
+            top: 0,
+            bottom: 0,
+            width: _railColumnWidth,
+            child: CustomPaint(
+              painter: _TimelineRailPainter(
+                isFirst: isFirst,
+                isLast: isLast,
+                nodeKind: nodeKind,
+                nodeCenterY: verticalPad + firstLineHeight / 2,
+                railColor: railColor,
+                primaryColor: cs.primary,
+                errorColor: cs.error,
+                upcomingRingColor: upcomingRingColor,
+                doneDotColor: doneDotColor,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      primaryTime,
-                      maxLines: 1,
-                      style: timeStyle.copyWith(color: timePrimaryColor),
-                    ),
-                  ),
-                  if (secondaryTime.isNotEmpty) ...[
-                    const SizedBox(height: 1),
+            ),
+          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: timeColumnWidth,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: verticalPad + timeTopOffset,
+                  bottom: verticalPad,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
+                      alignment: Alignment.centerRight,
                       child: Text(
-                        secondaryTime,
+                        primaryTime,
                         maxLines: 1,
-                        style: context.appText.tag.copyWith(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0,
-                          color: timeSecondaryColor,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                        style: timeStyle.copyWith(color: timePrimaryColor),
                       ),
                     ),
+                    if (secondaryTime.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          secondaryTime,
+                          maxLines: 1,
+                          style: context.appText.tag.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: 0,
+                            color: timeSecondaryColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
+                ),
+              ),
+            ),
+            // 单条时不渲染时间轴：孤立的节点圆点没有意义，直接用留白分隔。
+            SizedBox(width: isSingle ? 12 : _railColumnWidth + _railGap * 2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: verticalPad),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                rawTitle,
+                                style: nameStyle.copyWith(
+                                  fontWeight: isDone || compact
+                                      ? FontWeight.w500
+                                      : FontWeight.w600,
+                                  color: titleColor,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (statusTag != null) ...[
+                              const SizedBox(width: 6),
+                              statusTag,
+                            ],
+                          ],
+                        ),
+                        if (formattedLocation.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            formattedLocation,
+                            style: context.appText.meta.copyWith(
+                              color: locationColor,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!isLast) _buildHairline(context),
                 ],
               ),
             ),
-          ),
-          // 单条时不渲染时间轴：孤立的节点圆点没有意义，直接用留白分隔。
-          if (isSingle)
-            const SizedBox(width: 10)
-          else ...[
-            const SizedBox(width: 4),
-            SizedBox(
-              width: _railColumnWidth,
-              child: CustomPaint(
-                painter: _TimelineRailPainter(
-                  isFirst: isFirst,
-                  isLast: isLast,
-                  nodeKind: nodeKind,
-                  nodeCenterY: verticalPad + firstLineHeight / 2,
-                  railColor: railColor,
-                  primaryColor: cs.primary,
-                  errorColor: cs.error,
-                  upcomingRingColor: upcomingRingColor,
-                  doneDotColor: doneDotColor,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
           ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: verticalPad),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              rawTitle,
-                              style: nameStyle.copyWith(
-                                fontWeight: isDone || compact
-                                    ? FontWeight.w500
-                                    : FontWeight.w600,
-                                color: titleColor,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (statusTag != null) ...[
-                            const SizedBox(width: 6),
-                            statusTag,
-                          ],
-                        ],
-                      ),
-                      if (formattedLocation.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          formattedLocation,
-                          style: context.appText.meta.copyWith(
-                            color: locationColor,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (!isLast) _buildHairline(context),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

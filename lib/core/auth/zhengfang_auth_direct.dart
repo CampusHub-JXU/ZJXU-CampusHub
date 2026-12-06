@@ -315,71 +315,6 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     }
   }
 
-  Future<void> _clearWebViewCookiesForUri(
-    CookieManager cookieManager,
-    Uri uri,
-    List<io.Cookie> cookies, {
-    bool Function()? isIdentityCurrent,
-    bool strict = false,
-  }) async {
-    if (cookies.isEmpty) return;
-
-    final rootUrls = <String>{
-      '${uri.scheme}://${uri.host}/',
-      if (uri.scheme == 'https') 'http://${uri.host}/',
-    };
-    final normalizedPath = (uri.path.isEmpty ? '/' : uri.path).trim();
-
-    for (final cookie in cookies) {
-      if (isIdentityCurrent != null && !isIdentityCurrent()) return;
-      final domain = (cookie.domain ?? '').trim();
-      final targetDomain = domain.isNotEmpty ? domain : uri.host;
-      final normalizedDomain = targetDomain.replaceFirst(RegExp(r'^\.'), '');
-      final domainCandidates = <String>{
-        targetDomain,
-        normalizedDomain,
-        '.$normalizedDomain',
-      };
-      final targetPath = (cookie.path ?? '').trim().isNotEmpty
-          ? cookie.path!.trim()
-          : normalizedPath;
-
-      for (final rootUrl in rootUrls) {
-        for (final candidate in domainCandidates) {
-          if (isIdentityCurrent != null && !isIdentityCurrent()) return;
-          try {
-            await cookieManager.deleteCookie(
-              url: WebUri(rootUrl),
-              name: cookie.name,
-              domain: candidate,
-              path: '/',
-            );
-          } catch (_) {
-            if (strict) {
-              throw AcademicCookieSyncException(
-                '清理旧 WebView Cookie 失败: ${uri.host}${uri.path}',
-              );
-            }
-          }
-          try {
-            await cookieManager.deleteCookie(
-              url: WebUri(rootUrl),
-              name: cookie.name,
-              domain: candidate,
-              path: targetPath,
-            );
-          } catch (_) {
-            if (strict) {
-              throw AcademicCookieSyncException(
-                '清理旧 WebView Cookie 失败: ${uri.host}${uri.path}',
-              );
-            }
-          }
-        }
-      }
-    }
-  }
-
   @visibleForTesting
   String extractCsrfFromHtml(String html) {
     final matchById = RegExp(
@@ -453,6 +388,9 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
       studentId: studentId,
       forceRevision: forceRevision,
     );
+    // 与真实登录/登出路径对齐：会话身份变化必须通知监听者，
+    // 否则测试里依赖认证监听重建的 UI（如「我的」页子系统弹层）不会更新。
+    _notifyAuthListeners();
   }
 
   @visibleForTesting

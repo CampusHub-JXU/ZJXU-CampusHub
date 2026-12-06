@@ -9,6 +9,8 @@ import 'package:jxu_campus_hub/features/notice/notice_detail_page.dart';
 
 import '../../helpers/test_setup.dart';
 
+import 'package:jxu_campus_hub/shared/widgets/app_popup_menu_button.dart';
+
 const _url =
     'https://jwc.zjxu.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1046&wbnewsid=1';
 
@@ -141,7 +143,7 @@ void main() {
     );
 
     // 通过菜单打开原网页。
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byType(AppPopupMenuButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('查看原网页'));
     await tester.pumpAndSettle();

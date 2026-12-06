@@ -188,16 +188,6 @@ class AutomaticLoginService {
         outcome: AutomaticLoginOutcome.notEligible,
       );
     }
-    if (AuthRateLimiter.instance.remainingFor(
-          domain,
-          account: expectedAccount,
-          origin: AuthRequestOrigin.automatic,
-        ) >
-        Duration.zero) {
-      return const AutomaticLoginAttemptResult(
-        outcome: AutomaticLoginOutcome.cooldown,
-      );
-    }
     if (academicSession != null &&
         (domain != AuthRecoveryDomain.academic ||
             academicSession.owner != expectedAccount ||
@@ -259,6 +249,12 @@ class AutomaticLoginService {
     );
     final flight = _pending.putIfAbsent(key, () {
       final flight = _AutomaticLoginFlight();
+      final cancelled = _pending.entries
+          .where(
+            (entry) => entry.key.$1 == domain && entry.value.token.isCancelled,
+          )
+          .map((entry) => entry.value.result)
+          .toList();
       _tokens.add(flight.token);
       if (background != null) {
         unawaited(
@@ -273,6 +269,7 @@ class AutomaticLoginService {
             expectedAccount: expectedAccount,
             academicSession: academicSession,
             cancelToken: flight.token,
+            cancelled: cancelled,
           ).whenComplete(() {
             flight.settled = true;
             if (identical(_pending[key], flight)) _pending.remove(key);
@@ -325,8 +322,13 @@ class AutomaticLoginService {
     String? expectedAccount,
     AcademicSession? academicSession,
     required CancelToken cancelToken,
+    required List<Future<AutomaticLoginAttemptResult>> cancelled,
   }) async {
     try {
+      if (cancelled.isNotEmpty) {
+        await Future.wait(cancelled);
+        cancelToken.throwIfCancelled();
+      }
       final credentials = await _loadCredentials(domain);
       cancelToken.throwIfCancelled();
       if (credentials == null) {
@@ -430,7 +432,11 @@ class AutomaticLoginService {
     for (var attempt = 1; attempt <= maxCaptchaChallenges; attempt++) {
       token.throwIfCancelled();
       final challenge = await UnifiedAuthService.instance
-          .prepareCaptchaChallenge(cancelToken: token, automatic: true);
+          .prepareCaptchaChallenge(
+            cancelToken: token,
+            automatic: true,
+            account: account,
+          );
       final captcha = await _recognize(challenge, casCaptchaLength);
       token.throwIfCancelled();
       if (captcha == null) {
@@ -477,7 +483,9 @@ class AutomaticLoginService {
         cancelToken: token,
         mode: ZhengfangMode.direct,
         automatic: true,
+        account: account,
         expectedSession: academicSession,
+        recoveryTicket: ticket,
       );
       final captcha = await _recognize(challenge, academicCaptchaLength);
       token.throwIfCancelled();

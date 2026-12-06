@@ -5,7 +5,7 @@ import '../../../shared/widgets/app_list_tile.dart';
 import '../grades_model.dart';
 import '../grades_score_palette.dart';
 
-/// 成绩列表单列行：左课程名 + 元信息，右成绩。
+/// 成绩列表单列行：左课程名 + 元信息，右成绩（可点击查看明细时附带右向微箭头）。
 ///
 /// 元信息「4 学分 · 考试 · 绩点 4.5」；[termLabel] 非空时（「全部」视图）
 /// 追加学期短标签。成绩色：优 `primary`、不及格 `error`、其余 `onSurface`。
@@ -34,16 +34,31 @@ class GradesCourseRow extends StatelessWidget {
       if (termLabel != null && termLabel!.isNotEmpty) termLabel!,
     ].join(' · ');
 
+    final scoreText = Text(
+      grade.grade,
+      style: context.appText.rowValue.copyWith(
+        color: gradeScoreColor(cs, gradeBandForEntry(grade)),
+      ),
+    );
+
     return AppListTile(
       title: grade.courseName,
       meta: meta,
       onTap: onTap,
-      trailing: Text(
-        grade.grade,
-        style: context.appText.rowValue.copyWith(
-          color: gradeScoreColor(cs, gradeBandForEntry(grade)),
-        ),
-      ),
+      trailing: onTap == null
+          ? scoreText
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                scoreText,
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+                ),
+              ],
+            ),
     );
   }
 

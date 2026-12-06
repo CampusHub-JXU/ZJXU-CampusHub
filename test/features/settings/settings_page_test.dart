@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:jxu_campus_hub/app/theme.dart';
+import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
 import 'package:jxu_campus_hub/core/theme/app_colors.dart';
 import 'package:jxu_campus_hub/core/update/apk_download_route.dart';
@@ -47,6 +49,27 @@ void main() {
 
     await scrollSettingsTo(tester, find.text('检查更新'));
     expect(find.text('检查更新'), findsOneWidget);
+  });
+
+  testWidgets('可搜索所在校区、更换并清除保存的选择', (tester) async {
+    await pumpPage(tester, const SettingsPage());
+    await tester.enterText(find.byType(TextField), '校区');
+    await tester.pumpAndSettle();
+    expect(find.text('所在校区'), findsOneWidget);
+    for (final campus in [
+      PreferredCampus.pinghu,
+      PreferredCampus.lianglin,
+      PreferredCampus.none,
+    ]) {
+      await tester.tap(find.byType(AppDropdown<PreferredCampus>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(campus.label).last);
+      await tester.pumpAndSettle();
+      expect(
+        (await AppPreferencesStore.instance.load()).preferredCampus,
+        campus,
+      );
+    }
   });
 
   testWidgets('「更新下载线路」默认自动，选择后持久化', (tester) async {

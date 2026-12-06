@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../storage/app_preferences_store.dart';
+import '../preferences/preferred_campus.dart';
 import '../system_surface/app_icon_switcher.dart';
 import 'app_icon_style.dart';
 import 'app_theme_controller.dart';
@@ -16,6 +17,7 @@ enum AppColorPreference { preset, custom }
 enum HomeTextColorPreference { system, dark, light }
 
 class AppPreferences {
+  final PreferredCampus preferredCampus;
   final AppThemePreference themeMode;
   final AppColorPreference colorSource;
   final int paletteIndex;
@@ -26,6 +28,7 @@ class AppPreferences {
   final AppIconStyle appIconStyle;
 
   const AppPreferences({
+    this.preferredCampus = PreferredCampus.none,
     this.themeMode = AppThemePreference.system,
     this.colorSource = AppColorPreference.preset,
     this.paletteIndex = 0,
@@ -37,6 +40,7 @@ class AppPreferences {
   });
 
   AppPreferences copyWith({
+    PreferredCampus? preferredCampus,
     AppThemePreference? themeMode,
     AppColorPreference? colorSource,
     int? paletteIndex,
@@ -47,6 +51,7 @@ class AppPreferences {
     AppIconStyle? appIconStyle,
   }) {
     return AppPreferences(
+      preferredCampus: preferredCampus ?? this.preferredCampus,
       themeMode: themeMode ?? this.themeMode,
       colorSource: colorSource ?? this.colorSource,
       paletteIndex: paletteIndex ?? this.paletteIndex,
@@ -79,6 +84,13 @@ class AppPreferencesController extends ChangeNotifier {
 
   AppPreferences _state = const AppPreferences();
   AppPreferences get state => _state;
+
+  Future<void> setPreferredCampus(PreferredCampus value) async {
+    if (_state.preferredCampus == value) return;
+    _state = _state.copyWith(preferredCampus: value);
+    notifyListeners();
+    await AppPreferencesStore.instance.savePreferredCampus(value);
+  }
 
   /// Restore preferences from SharedPreferences.
   /// Call during bootstrap warming phase.

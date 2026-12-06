@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
@@ -30,13 +31,27 @@ class ProtectedWebEntryPreparer {
       throw const CasAuthExpiredException();
     }
 
+    final authRevision = UnifiedAuthService.instance.sessionRevision;
+    final netGeneration = CampusNetworkController.instance.generation;
+
+    void checkStillCurrent() {
+      if (UnifiedAuthService.instance.sessionRevision != authRevision ||
+          !UnifiedAuthService.instance.isLoggedIn) {
+        throw const CasAuthExpiredException();
+      }
+      if (CampusNetworkController.instance.generation != netGeneration) {
+        throw TimeoutException('网络已切换，请重试');
+      }
+    }
+
     final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
-      syncWebViewCookies: true,
+      syncWebViewCookies: false,
       targetUrl: targetUrl,
       forceWebVpn: forceWebVpn,
     );
     if (gateway.ready == false) throw const CasAuthExpiredException();
     if (gateway.ready == null) throw TimeoutException(gatewayTimeoutMessage);
+    checkStillCurrent();
 
     final sessionStatus = await CasSession.ensure(
       serviceUrl,
@@ -48,11 +63,26 @@ class ProtectedWebEntryPreparer {
     if (sessionStatus == CasSessionStatus.unknown) {
       throw TimeoutException(authTimeoutMessage);
     }
+    checkStillCurrent();
 
     final url = gateway.selectedMode == ZhengfangMode.webVpn
         ? WebVpnCompat.instance.buildProxyUrl(targetUrl)
         : targetUrl;
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(url);
+    if (gateway.selectedMode == ZhengfangMode.webVpn) {
+      final webVpnRoot = '${WebVpnCompat.webVpnBase}/';
+      if (url != webVpnRoot) {
+        await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
+          webVpnRoot,
+          verify: true,
+        );
+      }
+    }
+    checkStillCurrent();
+    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
+      url,
+      verify: true,
+    );
+    checkStillCurrent();
     return url;
   }
 }

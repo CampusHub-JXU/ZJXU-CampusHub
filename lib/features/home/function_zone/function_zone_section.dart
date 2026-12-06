@@ -773,7 +773,10 @@ class _LargeFunctionTile extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: label,
+      excludeSemantics: true,
+      label: [label, ?statsText].join('\n'),
+      onTap: onTap,
+      onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
         radius: AppRadius.control,
@@ -851,7 +854,10 @@ class _WideFunctionTile extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: label,
+      excludeSemantics: true,
+      label: [label, ?statsText].join('\n'),
+      onTap: onTap,
+      onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
         radius: AppRadius.control,
@@ -942,7 +948,10 @@ class _SmallFunctionTile extends StatelessWidget {
 
     return Semantics(
       button: true,
+      excludeSemantics: true,
       label: label,
+      onTap: onTap,
+      onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
         radius: AppRadius.control,

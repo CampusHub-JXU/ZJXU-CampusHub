@@ -1,12 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Cookie;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../network/campus_network_controller.dart';
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
+import '../network/proxy_fallback.dart';
 import '../network/webvpn_compat.dart';
+import 'auth_session_persistence.dart';
+import 'connect_mode_resolver.dart';
+import 'credential_store.dart';
 import 'login_page_detection.dart' as login_detection;
 import 'unified_auth.dart';
 
@@ -66,11 +72,10 @@ enum CasService {
 
 /// 统一认证会话三态。
 enum CasSessionStatus {
-  /// 会话有效（已通过目标 service 校验）。
+  /// CAS 兑换完成，且有业务 Cookie 或网关放行证据。业务仍须验证其访问权限。
   active,
 
-  /// 会话明确失效（服务端返回登录页，或本地无已保存会话）。
-  /// 明确失效时 [UnifiedAuthService.validateSession] 内部已标记登出。
+  /// 会话明确失效（CAS 入口拒绝会话，或本地无可信身份）。
   inactive,
 
   /// 校验请求本身失败（网络异常），无法下结论；调用方自行决定降级策略。
@@ -85,37 +90,54 @@ enum CasSessionStatus {
 class CasSession {
   CasSession._();
 
-  /// 确保统一认证会话对 [serviceUrl] 可用。
-  ///
-  /// - [restoreFromStore]：先从安全存储恢复本地会话标记（无网络请求），
-  ///   与启动 warm-up 之外直接进入受保护页面的场景兼容。
-  /// - [syncWebViewCookies]：校验成功后是否把 Cookie 同步到 WebView。
-  ///   需要"同步完成后再继续"的调用方（如 epay 隐藏 WebView）应传 false
-  ///   并自行 `await UnifiedAuthService.instance.syncCookiesToWebView()`，
-  ///   因为 validateSession 内部的同步是 fire-and-forget 的。
-  ///
-  /// 返回 [CasSessionStatus] 三态，绝不抛出业务异常（网络异常归入
-  /// [CasSessionStatus.unknown]）。
+  /// 在 Dart 内消费回调，等交换完成后交付会话状态。
+  /// WebView 调用方在 [syncWebViewCookies] 为 false 时可自行同步目标 Cookie。
   static Future<CasSessionStatus> ensure(
     String serviceUrl, {
     bool restoreFromStore = true,
     bool syncWebViewCookies = true,
+    CancelToken? cancelToken,
+    DateTime? deadline,
   }) async {
     final auth = UnifiedAuthService.instance;
-    if (restoreFromStore) {
-      await auth.restoreSession(syncWebViewCookies: false);
-    }
-    if (!auth.isLoggedIn) return CasSessionStatus.inactive;
+    try {
+      if (restoreFromStore) {
+        await auth.restoreSession(syncWebViewCookies: false);
+      }
+      cancelToken.throwIfCancelled();
+      if (!auth.isLoggedIn) return CasSessionStatus.inactive;
+      // 教务交换需要隔离 jar、验证学号和条件提交，由 AcademicCasSsoAdapter 持有。
+      if (serviceUrl == CasService.academic.serviceUrl) {
+        return CasSessionStatus.unknown;
+      }
 
-    final validated = await auth.validateSession(
-      serviceUrl: serviceUrl,
-      syncWebViewCookies: syncWebViewCookies,
-    );
-    if (validated == true) return CasSessionStatus.active;
-    return validated == false
-        ? CasSessionStatus.inactive
-        : CasSessionStatus.unknown;
+      final status = await CasAuthBroker._completeExchange(
+        serviceUrl,
+        cancelToken: cancelToken,
+        deadline: deadline,
+      );
+      if (status == CasSessionStatus.active && syncWebViewCookies) {
+        unawaited(auth.syncCookiesToWebView().catchError((Object _) {}));
+      }
+      return status;
+    } on DioException {
+      if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
+      return CasSessionStatus.unknown;
+    } on CasAuthExpiredException {
+      return CasSessionStatus.inactive;
+    } catch (_) {
+      return CasSessionStatus.unknown;
+    }
   }
+}
+
+typedef _CasIdentity = (String?, int, (int, int));
+typedef _ExchangeKey = (String, _CasIdentity, int);
+
+class _ExchangeFlight {
+  final token = CancelToken();
+  late final Future<CasSessionStatus> future;
+  int waiters = 0;
 }
 
 /// 统一认证 CAS 接入的共享判定与异常。
@@ -123,6 +145,184 @@ class CasAuthBroker {
   CasAuthBroker._();
 
   static const Duration defaultResourceBudget = Duration(seconds: 20);
+  static final _exchanges = <_ExchangeKey, _ExchangeFlight>{};
+
+  static _CasIdentity _identity() {
+    final auth = UnifiedAuthService.instance;
+    return (auth.verifiedAccount, auth.sessionRevision, networkGeneration);
+  }
+
+  static (int, int) get networkGeneration => (
+    CampusNetworkController.instance.generation,
+    ConnectModeResolver.instance.routeVersion(_casLogin).$1,
+  );
+
+  static final _casLogin = Uri.https('newca.zjxu.edu.cn', '/cas/login');
+
+  /// 完成网关票据兑换，供 API 与 WebView 共用同一业务会话。
+  static Future<void> completeGatewayExchange({
+    CancelToken? cancelToken,
+    DateTime? deadline,
+  }) async {
+    final result = await _completeExchange(
+      CasService.webVpnGateway.serviceUrl,
+      cancelToken: cancelToken,
+      deadline: deadline,
+    );
+    if (result == CasSessionStatus.inactive) {
+      throw const CasAuthExpiredException();
+    }
+    if (result == CasSessionStatus.unknown) {
+      throw TimeoutException('无法确认 WebVPN 网关会话');
+    }
+  }
+
+  static Future<CasSessionStatus> _completeExchange(
+    String serviceUrl, {
+    CancelToken? cancelToken,
+    DateTime? deadline,
+  }) async {
+    cancelToken.throwIfCancelled();
+    final identity = _identity();
+    if (identity.$1 == null) return CasSessionStatus.inactive;
+    final persistence = AuthSessionPersistence.instance;
+    final epoch = await persistence.readEpoch(CredentialSessionDomain.unified);
+    cancelToken.throwIfCancelled();
+    if (_identity() != identity) return CasSessionStatus.unknown;
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      throw TimeoutException('认证交换已超时');
+    }
+
+    final key = (serviceUrl, identity, epoch);
+    final flight = _exchanges.putIfAbsent(key, () {
+      final created = _ExchangeFlight();
+      final auth = UnifiedAuthService.instance;
+      final network = CampusNetworkController.instance.snapshot;
+      void cancelStale() {
+        if (_identity() != identity && !created.token.isCancelled) {
+          created.token.cancel('CAS exchange identity or network changed');
+        }
+      }
+
+      auth.addListener(cancelStale);
+      network.addListener(cancelStale);
+      Future<void> checkCurrent() async {
+        final currentEpoch = await persistence.readEpoch(
+          CredentialSessionDomain.unified,
+        );
+        created.token.throwIfCancelled();
+        if (_identity() != identity || currentEpoch != epoch) {
+          throw TimeoutException('认证交换期间会话或网络已变化');
+        }
+      }
+
+      created.future =
+          _exchange(
+            serviceUrl,
+            token: created.token,
+            checkCurrent: checkCurrent,
+          ).whenComplete(() {
+            auth.removeListener(cancelStale);
+            network.removeListener(cancelStale);
+            if (identical(_exchanges[key], created)) _exchanges.remove(key);
+          });
+      return created;
+    });
+
+    flight.waiters++;
+    Timer? timer;
+    try {
+      final timeout = deadline == null ? null : Completer<CasSessionStatus>();
+      if (deadline != null) {
+        timer = Timer(deadline.difference(DateTime.now()), () {
+          timeout!.completeError(TimeoutException('认证交换已超时'));
+        });
+      }
+      final result = await Future.any([
+        flight.future,
+        if (cancelToken != null)
+          cancelToken.whenCancel.then<CasSessionStatus>((error) => throw error),
+        if (timeout != null) timeout.future,
+      ]);
+      cancelToken.throwIfCancelled();
+      return _identity() == identity ? result : CasSessionStatus.unknown;
+    } finally {
+      timer?.cancel();
+      if (--flight.waiters == 0 && identical(_exchanges[key], flight)) {
+        _exchanges.remove(key);
+        flight.token.cancel('CAS exchange has no waiters');
+      }
+    }
+  }
+
+  static Future<CasSessionStatus> _exchange(
+    String serviceUrl, {
+    required CancelToken token,
+    required Future<void> Function() checkCurrent,
+  }) async {
+    try {
+      await checkCurrent();
+      final auth = UnifiedAuthService.instance;
+      final gateway = serviceUrl == CasService.webVpnGateway.serviceUrl;
+      // Reuse the existing fake validator for callers with no HTTP fixture.
+      // ignore: invalid_use_of_visible_for_testing_member
+      final validator = auth.debugSessionValidator;
+      if (validator != null && !gateway) {
+        final validated = await validator(serviceUrl);
+        await checkCurrent();
+        return switch (validated) {
+          true => CasSessionStatus.active,
+          false => CasSessionStatus.inactive,
+          null => CasSessionStatus.unknown,
+        };
+      }
+
+      if (gateway && debugGetResourceOverride != null) {
+        await getResource(
+          serviceUrl,
+          needsLogin: webVpnGatewayResponseNeedsLogin,
+          cancelToken: token,
+        );
+      } else {
+        final service = Uri.parse(serviceUrl);
+        final legacyHttp =
+            service.scheme == 'http' &&
+            CasService.values.any(
+              (registered) => registered.serviceUrl == serviceUrl,
+            );
+        if ((service.scheme != 'https' && !legacyHttp) ||
+            service.host.isEmpty ||
+            service.userInfo.isNotEmpty ||
+            service.hasFragment ||
+            service.queryParametersAll.containsKey('ticket')) {
+          throw StateError('CAS 服务地址无效');
+        }
+        await _getResource(
+          gateway
+              ? serviceUrl
+              : _casLogin
+                    .replace(queryParameters: {'service': service.toString()})
+                    .toString(),
+          cancelToken: token,
+          needsLogin: gateway ? webVpnGatewayResponseNeedsLogin : null,
+          checkCurrent: checkCurrent,
+          serviceExchange: !gateway,
+          gatewayExchange: gateway,
+        );
+      }
+      await checkCurrent();
+      return CasSessionStatus.active;
+    } on CasAuthExpiredException {
+      await checkCurrent();
+      return CasSessionStatus.inactive;
+    }
+  }
+
+  static bool webVpnGatewayResponseNeedsLogin(Response<List<int>> response) =>
+      login_detection.isWebVpnGatewayLoginBounce(
+        response.realUri.toString(),
+        utf8.decode(response.data ?? const [], allowMalformed: true),
+      );
 
   /// 用统一认证 CookieJar 获取资源，逐跳兑换 ticket 并保存业务 Cookie。
   /// 不提交凭据、不调用 WebView，也不因单个业务失败清除全局 CAS 状态。
@@ -134,7 +334,8 @@ class CasAuthBroker {
   /// 不做业务 WebVPN 回退。
   ///
   /// [stopAtRedirect] 可选：某一跳 3xx 的解析后 Location 命中时，直接返回
-  /// 该 3xx 响应（调用方自行读 `location` 头），不再跟随。
+  /// 该 3xx 响应（调用方自行读 `location` 头），不再跟随。此请求链仅归
+  /// 发起者，调用方须在同一操作中处理一次性参数与选路改写。
   @visibleForTesting
   static Future<Response<List<int>>> Function(
     String resourceUrl, {
@@ -166,12 +367,43 @@ class CasAuthBroker {
         deadline: deadline,
       );
     }
+    return _getResource(
+      resourceUrl,
+      dio: dio,
+      needsLogin: needsLogin,
+      cancelToken: cancelToken,
+      timeout: timeout,
+      deadline: deadline,
+      stopAtRedirect: stopAtRedirect,
+    );
+  }
+
+  static Future<Response<List<int>>> _getResource(
+    String resourceUrl, {
+    Dio? dio,
+    bool Function(Response<List<int>>)? needsLogin,
+    CancelToken? cancelToken,
+    Duration timeout = defaultResourceBudget,
+    DateTime? deadline,
+    bool Function(Uri)? stopAtRedirect,
+    Future<void> Function()? checkCurrent,
+    bool serviceExchange = false,
+    bool gatewayExchange = false,
+  }) async {
     if (dio == null) await DioClient.instance.ensureInitialized();
     final client = dio ?? DioClient.instance.unifiedAuthDio;
     final resource = Uri.parse(resourceUrl);
+    final expectedService = serviceExchange
+        ? Uri.parse(resource.queryParameters['service']!)
+        : gatewayExchange
+        ? resource
+        : null;
     var current = resource;
     var completedCasExchange = false;
     var retriedResource = false;
+    var retainedServiceCookie = false;
+    final sentTickets = <String>{};
+    Uri? lastTicketUri;
     final budgetEnds = deadline ?? DateTime.now().add(timeout);
     final token = cancelToken ?? CancelToken();
     Timer? budgetTimer;
@@ -187,6 +419,7 @@ class CasAuthBroker {
     }
     try {
       for (var hop = 0; hop < 16; hop++) {
+        if (checkCurrent != null) await checkCurrent();
         token.throwIfCancelled();
         // WebVPN 的 CAS 代理域（无论 /http/ 还是 /https/ 前缀）都没有 newca 的
         // SSO Cookie；回到真实 CAS 域，保留网关提供的 service 参数，再由其
@@ -197,30 +430,118 @@ class CasAuthBroker {
             '/cas/login',
           ).replace(query: current.query);
         }
-        final response = await client.getUri<List<int>>(
+        final issuing = isUnifiedAuthLoginEntryUrl(current.toString());
+        if (expectedService != null &&
+            issuing &&
+            (current.origin != _casLogin.origin ||
+                current.userInfo.isNotEmpty ||
+                current.queryParametersAll['service']?.length != 1 ||
+                current.queryParameters['service'] !=
+                    expectedService.toString())) {
+          throw StateError('CAS 签票入口与请求的服务不匹配');
+        }
+        if (urlHasCasTicket(current.toString())) {
+          final ticket = current.queryParameters['ticket']!;
+          final isSchemeUpgrade =
+              lastTicketUri != null &&
+              lastTicketUri.scheme == 'http' &&
+              current.scheme == 'https' &&
+              lastTicketUri.host == current.host &&
+              lastTicketUri.path == current.path &&
+              lastTicketUri.query == current.query;
+          if (!isSchemeUpgrade && !sentTickets.add(ticket)) {
+            throw StateError('认证回调票据重复');
+          }
+          lastTicketUri = current;
+        } else {
+          lastTicketUri = null;
+        }
+        Future<Response<List<int>>> getHop(
+          Dio transport,
+          CancelToken requestToken,
+        ) => transport.getUri<List<int>>(
           current,
-          cancelToken: token,
+          cancelToken: requestToken,
           options: Options(
             responseType: ResponseType.bytes,
             followRedirects: false,
             validateStatus: (status) =>
-                status != null && status >= 200 && status < 400,
+                status != null &&
+                ((status >= 200 && status < 400) ||
+                    (serviceExchange &&
+                        hop == 0 &&
+                        (status == 401 || status == 901))),
           ),
         );
+        final response = serviceExchange && hop == 0
+            ? await sendWithSystemProxyFallback(
+                primary: client,
+                createFallback: () => createSystemProxyFallbackDio(
+                  template: client,
+                  jar: DioClient.instance.unifiedAuthCookieJar,
+                ),
+                label: '统一认证服务交换',
+                request: getHop,
+                cancelToken: token,
+              )
+            : await getHop(client, token);
+        token.throwIfCancelled();
+        if (checkCurrent != null) await checkCurrent();
         final status = response.statusCode ?? 0;
         final location = response.headers.value('location');
+        if (expectedService != null &&
+            !retainedServiceCookie &&
+            !issuing &&
+            _isServiceLanding(current, expectedService)) {
+          retainedServiceCookie = await _retainsCookie(
+            response,
+            current,
+            requiredPrefix: gatewayExchange ? 'wengine_vpn_ticket' : null,
+          );
+        }
         if ([301, 302, 303, 307, 308].contains(status)) {
           if (location == null || location.isEmpty) {
             throw StateError('认证重定向缺少目标地址');
           }
           // 必须访问 CAS 登录入口：已有 SSO Cookie 时它会直接签发 ticket。
           // 不能仅凭 URL 含 /cas/login 就判定会话已失效。
-          completedCasExchange |= isUnifiedAuthLoginEntryUrl(
-            current.toString(),
-          );
+          completedCasExchange |= issuing;
           final next = current.resolve(location);
           if (next.scheme != 'http' && next.scheme != 'https') {
             throw StateError('认证重定向协议不受支持');
+          }
+          final tickets = next.queryParametersAll['ticket'];
+          // 网关可能记住携带旧业务票据的地址。网关已放行时不请求该地址。
+          if (gatewayExchange &&
+              current.origin == expectedService!.origin &&
+              next.origin == expectedService.origin &&
+              next.userInfo.isEmpty &&
+              !_isWebVpnProxiedCasLoginUri(next) &&
+              (next.path.startsWith('/http/') ||
+                  next.path.startsWith('/https/'))) {
+            return response;
+          }
+          if (expectedService != null &&
+              tickets != null &&
+              (!issuing ||
+                  tickets.length != 1 ||
+                  !urlHasCasTicket(next.toString()) ||
+                  !_isServiceCallback(next, expectedService))) {
+            throw StateError('CAS 票据回调与请求的服务不匹配');
+          }
+          if (issuing && expectedService != null && tickets == null) {
+            if (login_detection.isCasLoginUrl(next.toString())) {
+              throw StateError('CAS 登录跳转未确认主会话状态');
+            }
+            // A ticketless redirect to the registered callback can reuse an
+            // existing session. It still needs positive response evidence.
+            if (!_isServiceCallback(next, expectedService)) {
+              throw StateError('CAS 未返回已认证回调');
+            }
+          }
+          if (serviceExchange &&
+              login_detection.classifyLoginUrl(next.toString()) != null) {
+            throw StateError('CAS 回调未建立业务会话');
           }
           // 调用方只需要某一跳的 Location（如业务回调把一次性 tokenId 放在
           // 重定向里）：命中即原样返回该 3xx 响应，不再请求下一跳，避免
@@ -233,13 +554,54 @@ class CasAuthBroker {
           response.data ?? const [],
           allowMalformed: true,
         );
+        if (serviceExchange && hop == 0) {
+          if (confirmsCasSessionRejection(response, html)) {
+            throw const CasAuthExpiredException();
+          }
+          throw StateError('CAS 未返回已认证回调');
+        }
+        if (expectedService != null && status != 200 && status != 204) {
+          throw StateError('认证回调未返回成功响应');
+        }
         final loginRequired =
             needsLogin?.call(response) ??
-            isCasLoginExchange(realUrl: current.toString(), html: html);
-        if (loginRequired) throw const CasAuthExpiredException();
+            (serviceExchange
+                ? login_detection.classifyLoginExchange(
+                        realUrl: current.toString(),
+                        html: html,
+                      ) !=
+                      null
+                : isCasLoginExchange(realUrl: current.toString(), html: html));
+        if (loginRequired) {
+          if (serviceExchange || gatewayExchange) {
+            if (confirmsCasSessionRejection(response, html)) {
+              throw const CasAuthExpiredException();
+            }
+            throw StateError('CAS 回调未建立业务会话');
+          }
+          throw const CasAuthExpiredException();
+        }
+        if (gatewayExchange &&
+            expectedService != null &&
+            !retainedServiceCookie &&
+            _isServiceLanding(current, expectedService)) {
+          retainedServiceCookie = await _hasSavedCookie(
+            current,
+            requiredPrefix: 'wengine_vpn_ticket',
+          );
+        }
+        if (expectedService != null &&
+            (!retainedServiceCookie ||
+                !_isServiceLanding(current, expectedService))) {
+          throw StateError('认证回调未确认业务会话');
+        }
         // CMS 回调可能返回 200 + JS location.href。HTTP 层不执行脚本：
         // Cookie 已落盘后重取原资源，业务解析器不会收到回调占位页面。
-        if (completedCasExchange && current != resource && !retriedResource) {
+        if (!serviceExchange &&
+            !gatewayExchange &&
+            completedCasExchange &&
+            current != resource &&
+            !retriedResource) {
           retriedResource = true;
           current = resource;
           continue;
@@ -250,6 +612,86 @@ class CasAuthBroker {
     } finally {
       budgetTimer?.cancel();
     }
+  }
+
+  static bool _isServiceCallback(Uri next, Uri expected) {
+    if (next.userInfo.isNotEmpty || next.hasFragment) return false;
+    final wrapped = Uri.parse(
+      WebVpnCompat.instance.buildProxyUrl(expected.toString()),
+    );
+    for (final endpoint in [expected, wrapped]) {
+      if (next.origin != endpoint.origin || next.path != endpoint.path) {
+        continue;
+      }
+      if (endpoint.queryParametersAll.entries.every(
+        (entry) => listEquals(next.queryParametersAll[entry.key], entry.value),
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _isServiceLanding(Uri current, Uri expected) {
+    if (current.userInfo.isNotEmpty) return false;
+    if (current.origin == expected.origin) return true;
+    if (expected.toString() == CasService.ydd.serviceUrl &&
+        current.origin == 'https://mobilehall.zjxu.edu.cn') {
+      return true;
+    }
+    final root = expected.replace(path: '/');
+    final wrapped = Uri.parse(
+      WebVpnCompat.instance.buildProxyUrl(root.toString()),
+    );
+    return current.origin == wrapped.origin &&
+        current.path.startsWith(wrapped.path);
+  }
+
+  static Future<bool> _retainsCookie(
+    Response<List<int>> response,
+    Uri uri, {
+    String? requiredPrefix,
+  }) async {
+    final now = DateTime.now();
+    for (final header in response.headers['set-cookie'] ?? const <String>[]) {
+      try {
+        final cookie = Cookie.fromSetCookieValue(header);
+        if ((requiredPrefix != null &&
+                !cookie.name.startsWith(requiredPrefix)) ||
+            cookie.value.isEmpty ||
+            (cookie.maxAge ?? 1) <= 0 ||
+            !(cookie.expires?.isAfter(now) ?? true)) {
+          continue;
+        }
+        final path = cookie.path;
+        final scope = path != null && path.startsWith('/')
+            ? uri.replace(path: path)
+            : uri;
+        final saved = await DioClient.instance.unifiedAuthCookieJar
+            .loadForRequest(scope);
+        if (saved.any(
+          (entry) => entry.name == cookie.name && entry.value == cookie.value,
+        )) {
+          return true;
+        }
+      } on FormatException {
+        continue;
+      }
+    }
+    return false;
+  }
+
+  static Future<bool> _hasSavedCookie(
+    Uri uri, {
+    required String requiredPrefix,
+  }) async {
+    final saved = await DioClient.instance.unifiedAuthCookieJar.loadForRequest(
+      uri,
+    );
+    return saved.any(
+      (entry) =>
+          entry.name.startsWith(requiredPrefix) && entry.value.isNotEmpty,
+    );
   }
 
   static bool _isWebVpnProxiedCasLoginUri(Uri uri) {

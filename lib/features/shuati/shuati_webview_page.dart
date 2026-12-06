@@ -8,6 +8,7 @@ import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
 import 'shuati_asset_service.dart';
 import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 class ShuatiWebViewPage extends StatefulWidget {
   const ShuatiWebViewPage({super.key});
@@ -134,7 +135,7 @@ class _ShuatiWebViewPageState extends State<ShuatiWebViewPage> {
               onPressed: _reload,
             ),
             if (isAndroid)
-              PopupMenuButton<_ShuatiWebViewMenuAction>(
+              AppPopupMenuButton<_ShuatiWebViewMenuAction>(
                 tooltip: '更多操作',
                 onSelected: (action) {
                   switch (action) {

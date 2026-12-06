@@ -347,6 +347,19 @@ void main() {
     });
 
     test(
+      'unbound portal keeps last balance and reports binding required',
+      () async {
+        service.updateCachedBalance(23.5);
+        service.debugGateway = _FakeGateway(
+          error: const EpayBindingRequiredException(),
+        );
+        expect(await service.fetchBalance(forceRefresh: true), isNull);
+        expect(service.lastBalanceFailure, BalanceFailureKind.bindingRequired);
+        expect(service.cachedBalance, 23.5);
+      },
+    );
+
+    test(
       'serviceUnavailable sets lastBalanceFailure and preserves cached balance',
       () async {
         service.updateCachedBalance(23.5);
@@ -1115,6 +1128,7 @@ class _WebVpnPortalAdapter implements HttpClientAdapter {
       '<html><body>webvpn portal</body></html>',
       200,
       headers: {
+        'set-cookie': ['wengine_vpn_ticket=test-only; Path=/; Secure'],
         Headers.contentTypeHeader: ['text/html; charset=utf-8'],
       },
     );

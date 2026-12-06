@@ -1,13 +1,30 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_lifecycle_gate.dart';
+import 'package:jxu_campus_hub/core/update/mandatory_update_policy.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_service.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_store.dart';
 import 'package:jxu_campus_hub/core/update/update_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
+
+class _HangingMandatoryUpdateService extends MandatoryUpdateService {
+  _HangingMandatoryUpdateService(this.completer) : super(dio: Dio());
+
+  final Completer<MandatoryUpdatePolicy> completer;
+
+  @override
+  Future<MandatoryUpdatePolicy> fetchPolicy({
+    int maxAttemptsPerUrl = 1,
+    Duration baseBackoff = const Duration(milliseconds: 500),
+  }) {
+    return completer.future;
+  }
+}
 
 AppRelease _dummyRelease() => AppRelease(
   version: '1.2.3',
@@ -355,4 +372,137 @@ void main() {
     expect(events, contains('suspend_bg'));
     expect(events, isNot(contains('foreground_session_work')));
   });
+
+  test('fail-open: identity provider throws -> no rethrow, falls back to fail-open false', () async {
+    final adapter = MockHttpClientAdapter();
+    adapter.register(
+      'GET',
+      '/update-policy.json',
+      (_) async => ResponseBody.fromString('unreachable', 503),
+    );
+    final controller = MandatoryUpdateController.test(
+      store: MandatoryUpdateStore(),
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = adapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async =>
+          throw StateError('platform channel unavailable'),
+      latestReleaseLoader: () async => _dummyRelease(),
+    );
+
+    expect(await controller.ensureEvaluatedBeforeNetwork(), isFalse);
+    expect(controller.isBlocked, isFalse);
+    expect(await controller.evaluateCacheOnly(), isFalse);
+    expect(await controller.shouldBlockBackgroundWork(), isFalse);
+  });
+
+  test(
+    'fail-open: store load throws -> no rethrow, falls back to fail-open false',
+    () async {
+      final adapter = MockHttpClientAdapter();
+      adapter.register(
+        'GET',
+        '/update-policy.json',
+        (_) async => ResponseBody.fromString('unreachable', 503),
+      );
+      final controller = MandatoryUpdateController.test(
+        store: MandatoryUpdateStore(
+          prefsProvider: () async => throw StateError('prefs broken'),
+        ),
+        service: MandatoryUpdateService(
+          dio: Dio()..httpClientAdapter = adapter,
+          policyUrls: const <String>[
+            'https://download.fhfanshu.xyz/update-policy.json',
+          ],
+        ),
+        buildIdentityProvider: () async =>
+            const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+        latestReleaseLoader: () async => _dummyRelease(),
+      );
+
+      expect(await controller.ensureEvaluatedBeforeNetwork(), isFalse);
+      expect(controller.isBlocked, isFalse);
+      expect(await controller.evaluateCacheOnly(), isFalse);
+    },
+  );
+
+  test('latched block survives throwing identity provider', () async {
+    var throwIdentity = false;
+    final adapter = MockHttpClientAdapter();
+    adapter.registerJson('GET', '/update-policy.json', <String, dynamic>{
+      'schemaVersion': 1,
+      'minSupportedVersionCode': 2099,
+      'minSupportedVersionCodeByAbi': <String, dynamic>{'arm64-v8a': 4099},
+      'updatedAt': '2026-12-06T01:00:00Z',
+      'message': '存在严重问题，请升级。',
+    });
+    final controller = MandatoryUpdateController.test(
+      store: MandatoryUpdateStore(),
+      service: MandatoryUpdateService(
+        dio: Dio()..httpClientAdapter = adapter,
+        policyUrls: const <String>[
+          'https://download.fhfanshu.xyz/update-policy.json',
+        ],
+      ),
+      buildIdentityProvider: () async {
+        if (throwIdentity) {
+          throw StateError('platform channel unavailable');
+        }
+        return const InstalledBuildIdentity(
+          versionCode: 4072,
+          abi: 'arm64-v8a',
+        );
+      },
+      latestReleaseLoader: () async => _dummyRelease(),
+    );
+
+    expect(await controller.ensureEvaluatedBeforeNetwork(), isTrue);
+    expect(controller.isBlocked, isTrue);
+
+    // Platform channel dies on restart: the latched/cached blocked state must
+    // be preserved instead of flipping open or crashing startup.
+    throwIdentity = true;
+    expect(
+      await controller.ensureEvaluatedBeforeNetwork(forceRefresh: true),
+      isTrue,
+    );
+    expect(controller.isBlocked, isTrue);
+    expect(await controller.evaluateCacheOnly(), isTrue);
+  });
+
+  test(
+    'hanging remote fetch is bounded by pre-frame budget and fails open',
+    () async {
+      final completer = Completer<MandatoryUpdatePolicy>();
+      final controller = MandatoryUpdateController.test(
+        store: MandatoryUpdateStore(),
+        service: _HangingMandatoryUpdateService(completer),
+        buildIdentityProvider: () async =>
+            const InstalledBuildIdentity(versionCode: 4072, abi: 'arm64-v8a'),
+        latestReleaseLoader: () async => _dummyRelease(),
+      )..evaluationBudget = const Duration(milliseconds: 50);
+
+      final sw = Stopwatch()..start();
+      final blocked = await controller.ensureEvaluatedBeforeNetwork(
+        forceRefresh: true,
+      );
+      sw.stop();
+
+      // Times out into fail-open instead of hanging forever; in-flight
+      // evaluation keeps running in the background without crashing.
+      expect(blocked, isFalse);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 3)));
+      expect(controller.isBlocked, isFalse);
+
+      // A force-refresh retry re-evaluates instead of being pinned to the
+      // still-hanging in-flight future.
+      final second = await controller
+          .ensureEvaluatedBeforeNetwork(forceRefresh: true)
+          .timeout(const Duration(seconds: 3));
+      expect(second, isFalse);
+    },
+  );
 }

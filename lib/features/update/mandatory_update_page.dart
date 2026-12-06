@@ -291,6 +291,11 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
         phase == ApkUpdatePhase.reconcileRequired ||
         phase == ApkUpdatePhase.cleanupPending) {
       final statusLine = describeManagedUpdateProgress(state) ?? '正在准备更新…';
+      final totalBytes = state.totalBytes;
+      final sizeLine = totalBytes != null && totalBytes > 0
+          ? '下载体积 ${formatUpdateBytes(totalBytes)}'
+                '${isUsingDelta ? '（增量包）' : ''}'
+          : null;
       return [
         Container(
           padding: const EdgeInsets.all(14),
@@ -305,6 +310,13 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                 isUsingDelta ? '$statusLine（增量包）' : statusLine,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
+              if (sizeLine != null)
+                Text(
+                  sizeLine,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
               if (state.bytesDownloaded != null &&
                   state.totalBytes != null &&
                   state.totalBytes! > 0) ...[
@@ -345,7 +357,15 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
         ? '重试下载更新'
         : '立即下载更新 (v${release.version})';
 
+    final assetSize = release.assetSizeBytes;
     return [
+      if (assetSize != null)
+        Text(
+          '完整包 ${formatUpdateBytes(assetSize)}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       FilledButton.icon(
         onPressed: _busy
             ? null

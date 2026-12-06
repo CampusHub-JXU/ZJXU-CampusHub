@@ -20,6 +20,7 @@ class CampusDiagnosticProbe {
     this.redirectTarget,
     this.errorCode,
     this.latencyMs = 0,
+    this.redirectChain = const [],
   });
 
   factory CampusDiagnosticProbe.fromMap(Map<Object?, Object?> map) {
@@ -36,6 +37,7 @@ class CampusDiagnosticProbe {
           : _sanitizeUrl(map['redirectTarget'].toString()),
       errorCode: map['errorCode']?.toString(),
       latencyMs: (map['latencyMs'] as num?)?.toInt() ?? 0,
+      redirectChain: _parseChain(map['chain']),
     );
   }
 
@@ -50,6 +52,25 @@ class CampusDiagnosticProbe {
   final String? errorCode;
   final int latencyMs;
 
+  /// 重定向链（已脱敏：仅 scheme://host/path），最多 4 跳。
+  final List<CampusDiagnosticHop> redirectChain;
+
+  static List<CampusDiagnosticHop> _parseChain(Object? raw) {
+    if (raw is! List) return const [];
+    final hops = <CampusDiagnosticHop>[];
+    for (final entry in raw) {
+      if (entry is! Map<Object?, Object?>) continue;
+      hops.add(
+        CampusDiagnosticHop(
+          target: _sanitizeUrl(entry['target']?.toString() ?? ''),
+          statusCode: (entry['statusCode'] as num?)?.toInt(),
+          errorCode: entry['errorCode']?.toString(),
+        ),
+      );
+    }
+    return List<CampusDiagnosticHop>.unmodifiable(hops);
+  }
+
   static String _sanitizeUrl(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
@@ -60,6 +81,24 @@ class CampusDiagnosticProbe {
     final cleanPath = uri.path.split(';').first;
     return '${uri.scheme}://${uri.host}$cleanPath';
   }
+}
+
+/// 重定向链中的一跳（已脱敏）。
+@immutable
+class CampusDiagnosticHop {
+  const CampusDiagnosticHop({
+    required this.target,
+    this.statusCode,
+    this.errorCode,
+  });
+
+  final String target;
+  final int? statusCode;
+  final String? errorCode;
+
+  @override
+  String toString() =>
+      '$target status=${statusCode ?? '-'} error=${errorCode ?? '-'}';
 }
 
 /// 校园网络直连与代理排查报告（可直接展示并复制给维护者）。
@@ -114,6 +153,9 @@ class CampusNetworkDiagnosticsReport {
         'status=${probe.statusCode ?? '-'} redirect=${probe.redirectTarget ?? '-'} '
         'error=${probe.errorCode ?? '-'} latencyMs=${probe.latencyMs}',
       );
+      for (var i = 0; i < probe.redirectChain.length; i++) {
+        buf.writeln('  hop${i + 1} ${probe.redirectChain[i]}');
+      }
     }
     return buf.toString().trimRight();
   }

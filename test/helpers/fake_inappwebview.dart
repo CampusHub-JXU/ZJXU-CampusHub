@@ -113,13 +113,52 @@ class FakeAcceptOnlyCookieManager extends PlatformCookieManager {
   }
 }
 
+class FakeStoredCookieRecord {
+  FakeStoredCookieRecord({
+    required this.urlHost,
+    required this.cookie,
+    this.maxAge,
+  });
+
+  final String urlHost;
+  final Cookie cookie;
+  final int? maxAge;
+}
+
 class FakeInMemoryCookieManager extends FakeAcceptOnlyCookieManager {
   FakeInMemoryCookieManager(super.params);
 
-  final Map<String, Cookie> _cookies = {};
+  final Map<String, FakeStoredCookieRecord> _cookies = {};
+  final List<String> operations = <String>[];
 
   String _key(WebUri url, String name, String? domain, String path) {
-    return '${url.host}|${domain ?? ''}|$path|$name';
+    return '${url.host.toLowerCase()}|${domain ?? ''}|$path|$name';
+  }
+
+  List<FakeStoredCookieRecord> get storedRecords =>
+      _cookies.values.toList(growable: false);
+
+  void reset() {
+    _cookies.clear();
+    operations.clear();
+  }
+
+  bool _matchesDomain(String requestHost, String urlHost, String? domain) {
+    final normalizedHost = requestHost.toLowerCase();
+    final rawDomain = (domain ?? '').trim().toLowerCase();
+    if (rawDomain.isEmpty) {
+      return normalizedHost == urlHost;
+    }
+    final bare = rawDomain.replaceFirst(RegExp(r'^\.'), '');
+    return normalizedHost == bare || normalizedHost.endsWith('.$bare');
+  }
+
+  bool _matchesPath(String requestPath, String cookiePath) {
+    final req = requestPath.isEmpty ? '/' : requestPath;
+    final cp = cookiePath.isEmpty ? '/' : cookiePath;
+    if (cp == '/' || req == cp) return true;
+    if (!req.startsWith(cp)) return false;
+    return cp.endsWith('/') || req[cp.length] == '/';
   }
 
   @override
@@ -138,11 +177,27 @@ class FakeInMemoryCookieManager extends FakeAcceptOnlyCookieManager {
     PlatformInAppWebViewController? iosBelow11WebViewController,
     PlatformInAppWebViewController? webViewController,
   }) async {
-    _cookies[_key(url, name, domain, path)] = Cookie(
-      name: name,
-      value: value,
-      domain: domain,
-      path: path,
+    operations.add('set:$name:${domain ?? '<host-only>'}:$path');
+    final key = _key(url, name, domain, path);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if ((maxAge != null && maxAge < 1) ||
+        (expiresDate != null && expiresDate <= nowMs)) {
+      _cookies.remove(key);
+      return true;
+    }
+    _cookies[key] = FakeStoredCookieRecord(
+      urlHost: url.host.toLowerCase(),
+      maxAge: maxAge,
+      cookie: Cookie(
+        name: name,
+        value: value,
+        domain: domain,
+        path: path,
+        expiresDate: expiresDate,
+        isSecure: isSecure,
+        isHttpOnly: isHttpOnly,
+        sameSite: sameSite,
+      ),
     );
     return true;
   }
@@ -154,7 +209,18 @@ class FakeInMemoryCookieManager extends FakeAcceptOnlyCookieManager {
     PlatformInAppWebViewController? iosBelow11WebViewController,
     PlatformInAppWebViewController? webViewController,
   }) async {
-    return _cookies.values.toList(growable: false);
+    operations.add('get:${url.host}${url.path}');
+    final isHttps = url.scheme.toLowerCase() == 'https';
+    return _cookies.values
+        .where((record) {
+          if (record.cookie.isSecure == true && !isHttps) return false;
+          if (!_matchesDomain(url.host, record.urlHost, record.cookie.domain)) {
+            return false;
+          }
+          return _matchesPath(url.path, record.cookie.path ?? '/');
+        })
+        .map((record) => record.cookie)
+        .toList(growable: false);
   }
 
   @override
@@ -167,6 +233,7 @@ class FakeInMemoryCookieManager extends FakeAcceptOnlyCookieManager {
     PlatformInAppWebViewController? iosBelow11WebViewController,
     PlatformInAppWebViewController? webViewController,
   }) async {
+    operations.add('delete:$name:${domain ?? '<host-only>'}:$path');
     _cookies.remove(_key(url, name, domain, path));
     return true;
   }

@@ -32,6 +32,7 @@ import 'second_classroom_model.dart';
 import 'second_classroom_rules_page.dart';
 import 'second_classroom_service.dart';
 import 'second_classroom_subscription_service.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 part 'second_classroom_detail_image.dart';
 part 'second_classroom_widgets.dart';
@@ -857,7 +858,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               count: _subscribedKeys.length,
               onPressed: _openSubscriptionsSheet,
             ),
-            PopupMenuButton<_SecondClassroomAction>(
+            AppPopupMenuButton<_SecondClassroomAction>(
               tooltip: '更多操作',
               onSelected: (action) {
                 switch (action) {
@@ -1206,7 +1207,7 @@ class _ListToolbar extends StatelessWidget {
     return Row(
       children: [
         Expanded(child: Text('共 $activityCount 个活动', style: text.secondary)),
-        PopupMenuButton<SecondClassroomActivitySort>(
+        AppPopupMenuButton<SecondClassroomActivitySort>(
           tooltip: '排序',
           initialValue: sort,
           onSelected: onSortChanged,

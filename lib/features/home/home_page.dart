@@ -107,6 +107,7 @@ class _HomePageState extends State<HomePage> {
   /// 前捕获它，返回后不一致说明期间发生过登录 / 登出 / 换号 / 同号重登
   /// （后者 `sessionRevision` 可能不增），结果一律不得写回展示。
   int _authGeneration = 0;
+  int _academicGeneration = 0;
 
   /// 教务处通知载荷：Hero 角标、校园公告区块共用（后台 isolate 写盘后
   /// 由 store.reload 经此 ValueNotifier 回流刷新）。
@@ -298,7 +299,7 @@ class _HomePageState extends State<HomePage> {
   /// 归属校验），并保持既有「刷新下一节课」行为。
   void _onAcademicAuthChanged() {
     if (!mounted) return;
-    _authGeneration++;
+    _academicGeneration++;
     _reAdoptPrivateProjection();
     if (_isBootstrapReady) {
       _refreshNextCourse();
@@ -417,10 +418,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _refreshNextCourse() async {
     if (!_isBootstrapReady) return;
-    final authGuard = _authGeneration;
+    final authGuard = _academicGeneration;
     try {
       final result = await _snapshotCoordinator.refreshSchedule();
-      if (!mounted || authGuard != _authGeneration) return;
+      if (!mounted || authGuard != _academicGeneration) return;
 
       setState(() {
         _scheduleSnapshot = result.snapshot;
@@ -428,7 +429,7 @@ class _HomePageState extends State<HomePage> {
         _courseLoggedIn = result.courseLoggedIn;
       });
     } catch (_) {
-      if (!mounted || authGuard != _authGeneration) return;
+      if (!mounted || authGuard != _academicGeneration) return;
       // 网络失败时保留已有缓存快照，仅同步登录态。
       setState(() {
         _courseLoggedIn = _snapshotCoordinator.courseLoggedInForCache(
@@ -534,7 +535,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _refreshExam() async {
     if (!_isBootstrapReady) return;
-    final authGuard = _authGeneration;
+    final authGuard = _academicGeneration;
     final cached = _snapshotCoordinator.cachedNextExam;
     if (cached != null && mounted) {
       setState(() {
@@ -544,12 +545,12 @@ class _HomePageState extends State<HomePage> {
     if (!_snapshotCoordinator.isAcademicLoggedIn) return;
     try {
       final next = await _snapshotCoordinator.fetchNextExam();
-      if (!mounted || authGuard != _authGeneration) return;
+      if (!mounted || authGuard != _academicGeneration) return;
       setState(() {
         _nextExam = next;
       });
     } catch (e) {
-      if (!mounted || authGuard != _authGeneration) return;
+      if (!mounted || authGuard != _academicGeneration) return;
       NetworkErrorToast.show(context, e);
     }
   }
@@ -1095,7 +1096,7 @@ class _TodayZoneHeader extends StatelessWidget {
             onTap: onOpenSchedule,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

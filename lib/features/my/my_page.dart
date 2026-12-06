@@ -10,6 +10,7 @@ import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/profile/user_profile_controller.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
@@ -19,6 +20,8 @@ import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
+import 'profile_overview.dart';
+import 'widgets/profile_overview_section.dart';
 
 /// 版本号签名到底栏上缘的留白（底部 inset 已含 58dp `GlassNavBar` 高度）。
 const double _footerDockGap = 12;
@@ -26,8 +29,13 @@ const double _footerDockGap = 12;
 /// 磁贴之间的间距，与功能页磁贴网格同值。
 const double _tileGap = 8;
 
-/// 状态未知时静默重试的延迟：「未知」不外露，只在后台再测一次。
-const Duration _silentRetryDelay = Duration(seconds: 5);
+/// 手动诊断测活的瞬时状态：进行中 / 有效 / 已失效 / 网络原因无法下结论。
+///
+/// 页面进入时**不再**自动网络测活（docs/profile-page-refactor-plan.md §6-5）；
+/// 测活降级为「账号与子系统」弹层里的手动诊断动作，结果只在弹层内展示，
+/// 不改变磁贴上的本地会话状态文案——除了明确的「已失效」由
+/// `validateSession` 内部撤销会话、经认证监听自然刷新。
+enum _DiagnoseResult { running, valid, invalid, inconclusive }
 
 /// 弹出教务登录界面并解析「是否登录成功」，生产默认 [showAcademicSystemLoginModal]。
 ///
@@ -62,7 +70,19 @@ class MyPage extends StatefulWidget {
     this.academicLoginPrompt,
     this.logoutStepGate,
     this.academicCasSyncHandler,
+    this.overviewLoader,
+    this.overviewRefresher,
+    this.overviewNeedsAutoRefresh,
   });
+
+  /// 只读学习概览缓存恢复函数，由 `app/` 组合层注入，避免 feature 间横向依赖。
+  final Future<ProfileOverview> Function()? overviewLoader;
+
+  /// 学习概览远程刷新函数，由 `app/` 组合层注入（只拉取当前已登录域）。
+  final Future<ProfileOverview> Function()? overviewRefresher;
+
+  /// 自动刷新判定，由 `app/` 组合层注入；为 null 时不做自动刷新。
+  final bool Function(ProfileOverview overview)? overviewNeedsAutoRefresh;
 
   /// 测试注入点：替换教务登录弹窗。为 null 时走生产弹窗
   /// [showAcademicSystemLoginModal]，默认行为不变。
@@ -85,10 +105,9 @@ class _MyPageState extends State<MyPage> {
   bool _campusLoggedIn = false;
   bool _academicLoggedIn = false;
   bool _syncingAcademic = false;
-  int _statusRefreshVersion = 0;
 
-  /// 测活网络异常时的一次性静默重试；页面不展示「未知」。
-  Timer? _silentRetryTimer;
+  /// 「账号与子系统」弹层打开期间的重入位：行磁贴去重。
+  bool _sheetOpen = false;
 
   /// 登出「确认 + 效果」全流程去重位：进行中的重复点按一律忽略——不叠
   /// 第二个确认框、不跑第二遍登出，行上的登录/导航也暂不受理（避免与
@@ -107,92 +126,159 @@ class _MyPageState extends State<MyPage> {
   void initState() {
     super.initState();
     _logoutStepGate = widget.logoutStepGate;
+    _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
+    _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
     UnifiedAuthService.instance.addListener(_onAuthChanged);
     ZhengfangAuth.instance.addListener(_onAuthChanged);
-    _refreshStatus();
   }
 
   @override
   void dispose() {
-    _silentRetryTimer?.cancel();
     UnifiedAuthService.instance.removeListener(_onAuthChanged);
     ZhengfangAuth.instance.removeListener(_onAuthChanged);
     super.dispose();
   }
 
+  /// 本地会话状态是唯一事实源：页面进入与子页面返回都**不做**网络测活
+  /// （测活降级为弹层里的手动诊断），只按内存会话记录重渲染。
+  /// 明确的会话失效由各域自身的校验/业务管线撤销并通知，这里不主动探测。
   void _onAuthChanged() {
     if (!mounted) return;
-    _silentRetryTimer?.cancel();
-    ++_statusRefreshVersion;
-    _applyStatusIfChanged(
-      campusLoggedIn: UnifiedAuthService.instance.isLoggedIn,
-      academicLoggedIn: ZhengfangAuth.instance.isLoggedIn,
-    );
+    setState(() {
+      _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
+      _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
+    });
   }
 
-  /// 先按本地会话渲染，再测活校正。
-  ///
-  /// 测活返回 null（网络异常，无法下结论）时保持本地会话状态、不外露
-  /// 「未知」，并安排一次静默重试；只有测活明确失败才显示为未登录。
-  Future<void> _refreshStatus({bool silentRetry = false}) async {
-    _silentRetryTimer?.cancel();
-    final refreshVersion = ++_statusRefreshVersion;
-    final campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
-    final academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
-
-    _applyStatusIfChanged(
-      campusLoggedIn: campusLoggedIn,
-      academicLoggedIn: academicLoggedIn,
-    );
-
-    final campusValidationFuture = _validateSafely(
-      campusLoggedIn
-          ? UnifiedAuthService.instance.validateSession()
-          : Future<bool?>.value(false),
-    );
-    final academicValidationFuture = _validateSafely(
-      academicLoggedIn
-          ? ZhengfangAuth.instance.validateSession(
-              revokeOnInvalid: false,
-              caller: 'my_page',
-            )
-          : Future<bool?>.value(false),
-    );
-
-    final campusValidation = await campusValidationFuture;
-    final academicValidation = await academicValidationFuture;
-
-    if (!mounted || refreshVersion != _statusRefreshVersion) return;
-
-    await PageTransitionActivity.instance.whenIdle();
-    if (!mounted || refreshVersion != _statusRefreshVersion) return;
-
-    _applyStatusIfChanged(
-      campusLoggedIn:
-          campusValidation ?? UnifiedAuthService.instance.isLoggedIn,
-      academicLoggedIn: academicValidation ?? ZhengfangAuth.instance.isLoggedIn,
-    );
-
-    final unknown = campusValidation == null || academicValidation == null;
-    if (unknown && !silentRetry) {
-      _silentRetryTimer = Timer(_silentRetryDelay, () {
-        if (mounted) unawaited(_refreshStatus(silentRetry: true));
-      });
-    }
+  /// 概览区块的身份 key 组成：统一认证账号优先，其次教务学号。
+  /// 只用于隔离 State，不参与任何鉴权判断。
+  String get _overviewIdentityKey {
+    final campus = UnifiedAuthService.instance.verifiedAccount ?? '';
+    final academic = ZhengfangAuth.instance.verifiedStudentId ?? '';
+    return '$campus|$academic';
   }
 
-  void _applyStatusIfChanged({
-    required bool campusLoggedIn,
-    required bool academicLoggedIn,
-  }) {
-    if (_campusLoggedIn == campusLoggedIn &&
-        _academicLoggedIn == academicLoggedIn) {
+  /// 一卡通磁贴动作：未登录弹统一认证登录；已登录直达一卡通页面。
+  /// 长按打开子系统状态/诊断弹层，不打断日常点击。
+  Future<void> _openCampusCardAction() async {
+    if (_logoutBusy || _sheetOpen) return;
+    if (!_campusLoggedIn) {
+      await showUnifiedAuthLoginModal(
+        context,
+        title: '登录一卡通',
+        description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
+        alsoEstablishAcademicSession: true,
+      );
+      _onAuthChanged();
       return;
     }
-    setState(() {
-      _campusLoggedIn = campusLoggedIn;
-      _academicLoggedIn = academicLoggedIn;
-    });
+    await _navigateToCampusCard();
+  }
+
+  /// 教务磁贴动作：已登录直达教务系统；未登录但一卡通已登录先静默同步一次，
+  /// 否则弹教务登录。长按打开子系统状态/诊断弹层。
+  Future<void> _openAcademicAction() async {
+    if (_logoutBusy || _sheetOpen) return;
+    if (_academicLoggedIn) {
+      await _navigateToAcademicPortal();
+      return;
+    }
+    if (_campusLoggedIn && !_syncingAcademic) {
+      await _syncAcademicViaCas();
+      if (_academicLoggedIn && mounted) {
+        await _navigateToAcademicPortal();
+        return;
+      }
+    }
+    if (!mounted) return;
+    await _promptAcademicRelogin();
+  }
+
+  /// 「账号与子系统」弹层的统一宿主：打开前并行读取凭据快照，避免弹层内部
+  /// 再做一次异步首帧闪变；弹层关闭（含登录模态叠在其上又收起）后返回。
+  ///
+  /// 轻提示可能落在弹层关闭之后（如同步完成时收起弹层），提前捕获根
+  /// messenger 供 [_toast] 使用；弹层本身不复制会话状态，打开期间随父页
+  /// 重建（认证监听 → 父页 setState → 整棵子树含弹层内容重新求值）。
+  Future<void> _openSheet({required Widget sheet}) async {
+    if (_sheetOpen) return;
+    _sheetOpen = true;
+    _lastRootMessenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await AppFeedback.sheet<void>(
+        context,
+        scrollControlled: true,
+        builder: (_) => sheet,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+  }
+
+  /// 弹层外层的根 messenger：弹层关闭后轻提示的落点。
+  ScaffoldMessengerState? _lastRootMessenger;
+
+  void _toast(String message) {
+    final messenger = _lastRootMessenger;
+    if (messenger != null) {
+      AppFeedback.toastOn(messenger, message);
+    } else if (mounted) {
+      AppFeedback.toast(context, message);
+    }
+  }
+
+  /// 一卡通证据弹层：会话/账号/凭据三证据 + 进一卡通主操作 + 手动诊断。
+  Future<void> _openCampusCardSheet() => _openSheet(
+    sheet: _CampusSheet(
+      onOpenCampusCard: () {
+        // 先收起弹层再导航，返回时落在「我的」页而不是弹层。
+        Navigator.of(context, rootNavigator: true).pop();
+        unawaited(_navigateToCampusCard());
+      },
+      onRelogin: () => unawaited(_promptUnifiedRelogin()),
+      onDiagnose: _validateCampusSafely,
+    ),
+  );
+
+  /// 教务证据弹层：会话/学号两证据 + 进教务主操作 + 重新登录/同步/诊断。
+  Future<void> _openAcademicSheet() => _openSheet(
+    sheet: _AcademicSheet(
+      onOpenPortal: () {
+        Navigator.of(context, rootNavigator: true).pop();
+        unawaited(_navigateToAcademicPortal());
+      },
+      onRelogin: () => unawaited(_promptAcademicRelogin()),
+      onSyncViaCas: () => unawaited(_syncAcademicViaCas()),
+      // 同步进行中/一卡通会话随父页重建传入即可：弹层在页面子树内。
+      isSyncBusy: () => _syncingAcademic,
+      isCampusLoggedIn: () => _campusLoggedIn,
+      onDiagnose: _validateAcademicSafely,
+    ),
+  );
+
+  /// 手动诊断：统一认证测活。null = 网络原因无法下结论；异常同义。
+  Future<_DiagnoseResult> _validateCampusSafely() async {
+    final validation = await _validateSafely(
+      UnifiedAuthService.instance.validateSession(),
+    );
+    return switch (validation) {
+      true => _DiagnoseResult.valid,
+      false => _DiagnoseResult.invalid,
+      null => _DiagnoseResult.inconclusive,
+    };
+  }
+
+  /// 手动诊断：教务测活（revokeOnInvalid 走默认撤销——用户显式点了「检测」，
+  /// 与进入页面时的被动探测语义不同）。
+  Future<_DiagnoseResult> _validateAcademicSafely() async {
+    final validation = await _validateSafely(
+      ZhengfangAuth.instance.validateSession(caller: 'my_page_diagnose'),
+    );
+    return switch (validation) {
+      true => _DiagnoseResult.valid,
+      false => _DiagnoseResult.invalid,
+      null => _DiagnoseResult.inconclusive,
+    };
   }
 
   /// 测活兜底：validateSession 理论上内部吞网络异常返回 null，但部分路径
@@ -205,23 +291,22 @@ class _MyPageState extends State<MyPage> {
     }
   }
 
-  Future<void> _openCampusCardAction() async {
-    // 登出进行中不受理行上登录/导航，避免与登出交叠出双身份竞态。
+  /// 弹层内「重新登录一卡通」：登录模态叠在弹层之上，成功后弹层随父页重建。
+  Future<void> _promptUnifiedRelogin() async {
     if (_logoutBusy) return;
-    if (!_campusLoggedIn) {
-      // 未登录先弹统一认证登录；登录成功后**留在本页**（真机手测反馈），
-      // 不再自动 push 一卡通页，只刷新两行登录状态。
-      await showUnifiedAuthLoginModal(
-        context,
-        title: '登录一卡通',
-        description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
-        alsoEstablishAcademicSession: true,
-      );
-      _onAuthChanged();
-      return;
-    }
-    await context.pushNamed('campus-card');
-    await _refreshAfterReturn();
+    await showUnifiedAuthLoginModal(
+      context,
+      title: '登录一卡通',
+      description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
+      alsoEstablishAcademicSession: true,
+    );
+  }
+
+  /// 弹层内「重新登录教务」：登录模态叠在弹层之上，成功与否都留在本页。
+  Future<void> _promptAcademicRelogin() async {
+    if (_logoutBusy) return;
+    final prompt = widget.academicLoginPrompt ?? showAcademicSystemLoginModal;
+    await prompt(context);
   }
 
   Future<void> _syncAcademicViaCas() async {
@@ -234,17 +319,13 @@ class _MyPageState extends State<MyPage> {
       if (!mounted) return;
       switch (result) {
         case AcademicCasSsoSuccess():
-          _onAuthChanged();
-          AppFeedback.toast(context, '已从一卡通同步教务会话');
+          _toast('已从一卡通同步教务会话');
         case AcademicCasSsoFailure(:final message):
-          AppFeedback.toast(
-            context,
-            message.isNotEmpty ? message : '同步教务会话失败，请稍后重试',
-          );
+          _toast(message.isNotEmpty ? message : '同步教务会话失败，请稍后重试');
       }
     } catch (_) {
       if (mounted) {
-        AppFeedback.toast(context, '同步教务会话失败，请检查网络或一卡通状态');
+        _toast('同步教务会话失败，请检查网络或一卡通状态');
       }
     } finally {
       if (mounted) {
@@ -253,25 +334,17 @@ class _MyPageState extends State<MyPage> {
     }
   }
 
-  /// 教务行动作：已登录直达 H5 门户；未登录先弹教务登录，登录成功后
-  /// **留在本页**（真机手测反馈），不再自动继续进门户，只刷新两行登录状态。
-  Future<void> _openAcademicAction() async {
-    // 登出进行中不受理行上登录/导航，避免与登出交叠出双身份竞态。
-    if (_logoutBusy) return;
-    if (!_academicLoggedIn) {
-      // 未登录先弹教务登录；登录成功与否都停留在本页。
-      final prompt = widget.academicLoginPrompt ?? showAcademicSystemLoginModal;
-      await prompt(context);
-      _onAuthChanged();
-      return;
-    }
-    await _openAcademicH5();
+  /// 进一卡通首页；返回后按本地会话状态重渲染（不做网络测活）。
+  Future<void> _navigateToCampusCard() async {
+    if (!mounted) return;
+    await context.pushNamed('campus-card');
+    await _refreshAfterReturn();
   }
 
-  Future<void> _openAcademicH5() async {
-    // 受信教务 H5 入口由受保护页面内部 headless 选路（直连 / WebVPN）并同步
-    // 本次 mode 的 Cookie；这里不再手工 buildPortalUrl / syncCookiesToWebView，
-    // 也不再把裸 URL 传给通用 external-webview。
+  /// 进教务 H5 门户：受信入口由受保护页面内部 headless 选路（直连 / WebVPN）
+  /// 并同步本次 mode 的 Cookie；不再手工 buildPortalUrl / syncCookiesToWebView，
+  /// 也不再把裸 URL 传给通用 external-webview。
+  Future<void> _navigateToAcademicPortal() async {
     if (!mounted) return;
     await context.pushNamed(
       'external-webview',
@@ -289,7 +362,8 @@ class _MyPageState extends State<MyPage> {
     if (!mounted) return;
     await PageTransitionActivity.instance.whenIdle();
     if (!mounted) return;
-    await _refreshStatus();
+    // 返回后只按本地会话状态重渲染，不做网络测活（见 _onAuthChanged）。
+    _onAuthChanged();
   }
 
   /// 「退出登录」行：先弹确认框，确认后按固定顺序执行「显式用户登出」。
@@ -333,7 +407,7 @@ class _MyPageState extends State<MyPage> {
   Future<void> _finishLogout() async {
     final outcome = await _performLogout();
     if (!mounted) return;
-    await _refreshStatus();
+    _onAuthChanged();
     if (!mounted) return;
     _showLogoutFeedback(outcome);
   }
@@ -539,49 +613,48 @@ class _MyPageState extends State<MyPage> {
                           ? () => unawaited(_promptLogout())
                           : null,
                     ),
+                    // 身份摘要：仅已验证身份时展示，只读、不可编辑。
+                    // 学号/年级之外没有可靠来源（姓名/学院），不猜。
+                    if (loggedIn) const _IdentitySummary(),
                     const SizedBox(height: AppSpacing.xl),
-                    // 两块等高：按较高一块的内容撑齐。
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _MyAccountTile(
-                              icon: Icons.badge_outlined,
-                              title: '一卡通',
-                              loggedIn: _campusLoggedIn,
-                              status: _statusLabel(_campusLoggedIn),
-                              statusKey: const Key('my_campus_status'),
-                              // 已登录进一卡通；未登录先弹统一认证登录。
-                              onTap: () => unawaited(_openCampusCardAction()),
-                            ),
-                          ),
-                          const SizedBox(width: _tileGap),
-                          Expanded(
-                            child: _MyAccountTile(
-                              icon: Icons.school_outlined,
-                              title: '教务系统',
-                              loggedIn: _academicLoggedIn,
-                              status: _statusLabel(_academicLoggedIn),
-                              statusKey: const Key('my_academic_status'),
-                              // 已登录直达教务 H5；未登录先弹教务登录。
-                              onTap: () => unawaited(_openAcademicAction()),
-                            ),
-                          ),
-                        ],
-                      ),
+                    const PlainSectionHeader('账号'),
+                    _PrimaryAccountCard(
+                      icon: Icons.badge_outlined,
+                      title: '一卡通',
+                      loggedIn: _campusLoggedIn,
+                      status: _statusLabel(_campusLoggedIn),
+                      statusKey: const Key('my_campus_status'),
+                      onTap: () => unawaited(_openCampusCardAction()),
+                      onLongPress: _campusLoggedIn
+                          ? () => unawaited(_openCampusCardSheet())
+                          : null,
                     ),
-                    if (_campusLoggedIn && !_academicLoggedIn) ...[
+                    const SizedBox(height: _tileGap),
+                    _SecondaryAccountRow(
+                      icon: Icons.school_outlined,
+                      title: '教务系统',
+                      loggedIn: _academicLoggedIn,
+                      status: _statusLabel(_academicLoggedIn),
+                      statusKey: const Key('my_academic_status'),
+                      onTap: () => unawaited(_openAcademicAction()),
+                      onLongPress: () => unawaited(_openAcademicSheet()),
+                    ),
+                    if (loggedIn) ...[
                       const SizedBox(height: _tileGap),
-                      _MyTile(
-                        key: const Key('my_sync_academic_via_cas'),
-                        icon: Icons.sync_rounded,
-                        title: _syncingAcademic ? '正在同步教务会话...' : '从一卡通同步教务会话',
-                        onTap: () => unawaited(_syncAcademicViaCas()),
+                      ProfileOverviewSection(
+                        // 按当前已验证身份重建：换号时新 State 会重新读缓存、
+                        // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
+                        key: ValueKey('profile-overview-$_overviewIdentityKey'),
+                        enabled: loggedIn,
+                        loader: widget.overviewLoader,
+                        refresher: widget.overviewRefresher,
+                        needsAutoRefresh: widget.overviewNeedsAutoRefresh,
                       ),
                     ],
-                    const SizedBox(height: _tileGap),
+                    const SizedBox(height: AppSpacing.xl),
+                    const PlainSectionHeader('通用'),
                     _MyTile(
+                      key: const Key('my_settings'),
                       icon: Icons.settings_outlined,
                       title: '设置',
                       onTap: () async {
@@ -591,6 +664,7 @@ class _MyPageState extends State<MyPage> {
                     ),
                     const SizedBox(height: _tileGap),
                     _MyTile(
+                      key: const Key('my_feedback'),
                       icon: Icons.feedback_outlined,
                       title: '意见反馈',
                       onTap: () => context.pushNamed('feedback'),
@@ -753,15 +827,18 @@ class _MyHeader extends StatelessWidget {
   }
 }
 
-/// 账号方磁贴：并排两块，左上裸图标 + 右上淡色微箭头、下标题 + 登录状态。
+/// 主账号卡（「老大」）：一卡通 / 统一身份认证，全宽横向磁贴。
+///
+/// 徽标 + 标题 + 副标题（主账号语义）+ 本地会话状态，右侧淡色微箭头。
 /// 已登录带主色圆点，未登录把「去登录」染主色作为行动提示。
-class _MyAccountTile extends StatelessWidget {
-  const _MyAccountTile({
+class _PrimaryAccountCard extends StatelessWidget {
+  const _PrimaryAccountCard({
     required this.icon,
     required this.title,
     required this.loggedIn,
     required this.status,
     required this.onTap,
+    this.onLongPress,
     this.statusKey,
   });
 
@@ -771,6 +848,7 @@ class _MyAccountTile extends StatelessWidget {
   final String status;
   final Key? statusKey;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -783,69 +861,170 @@ class _MyAccountTile extends StatelessWidget {
         radius: AppRadius.control,
         child: AppTileSurface(
           borderRadius: radius,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           blurred: false,
           onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+          onLongPress: onLongPress,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  AppIconBadge(
-                    icon: icon,
-                    accentColor: cs.primary,
-                    size: AppIconBadgeSize.medium,
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                  ),
-                ],
+              AppIconBadge(
+                icon: icon,
+                accentColor: cs.primary,
+                size: AppIconBadgeSize.large,
               ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.rowTitleStrong.copyWith(height: 1.2),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  if (loggedIn) ...[
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      status,
-                      key: statusKey,
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: context.appText.meta.copyWith(
-                        fontSize: 12,
-                        height: 1.25,
-                        fontWeight: loggedIn ? null : FontWeight.w600,
-                        color: loggedIn ? cs.onSurfaceVariant : cs.primary,
+                      style: context.appText.rowTitleStrong.copyWith(
+                        height: 1.2,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: AppSpacing.xs),
+                    _AccountStatusLine(
+                      loggedIn: loggedIn,
+                      status: status,
+                      statusKey: statusKey,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SecondaryAccountRow extends StatelessWidget {
+  const _SecondaryAccountRow({
+    required this.icon,
+    required this.title,
+    required this.loggedIn,
+    required this.status,
+    required this.onTap,
+    this.onLongPress,
+    this.statusKey,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool loggedIn;
+  final String status;
+  final Key? statusKey;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(AppRadius.control);
+    return Semantics(
+      button: true,
+      label: title,
+      child: AppHardTileShell(
+        radius: AppRadius.control,
+        child: AppTileSurface(
+          borderRadius: radius,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          blurred: false,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              AppIconBadge(
+                icon: icon,
+                accentColor: cs.onSurfaceVariant,
+                size: AppIconBadgeSize.small,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.appText.rowTitle.copyWith(height: 1.2),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              _AccountStatusLine(
+                loggedIn: loggedIn,
+                status: status,
+                statusKey: statusKey,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 账号状态行：已登录带主色圆点 + 灰字，未登录「去登录」染主色作行动提示。
+class _AccountStatusLine extends StatelessWidget {
+  const _AccountStatusLine({
+    required this.loggedIn,
+    required this.status,
+    this.statusKey,
+  });
+
+  final bool loggedIn;
+  final String status;
+  final Key? statusKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (loggedIn) ...[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: cs.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            status,
+            key: statusKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.appText.meta.copyWith(
+              fontSize: 12,
+              height: 1.25,
+              fontWeight: loggedIn ? null : FontWeight.w600,
+              color: loggedIn ? cs.onSurfaceVariant : cs.primary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -912,6 +1091,377 @@ class _MyTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 身份摘要：已验证身份时的只读一行（学号 · 年级），不做磁贴、不可点。
+///
+/// 学号取统一认证已验证账号、其次教务已验证学号；年级复用
+/// [UserProfileController.effectiveEnrollmentYear]（同样来自已验证身份）。
+/// 姓名 / 学院 / 专业在仓库里没有可靠持久来源，一律不展示、不猜测。
+class _IdentitySummary extends StatelessWidget {
+  const _IdentitySummary();
+
+  @override
+  Widget build(BuildContext context) {
+    final studentId =
+        UnifiedAuthService.instance.verifiedAccount ??
+        ZhengfangAuth.instance.verifiedStudentId;
+    final enrollmentYear =
+        UserProfileController.instance.effectiveEnrollmentYear;
+    final parts = <String>[
+      if (studentId != null) '学号 $studentId',
+      if (enrollmentYear != null) '$enrollmentYear 级',
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const Key('my_identity'),
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        parts.join(' · '),
+        key: const Key('my_identity_text'),
+        style: context.appText.meta,
+      ),
+    );
+  }
+}
+
+/// 弹层证据行：标签在左、值在右。登录态类值染色由调用方决定。
+class _SheetEvidenceRow extends StatelessWidget {
+  const _SheetEvidenceRow({
+    required this.label,
+    required this.value,
+    this.valueKey,
+    this.emphasize = false,
+  });
+
+  final String label;
+  final String value;
+  final Key? valueKey;
+  final bool emphasize;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = context.appText;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Text(label, style: text.meta),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              value,
+              key: valueKey,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: text.body.copyWith(
+                fontWeight: emphasize ? FontWeight.w600 : null,
+                color: emphasize ? cs.primary : cs.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 弹层通用骨架：标题 + 证据行 + 操作区。实色圆角面板由弹层路由
+/// （亚克力）承载，这里只排版内容。
+class _SheetScaffold extends StatelessWidget {
+  const _SheetScaffold({
+    required this.title,
+    required this.evidence,
+    required this.actions,
+  });
+
+  final String title;
+  final List<Widget> evidence;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: context.appText.section,
+            ),
+            const SizedBox(height: 10),
+            ...evidence,
+            const SizedBox(height: 14),
+            ...actions,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「检测会话状态」手动诊断块：按钮 + 结果行。结果只如实表达三种结局——
+/// 有效 / 已失效 / 网络原因无法下结论，不做「未知」等含糊文案。
+class _DiagnoseSection extends StatefulWidget {
+  // 必须带稳定 key：上方主操作按钮会随会话态切换（打开/重新登录），
+  // 无 key 时按位置匹配会丢掉诊断结果状态。
+  const _DiagnoseSection({
+    super.key,
+    required this.buttonKey,
+    required this.onDiagnose,
+  });
+
+  final Key buttonKey;
+
+  /// 执行一次网络测活并归一化结局；抛出的异常由上层归入无法下结论。
+  final Future<_DiagnoseResult> Function() onDiagnose;
+
+  @override
+  State<_DiagnoseSection> createState() => _DiagnoseSectionState();
+}
+
+class _DiagnoseSectionState extends State<_DiagnoseSection> {
+  _DiagnoseResult? _result;
+
+  Future<void> _run() async {
+    setState(() => _result = _DiagnoseResult.running);
+    final result = await widget.onDiagnose();
+    if (mounted) setState(() => _result = result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final result = _result;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          key: widget.buttonKey,
+          onPressed: result == _DiagnoseResult.running ? null : _run,
+          child: Text(result == _DiagnoseResult.running ? '正在检测…' : '检测会话状态'),
+        ),
+        if (result != null && result != _DiagnoseResult.running) ...[
+          const SizedBox(height: 6),
+          Center(
+            child: Text(
+              switch (result) {
+                _DiagnoseResult.valid => '会话有效',
+                _DiagnoseResult.invalid => '会话已失效，请重新登录',
+                _DiagnoseResult.inconclusive => '网络异常，无法确认，请稍后再试',
+                _DiagnoseResult.running => '',
+              },
+              style: context.appText.meta.copyWith(
+                color: result == _DiagnoseResult.invalid
+                    ? cs.error
+                    : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 一卡通弹层：三证据（会话 / 账号 / 已保存凭据）+ 主操作 + 手动诊断。
+/// 凭据只证明「存在」，永不展示内容（账号或密码）。
+class _CampusSheet extends StatefulWidget {
+  const _CampusSheet({
+    required this.onOpenCampusCard,
+    required this.onRelogin,
+    required this.onDiagnose,
+  });
+
+  final VoidCallback onOpenCampusCard;
+  final VoidCallback onRelogin;
+  final Future<_DiagnoseResult> Function() onDiagnose;
+
+  @override
+  State<_CampusSheet> createState() => _CampusSheetState();
+}
+
+class _CampusSheetState extends State<_CampusSheet> {
+  bool? _hasCredential;
+
+  @override
+  void initState() {
+    super.initState();
+    // 弹层在独立路由里，不在页面子树内：父页认证监听触发的重建到不了
+    // 这里，证据与会话态必须自行订阅认证通知。
+    UnifiedAuthService.instance.addListener(_onAuthChanged);
+    CredentialStore.instance.loadUnifiedAuthCredentials().then((credentials) {
+      if (mounted) setState(() => _hasCredential = credentials != null);
+    });
+  }
+
+  @override
+  void dispose() {
+    UnifiedAuthService.instance.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = UnifiedAuthService.instance;
+    final loggedIn = auth.isLoggedIn;
+    final hasCredential = _hasCredential;
+    return _SheetScaffold(
+      title: '一卡通',
+      evidence: [
+        _SheetEvidenceRow(
+          label: '统一认证会话',
+          valueKey: const Key('my_sheet_cas_session'),
+          value: loggedIn ? '已登录（本地记录）' : '未登录',
+          emphasize: loggedIn,
+        ),
+        _SheetEvidenceRow(label: '账号', value: auth.verifiedAccount ?? '--'),
+        _SheetEvidenceRow(
+          label: '已保存的登录凭据',
+          valueKey: const Key('my_sheet_cas_credential'),
+          value: switch (hasCredential) {
+            null => '--',
+            true => '已保存（不展示内容）',
+            false => '未保存',
+          },
+        ),
+      ],
+      actions: [
+        if (loggedIn) ...[
+          FilledButton(
+            key: const Key('my_sheet_cas_open'),
+            onPressed: widget.onOpenCampusCard,
+            child: const Text('打开一卡通'),
+          ),
+        ] else ...[
+          FilledButton(
+            key: const Key('my_sheet_cas_relogin'),
+            onPressed: widget.onRelogin,
+            child: const Text('重新登录'),
+          ),
+        ],
+        const SizedBox(height: 8),
+        _DiagnoseSection(
+          key: const Key('my_sheet_cas_diagnose_section'),
+          buttonKey: const Key('my_sheet_cas_diagnose'),
+          onDiagnose: widget.onDiagnose,
+        ),
+      ],
+    );
+  }
+}
+
+/// 教务子系统弹层：两证据（会话 / 学号）+ 进教务主操作 + 重新登录 / 同步 /
+/// 手动诊断等次级操作。「从一卡通同步教务会话」只在一卡通已登录且教务
+/// 未登录时出现（沿用原磁贴的展示条件）。
+class _AcademicSheet extends StatefulWidget {
+  const _AcademicSheet({
+    required this.onOpenPortal,
+    required this.onRelogin,
+    required this.onSyncViaCas,
+    required this.isSyncBusy,
+    required this.isCampusLoggedIn,
+    required this.onDiagnose,
+  });
+
+  final VoidCallback onOpenPortal;
+  final VoidCallback onRelogin;
+  final VoidCallback onSyncViaCas;
+  final bool Function() isSyncBusy;
+  final bool Function() isCampusLoggedIn;
+  final Future<_DiagnoseResult> Function() onDiagnose;
+
+  @override
+  State<_AcademicSheet> createState() => _AcademicSheetState();
+}
+
+class _AcademicSheetState extends State<_AcademicSheet> {
+  @override
+  void initState() {
+    super.initState();
+    // 弹层在独立路由里，不在页面子树内：父页认证监听触发的重建到不了
+    // 这里，证据与会话态必须自行订阅两域认证通知（同步条件依赖一卡通会话）。
+    ZhengfangAuth.instance.addListener(_onChanged);
+    UnifiedAuthService.instance.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    ZhengfangAuth.instance.removeListener(_onChanged);
+    UnifiedAuthService.instance.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = ZhengfangAuth.instance;
+    final loggedIn = auth.isLoggedIn;
+    final syncBusy = widget.isSyncBusy();
+    final canSync = widget.isCampusLoggedIn() && !loggedIn;
+    return _SheetScaffold(
+      title: '教务系统',
+      evidence: [
+        _SheetEvidenceRow(
+          label: '教务会话',
+          valueKey: const Key('my_sheet_academic_session'),
+          value: loggedIn ? '已登录（本地记录）' : '未登录',
+          emphasize: loggedIn,
+        ),
+        _SheetEvidenceRow(
+          label: '已验证学号',
+          value: auth.verifiedStudentId ?? '--',
+        ),
+      ],
+      actions: [
+        if (loggedIn) ...[
+          FilledButton(
+            key: const Key('my_sheet_academic_open'),
+            onPressed: widget.onOpenPortal,
+            child: const Text('打开教务系统'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (!loggedIn) ...[
+          FilledButton(
+            key: const Key('my_sheet_academic_relogin'),
+            onPressed: widget.onRelogin,
+            child: const Text('重新登录'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (canSync) ...[
+          OutlinedButton.icon(
+            key: const Key('my_sync_academic_via_cas'),
+            onPressed: syncBusy ? null : widget.onSyncViaCas,
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: Text(syncBusy ? '正在同步教务会话…' : '从一卡通同步教务会话'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        // 诊断始终可见：失效撤销后结果文案必须保留在弹层里如实反馈，
+        // 不能随会话态翻转一起卸载。
+        _DiagnoseSection(
+          key: const Key('my_sheet_academic_diagnose_section'),
+          buttonKey: const Key('my_sheet_academic_diagnose'),
+          onDiagnose: widget.onDiagnose,
+        ),
+      ],
     );
   }
 }

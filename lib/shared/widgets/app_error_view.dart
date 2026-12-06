@@ -18,6 +18,7 @@ class AppErrorView extends StatelessWidget {
     this.title = '加载失败',
     this.message,
     this.onRetry,
+    this.secondaryAction,
     this.retryLabel = '重试',
     this.icon = Icons.cloud_off_rounded,
   });
@@ -25,6 +26,7 @@ class AppErrorView extends StatelessWidget {
   final String title;
   final String? message;
   final VoidCallback? onRetry;
+  final Widget? secondaryAction;
   final String retryLabel;
   final IconData icon;
 
@@ -73,6 +75,7 @@ class AppErrorView extends StatelessWidget {
                     label: Text(retryLabel),
                   ),
                 ],
+                ?secondaryAction,
               ],
             ),
           ),

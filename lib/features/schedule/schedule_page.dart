@@ -26,13 +26,25 @@ import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
 import 'widgets/schedule_info_banner.dart';
 import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 教务登录弹层的呈现函数：返回 true 表示弹层内登录成功。
 typedef ScheduleLoginPromptPresenter = Future<bool> Function(
   BuildContext context,
 );
 
-enum _ScheduleMenuAction { toggleNonCurrentWeek }
+/// 右上角溢出菜单动作：学期切换直接以学期值（3 / 12）作为菜单 value，
+/// 其余动作使用 [menuAction] 前缀的哨兵值。
+/// 右上角溢出菜单动作：低频入口（调课提醒、自定义课程、学期切换、显示
+/// 偏好）统一收进「更多操作」，AppBar 只保留一个高频直达图标（见
+/// design-guidelines 4.6「次要动作收进 ⋮」）。
+enum _ScheduleMenuAction {
+  courseChangeNotices,
+  addCustomCourse,
+  switchTermFirst,
+  switchTermSecond,
+  toggleNonCurrentWeek,
+}
 
 class SchedulePage extends StatefulWidget {
   const SchedulePage({super.key, @visibleForTesting this.loginPromptPresenter});
@@ -323,6 +335,132 @@ class _SchedulePageState extends State<SchedulePage>
     );
   }
 
+  /// 溢出菜单统一分发：学期切换沿用原有 jump + fetch 链路，其余动作直接
+  /// 复用各按钮原来的回调，行为与直达图标时代完全一致。
+  void _handleMenuAction(_ScheduleMenuAction action) {
+    switch (action) {
+      case _ScheduleMenuAction.courseChangeNotices:
+        unawaited(_showCourseChangeSheet());
+      case _ScheduleMenuAction.addCustomCourse:
+        unawaited(_openAddCustomCourse());
+      case _ScheduleMenuAction.switchTermFirst:
+      case _ScheduleMenuAction.switchTermSecond:
+        final term = action == _ScheduleMenuAction.switchTermFirst ? 3 : 12;
+        if (_controller.term == term) return;
+        _exitEditMode();
+        _controller.switchTerm(term);
+        if (_weekPageController.hasClients) {
+          _weekPageController.jumpToPage(_controller.displayWeek - 1);
+        }
+        unawaited(_controller.fetchSchedule());
+      case _ScheduleMenuAction.toggleNonCurrentWeek:
+        unawaited(
+          _controller.setShowNonCurrentWeekCourses(
+            !_controller.showNonCurrentWeekCourses,
+          ),
+        );
+    }
+  }
+
+  /// 统一的菜单行排版：图标 + 标签 + 可选尾注（计数 / 当前状态）。
+  Widget _menuRow(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    String? trailingText,
+    bool active = false,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final color = active ? cs.primary : cs.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 20, color: color),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        if (trailingText != null) ...[
+          const SizedBox(width: AppSpacing.md),
+          Text(
+            trailingText,
+            style: context.appText.meta.copyWith(color: cs.error),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<PopupMenuEntry<_ScheduleMenuAction>> _buildMenuItems(
+    BuildContext context,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final notices = _controller.courseChangeNotices;
+    final showNonCurrent = _controller.showNonCurrentWeekCourses;
+    final currentTerm = _controller.term;
+
+    Widget termRow(int term, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          currentTerm == term
+              ? Icons.radio_button_checked_rounded
+              : Icons.radio_button_off_rounded,
+          size: 20,
+          color: currentTerm == term ? cs.primary : cs.onSurfaceVariant,
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Text(label),
+      ],
+    );
+
+    return [
+      if (notices.isNotEmpty)
+        PopupMenuItem<_ScheduleMenuAction>(
+          value: _ScheduleMenuAction.courseChangeNotices,
+          child: _menuRow(
+            context,
+            icon: Icons.swap_horiz_rounded,
+            label: '调课提醒',
+            trailingText: notices.length > 99 ? '99+' : '${notices.length}',
+          ),
+        ),
+      if (_controller.loggedIn)
+        PopupMenuItem<_ScheduleMenuAction>(
+          key: const ValueKey('schedule-add-custom-course'),
+          value: _ScheduleMenuAction.addCustomCourse,
+          child: _menuRow(context, icon: Icons.add_rounded, label: '添加自定义课程'),
+        ),
+      PopupMenuItem<_ScheduleMenuAction>(
+        value: _ScheduleMenuAction.switchTermFirst,
+        child: termRow(3, '第一学期'),
+      ),
+      PopupMenuItem<_ScheduleMenuAction>(
+        value: _ScheduleMenuAction.switchTermSecond,
+        child: termRow(12, '第二学期'),
+      ),
+      const PopupMenuDivider(),
+      PopupMenuItem<_ScheduleMenuAction>(
+        value: _ScheduleMenuAction.toggleNonCurrentWeek,
+        child: Semantics(
+          checked: showNonCurrent,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                showNonCurrent
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 20,
+                color: showNonCurrent ? cs.primary : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              const Text('显示非本周课程'),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
   Widget _buildLoginBody() => buildScheduleLoginView(
     automaticLoginPaused: _controller.automaticLoginPaused,
     onAction: () => _presentLoginPrompt(force: true),
@@ -507,92 +645,18 @@ class _SchedulePageState extends State<SchedulePage>
               title: const Text('课表'),
               actions: (_controller.loggedIn || _controller.courses.isNotEmpty)
                   ? [
-                      if (_controller.courseChangeNotices.isNotEmpty)
-                        IconButton(
-                          tooltip: '调课提醒',
-                          onPressed: _showCourseChangeSheet,
-                          icon: Badge(
-                            label: Text(
-                              _controller.courseChangeNotices.length > 99
-                                  ? '99+'
-                                  : '${_controller.courseChangeNotices.length}',
-                            ),
-                            child: const Icon(Icons.swap_horiz_rounded),
-                          ),
-                        ),
-                      PopupMenuButton<int>(
-                        icon: const Icon(Icons.calendar_today),
-                        tooltip: '切换学期',
-                        onSelected: (value) {
-                          _exitEditMode();
-                          _controller.switchTerm(value);
-                          if (_weekPageController.hasClients) {
-                            _weekPageController.jumpToPage(
-                              _controller.displayWeek - 1,
-                            );
-                          }
-                          unawaited(_controller.fetchSchedule());
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 3, child: Text('第一学期')),
-                          PopupMenuItem(value: 12, child: Text('第二学期')),
-                        ],
-                      ),
-                      if (_controller.loggedIn)
-                        IconButton(
-                          key: const ValueKey('schedule-add-custom-course'),
-                          tooltip: '添加自定义课程',
-                          icon: const Icon(Icons.add_rounded),
-                          onPressed: _openAddCustomCourse,
-                        ),
                       IconButton(
+                        key: const ValueKey('schedule-refresh'),
                         tooltip: '刷新课表',
                         icon: const Icon(Icons.refresh),
                         onPressed: _refreshScheduleOrLogin,
                       ),
-                      PopupMenuButton<_ScheduleMenuAction>(
+                      AppPopupMenuButton<_ScheduleMenuAction>(
+                        key: const ValueKey('schedule-more-menu'),
                         tooltip: '更多操作',
                         icon: const Icon(Icons.more_vert),
-                        onSelected: (action) {
-                          switch (action) {
-                            case _ScheduleMenuAction.toggleNonCurrentWeek:
-                              unawaited(
-                                _controller.setShowNonCurrentWeekCourses(
-                                  !_controller.showNonCurrentWeekCourses,
-                                ),
-                              );
-                          }
-                        },
-                        itemBuilder: (context) {
-                          final showNonCurrent =
-                              _controller.showNonCurrentWeekCourses;
-                          final cs = Theme.of(context).colorScheme;
-                          return [
-                            PopupMenuItem<_ScheduleMenuAction>(
-                              value: _ScheduleMenuAction.toggleNonCurrentWeek,
-                              child: Semantics(
-                                checked: showNonCurrent,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      showNonCurrent
-                                          ? Icons.check_box_rounded
-                                          : Icons
-                                                .check_box_outline_blank_rounded,
-                                      size: 20,
-                                      color: showNonCurrent
-                                          ? cs.primary
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: AppSpacing.md),
-                                    const Text('显示非本周课程'),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ];
-                        },
+                        onSelected: _handleMenuAction,
+                        itemBuilder: _buildMenuItems,
                       ),
                     ]
                   : null,

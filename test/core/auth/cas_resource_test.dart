@@ -316,4 +316,75 @@ void main() {
       ),
     );
   });
+
+  test('follows HTTPS jwc page → CAS → HTTP jwc ticket callback and reloads list', () async {
+    var httpCallbackHit = false;
+    var listHits = 0;
+    final adapter = MockHttpClientAdapter();
+
+    adapter.register('GET', '/list.jsp', (request) async {
+      listHits++;
+      if (listHits == 1) {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['/system/resource/code/auth/clogin.jsp?owner=1'],
+          },
+        );
+      }
+      return ResponseBody.fromString('<ul id="ul1"><li>ok</li></ul>', 200);
+    });
+
+    adapter.register('GET', '/system/resource/code/auth/clogin.jsp', (
+      request,
+    ) async {
+      if (request.uri.scheme == 'http' &&
+          request.uri.queryParameters['ticket'] == 'ST-1') {
+        httpCallbackHit = true;
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1046',
+            ],
+          },
+        );
+      }
+      final service =
+          'http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp?owner=1';
+      return ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [
+            'https://newca.zjxu.edu.cn/cas/login?service=${Uri.encodeComponent(service)}',
+          ],
+        },
+      );
+    });
+
+    adapter.register('GET', '/cas/login', (_) async {
+      return ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [
+            'http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp?owner=1&ticket=ST-1',
+          ],
+        },
+      );
+    });
+
+    final response = await CasAuthBroker.getResource(
+      'https://jwc.zjxu.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1046',
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+
+    expect(response.statusCode, 200);
+    expect(utf8.decode(response.data ?? const []), contains('<ul id="ul1">'));
+    expect(httpCallbackHit, isTrue);
+    expect(listHits, 2);
+  });
 }

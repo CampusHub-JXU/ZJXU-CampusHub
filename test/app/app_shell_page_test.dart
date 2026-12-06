@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:jxu_campus_hub/app/app_shell_page.dart';
+import 'package:jxu_campus_hub/core/maintenance_window.dart';
 import 'package:jxu_campus_hub/features/home/home_zone_controller.dart';
 
 /// AppShellPage dock 状态机测试（branch0=首页单滚动页 / branch1=我的）。
@@ -17,6 +18,7 @@ void main() {
   var functionScrollCalls = 0;
 
   setUp(() {
+    debugMaintenanceNowOverride = () => DateTime(2026, 12, 6, 14);
     homeScrollCalls = 0;
     todayScrollCalls = 0;
     functionScrollCalls = 0;
@@ -34,6 +36,7 @@ void main() {
   });
 
   tearDown(() {
+    debugMaintenanceNowOverride = null;
     HomeZoneController.instance
       ..scrollToTop = null
       ..scrollToToday = null

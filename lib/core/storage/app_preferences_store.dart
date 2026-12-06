@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_preferences_controller.dart';
+import '../preferences/preferred_campus.dart';
 import '../theme/app_icon_style.dart';
 import '../theme/app_theme_controller.dart';
 import '../theme/app_theme_palette.dart';
@@ -12,6 +13,7 @@ class AppPreferencesStore {
   static final AppPreferencesStore instance = AppPreferencesStore._();
 
   static const _themeModeKey = 'app_theme_mode';
+  static const _preferredCampusKey = 'preferred_campus';
   static const _colorSourceKey = 'app_theme_color_source';
   static const _presetSeedIndexKey = 'app_theme_preset_seed_index';
   static const _customSeedColorKey = 'app_theme_custom_seed_color';
@@ -74,6 +76,10 @@ class AppPreferencesStore {
     );
 
     return AppPreferences(
+      preferredCampus: PreferredCampus.values.firstWhere(
+        (campus) => campus.name == prefs.getString(_preferredCampusKey),
+        orElse: () => PreferredCampus.none,
+      ),
       themeMode: themeMode,
       colorSource: colorSource,
       paletteIndex: paletteIndex,
@@ -96,6 +102,11 @@ class AppPreferencesStore {
   Future<void> saveAppIconPreferences(AppPreferences value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_appIconStyleKey, value.appIconStyle.name);
+  }
+
+  Future<void> savePreferredCampus(PreferredCampus value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_preferredCampusKey, value.name);
   }
 
   Future<void> savePaletteIndex(int value) async {

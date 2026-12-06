@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -9,6 +10,7 @@ import '../network/network_settings.dart';
 import '../network/proxy_mode.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
+import 'auth_operation_coordinator.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -29,6 +31,7 @@ class ConnectModeResolver {
 
   final Map<String, (ZhengfangMode, DateTime)> _cache = {};
   final Map<String, Future<ZhengfangMode>> _inflight = {};
+  final Map<String, Future<RouteVerdict>> _directInflight = {};
   final Map<String, int> _observations = {};
   int _generation = 0;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -54,10 +57,12 @@ class ConnectModeResolver {
     if (_started) return;
     _started = true;
     try {
-      _connectivitySub = Connectivity().onConnectivityChanged.listen(
-        (_) => invalidate(),
-        onError: (_) => invalidate(),
-      );
+      _connectivitySub = Connectivity().onConnectivityChanged.listen((_) {
+        invalidate();
+        if (!Platform.isAndroid) {
+          AuthOperationCoordinator.instance.onNetworkChanged(_generation);
+        }
+      }, onError: (_) => invalidate());
     } catch (e, s) {
       AppLogger.instance.network(
         LogLevel.warn,
@@ -73,6 +78,7 @@ class ConnectModeResolver {
     _generation++;
     _cache.clear();
     _inflight.clear();
+    _directInflight.clear();
     _observations.clear();
   }
 
@@ -171,6 +177,9 @@ class ConnectModeResolver {
 
   Future<ZhengfangMode> _select(Uri target, (int, int) version) async {
     final verdict = await probeDirect(target);
+    if (version.$1 != _generation) {
+      throw RouteFailure(RouteFailureReason.connectionFailed);
+    }
     final ZhengfangMode mode;
     if (verdict == RouteVerdict.direct) {
       mode = ZhengfangMode.direct;
@@ -190,6 +199,9 @@ class ConnectModeResolver {
       }
       mode = ZhengfangMode.webVpn;
     }
+    if (version.$1 != _generation) {
+      throw RouteFailure(RouteFailureReason.connectionFailed);
+    }
     if (routeVersion(target) == version &&
         verdict != RouteVerdict.unknownRedirect) {
       final lastMode = _cache[target.origin]?.$1;
@@ -207,6 +219,25 @@ class ConnectModeResolver {
 
   /// Fresh direct probe for a reverse fallback. It bypasses the route cache.
   Future<RouteVerdict> probeDirect(Uri target) async {
+    final origin = target.origin;
+    final existing = _directInflight[origin];
+    if (existing != null) return existing;
+    final generation = _generation;
+    final future = _probeDirect(target).then(
+      (verdict) =>
+          generation == _generation ? verdict : RouteVerdict.unreachable,
+    );
+    _directInflight[origin] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_directInflight[origin], future)) {
+        _directInflight.remove(origin);
+      }
+    }
+  }
+
+  Future<RouteVerdict> _probeDirect(Uri target) async {
     final verdictCheck = directVerdictChecker;
     if (verdictCheck != null) return verdictCheck(target);
     final academicCheck = directReachabilityChecker;

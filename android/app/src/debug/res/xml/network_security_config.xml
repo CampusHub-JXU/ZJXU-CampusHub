@@ -8,6 +8,9 @@
         <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
         <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
         <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
+        <!-- 与 main 变体保持一致：教务处 CAS 回调使用明文 HTTP。 -->
+        <domain includeSubdomains="false">jwc.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">zhx.zjxu.edu.cn</domain>
     </domain-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">10.0.2.2</domain>

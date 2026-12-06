@@ -234,6 +234,28 @@ void main() {
     );
   });
 
+  test('fresh probe and forced refresh share the in-flight origin', () async {
+    final resolver = ConnectModeResolver.instance;
+    final started = Completer<void>();
+    final response = Completer<RouteVerdict>();
+    var calls = 0;
+    final target = Uri.parse(
+      'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/login_slogin.html',
+    );
+    resolver.directVerdictChecker = (_) {
+      calls++;
+      if (!started.isCompleted) started.complete();
+      return response.future;
+    };
+    final first = resolver.probeDirect(target);
+    await started.future;
+    final second = resolver.resolveOrThrow(target, forceRefresh: true);
+    response.complete(RouteVerdict.direct);
+    expect(await first, RouteVerdict.direct);
+    expect(await second, ZhengfangMode.direct);
+    expect(calls, 1);
+  });
+
   test('webvpn redirect is not direct', () {
     expect(
       ConnectModeResolver.classifyDirectReachable(

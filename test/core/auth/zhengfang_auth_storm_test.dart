@@ -3,7 +3,10 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
+import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
+import 'package:jxu_campus_hub/core/auth/captcha_challenge.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -68,7 +71,13 @@ void main() {
           mode: ZhengfangMode.direct,
           automatic: true,
         ),
-        throwsA(isA<CaptchaException>()),
+        throwsA(
+          isA<CaptchaException>().having(
+            (error) => error.failureKind,
+            'failureKind',
+            AuthFailureKind.casSessionExpired,
+          ),
+        ),
       );
       expect(physicalRequests, 1);
 
@@ -89,8 +98,68 @@ void main() {
         );
       }
       expect(physicalRequests, 1);
+
+      // Manual attempts bypass this client cooldown; the response is still a CAS bounce.
+      await expectLater(
+        ZhengfangAuth.instance.prepareCaptchaChallenge(),
+        throwsA(
+          isA<CaptchaException>().having(
+            (error) => error.failureKind,
+            'failureKind',
+            AuthFailureKind.casSessionExpired,
+          ),
+        ),
+      );
+      expect(physicalRequests, 2);
     },
   );
+
+  test('coordinated academic CAS bounce is counted once', () async {
+    final dir = await Directory.systemTemp.createTemp('zf_bounce_state_');
+    final store = AuthRecoveryStateStore.instance;
+    store.debugDirectoryProvider = () async => dir;
+    addTearDown(() async {
+      store.debugReset();
+      await dir.delete(recursive: true);
+    });
+    const domain = AuthRecoveryDomain.academic;
+    const account = 'test-owner';
+    await store.enable(domain, account: account, credentialRevision: 0);
+    var requests = 0;
+    DioClient.instance.dio.httpClientAdapter = _FnAdapter((_) async {
+      requests++;
+      return ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': ['https://newca.zjxu.edu.cn/cas/login'],
+        },
+      );
+    });
+    final outcome = await AuthOperationCoordinator.instance
+        .runAutomatic<CaptchaChallenge>(
+          domain: domain,
+          account: account,
+          exchange: (ticket, token) =>
+              ZhengfangAuth.instance.prepareCaptchaChallenge(
+                automatic: true,
+                account: account,
+                recoveryTicket: ticket,
+                cancelToken: token,
+              ),
+          receiptOf: (_) => null,
+        );
+    expect(outcome.decision, AuthRecoveryDecision.exchangeFailed);
+    expect(requests, 1);
+    final cooldown = AuthRateLimiter.instance.buildException(
+      domain,
+      account: account,
+      reason: 'test',
+    );
+    expect(cooldown.attempt, 1);
+    expect(cooldown.failureKind, AuthFailureKind.casSessionExpired);
+    expect((await store.read(domain)).failureCount, 0);
+  });
 
   test(
     'HTTP 429 with Retry-After enforces server cooldown in academic challenge',

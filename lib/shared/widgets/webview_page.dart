@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/auth/credential_store.dart';
-import '../../core/auth/unified_auth.dart';
+import '../../core/auth/login_page_detection.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
 import 'desktop_webview_adapter.dart';
@@ -15,11 +15,16 @@ import 'external_url_launcher.dart';
 import 'qr_scanner_page.dart';
 import 'system_downloader.dart';
 import './app_app_bar.dart';
+import 'app_popup_menu_button.dart';
 
 part 'webview_page_helpers.dart';
 part 'webview_page_build.dart';
 
 typedef WebViewLoadStopCallback = Future<void> Function(
+  InAppWebViewController controller,
+  String currentUrl,
+);
+typedef WebViewPageLoadConfirmCallback = Future<bool> Function(
   InAppWebViewController controller,
   String currentUrl,
 );
@@ -87,6 +92,7 @@ class WebViewPage extends StatefulWidget {
     required this.url,
     this.initialHeaders = const {},
     this.onLoadStop,
+    this.confirmInitialLoad,
     this.onNavigationRequest,
     this.onMainFrameLoadFailure,
     this.enableLoginQuickFill = false,
@@ -102,6 +108,7 @@ class WebViewPage extends StatefulWidget {
   final String url;
   final Map<String, String> initialHeaders;
   final WebViewLoadStopCallback? onLoadStop;
+  final WebViewPageLoadConfirmCallback? confirmInitialLoad;
   final WebViewNavigationRequestCallback? onNavigationRequest;
 
   /// 可选：连接层主框架加载失败透出（仅 `isForMainFrame == true` 触发）。
@@ -169,6 +176,45 @@ class _WebViewPageState extends State<WebViewPage> {
     if (widget.enableLoginQuickFill) {
       _restoreSavedCredentials();
       _quickFillAvailable = isZhengfangQuickFillTarget(_currentUrl);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant WebViewPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enableLoginQuickFill != widget.enableLoginQuickFill) {
+      if (widget.enableLoginQuickFill) {
+        _restoreSavedCredentials();
+        _quickFillAvailable = isZhengfangQuickFillTarget(_currentUrl);
+      } else {
+        _quickFillAvailable = false;
+      }
+    }
+    if (oldWidget.url != widget.url) {
+      final updatedUri = Uri.tryParse(widget.url);
+      final upgraded = updatedUri == null
+          ? null
+          : upgradeTrustedAcademicHttpUri(updatedUri);
+      final nextUrl = upgraded?.toString() ?? widget.url;
+      _trackCurrentUrlValue(nextUrl);
+      _initialLoadCompleted = false;
+      _hasError = false;
+      _progress = 0;
+      final controller = _controller;
+      if (controller != null) {
+        unawaited(
+          controller
+              .loadUrl(
+                urlRequest: URLRequest(
+                  url: WebUri(nextUrl),
+                  headers: widget.initialHeaders.isEmpty
+                      ? null
+                      : Map<String, String>.from(widget.initialHeaders),
+                ),
+              )
+              .catchError((Object _) {}),
+        );
+      }
     }
   }
 
@@ -684,10 +730,13 @@ class _WebViewPageState extends State<WebViewPage> {
     _showHint(enqueued ? '已开始下载：$fileName' : '下载失败，请重试');
   }
 
-  Future<void> _inspectLoadedPage(InAppWebViewController controller) async {
+  Future<void> _inspectLoadedPage(
+    InAppWebViewController controller,
+    int generation,
+  ) async {
     try {
       final snapshot = await _capturePageSnapshot(controller);
-      if (snapshot == null) return;
+      if (snapshot == null || !mounted || generation != _loadGeneration) return;
 
       _logWebViewLifecycle(
         'WebView load stop: url=${urlLocationForLog(_currentUrl)} '
@@ -700,11 +749,19 @@ class _WebViewPageState extends State<WebViewPage> {
       if (!isBlankLike) return;
 
       final inspectedUrl = _currentUrl;
-      await Future<void>.delayed(const Duration(milliseconds: 1200));
-      if (!mounted || _currentUrl != inspectedUrl) return;
+      final becameNonBlank = await _waitForNonBlankDomOrSettle(controller);
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _currentUrl != inspectedUrl ||
+          becameNonBlank) {
+        return;
+      }
 
       final retrySnapshot = await _capturePageSnapshot(controller);
-      if (retrySnapshot == null || !_isBlankLikeSnapshot(retrySnapshot)) {
+      if (retrySnapshot == null ||
+          !mounted ||
+          generation != _loadGeneration ||
+          !_isBlankLikeSnapshot(retrySnapshot)) {
         return;
       }
 
@@ -728,6 +785,80 @@ class _WebViewPageState extends State<WebViewPage> {
         'WebView 页面快照失败：${urlLocationForLog(_currentUrl)} '
         'error=${error.runtimeType}',
       );
+    }
+  }
+
+  /// 基于 `MutationObserver` + `requestAnimationFrame` 等待空白页挂载首帧内容；
+  /// 不使用固定 `Future.delayed` 睡眠。测试假控制器未实现 `callAsyncJavaScript`
+  /// 时返回 `true` 跳过白屏误判。
+  Future<bool> _waitForNonBlankDomOrSettle(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      final result = await controller.callAsyncJavaScript(
+        functionBody: '''
+          return await new Promise((resolve) => {
+            const hasContent = () => {
+              const textLen = (document.body?.innerText?.trim() || '').length;
+              const children = document.body?.children?.length || 0;
+              return textLen > 0 || children > 0;
+            };
+            if (hasContent()) {
+              resolve(true);
+              return;
+            }
+            let done = false;
+            let rafCount = 0;
+            let observer = null;
+            const finish = (nonBlank) => {
+              if (done) return;
+              done = true;
+              if (observer) observer.disconnect();
+              resolve(nonBlank);
+            };
+            if (document.body && typeof MutationObserver !== 'undefined') {
+              observer = new MutationObserver(() => {
+                if (hasContent()) finish(true);
+              });
+              observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+              });
+            }
+            const step = () => {
+              if (done) return;
+              if (hasContent()) {
+                finish(true);
+                return;
+              }
+              rafCount += 1;
+              if (rafCount >= 20) {
+                finish(false);
+                return;
+              }
+              if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(step);
+              } else {
+                finish(false);
+              }
+            };
+            if (typeof requestAnimationFrame === 'function') {
+              requestAnimationFrame(step);
+            } else {
+              finish(false);
+            }
+          });
+        ''',
+      );
+      if (result == null) return true;
+      return result.value == true;
+    } on MissingPluginException {
+      return true;
+    } on UnimplementedError {
+      return true;
+    } catch (_) {
+      return true;
     }
   }
 
@@ -947,10 +1078,12 @@ class _WebViewPageState extends State<WebViewPage> {
                         },
                         onLoadStop: (controller, url) async {
                           if (!mounted) return;
+                          final generation = _loadGeneration;
                           final resolvedUrl = await _resolveLoadedUrl(
                             controller,
                             url,
                           );
+                          if (!mounted || generation != _loadGeneration) return;
                           _trackCurrentUrlValue(resolvedUrl);
 
                           // Service hall SSO strips the fragment id= param during redirect.
@@ -964,14 +1097,45 @@ class _WebViewPageState extends State<WebViewPage> {
                             return;
                           }
 
-                          await _inspectLoadedPage(controller);
+                          await _inspectLoadedPage(controller, generation);
+                          if (!mounted || generation != _loadGeneration) return;
                           if (widget.preferDesktopContent) {
                             await _applyDesktopWebViewAdapter(controller);
+                            if (!mounted || generation != _loadGeneration) {
+                              return;
+                            }
                           }
                           await _refreshWebViewBackState(controller);
-                          if (!_initialLoadCompleted &&
-                              !isWebViewAuthRedirectHistoryUrl(_currentUrl) &&
-                              mounted) {
+                          if (!mounted || generation != _loadGeneration) return;
+
+                          final confirmCallback = widget.confirmInitialLoad;
+                          if (confirmCallback != null) {
+                            var confirmed = false;
+                            try {
+                              confirmed = await confirmCallback(
+                                controller,
+                                _currentUrl,
+                              );
+                            } on MissingPluginException {
+                              confirmed = false;
+                            } catch (error, stackTrace) {
+                              AppLogger.instance.webview(
+                                LogLevel.warn,
+                                'WebView 初始加载正向校验异常：'
+                                '${urlLocationForLog(_currentUrl)} '
+                                'error=${error.runtimeType}',
+                                stackTrace: stackTrace,
+                              );
+                              confirmed = false;
+                            }
+                            if (!mounted || generation != _loadGeneration) {
+                              return;
+                            }
+                            if (confirmed && !_initialLoadCompleted) {
+                              setState(() => _initialLoadCompleted = true);
+                            }
+                          } else if (!_initialLoadCompleted &&
+                              !isWebViewAuthRedirectHistoryUrl(_currentUrl)) {
                             setState(() => _initialLoadCompleted = true);
                           }
 
@@ -1003,7 +1167,8 @@ class _WebViewPageState extends State<WebViewPage> {
                           }
 
                           final requestCallback = widget.onNavigationRequest;
-                          if (requestCallback != null) {
+                          if (requestCallback != null &&
+                              navigationAction.isForMainFrame) {
                             final policy = await requestCallback(
                               controller,
                               uri,

@@ -92,6 +92,33 @@ void main() {
     UnifiedAuthService.instance.debugReset();
   });
 
+  testWidgets('inactive service opens native auth and preserves CAS identity', (
+    tester,
+  ) async {
+    final auth = UnifiedAuthService.instance;
+    var probes = 0;
+    auth.debugSessionMetadataLoader = () async => '2024001';
+    auth.debugSessionValidator = (_) async {
+      probes++;
+      return false;
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UnifiedAuthProtectedWebViewPage(
+          title: '校园卡账单',
+          url: _businessUrl,
+          serviceUrl: CasService.campusCardStatus.serviceUrl,
+          autoPromptLogin: false,
+        ),
+      ),
+    );
+    await _pumpUntilSettled(tester);
+    expect(probes, 1);
+    expect(find.text('需要统一认证后继续'), findsOneWidget);
+    expect(auth.isLoggedIn, isTrue);
+    expect(auth.currentAccount, '2024001');
+  });
+
   testWidgets('direct CAS navigation is cancelled and stays on native auth', (
     tester,
   ) async {
@@ -275,7 +302,6 @@ void main() {
           title: '校园卡账单',
           url: _businessUrl,
           serviceUrl: CasService.campusCardStatus.serviceUrl,
-          preserveSessionOnAuthBounce: true,
           autoPromptLogin: false,
           prepareAuthenticatedUrl: () async {
             prepareCalls++;
@@ -318,7 +344,7 @@ void main() {
     expect(find.byType(WebViewPage), findsNothing);
     expect(find.byType(InAppWebView), findsNothing);
     expect(find.text('需要统一认证后继续'), findsOneWidget);
-    // preserveSessionOnAuthBounce：全局会话不被清。
+    expect(find.byType(LoginShell), findsNothing);
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
 
@@ -369,4 +395,98 @@ void main() {
       expect(find.byType(WebViewPage), findsOneWidget);
     },
   );
+
+  testWidgets('WebVPN 网关 /login 入口同样识别为认证回跳而非普通业务页', (tester) async {
+    expect(isWebViewAuthBounceUrl('https://webvpn.zjxu.edu.cn/login'), isTrue);
+    expect(
+      isWebViewAuthBounceUrl(
+        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fa/index',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('didUpdateWidget 同 URL 重建不重置 WebView key；变更 URL 时先重准备再更新', (
+    tester,
+  ) async {
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: '20240001',
+    );
+    var prepareCalls = 0;
+    const altUrl = 'https://ykt.zjxu.edu.cn/card/detail';
+
+    Widget buildWidget(String url, String title) => MaterialApp(
+      home: UnifiedAuthProtectedWebViewPage(
+        title: title,
+        url: url,
+        serviceUrl: 'https://ykt.zjxu.edu.cn/cas',
+        prepareAuthenticatedUrl: () async {
+          prepareCalls += 1;
+          return url;
+        },
+      ),
+    );
+
+    await tester.pumpWidget(buildWidget(_businessUrl, '标题A'));
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 1);
+    final initialKey = tester.widget<WebViewPage>(find.byType(WebViewPage)).key;
+
+    // 同 URL 父级重建（仅改标题）：不重新准备、不重建 WebView key。
+    await tester.pumpWidget(buildWidget(_businessUrl, '标题B'));
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 1);
+    expect(
+      tester.widget<WebViewPage>(find.byType(WebViewPage)).key,
+      same(initialKey),
+    );
+
+    // URL 变更：先重新执行 prepareAuthenticatedUrl，再更新 WebViewPage URL。
+    await tester.pumpWidget(buildWidget(altUrl, '标题B'));
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 2);
+    expect(tester.widget<WebViewPage>(find.byType(WebViewPage)).url, altUrl);
+  });
+
+  testWidgets('预期直连却被重定向至 WebVPN 时有界重试 1 次后如实报路由不一致', (tester) async {
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: '20240001',
+    );
+    var prepareCalls = 0;
+    const webVpnRedirect =
+        'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421fa/home';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UnifiedAuthProtectedWebViewPage(
+          title: '业务页',
+          url: _businessUrl,
+          serviceUrl: 'https://ykt.zjxu.edu.cn/cas',
+          prepareAuthenticatedUrl: () async {
+            prepareCalls += 1;
+            return _businessUrl;
+          },
+        ),
+      ),
+    );
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 1);
+
+    expect(
+      await _invokeShouldOverrideUrlLoading(tester, webVpnRedirect),
+      NavigationActionPolicy.CANCEL,
+    );
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 2);
+
+    expect(
+      await _invokeShouldOverrideUrlLoading(tester, webVpnRedirect),
+      NavigationActionPolicy.CANCEL,
+    );
+    await _pumpUntilSettled(tester);
+    expect(prepareCalls, 2);
+    expect(find.textContaining('直连路由不一致'), findsOneWidget);
+  });
 }

@@ -8,6 +8,8 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/academic/exam_model.dart';
+import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/shared/widgets/preferred_campus_scope.dart';
 import 'package:jxu_campus_hub/features/exam/exam_page.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
@@ -29,7 +31,7 @@ void main() {
     'kch': 'MATH101',
     'kssj': '第8周 周三(2026-07-01) 14:00-16:00',
     'cdmc': '教学楼A301',
-    'cdxqmc': '本部',
+    'cdxqmc': '平湖校区',
     'zwh': '15',
     'ksmc': '期末考试',
     'kkxy': '理学院',
@@ -95,6 +97,22 @@ void main() {
 
     expect(find.text('高等数学'), findsOneWidget);
     expect(find.text('登录后查看考试安排'), findsNothing);
+    final page = const MaterialApp(home: ExamPage());
+    for (final campus in [PreferredCampus.pinghu, PreferredCampus.lianglin]) {
+      await tester.pumpWidget(
+        PreferredCampusScope(campus: campus, child: page),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining(
+          campus == PreferredCampus.pinghu ? '教学楼A301' : '教学楼A301 平湖校区',
+        ),
+        findsWidgets,
+      );
+      if (campus == PreferredCampus.pinghu) {
+        expect(find.textContaining('平湖校区'), findsNothing);
+      }
+    }
   });
 
   test('logout does not expose the previous account cached exams', () async {

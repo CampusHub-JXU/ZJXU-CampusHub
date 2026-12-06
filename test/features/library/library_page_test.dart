@@ -111,6 +111,24 @@ void main() {
     UnifiedAuthService.instance.debugReset();
   });
 
+  testWidgets('公开门户无需统一认证即可打开，并保留读者服务入口', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LibraryPortalPage()));
+    final page = tester.widget<WebViewPage>(find.byType(WebViewPage));
+    expect(page.url, 'https://lib.zjxu.edu.cn/');
+    expect(page.onLoadStop, isNull);
+    expect(find.byTooltip('读者服务（WebVPN）'), findsOneWidget);
+    expect(find.byTooltip('我的借阅'), findsOneWidget);
+  });
+
+  testWidgets('读者服务不可用时保留会话并提示官网仍可浏览', (tester) async {
+    UnifiedAuthService.instance.debugSetSession(active: true, account: 'test');
+    LibraryPage.debugPrepareEntryOverride = () async => throw StateError('502');
+    await tester.pumpWidget(const MaterialApp(home: LibraryPage()));
+    await tester.pump();
+    expect(find.textContaining('返回可浏览图书馆官网'), findsOneWidget);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+  });
+
   testWidgets('library page uses dedicated unified auth entry', (tester) async {
     LibraryPage.debugPrepareEntryOverride = () async => _proxiedSiteRoot;
     await tester.pumpWidget(const MaterialApp(home: LibraryPage()));
@@ -121,10 +139,7 @@ void main() {
 
     expect(page.title, '图书馆');
     expect(page.url, 'https://libapp.zjxu.edu.cn/');
-    expect(
-      page.serviceUrl,
-      'https://libapp.zjxu.edu.cn/Info/Thirdparty/ssoFromDingDing',
-    );
+    expect(page.serviceUrl, CasService.webVpnGateway.serviceUrl);
     // 文案在「已登录 / 未登录」两态都对：只说统一认证是网关前提，不声称已通过。
     expect(page.loginDescription, LibraryPage.authLoginDescription);
     expect(page.loginDescription, contains('单独登录'));
@@ -489,6 +504,7 @@ void main() {
             synced.add(url);
           };
       var libraryResourceCalls = 0;
+      var libraryServiceCalls = 0;
       CasAuthBroker.debugGetResourceOverride =
           (
             url, {
@@ -498,7 +514,9 @@ void main() {
             Duration? timeout,
             deadline,
           }) async {
-            if (url != CasService.webVpnGateway.serviceUrl) {
+            if (url == CasService.librarySso.serviceUrl) {
+              libraryServiceCalls++;
+            } else if (url != CasService.webVpnGateway.serviceUrl) {
               libraryResourceCalls++;
             }
             return Response<List<int>>(
@@ -511,7 +529,10 @@ void main() {
       final url = await LibraryPage.prepareEntry();
 
       // CasSession 校验的是注册 service，不是站点资源 URL。
-      expect(validatedServices, <String>[CasService.librarySso.serviceUrl]);
+      expect(
+        validatedServices,
+        isNot(contains(CasService.librarySso.serviceUrl)),
+      );
       expect(validatedServices, isNot(contains(LibraryPage.libraryUrl)));
       expect(WebVpnCompat.instance.isGatewayLoggedIn, isTrue);
       expect(ZhengfangAuth.instance.mode, ZhengfangMode.direct);
@@ -520,17 +541,17 @@ void main() {
       expect(url, _proxiedSiteRoot);
       expect(url, isNot(_proxiedSsoEntry));
       // service URL 是 ticket 消费者而不是业务资源：业务会话由 ensure 的
-      // ticket 回调建立，绝不再对它跑一次 getResource（真实日志里那次
-      // 「统一认证登录已失效」误判的来源）。
-      expect(libraryResourceCalls, 0);
-      // ensure 成功后 Cookie 必须已同步，才把 URL 交给 WebView。
+      // ticket 回调建立，绝不对它再跑一次 getResource。
+      expect(libraryServiceCalls, 0);
+      // 但准备结果本身必须做一次真实落地校验（否则可能把 WebView 送进
+      // SSO 回跳）；只请求站点根，不碰 service URL。
+      expect(libraryResourceCalls, 1);
+      // ensure + 落地校验后 Cookie 必须已同步，才把 URL 交给 WebView。
       expect(synced, isNotEmpty);
       expect(synced.last, url);
     });
 
-    test('ensure 明确失效抛 CasAuthExpiredException，不调用 getResource', () async {
-      UnifiedAuthService.instance.debugSessionValidator = (url) async =>
-          url != CasService.librarySso.serviceUrl;
+    test('站点返回登录页时抛 CasAuthExpiredException', () async {
       DioClient.instance.unifiedAuthDio.httpClientAdapter =
           _WebVpnPortalAdapter();
       var libraryResourceCalls = 0;
@@ -545,6 +566,7 @@ void main() {
           }) async {
             if (url != CasService.webVpnGateway.serviceUrl) {
               libraryResourceCalls++;
+              throw const CasAuthExpiredException();
             }
             return Response<List<int>>(
               data: utf8.encode('<html></html>'),
@@ -558,12 +580,10 @@ void main() {
         throwsA(isA<CasAuthExpiredException>()),
       );
       // 统一认证明确失效：给原生登录引导，不交给 WebView 继续 SSO。
-      expect(libraryResourceCalls, 0);
+      expect(libraryResourceCalls, 1);
     });
 
-    test('ensure 网络未知抛 TimeoutException，保留主会话且不调用 getResource', () async {
-      UnifiedAuthService.instance.debugSessionValidator = (url) async =>
-          url == CasService.librarySso.serviceUrl ? null : true;
+    test('站点请求超时保留主会话', () async {
       DioClient.instance.unifiedAuthDio.httpClientAdapter =
           _WebVpnPortalAdapter();
       var libraryResourceCalls = 0;
@@ -578,6 +598,7 @@ void main() {
           }) async {
             if (url != CasService.webVpnGateway.serviceUrl) {
               libraryResourceCalls++;
+              throw TimeoutException('reader');
             }
             return Response<List<int>>(
               data: utf8.encode('<html></html>'),
@@ -592,7 +613,7 @@ void main() {
       );
       // 网络未知不是登录过期：不得清全局会话。
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
-      expect(libraryResourceCalls, 0);
+      expect(libraryResourceCalls, 1);
     });
   });
 }

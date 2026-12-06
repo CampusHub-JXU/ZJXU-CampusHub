@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../update/mandatory_update_controller.dart';
 import 'campus_network_controller.dart';
 import 'campus_transport_exception.dart';
 
@@ -60,6 +61,17 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     return Platform.isAndroid;
   }
 
+  static DioException? mandatoryUpdateError(RequestOptions options) {
+    if (!isCampusUri(options.uri) ||
+        !MandatoryUpdateController.instance.isBlocked) {
+      return null;
+    }
+    return DioException.requestCancelled(
+      requestOptions: options,
+      reason: '校园请求已暂停，请先更新应用',
+    );
+  }
+
   bool _shouldUseNative(Uri uri) {
     if (_pluginMissing) return false;
     if (!isCampusUri(uri)) return false;
@@ -80,6 +92,8 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (!_shouldUseNative(options.uri)) {
+      final blocked = mandatoryUpdateError(options);
+      if (blocked != null) throw blocked;
       return _fallbackAdapter.fetch(options, requestStream, cancelFuture);
     }
 
@@ -130,6 +144,8 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
         (options.receiveTimeout ?? const Duration(seconds: 15)).inMilliseconds;
 
     try {
+      final blocked = mandatoryUpdateError(options);
+      if (blocked != null) throw blocked;
       final raw = await _invoke('send', <String, Object?>{
         'requestId': requestId,
         'method': options.method,
@@ -178,6 +194,8 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     } on MissingPluginException {
       finished = true;
       _pluginMissing = true;
+      final blocked = mandatoryUpdateError(options);
+      if (blocked != null) throw blocked;
       return _fallbackAdapter.fetch(
         options,
         bodyBytes == null ? null : Stream<Uint8List>.value(bodyBytes),
@@ -215,6 +233,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       'network_unavailable' => CampusTransportErrorKind.networkUnavailable,
       'connect_failed' => CampusTransportErrorKind.connectFailed,
       'tls_failed' => CampusTransportErrorKind.tlsFailed,
+      'cleartext_blocked' => CampusTransportErrorKind.cleartextBlocked,
       'timeout' => CampusTransportErrorKind.timeout,
       'generation_changed' => CampusTransportErrorKind.networkChanged,
       'cancelled' => CampusTransportErrorKind.cancelled,

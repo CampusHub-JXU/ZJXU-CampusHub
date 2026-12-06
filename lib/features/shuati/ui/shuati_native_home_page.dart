@@ -24,6 +24,7 @@ import '../domain/practice_stats.dart';
 import '../domain/shuati_models.dart';
 import '../persistence/shuati_store.dart';
 import 'shuati_services.dart';
+import '../../../shared/widgets/app_popup_menu_button.dart';
 
 class _BankEntry {
   const _BankEntry(this.bank, this.stats);
@@ -311,7 +312,7 @@ class _ShuatiNativeHomePageState extends State<ShuatiNativeHomePage> {
             onPressed: () => _open('shuati-settings'),
           ),
           if (isAndroid)
-            PopupMenuButton<_HomeMenuAction>(
+            AppPopupMenuButton<_HomeMenuAction>(
               tooltip: '更多操作',
               onSelected: (action) {
                 switch (action) {

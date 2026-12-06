@@ -32,3 +32,10 @@
 
 1. 对邻近补丁版本（如 `v1.2.0 → v1.2.1`），`hdiffz -c-zstd` 补丁体积仅约 **1.4–1.5 MiB**（完整 APK 的 **3.7%–4.5%**）；跨 2–3 个大版本（`v1.0.0 → v1.2.1`）仍仅约 **3.8–3.9 MiB**（**9.8%–11.4%**），远低于 70% 发布门槛。
 2. 还原过程通过 `AppUpdateVerifier` 对合成产物强制执行目标大小、目标 SHA-256、包名、签名证书集合、`versionCode`、ABI 与 `versionName` 校验，任何异常均自动回退完整 APK 下载。
+
+## 流水线与客户端链路现状（2026-12 加固）
+
+1. **发布流水线**：完整 APK 先发布（差分失败不再阻断发布）；差分步骤 `continue-on-error`，使用固定 SHA-256 的 HDiffPatch v5.1.3、按 semver 取同主版本最新 3 个基线并逐 ABI 下载；生成后 `hpatchz` 逐字节校验、仅保留 < 70% 补丁；上传后逐资产回下载比对 SHA-256。基线 APK 缺失会打印 `::warning::missing base APK`，不再静默跳过。
+2. **客户端元数据**：`delta-manifest.json` 按 **R2 → EdgeOne → GitHub** 顺序获取（R2 仅在 Release 带 `r2-mirror.json` 时启用），资产带 `digest` 时强制校验清单字节 SHA-256；全部失败只留空差分列表并回退完整包，不阻断更新检查。
+3. **线上实测（v1.3.0）**：`https://api.github.com/.../releases/latest` 返回 6 个 `.hdiff`（两 ABI × 3 基线，约 4.0–4.8 MiB，占完整包 9.8%–11.4%），`delta-manifest.json` 中 `baseSha256` 与对应 Release APK 的 GitHub `digest` 完全一致；客户端解析实测得到 arm64 的 3 条可用补丁。
+4. **历史现象解释**：v1.2.1 及更早客户端不含差分代码（v1.2.2 起才引入），升级到 v1.3.0 只能整包下载；且 v1.2.2 与 v1.3.0 同日发布，绝大多数用户的已安装基线不在补丁列表中。差分真正生效需要「已安装版本属于最近 3 个同主版本基线」且客户端 ≥ v1.2.2。

@@ -31,6 +31,26 @@ bool isWebViewCasLoginEntryUrl(String currentUrl) {
   return uri.path.toLowerCase().contains('/cas/login');
 }
 
+/// WebView 侧的统一认证 / WebVPN 网关登录入口判定（含 WebVPN 自身 `/login`）。
+bool isWebViewAuthBounceUrl(String currentUrl) {
+  if (isWebViewCasLoginEntryUrl(currentUrl)) return true;
+  return classifyLoginUrl(currentUrl, kinds: casAndGatewayLoginKinds) != null;
+}
+
+/// WebView 侧的教务（正方）登录页 / 验证码页判定。
+bool isWebViewAcademicLoginBounceUrl(String currentUrl) {
+  if (isZhengfangQuickFillTarget(currentUrl)) return true;
+  return classifyLoginUrl(currentUrl, kinds: const {LoginPageKind.zhengfang}) !=
+      null;
+}
+
+/// URL 是否指向 WebVPN 网关主机（`webvpn.zjxu.edu.cn`）。
+bool isWebVpnHostUrl(String currentUrl) {
+  final uri = Uri.tryParse(currentUrl.trim());
+  if (uri == null) return false;
+  return uri.host.toLowerCase() == 'webvpn.zjxu.edu.cn';
+}
+
 /// SSO 中间跳转页判定：CAS oauth 系落地页、图书馆 ticket 消费入口与钉钉授权页。
 ///
 /// 这些页面不是 CAS 登录入口（见 [isWebViewCasLoginEntryUrl]），也不是
@@ -193,7 +213,7 @@ String? buildEmbeddedWeChatUserAgent(TargetPlatform platform) {
 /// 前进，造成「点返回退不出页面」的死循环。
 bool isWebViewAuthRedirectHistoryUrl(String currentUrl) {
   if (isSsoIntermediateLandingUrl(currentUrl) ||
-      isWebViewCasLoginEntryUrl(currentUrl)) {
+      isWebViewAuthBounceUrl(currentUrl)) {
     return true;
   }
 

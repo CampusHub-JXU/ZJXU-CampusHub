@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -9,6 +10,7 @@ import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_service.dart';
 
@@ -1039,7 +1041,7 @@ void main() {
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     });
 
-    test('网关明确过期抛 CasAuthExpiredException 且不发业务请求', () async {
+    test('网关回登录页时按网关失败处理，不发业务请求且保留统一认证', () async {
       forceWebVpn();
       CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
           throw const CasAuthExpiredException();
@@ -1049,7 +1051,13 @@ void main() {
 
       await expectLater(
         service.fetchSnapshot(),
-        throwsA(isA<CasAuthExpiredException>()),
+        throwsA(
+          isA<RouteFailure>().having(
+            (error) => error.reason,
+            'reason',
+            RouteFailureReason.webVpnGatewayFailed,
+          ),
+        ),
       );
       expect(adapter.requestLog, isEmpty);
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
@@ -1093,5 +1101,134 @@ void main() {
       '77726476706e69737468656265737421fafc4b85692a62486b468ca88d1b203b'
       '/weixin/main.jsp',
     );
+  });
+
+  group('WebVPN 网关页与业务正文校验', () {
+    const gatewayHtml =
+        '<html><body><script>location="/wengine-vpn/denied"</script></body></html>';
+
+    tearDown(() {
+      CasAuthBroker.debugGetResourceOverride = null;
+    });
+
+    test('菜单页 200 但正文是 wengine 拒绝页：有界恢复后仍失败，不当身份页', () async {
+      var menuRequests = 0;
+      var recoveries = 0;
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async => recoveries++;
+      final adapter = MockHttpClientAdapter(
+        handlers: {
+          'GET /weixin/main.jsp': (_) async {
+            menuRequests++;
+            return ResponseBody.fromString(gatewayHtml, 200);
+          },
+        },
+      );
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(isA<CasAuthExpiredException>()),
+      );
+      expect(menuRequests, 2);
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    });
+
+    test('最终地址落到 webvpn 网关页：按认证 bounce 处理，不解析为身份', () async {
+      var calls = 0;
+      CasAuthBroker.debugGetResourceOverride =
+          (
+            url, {
+            dio,
+            needsLogin,
+            cancelToken,
+            Duration? timeout,
+            deadline,
+          }) async {
+            calls++;
+            return Response<List<int>>(
+              data: utf8.encode('<html><body>gateway</body></html>'),
+              requestOptions: RequestOptions(
+                path: 'https://webvpn.zjxu.edu.cn/wengine-vpn/denied',
+              ),
+              statusCode: 200,
+            );
+          };
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(MockHttpClientAdapter()));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(isA<CasAuthExpiredException>()),
+      );
+      expect(calls, 2);
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    });
+
+    test('最终地址不属于体测站点：按未知跳转失败，不解析正文', () async {
+      CasAuthBroker.debugGetResourceOverride =
+          (
+            url, {
+            dio,
+            needsLogin,
+            cancelToken,
+            Duration? timeout,
+            deadline,
+          }) async {
+            return Response<List<int>>(
+              data: utf8.encode(_menuHtml),
+              requestOptions: RequestOptions(
+                path: 'https://evil.example.com/weixin/main.jsp',
+              ),
+              statusCode: 200,
+            );
+          };
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(MockHttpClientAdapter()));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(
+          isA<RouteFailure>().having(
+            (error) => error.reason,
+            'reason',
+            RouteFailureReason.unknownRedirect,
+          ),
+        ),
+      );
+    });
+
+    test('查询返回 200 网关页：整体认证失败，不降级成「暂无成绩」', () async {
+      final adapter = MockHttpClientAdapter(
+        handlers: {
+          'GET /weixin/main.jsp': (_) async =>
+              ResponseBody.fromString(_menuHtml, 200),
+          'POST /spQuery': (_) async =>
+              ResponseBody.fromString(gatewayHtml, 200),
+        },
+      );
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(isA<CasAuthExpiredException>()),
+      );
+    });
+
+    test('200 但正文不是成绩页：如实失败，不返回空快照', () async {
+      final adapter = MockHttpClientAdapter(
+        handlers: {
+          'GET /weixin/main.jsp': (_) async =>
+              ResponseBody.fromString(_menuHtml, 200),
+          'POST /spQuery': (_) async =>
+              ResponseBody.fromString('<html>ok</html>', 200),
+        },
+      );
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter));
+
+      await expectLater(service.fetchSnapshot(), throwsA(isA<StateError>()));
+    });
   });
 }

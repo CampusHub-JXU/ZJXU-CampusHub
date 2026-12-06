@@ -34,6 +34,7 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
     this.warmUpAsResource = false,
     this.preserveSessionOnAuthBounce = false,
     this.prepareAuthenticatedUrl,
+    this.preparationFailureMessage,
     this.authRequiredTitle = '需要统一认证后继续',
     this.authRequiredButtonLabel = '登录统一认证',
   });
@@ -57,19 +58,13 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   /// 签发 ticket，但那不代表目标业务的 Cookie 已建立。
   final bool warmUpAsResource;
 
-  /// 业务页再次落到 CAS 登录入口时保留全局统一认证会话。
-  ///
-  /// 默认 false：其余业务路径维持原行为（第二次 bounce 视为主会话失效，
-  /// `markLoggedOut` 后弹原生登录）。图书馆这类已经过
-  /// [prepareAuthenticatedUrl] 用注册 service 确认过主会话的页面，之后
-  /// WebView 再被 CAS 弹回更可能是业务/网关 Cookie 未生效而非统一认证
-  /// 过期；置 true 时不再清全局会话，停在原生 AuthRequiredView 等用户
-  /// 显式重试，也不自动弹登录框（避免「弹窗借本地会话自动判成功 → 再
-  /// 预热 → 再 bounce」的无界循环）。
+  /// 业务回跳始终保留主会话。置 true 且本地会话仍在时，直接等待用户
+  /// 手动重试；默认由 [autoPromptLogin] 控制是否自动提示一次。
   final bool preserveSessionOnAuthBounce;
 
   /// Establish gateway and business cookies before selecting a network URL.
   final Future<String> Function()? prepareAuthenticatedUrl;
+  final String? preparationFailureMessage;
 
   /// 落到 CAS 登录入口时原生 [AuthRequiredView] 的标题 / 按钮文案。
   ///
@@ -93,26 +88,36 @@ class UnifiedAuthProtectedWebViewPageState
   bool _loginPromptShown = false;
   bool _loginPromptInFlight = false;
   bool _preparationFailed = false;
+  String? _preparationErrorMessage;
+  bool _expectedRouteIsWebVpn = false;
+  bool _webViewPositiveConfirmed = false;
   Key _webViewKey = UniqueKey();
   CancelToken? _resourceWarmUpToken;
   int _resourceWarmUpGeneration = 0;
+  int _initialAuthGeneration = 0;
   int _activeNetworkGeneration = 0;
+  int _preparingNetworkGeneration = 0;
   bool _networkHandoverPending = false;
+  bool _lastKnownVpnActive = false;
   bool _vpnBannerDismissed = false;
 
   @override
   void initState() {
     super.initState();
     _webViewUrl = widget.url;
+    _expectedRouteIsWebVpn = isWebVpnHostUrl(widget.url);
+    final snap = CampusNetworkController.instance.snapshot.value;
     _activeNetworkGeneration = CampusNetworkController.instance.generation;
+    _lastKnownVpnActive =
+        snap?.vpnActive == true || snap?.isBypassBlocked == true;
     CampusNetworkController.instance.snapshot.addListener(
       _onNetworkSnapshotChanged,
     );
-    // 目标本身就是 CAS 登录页时不预置已登录：否则 WebView 会把 H5 登录页
-    // 直接渲染给用户。登录引导走原生 AuthRequiredView/登录弹窗。
+    // 目标本身就是 CAS / WebVPN 登录页时不预置已登录：否则 WebView 会把 H5
+    // 登录页直接渲染给用户。登录引导走原生 AuthRequiredView/登录弹窗。
     _authenticated =
         UnifiedAuthService.instance.isLoggedIn &&
-        !isWebViewCasLoginEntryUrl(widget.url);
+        !isWebViewAuthBounceUrl(widget.url);
     _authResolved = false;
     unawaited(_resolveInitialAuthentication());
   }
@@ -121,15 +126,23 @@ class UnifiedAuthProtectedWebViewPageState
   void didUpdateWidget(covariant UnifiedAuthProtectedWebViewPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url == widget.url &&
-        oldWidget.warmUpAsResource == widget.warmUpAsResource) {
+        oldWidget.warmUpAsResource == widget.warmUpAsResource &&
+        oldWidget.serviceUrl == widget.serviceUrl) {
       return;
     }
 
+    _cancelResourceWarmUp();
+    _resyncing = false;
+    _webViewPositiveConfirmed = false;
+    _preparationFailed = false;
+    _preparationErrorMessage = null;
     _webViewUrl = widget.url;
-    _webViewKey = UniqueKey();
-    if (widget.warmUpAsResource) {
-      unawaited(_resolveByResourceWarmUp());
-    }
+    _expectedRouteIsWebVpn = isWebVpnHostUrl(widget.url);
+    _authenticated =
+        UnifiedAuthService.instance.isLoggedIn &&
+        !isWebViewAuthBounceUrl(widget.url);
+    _authResolved = false;
+    unawaited(_resolveInitialAuthentication());
   }
 
   @override
@@ -144,13 +157,21 @@ class UnifiedAuthProtectedWebViewPageState
   void _onNetworkSnapshotChanged() {
     if (!mounted) return;
     final snap = CampusNetworkController.instance.snapshot.value;
-    if (snap != null &&
+    final nextVpnActive =
+        snap?.vpnActive == true || snap?.isBypassBlocked == true;
+    final nextHandover =
+        snap != null &&
         _authenticated &&
         _authResolved &&
-        snap.generation > _activeNetworkGeneration) {
-      setState(() => _networkHandoverPending = true);
-    } else {
-      setState(() {});
+        snap.generation > _activeNetworkGeneration;
+    if (nextHandover != _networkHandoverPending ||
+        nextVpnActive != _lastKnownVpnActive) {
+      setState(() {
+        _lastKnownVpnActive = nextVpnActive;
+        if (nextHandover) {
+          _networkHandoverPending = true;
+        }
+      });
     }
   }
 
@@ -162,6 +183,9 @@ class UnifiedAuthProtectedWebViewPageState
 
   @visibleForTesting
   String get debugWebViewUrl => _webViewUrl;
+
+  @visibleForTesting
+  bool get debugWebViewPositiveConfirmed => _webViewPositiveConfirmed;
 
   @visibleForTesting
   Future<void> debugOnCasLoginEntry(String currentUrl) {
@@ -179,6 +203,8 @@ class UnifiedAuthProtectedWebViewPageState
 
   void _onLoginSuccess() {
     if (!mounted) return;
+    _resyncing = false;
+    _preparationErrorMessage = null;
     if (widget.prepareAuthenticatedUrl != null) {
       unawaited(_resolveInitialAuthentication());
       return;
@@ -189,10 +215,7 @@ class UnifiedAuthProtectedWebViewPageState
       unawaited(_resolveByResourceWarmUp());
       return;
     }
-    setState(() {
-      _authenticated = true;
-      _authResolved = true;
-    });
+    unawaited(_resolveInitialAuthentication());
   }
 
   Future<void> _presentLoginPrompt({bool force = false}) async {
@@ -230,26 +253,35 @@ class UnifiedAuthProtectedWebViewPageState
   }
 
   Future<void> _resolveInitialAuthentication() async {
+    final authGeneration = ++_initialAuthGeneration;
+    _preparingNetworkGeneration = CampusNetworkController.instance.generation;
     final prepare = widget.prepareAuthenticatedUrl;
     if (prepare != null) {
       setState(() {
         _authResolved = false;
         _preparationFailed = false;
+        _preparationErrorMessage = null;
+        _webViewPositiveConfirmed = false;
       });
       try {
         final url = await prepare();
-        if (!mounted) return;
-        if (isWebViewCasLoginEntryUrl(url)) {
-          // prepare 返回登录页说明业务 Cookie 并未真正建立：不把 CAS H5
-          // 交给用户，退回原生登录引导。
+        if (!mounted || authGeneration != _initialAuthGeneration) return;
+        if (isWebViewAuthBounceUrl(url)) {
+          // prepare 返回登录页说明业务 Cookie 并未真正建立：不把 CAS / WebVPN
+          // H5 交给用户，退回原生登录引导。
           setState(() {
             _authenticated = false;
             _preparationFailed = false;
           });
         } else {
+          final snap = CampusNetworkController.instance.snapshot.value;
+          _expectedRouteIsWebVpn = isWebVpnHostUrl(url);
           _activeNetworkGeneration =
               CampusNetworkController.instance.generation;
-          _networkHandoverPending = false;
+          _lastKnownVpnActive =
+              snap?.vpnActive == true || snap?.isBypassBlocked == true;
+          _networkHandoverPending =
+              _activeNetworkGeneration != _preparingNetworkGeneration;
           setState(() {
             _webViewUrl = url;
             _webViewKey = UniqueKey();
@@ -257,7 +289,9 @@ class UnifiedAuthProtectedWebViewPageState
           });
         }
       } on CasAuthExpiredException {
-        if (mounted) setState(() => _authenticated = false);
+        if (mounted && authGeneration == _initialAuthGeneration) {
+          setState(() => _authenticated = false);
+        }
       } catch (error, stackTrace) {
         AppLogger.instance.webview(
           LogLevel.warn,
@@ -265,9 +299,17 @@ class UnifiedAuthProtectedWebViewPageState
           error: error,
           stackTrace: stackTrace,
         );
-        if (mounted) setState(() => _preparationFailed = true);
+        if (mounted && authGeneration == _initialAuthGeneration) {
+          setState(() {
+            _authenticated = UnifiedAuthService.instance.isLoggedIn;
+            _preparationFailed = true;
+            _preparationErrorMessage = widget.preparationFailureMessage;
+          });
+        }
       } finally {
-        if (mounted) setState(() => _authResolved = true);
+        if (mounted && authGeneration == _initialAuthGeneration) {
+          setState(() => _authResolved = true);
+        }
       }
       return;
     }
@@ -277,14 +319,24 @@ class UnifiedAuthProtectedWebViewPageState
     }
     try {
       // CasSession.ensure 内部依次完成：恢复本地会话 → 无会话直接判未登录
-      // → 有会话则对目标 service 做服务端校验。
-      final status = await CasSession.ensure(widget.serviceUrl);
-      if (!mounted) return;
+      // → 有会话则对目标 service 做服务端校验；Cookie 同步在本方法内显式 await 冲刷。
+      final status = await CasSession.ensure(
+        widget.serviceUrl,
+        syncWebViewCookies: false,
+      );
+      if (!mounted || authGeneration != _initialAuthGeneration) return;
 
       if (status == CasSessionStatus.active) {
+        await _syncResourceCookies(_webViewUrl);
+        if (!mounted || authGeneration != _initialAuthGeneration) return;
+        _expectedRouteIsWebVpn = isWebVpnHostUrl(_webViewUrl);
+        _activeNetworkGeneration = CampusNetworkController.instance.generation;
+        _networkHandoverPending =
+            _activeNetworkGeneration != _preparingNetworkGeneration;
         setState(() {
           _authenticated = true;
           _authResolved = true;
+          _webViewPositiveConfirmed = false;
         });
         return;
       }
@@ -294,24 +346,18 @@ class UnifiedAuthProtectedWebViewPageState
           _authenticated = false;
           _authResolved = true;
         });
-        // 明确失效时清除会话（validateSession 内部已标记，这里兜底清理）。
-        try {
-          await UnifiedAuthService.instance.markLoggedOut();
-        } catch (logoutError, logoutStackTrace) {
-          AppLogger.instance.auth(
-            LogLevel.warn,
-            '清理统一认证登录态失败',
-            error: logoutError,
-            stackTrace: logoutStackTrace,
-          );
-        }
         return;
       }
 
       // unknown：网络异常，无法下结论时信任本地会话，让用户继续使用。
+      await _syncResourceCookies(_webViewUrl);
+      if (!mounted || authGeneration != _initialAuthGeneration) return;
+      _expectedRouteIsWebVpn = isWebVpnHostUrl(_webViewUrl);
+      _activeNetworkGeneration = CampusNetworkController.instance.generation;
       setState(() {
         _authenticated = true;
         _authResolved = true;
+        _webViewPositiveConfirmed = false;
       });
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
@@ -320,7 +366,7 @@ class UnifiedAuthProtectedWebViewPageState
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
+      if (!mounted || authGeneration != _initialAuthGeneration) return;
 
       // 其他错误时，信任保存的会话
       setState(() {
@@ -353,12 +399,15 @@ class UnifiedAuthProtectedWebViewPageState
   Future<void> _resolveByResourceWarmUp() async {
     _cancelResourceWarmUp();
     final generation = _resourceWarmUpGeneration;
+    final netGenAtStart = CampusNetworkController.instance.generation;
     final token = CancelToken();
     _resourceWarmUpToken = token;
     if (mounted) {
       setState(() {
         _authResolved = false;
         _preparationFailed = false;
+        _preparationErrorMessage = null;
+        _webViewPositiveConfirmed = false;
       });
     }
     try {
@@ -366,6 +415,9 @@ class UnifiedAuthProtectedWebViewPageState
       if (!mounted || generation != _resourceWarmUpGeneration) return;
       await _syncResourceCookies(widget.url);
       if (!mounted || generation != _resourceWarmUpGeneration) return;
+      _expectedRouteIsWebVpn = isWebVpnHostUrl(widget.url);
+      _activeNetworkGeneration = CampusNetworkController.instance.generation;
+      _networkHandoverPending = _activeNetworkGeneration != netGenAtStart;
       setState(() {
         _authenticated = true;
         _authResolved = true;
@@ -434,34 +486,9 @@ class UnifiedAuthProtectedWebViewPageState
       return;
     }
 
-    // 注册服务：如果已在重试中，或 native 已登出，直接标记登出
+    // 业务登录回跳只影响当前页面。
     if (_resyncing || !UnifiedAuthService.instance.isLoggedIn) {
-      if (widget.preserveSessionOnAuthBounce &&
-          UnifiedAuthService.instance.isLoggedIn) {
-        // 业务 bounce 不推翻已由 prepare 确认的主会话：停在原生认证视图，
-        // 等用户显式重试；不自动弹登录框（见字段说明）。
-        AppLogger.instance.webview(
-          LogLevel.warn,
-          '业务页再次落到 CAS 登录入口，保留统一认证会话并等待用户重试',
-        );
-        if (mounted) {
-          setState(() {
-            _authenticated = false;
-            _authResolved = true;
-          });
-        }
-        _loginPromptShown = true;
-        return;
-      }
-      AppLogger.instance.webview(LogLevel.warn, 'Cookie 重同步失败，标记登出');
-      await UnifiedAuthService.instance.markLoggedOut();
-      if (mounted) {
-        setState(() {
-          _authenticated = false;
-          _authResolved = true;
-        });
-      }
-      await _presentLoginPrompt(force: true);
+      _requireLoginAfterBounce();
       return;
     }
 
@@ -471,23 +498,31 @@ class UnifiedAuthProtectedWebViewPageState
       await _resolveInitialAuthentication();
       return;
     }
-    await UnifiedAuthService.instance.syncCookiesToWebView();
+    try {
+      await UnifiedAuthService.instance.syncCookiesToWebView().timeout(
+        const Duration(seconds: 10),
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.webview(
+        LogLevel.warn,
+        'Cookie 重同步失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _requireLoginAfterBounce();
+      return;
+    }
     if (!mounted) return;
 
     final retryUrl =
         extractUnifiedAuthServiceUrl(currentUrl) ??
         (currentUrl.trim().isNotEmpty ? currentUrl : widget.url);
-    if (isWebViewCasLoginEntryUrl(retryUrl)) {
-      // 重试地址仍是 CAS 登录页（WebVPN 代理形态，或缺少 service 参数）：
+    if (isWebViewAuthBounceUrl(retryUrl)) {
+      // 重试地址仍是 CAS / WebVPN 登录页（WebVPN 代理形态，或缺少 service 参数）：
       // 不把 H5 登录页挂回 WebView，恢复业务入口并走应用内登录引导。
       AppLogger.instance.webview(LogLevel.warn, 'CAS 登录页无法还原业务地址，改为应用内登录引导');
-      setState(() {
-        _authenticated = false;
-        _authResolved = true;
-        _webViewUrl = widget.url;
-        _webViewKey = UniqueKey();
-      });
-      await _presentLoginPrompt(force: true);
+      _webViewUrl = widget.url;
+      _requireLoginAfterBounce();
       return;
     }
     AppLogger.instance.webview(
@@ -502,19 +537,106 @@ class UnifiedAuthProtectedWebViewPageState
     });
   }
 
-  Future<void> _handleLoadStop(
+  void _requireLoginAfterBounce() {
+    if (!mounted) return;
+    setState(() {
+      _authenticated = false;
+      _authResolved = true;
+      if (widget.preserveSessionOnAuthBounce &&
+          UnifiedAuthService.instance.isLoggedIn) {
+        _loginPromptShown = true;
+      }
+    });
+  }
+
+  bool _isRouteMismatchUrl(String currentUrl) {
+    if (widget.prepareAuthenticatedUrl == null || _expectedRouteIsWebVpn) {
+      return false;
+    }
+    if (isWebViewAuthBounceUrl(currentUrl)) return false;
+    return isWebVpnHostUrl(currentUrl);
+  }
+
+  Future<void> _onRouteMismatch(String targetUrl) async {
+    if (!mounted) return;
+    AppLogger.instance.webview(
+      LogLevel.warn,
+      '受保护 WebView 命中路由不一致（预期直连，网页跳转到 WebVPN）',
+    );
+    if (!_resyncing) {
+      _resyncing = true;
+      await _resolveInitialAuthentication();
+      return;
+    }
+    setState(() {
+      _authenticated = true;
+      _authResolved = true;
+      _preparationFailed = true;
+      _preparationErrorMessage =
+          '网页被重定向至 WebVPN 代理，与应用当前直连路由不一致，'
+          '请切换网络或关闭系统 VPN/代理后重试';
+    });
+  }
+
+  Future<bool> _hasCasOrGatewayLoginDom(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      final raw = await controller.evaluateJavascript(
+        source: '''
+          (() => {
+            const form = document.querySelector('#fm1, form[action*="/cas/login"], form[action*="cas_login"]');
+            const hasCasField = Boolean(
+              document.querySelector('input[name="execution"], input[name="lt"]')
+            );
+            const hasWebVpnHint =
+              window.location.hostname === 'webvpn.zjxu.edu.cn' &&
+              window.location.pathname.toLowerCase().includes('/login');
+            return Boolean((form && hasCasField) || hasWebVpnHint);
+          })();
+        ''',
+      );
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _confirmWebViewLoad(
     InAppWebViewController controller,
     String currentUrl,
   ) async {
-    if (isWebViewCasLoginEntryUrl(currentUrl)) {
+    if (isWebViewAuthBounceUrl(currentUrl)) {
       await _onCasLoginEntry(currentUrl);
-      return;
+      return false;
+    }
+    if (_isRouteMismatchUrl(currentUrl)) {
+      await _onRouteMismatch(currentUrl);
+      return false;
     }
 
     // SSO 中间跳转页（oauth/forward、CAS oauth2、钉钉授权页）落地不能重置
     // bounce 计数，否则「一次自动重试」被无限重新武装。
-    if (!isSsoIntermediateLandingUrl(currentUrl)) {
-      _resyncing = false;
+    if (isSsoIntermediateLandingUrl(currentUrl)) {
+      return false;
+    }
+
+    if (await _hasCasOrGatewayLoginDom(controller)) {
+      await _onCasLoginEntry(currentUrl);
+      return false;
+    }
+
+    _webViewPositiveConfirmed = true;
+    _resyncing = false;
+    return true;
+  }
+
+  Future<void> _handleLoadStop(
+    InAppWebViewController controller,
+    String currentUrl,
+  ) async {
+    if (!_webViewPositiveConfirmed) {
+      return;
     }
     final callback = widget.onLoadStop;
     if (callback != null) {
@@ -533,16 +655,19 @@ class UnifiedAuthProtectedWebViewPageState
     }
   }
 
-  /// 导航阶段拦截 CAS 登录页：`shouldOverrideUrlLoading` 早于页面渲染，
-  /// 把它交给 [_onCasLoginEntry] 做局部恢复/原生登录引导，避免 H5 登录页
-  /// 在 WebView 中闪现甚至停留。
+  /// 导航阶段拦截 CAS / WebVPN 登录页及路由不一致跳变：`shouldOverrideUrlLoading`
+  /// 早于页面渲染，避免 H5 登录页在 WebView 中闪现甚至停留。
   Future<NavigationActionPolicy?> _handleNavigationRequest(
     InAppWebViewController controller,
     Uri uri,
   ) async {
     final target = uri.toString();
-    if (isWebViewCasLoginEntryUrl(target)) {
+    if (isWebViewAuthBounceUrl(target)) {
       unawaited(_onCasLoginEntry(target));
+      return NavigationActionPolicy.CANCEL;
+    }
+    if (_isRouteMismatchUrl(target)) {
+      unawaited(_onRouteMismatch(target));
       return NavigationActionPolicy.CANCEL;
     }
 
@@ -573,16 +698,22 @@ class UnifiedAuthProtectedWebViewPageState
       );
     }
 
-    // prepare/预热可能把 CAS 登录页当成可加载目标；命中时绝不挂 WebView。
+    // prepare/预热可能把 CAS / WebVPN 登录页当成可加载目标；命中时绝不挂 WebView。
     final loginUrlBlocked =
-        _authenticated && isWebViewCasLoginEntryUrl(_webViewUrl);
+        _authenticated && isWebViewAuthBounceUrl(_webViewUrl);
 
     if (_authenticated && !loginUrlBlocked) {
       if (_preparationFailed) {
         return _buildScaffold(
           AppErrorView(
-            message: appendMaintenanceHint('暂时无法连接服务，请切换网络后重试'),
-            onRetry: _resolveInitialAuthentication,
+            message: appendMaintenanceHint(
+              _preparationErrorMessage ?? '暂时无法连接服务，请切换网络后重试',
+            ),
+            onRetry: () {
+              _resyncing = false;
+              _preparationErrorMessage = null;
+              unawaited(_resolveInitialAuthentication());
+            },
           ),
         );
       }
@@ -590,6 +721,7 @@ class UnifiedAuthProtectedWebViewPageState
         key: _webViewKey,
         title: widget.title,
         url: _webViewUrl,
+        confirmInitialLoad: _confirmWebViewLoad,
         onLoadStop: _handleLoadStop,
         onNavigationRequest: _handleNavigationRequest,
         emulateDingTalkEnvironment: widget.emulateDingTalkEnvironment,
@@ -601,7 +733,9 @@ class UnifiedAuthProtectedWebViewPageState
       final netSnap = CampusNetworkController.instance.snapshot.value;
       final showNotice =
           !_vpnBannerDismissed &&
-          (netSnap?.vpnActive == true || _networkHandoverPending);
+          (netSnap?.vpnActive == true ||
+              netSnap?.isBypassBlocked == true ||
+              _networkHandoverPending);
       if (!showNotice) return page;
       final text = _networkHandoverPending
           ? '检测到网络切换，若页面状态异常请刷新重连'
@@ -637,8 +771,11 @@ class UnifiedAuthProtectedWebViewPageState
                     ),
                     if (_networkHandoverPending)
                       TextButton(
-                        onPressed: () =>
-                            unawaited(_resolveInitialAuthentication()),
+                        onPressed: () {
+                          _resyncing = false;
+                          _preparationErrorMessage = null;
+                          unawaited(_resolveInitialAuthentication());
+                        },
                         child: const Text('重连'),
                       )
                     else

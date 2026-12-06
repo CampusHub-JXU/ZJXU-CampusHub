@@ -92,7 +92,14 @@ class GradeBreakdownItem {
   final String weight;
   final String score;
 
-  bool get isTotal => name.contains('总评');
+  /// 是否为汇总行：`总评` / `总成绩` / `总分` 等写法都不参与占比条。
+  bool get isTotal {
+    final label = name.trim();
+    return label.contains('总评') ||
+        label.contains('总成绩') ||
+        label == '总分' ||
+        label == '总评分';
+  }
 
   /// 解析比例（如 `'30%'` -> `0.30`）；总评或非数值返回 null。
   double? get weightFraction {

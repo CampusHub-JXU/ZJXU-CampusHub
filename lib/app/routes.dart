@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'ai_export_sources.dart';
 import 'app_route_observer.dart';
 import 'app_shell_page.dart';
+import 'profile_overview_loader.dart';
 import '../features/home/home_page.dart';
 import '../features/my/my_page.dart';
 import '../features/schedule/schedule_page.dart';
@@ -137,7 +138,11 @@ final GoRouter appRouter = GoRouter(
             GoRoute(
               path: '/my',
               name: 'my',
-              builder: (context, state) => const MyPage(),
+              builder: (context, state) => const MyPage(
+                overviewLoader: restoreProfileOverview,
+                overviewRefresher: refreshProfileOverview,
+                overviewNeedsAutoRefresh: profileOverviewNeedsRefresh,
+              ),
             ),
           ],
         ),
@@ -238,6 +243,11 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/library',
       name: 'library',
+      builder: (context, state) => const LibraryPortalPage(),
+    ),
+    _appRoute(
+      path: '/library/reader',
+      name: 'library-reader',
       builder: (context, state) => const LibraryPage(),
     ),
     _appRoute(

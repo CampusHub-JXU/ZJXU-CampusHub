@@ -39,6 +39,7 @@ import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/glass_dialog_route.dart';
 import '../../shared/widgets/plain_list.dart';
+import '../../shared/widgets/preferred_campus_row.dart';
 import '../../shared/widgets/update_dialog.dart';
 import 'calendar_legacy_cleanup_dialog.dart';
 import 'settings_search_index.dart';
@@ -409,6 +410,10 @@ class _SettingsPageState extends State<SettingsPage>
         .toList();
     final entries = <_SettingsSearchEntry>[
       _SettingsSearchEntry(
+        keywords: '所在校区 梁林 平湖',
+        builder: (_) => const PreferredCampusRow(),
+      ),
+      _SettingsSearchEntry(
         keywords: '主题与材质 主题 材质 模式 浅色 深色 跟随系统 色彩 配色 颜色 字体 排版',
         builder: (context) => ListenableBuilder(
           listenable: AppPreferencesController.instance,
@@ -686,6 +691,7 @@ class _SettingsPageState extends State<SettingsPage>
                   _constrainedContent(
                     _SettingsListGroup(
                       children: [
+                        const PreferredCampusRow(),
                         PlainListRow(
                           title: '桌面组件',
                           onTap: () => context.pushNamed('desktop-background'),

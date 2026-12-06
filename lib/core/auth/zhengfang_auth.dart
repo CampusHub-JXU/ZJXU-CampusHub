@@ -15,6 +15,8 @@ import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
 import '../network/proxy_fallback.dart';
 import '../network/route_failure.dart';
+import '../network/webvpn_compat.dart';
+import 'cas_routed_access.dart';
 import 'academic_cas_sso_adapter.dart';
 import 'academic_request_identity.dart';
 import 'auth_failure.dart';
@@ -26,6 +28,7 @@ import 'captcha_challenge.dart';
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
 import 'login_page_detection.dart';
+import 'webview_cookie_sync.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'zhengfang_auth.dart'` 调用点不变。
@@ -81,9 +84,14 @@ class LoginFailure extends LoginResult {
 }
 
 /// Thrown when captcha loading fails due to network or server issues.
-class CaptchaException implements Exception {
+class CaptchaException implements AuthFailureException {
   final String message;
-  CaptchaException(this.message);
+  @override
+  final AuthFailureKind failureKind;
+  CaptchaException(
+    this.message, {
+    this.failureKind = AuthFailureKind.captchaLoadFailed,
+  });
 
   @override
   String toString() => message;
@@ -365,6 +373,10 @@ class ZhengfangAuth extends ChangeNotifier {
   /// 教务请求客户端（直连 `jwzx.zjxu.edu.cn`，携带 `zhengfangCookieJar`）。
   Dio get academicDio => DioClient.instance.dio;
 
+  Dio academicDioForMode(ZhengfangMode mode) => mode == ZhengfangMode.webVpn
+      ? DioClient.instance.unifiedAuthDio
+      : academicDio;
+
   PersistCookieJar get _cookieJar => DioClient.instance.zhengfangCookieJar;
 
   void _notifyAuthListeners() => notifyListeners();
@@ -396,9 +408,13 @@ class ZhengfangAuth extends ChangeNotifier {
   static const directAcademicServiceUrl =
       'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs';
 
-  String buildPortalUrl(String path, {Map<String, dynamic>? queryParameters}) {
+  String buildPortalUrl(
+    String path, {
+    ZhengfangMode mode = ZhengfangMode.direct,
+    Map<String, dynamic>? queryParameters,
+  }) {
     final normalizedPath = path.startsWith('/') ? path : '/$path';
-    final uri = Uri.parse('$_directBase$normalizedPath');
+    final uri = Uri.parse(CasRoute(mode).url('$_directBase$normalizedPath'));
     if (queryParameters == null || queryParameters.isEmpty) {
       return uri.toString();
     }

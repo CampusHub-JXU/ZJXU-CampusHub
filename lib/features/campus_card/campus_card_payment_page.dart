@@ -21,6 +21,7 @@ import '../../shared/widgets/app_feedback.dart';
 
 // 旧版备用码页已机械拆分到独立文件；此处保持原导出兼容
 // （import campus_card_payment_page.dart 仍可直接使用
+import '../../shared/widgets/app_popup_menu_button.dart';
 // CampusCardFallbackPaymentPage）。
 export 'campus_card_fallback_payment_page.dart';
 
@@ -366,7 +367,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
       appBar: AppAppBar(
         title: const Text('付款码'),
         actions: [
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             tooltip: '更多操作',
             icon: const Icon(Icons.more_vert),
             onSelected: (value) {

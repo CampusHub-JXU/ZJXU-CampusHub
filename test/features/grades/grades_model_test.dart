@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/features/grades/grades_model.dart';
 
@@ -47,6 +47,33 @@ void main() {
       expect(entry.examType, '');
       expect(entry.assessmentMethod, '');
       expect(entry.courseRequirement, '');
+    });
+  });
+
+  group('GradeBreakdownItem.isTotal', () {
+    test('汇总行写法不参与占比条', () {
+      for (final label in ['总评', '总评成绩', '总成绩', '总分']) {
+        final item = GradeBreakdownItem(
+          name: label,
+          weight: '100%',
+          score: '88',
+        );
+        expect(item.isTotal, isTrue, reason: label);
+        // 即使接口给了 100% 权重，汇总行也不能再占一段占比条。
+        expect(item.weightFraction, isNull, reason: label);
+      }
+    });
+
+    test('普通分项（含「成绩」字样）仍参与占比条', () {
+      for (final label in ['平时', '平时成绩', '期末成绩', '期中', '实验']) {
+        final item = GradeBreakdownItem(
+          name: label,
+          weight: '30%',
+          score: '90',
+        );
+        expect(item.isTotal, isFalse, reason: label);
+        expect(item.weightFraction, closeTo(0.3, 1e-9), reason: label);
+      }
     });
   });
 }

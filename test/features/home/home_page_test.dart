@@ -1589,7 +1589,13 @@ void main() {
     expect(calls, callsBeforeRetry + 1);
     expect(find.text('获取中'), findsOneWidget);
 
-    pending.complete(12.5);
+    ZhengfangAuth.instance.notifyListeners();
+    pending.complete(null);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('获取失败'), findsOneWidget);
+    CampusCardService.instance.debugBalanceFetcher = () async => 12.5;
+    await tester.tap(find.text('获取失败'));
     await tester.pump();
     await tester.pump();
     expect(find.text('¥12.5'), findsOneWidget);

@@ -13,6 +13,19 @@ DioException _dioError(DioExceptionType type) => DioException(
 );
 
 void main() {
+  test(
+    'locked accounts, maintenance and expired flows are not bad credentials',
+    () {
+      for (final (message, expected) in [
+        ('密码错误次数过多，账户已被锁定', AuthFailureKind.accountLocked),
+        ('夜间维护中', AuthFailureKind.serverError),
+        ('登录流程已过期', AuthFailureKind.staleOperation),
+      ]) {
+        expect(AuthFailureClassifier.fromLoginHtml(message), expected);
+        expect(expected.isIdentityError, isFalse);
+      }
+    },
+  );
   group('AuthFailureClassifier.fromTransport', () {
     test('maps timeout transports', () {
       expect(
@@ -23,6 +36,12 @@ void main() {
       );
       expect(
         AuthFailureClassifier.fromTransport(TimeoutException('slow')),
+        AuthFailureKind.timeout,
+      );
+      expect(
+        AuthFailureClassifier.fromTransport(
+          _dioError(DioExceptionType.transformTimeout),
+        ),
         AuthFailureKind.timeout,
       );
     });
@@ -61,6 +80,17 @@ void main() {
         AuthFailureKind.unknown,
       );
     });
+  });
+
+  test('503 with Retry-After is rate limited and a bare 503 is an outage', () {
+    expect(
+      AuthFailureClassifier.fromHttpResponse(503, retryAfter: '35'),
+      AuthFailureKind.serverRateLimited,
+    );
+    expect(
+      AuthFailureClassifier.fromHttpResponse(503),
+      AuthFailureKind.serverError,
+    );
   });
 
   group('AuthFailureClassifier.fromLoginHtml', () {
@@ -218,10 +248,17 @@ void main() {
           AuthFailureKind.protocolParseError,
           AuthFailureKind.loginPageMisclassified,
           AuthFailureKind.autoRecoveryCircuitOpen,
+          AuthFailureKind.transportPolicyBlocked,
         ]) {
           expect(kind.isIdentityError, isFalse, reason: kind.name);
           expect(kind.canRevokeSession, isFalse, reason: kind.name);
         }
+        expect(
+          AuthFailureKind.transportPolicyBlocked.isNetworkRelated,
+          isFalse,
+          reason:
+              'cleartext policy errors must not trigger network retry loops',
+        );
         expect(AuthFailureKind.invalidCredentials.isIdentityError, isTrue);
         expect(AuthFailureKind.casSessionExpired.canRevokeSession, isTrue);
         expect(AuthFailureKind.academicSessionExpired.canRevokeSession, isTrue);

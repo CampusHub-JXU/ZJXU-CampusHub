@@ -7,12 +7,12 @@ void main() {
     DateTime at(int hour, int minute, {int day = 15}) =>
         DateTime(2026, 11, day, hour, minute);
 
-    test('23:29 在窗口外', () {
-      expect(isInMaintenanceWindow(at(23, 29)), isFalse);
+    test('22:59 在窗口外', () {
+      expect(isInMaintenanceWindow(at(22, 59)), isFalse);
     });
 
-    test('23:30 整进入窗口', () {
-      expect(isInMaintenanceWindow(at(23, 30)), isTrue);
+    test('23:00 整进入窗口', () {
+      expect(isInMaintenanceWindow(at(23, 0)), isTrue);
     });
 
     test('23:59 在窗口内', () {

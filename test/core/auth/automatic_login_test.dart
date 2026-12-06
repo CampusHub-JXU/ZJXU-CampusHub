@@ -626,6 +626,8 @@ void main() {
       final pending = service.attempt(AuthRecoveryDomain.cas);
       await recognizer.started.future;
       service.setForeground(false);
+      service.setForeground(true);
+      final resumed = service.attempt(AuthRecoveryDomain.cas);
       gate.complete();
       expect(await pending, AutomaticLoginOutcome.failed);
       expect(adapter.loginPosts, 0);
@@ -634,12 +636,8 @@ void main() {
         AuthRecoveryDomain.cas,
       );
       expect(record.cooldownUntil, isNull);
-      expect(record.activeAttempt, isNull);
-      service.setForeground(true);
-      expect(
-        await service.attempt(AuthRecoveryDomain.cas),
-        AutomaticLoginOutcome.committed,
-      );
+      expect(record.failureCount, 0);
+      expect(await resumed, AutomaticLoginOutcome.committed);
     },
   );
 

@@ -190,6 +190,14 @@ class GradesService {
         unavailableReason: '当前为旧版缓存数据，下拉刷新成绩后可查看分项占比',
       );
     }
+    // 学年学期代码是分项接口的必需参数：缺失时请求必然查不到记录，不能
+    // 把「查不到」说成「教务未公开」，这属于我们自己缺参数。
+    if (xnm.isEmpty || xqm.isEmpty) {
+      return const GradeDetailResult(
+        items: [],
+        unavailableReason: '缺少该课程的学年学期信息，下拉刷新成绩后可再次查看',
+      );
+    }
 
     final cacheKey =
         '$owner|${identity.revision}|$xnm|$xqm|$jxbId|${grade.courseName}';
@@ -203,27 +211,30 @@ class GradesService {
       final guarded = await AcademicAuthGuard.guardRoutedQuery<Object?>(
         owner: owner,
         authExpiredException: const GradesAuthExpiredException(),
-        request: (mode) => auth.academicDio.post<Object?>(
-          auth.buildPortalUrl('/cjcx/cjcx_cxCjxqGjh.html'),
-          queryParameters: {'gnmkdm': 'N305005', 'su': owner},
-          data:
-              'xnm=${Uri.encodeQueryComponent(xnm)}'
-              '&xqm=${Uri.encodeQueryComponent(xqm)}'
-              '&jxb_id=${Uri.encodeQueryComponent(jxbId)}'
-              '&kcmc=${Uri.encodeQueryComponent(grade.courseName)}',
-          options: Options(
-            contentType: 'application/x-www-form-urlencoded',
-            followRedirects: false,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {
-              'Referer': auth.buildPortalUrl(
-                '/cjcx/cjcx_cxDgXscj.html',
-                queryParameters: {'gnmkdm': 'N305005', 'layout': 'default'},
+        request: (mode) => auth
+            .academicDioForMode(mode)
+            .post<Object?>(
+              auth.buildPortalUrl('/cjcx/cjcx_cxCjxqGjh.html', mode: mode),
+              queryParameters: {'gnmkdm': 'N305005', 'su': owner},
+              data:
+                  'xnm=${Uri.encodeQueryComponent(xnm)}'
+                  '&xqm=${Uri.encodeQueryComponent(xqm)}'
+                  '&jxb_id=${Uri.encodeQueryComponent(jxbId)}'
+                  '&kcmc=${Uri.encodeQueryComponent(grade.courseName)}',
+              options: Options(
+                contentType: 'application/x-www-form-urlencoded',
+                followRedirects: false,
+                validateStatus: (status) => status != null && status < 1000,
+                headers: {
+                  'Referer': auth.buildPortalUrl(
+                    '/cjcx/cjcx_cxDgXscj.html',
+                    mode: mode,
+                    queryParameters: {'gnmkdm': 'N305005', 'layout': 'default'},
+                  ),
+                  'X-Requested-With': 'XMLHttpRequest',
+                },
               ),
-              'X-Requested-With': 'XMLHttpRequest',
-            },
-          ),
-        ),
+            ),
       );
 
       final settledSession = guarded.session;

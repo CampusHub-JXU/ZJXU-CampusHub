@@ -10,6 +10,8 @@ import 'package:jxu_campus_hub/core/system_surface/campus_widget_bridge.dart';
 import 'package:jxu_campus_hub/core/system_surface/system_settings_launcher.dart';
 import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
 import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
+import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
 import '../../helpers/test_setup.dart';
@@ -43,6 +45,25 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(welcomeCompletedPrefsKey) ?? false;
   }
+
+  testWidgets('360dp 首启可在完成引导前保存所在校区', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpHost(tester);
+    unawaited(WelcomeFlow.show(tester.element(find.text('宿主页面'))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('所在校区'));
+    await tester.tap(find.text('未设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('梁林校区').last);
+    await tester.pumpAndSettle();
+    expect(
+      (await AppPreferencesStore.instance.load()).preferredCampus,
+      PreferredCampus.lianglin,
+    );
+    expect(await completedFlag(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('未完成与旧版本升级用户在 resolveMode/shouldShow 处返回对应模式', (tester) async {
     expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.onboarding);
@@ -104,6 +125,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
+    expect(find.text('所在校区'), findsNothing);
     expect(find.text('本次更新'), findsOneWidget);
     expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
     expect(find.text('Android 原生校园网直连'), findsOneWidget);
@@ -433,7 +455,8 @@ void main() {
 
     expect(find.byType(WelcomePage), findsOneWidget);
     expect(requestedSize, CampusWidgetSize.medium);
-    expect(find.text('已请求添加，请在桌面确认'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.textContaining('若未弹窗，请长按桌面'), findsOneWidget);
 
     pinResult = CampusWidgetPinResult.unsupported;
     await tester.tap(find.text('添加桌面课表组件'));

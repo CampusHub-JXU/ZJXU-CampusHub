@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/logging/app_logger.dart';
+import '../shared/widgets/preferred_campus_scope.dart';
 import '../core/network/proxy_mode.dart';
 import '../core/theme/app_preferences_controller.dart';
 import '../core/update/mandatory_update_controller.dart';
@@ -208,7 +209,13 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
         // system scale through untouched at the default factor (0.9).
         // ignore: deprecated_member_use -- 包方标 deprecated 的临时迁移桥接，过渡期内保留
         return MaterialUiCompatibilityBridge(
-          child: AppTextScaleScope(scaleFactor: prefs.textScale, child: child),
+          child: PreferredCampusScope(
+            campus: prefs.preferredCampus,
+            child: AppTextScaleScope(
+              scaleFactor: prefs.textScale,
+              child: child,
+            ),
+          ),
         );
       },
       routerConfig: widget.routerConfig,

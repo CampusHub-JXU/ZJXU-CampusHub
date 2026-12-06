@@ -219,7 +219,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
-      // Tap '+' add custom course button in AppBar.
+      // Open the ⋮ overflow menu and tap the custom course entry.
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(
         find.byKey(const ValueKey('schedule-add-custom-course')),
       );

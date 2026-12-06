@@ -19,10 +19,52 @@ import 'package:jxu_campus_hub/core/network/network_settings.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
+import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
+import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_routes.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late io.Directory tempDir;
+
+  test('仅在教务直连 302/307 跳到学校 HTTPS 网关时改道', () {
+    final direct = Uri.parse('https://jwzx.zjxu.edu.cn/jwglxt/');
+    const observed =
+        'https://webvpn.zjxu.edu.cn/https/'
+        '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b'
+        '//jwglxt/xtgl/index_initMenu.html?jsdm=xs';
+    expect(WebVpnCompat.isAcademicProxy(Uri.parse(observed)), isTrue);
+    expect(
+      WebVpnCompat.instance.buildProxyUrl(
+        'https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+      ),
+      startsWith(
+        'https://webvpn.zjxu.edu.cn/https/'
+        '77726476706e69737468656265737421fae05b84692a62486b468ca88d1b203b/',
+      ),
+    );
+    expect(WebVpnRoutes.isProxyUrlForOrigin(direct, observed), isTrue);
+    for (final code in [301, 302, 303, 307, 308]) {
+      expect(
+        WebVpnCompat.requiresAcademicProxy(direct, code, observed),
+        code == 302 || code == 307,
+      );
+    }
+    expect(
+      WebVpnCompat.requiresAcademicProxy(
+        direct,
+        302,
+        'https://webvpn.zjxu.edu.cn.example/login',
+      ),
+      isFalse,
+    );
+    expect(
+      WebVpnCompat.requiresAcademicProxy(Uri.parse(observed), 302, observed),
+      isFalse,
+    );
+  });
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -99,6 +141,99 @@ void main() {
       AuthFailureKind.casSessionExpired,
     );
     expect(casAdapter.requestLog, isEmpty);
+  });
+
+  test('直连回调 302 后重新换票，原生查询按需复用代理并可立即恢复直连', () async {
+    await seedActiveCas();
+    final client = DioClient.instance;
+    const callback = 'https://jwzx.zjxu.edu.cn/jwglxt/zfssologin';
+    final proxy = Uri.parse(WebVpnCompat.instance.buildProxyUrl(callback));
+    var tickets = 0;
+    var gateways = 0;
+    CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
+      gateways++;
+      await client.unifiedAuthCookieJar.saveFromResponse(proxy, [
+        io.Cookie('gateway', 'active')..path = '/',
+      ]);
+    };
+    addTearDown(() => CasRoutedAccess.debugGatewayEnsurer = null);
+    client.dio.httpClientAdapter = MockHttpClientAdapter()
+      ..registerText(
+        'GET',
+        '/jwglxt/zfssologin',
+        '',
+        statusCode: 302,
+        headers: {
+          'location': [proxy.toString()],
+        },
+      );
+    client.unifiedAuthDio.httpClientAdapter = MockHttpClientAdapter()
+      ..register(
+        'GET',
+        '/cas/login',
+        (_) async => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['$callback?verify=v${++tickets}&userName=20250001'],
+          },
+        ),
+      )
+      ..register('GET', proxy.path, (options) async {
+        expect(options.headers['cookie'], contains('gateway=active'));
+        expect(options.headers['cookie'], isNot(contains('CASTGC')));
+        return ResponseBody.fromString(
+          '<input id="xh" value="20250001"><a href="/xtgl/index_initMenu.html">',
+          200,
+        );
+      });
+    final success =
+        await AcademicCasSsoAdapter.instance.establishAcademicSession(
+          syncWebViewCookies: false,
+        ) as AcademicCasSsoSuccess;
+    expect(success.selectedMode, ZhengfangMode.webVpn);
+    expect(tickets, 2);
+    final modes = <ZhengfangMode>[];
+    var policy = true;
+    Future<Response<String>> query(ZhengfangMode mode) async {
+      modes.add(mode);
+      final redirect = policy && mode == ZhengfangMode.direct;
+      return Response(
+        requestOptions: RequestOptions(path: CasRoute(mode).url(callback)),
+        statusCode: redirect ? 307 : 200,
+        headers: Headers.fromMap({
+          'location': [proxy.toString()],
+        }),
+      );
+    }
+
+    Future<void> run() async {
+      final result = await AcademicAuthGuard.guardRoutedQuery(
+        owner: success.studentId,
+        request: query,
+        authExpiredException: StateError('expired'),
+      );
+      expect(result.response.statusCode, 200);
+    }
+
+    await run();
+    policy = false;
+    await run();
+    expect(modes, [
+      ZhengfangMode.direct,
+      ZhengfangMode.webVpn,
+      ZhengfangMode.direct,
+    ]);
+    expect(gateways, 1);
+    // 新网络代次丢弃旧代理会话，原生查询独立重建，但保留现有教务身份版本。
+    AcademicCasSsoAdapter.instance.networkGenerationProvider = () => 1;
+    policy = true;
+    final revision = ZhengfangAuth.instance.sessionRevision;
+    await run();
+    expect(gateways, 2);
+    expect(tickets, 3);
+    expect(ZhengfangAuth.instance.sessionRevision, revision);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
 
   test('happy path: 升级 zfssologin 为 https、隔离双 CookieJar、正向验证学号并提交', () async {
@@ -374,6 +509,8 @@ void main() {
     await seedActiveCas();
     final gate = Completer<void>();
     var casHits = 0;
+    var bridgeHits = 0;
+    var callbackHits = 0;
     final casAdapter = MockHttpClientAdapter()
       ..register('GET', '/cas/login', (options) async {
         casHits++;
@@ -389,6 +526,7 @@ void main() {
         );
       })
       ..register('GET', '/casClient/login/jw', (options) async {
+        bridgeHits++;
         return ResponseBody.fromString(
           '',
           302,
@@ -401,6 +539,7 @@ void main() {
       });
     final academicAdapter = MockHttpClientAdapter()
       ..register('GET', '/jwglxt/zfssologin', (options) async {
+        callbackHits++;
         return ResponseBody.fromString(
           '<input id="sessionUserKey" value="2025000555" />'
           '<a href="/kbcx/xskbcx_cxXskbcxIndex.html">课表</a>',
@@ -419,8 +558,57 @@ void main() {
     gate.complete();
     final results = await Future.wait([f1, f2]);
     expect(casHits, 1);
+    expect(bridgeHits, 1);
+    expect(callbackHits, 1);
     expect(results[0], isA<AcademicCasSsoSuccess>());
     expect(results[1], isA<AcademicCasSsoSuccess>());
+    expect(
+      (results[0] as AcademicCasSsoSuccess).receipt,
+      same((results[1] as AcademicCasSsoSuccess).receipt),
+    );
+  });
+
+  test('CAS 签票期间切网，旧 flight 停在桥接之前', () async {
+    await seedActiveCas();
+    final adapter = AcademicCasSsoAdapter.instance;
+    final reachedCas = Completer<void>();
+    final casResponse = Completer<ResponseBody>();
+    var generation = 1;
+    adapter.networkGenerationProvider = () => generation;
+    final casTransport = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (_) {
+        reachedCas.complete();
+        return casResponse.future;
+      });
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = casTransport;
+    final academicTransport = MockHttpClientAdapter();
+    DioClient.instance.dio.httpClientAdapter = academicTransport;
+
+    final flight = adapter.establishAcademicSession(syncWebViewCookies: false);
+    await reachedCas.future;
+    generation++;
+    casResponse.complete(
+      ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [
+            'https://newca.zjxu.edu.cn/casClient/login/jw?ticket=ST-fake',
+          ],
+        },
+      ),
+    );
+
+    expect(
+      await flight,
+      isA<AcademicCasSsoFailure>().having(
+        (result) => result.kind,
+        'kind',
+        AuthFailureKind.staleOperation,
+      ),
+    );
+    expect(casTransport.requestLog, ['GET /cas/login']);
+    expect(academicTransport.requestLog, isEmpty);
   });
 
   test('HTTP 429 遵循 Retry-After 且不误杀 CAS 会话', () async {

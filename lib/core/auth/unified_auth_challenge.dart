@@ -14,14 +14,16 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
   Future<CaptchaChallenge> prepareCaptchaChallenge({
     String serviceUrl = UnifiedAuthService.defaultServiceUrl,
     bool automatic = false,
+    String? account,
     CancelToken? cancelToken,
   }) async {
+    final accountAtStart = account ?? currentAccount;
     final origin = automatic
         ? AuthRequestOrigin.automatic
         : AuthRequestOrigin.manual;
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.cas,
-      account: currentAccount,
+      account: accountAtStart,
       origin: origin,
     );
     await DioClient.instance.ensureInitialized();
@@ -34,50 +36,60 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     );
     cancelToken.throwIfCancelled();
     if (revisionAtStart != sessionRevision) {
-      throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
-    }
-
-    if (!isLoggedIn) {
-      // 保持旧语义：无可信身份时先清 CAS host Cookie，避免孤儿身份被带入。
-      await _clearCasOriginCookies();
-      cancelToken.throwIfCancelled();
-      if (revisionAtStart != sessionRevision) {
-        throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
-      }
+      throw UnifiedAuthIncompleteSessionException(
+        '统一认证登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     final session = await IsolatedAuthSession.create(
       sourceJar: _cookieJar,
       seedUris: [
-        Uri.parse('${UnifiedAuthService._newcaOrigin}/cas/login'),
-        Uri.parse('${UnifiedAuthService._newcaOrigin}/'),
+        if (isLoggedIn) ...[
+          Uri.parse('${UnifiedAuthService._newcaOrigin}/cas/login'),
+          Uri.parse('${UnifiedAuthService._newcaOrigin}/'),
+        ],
       ],
       template: _dio,
       fallbackAdapter: debugProxyFallbackAdapter,
     );
+    cancelToken.throwIfCancelled();
+    if (revisionAtStart != sessionRevision) {
+      throw UnifiedAuthIncompleteSessionException(
+        '统一认证登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
+    }
 
     final context = await _buildChallengeContext(
       session,
       serviceUrl,
       expectedEpoch: expectedEpoch,
       origin: origin,
+      account: accountAtStart,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
     if (revisionAtStart != sessionRevision) {
-      throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
+      throw UnifiedAuthIncompleteSessionException(
+        '统一认证登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     final bytes = await _fetchChallengeCaptcha(
       session,
       serviceUrl,
-      expectedEpoch: expectedEpoch,
       origin: origin,
+      account: accountAtStart,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
     if (revisionAtStart != sessionRevision) {
-      throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
+      throw UnifiedAuthIncompleteSessionException(
+        '统一认证登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     final store = _challengeStore(automatic: automatic);
@@ -179,6 +191,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     String serviceUrl, {
     required int expectedEpoch,
     required AuthRequestOrigin origin,
+    required String? account,
     CancelToken? cancelToken,
   }) async {
     if (isLoggedIn) {
@@ -193,7 +206,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     }
 
     final loginUri = _buildLoginUri(serviceUrl);
-    final response = await session.send<String>(
+    var response = await session.send<String>(
       label: '统一认证登录上下文',
       cancelToken: cancelToken,
       requestTimeout: UnifiedAuthService._requestTimeout,
@@ -210,62 +223,78 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     );
 
     final statusCode = response.statusCode ?? 0;
-    if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
-      final retryAfter = AuthRateLimiter.extractRetryAfter(response.headers);
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.cas,
-        account: currentAccount,
-        reason: 'cas_login_http_$statusCode',
-        retryAfter: retryAfter,
-        routeEpoch: expectedEpoch,
-        origin: origin,
-        serverRateLimited: true,
-      );
-      throw AuthRateLimiter.instance.buildException(
-        AuthRecoveryDomain.cas,
-        account: currentAccount,
-        reason: 'cas_login_http_$statusCode',
-        serverRateLimited: true,
-      );
-    }
     final location = response.headers.value('location') ?? '';
+    var pageUri = loginUri;
     if ((statusCode == 302 || statusCode == 303) && location.isNotEmpty) {
-      final lowerLocation = location.toLowerCase();
-      if (!lowerLocation.contains('/cas/login')) {
+      final reference = Uri.tryParse(location);
+      final redirect = reference == null
+          ? null
+          : loginUri.resolveUri(reference);
+      if (redirect == null ||
+          redirect.scheme != 'https' ||
+          redirect.port != 443 ||
+          redirect.userInfo.isNotEmpty ||
+          !isUnifiedAuthLoginEntryUrl(redirect.toString())) {
         AppLogger.instance.auth(LogLevel.warn, '统一认证已有未知身份 session，拒绝写成已登录');
         throw UnifiedAuthIncompleteSessionException('统一认证会话身份未知，请刷新后重试');
       }
-      final redirectUrl = _resolveUri(loginUri, location).toString();
-      final casResp = await session.send<String>(
+      pageUri = redirect;
+      response = await session.send<String>(
         label: '统一认证登录页重定向',
         cancelToken: cancelToken,
         requestTimeout: UnifiedAuthService._requestTimeout,
-        request: (dio, token) => dio.get<String>(
-          redirectUrl,
+        request: (dio, token) => dio.getUri<String>(
+          pageUri,
           cancelToken: token,
           options: Options(
             responseType: ResponseType.plain,
+            followRedirects: false,
+            validateStatus: (status) => status != null && status < 1000,
             headers: {'Referer': loginUri.toString()},
           ),
         ),
       );
-      final html = casResp.data ?? '';
-      return _UnifiedAuthChallengeContext(
-        serviceUrl: serviceUrl,
-        lt: _extractHiddenField(html, 'lt'),
-        execution: _extractHiddenField(html, 'execution'),
-        actionUri: _resolveUri(loginUri, _extractFormAction(html)),
-        session: session,
-        expectedEpoch: expectedEpoch,
-      );
     }
 
+    await AuthRateLimiter.instance.enforceResponseRateLimit(
+      response,
+      domain: AuthRecoveryDomain.cas,
+      account: account,
+      origin: origin,
+      stage: 'cas_login_page',
+    );
+    if (response.statusCode != 200) {
+      final kind = AuthFailureClassifier.fromHttpResponse(response.statusCode);
+      throw UnifiedAuthIncompleteSessionException(
+        '统一认证登录页加载失败，请稍后重试',
+        failureKind: kind == AuthFailureKind.unknown
+            ? AuthFailureKind.protocolParseError
+            : kind,
+      );
+    }
     final html = response.data ?? '';
+    final (lt, execution, action) = _parseLoginForm(html);
+    final actionUri = _resolveUri(pageUri, action);
+    if (lt.isEmpty ||
+        execution.isEmpty ||
+        actionUri.scheme != 'https' ||
+        actionUri.userInfo.isNotEmpty ||
+        actionUri.port != 443 ||
+        !isUnifiedAuthLoginEntryUrl(actionUri.toString())) {
+      if (AuthFailureClassifier.fromLoginHtml(html) ==
+          AuthFailureKind.serverError) {
+        throw UnifiedAuthIncompleteSessionException(
+          '统一认证正在维护，请稍后重试',
+          failureKind: AuthFailureKind.serverError,
+        );
+      }
+      throw UnifiedAuthIncompleteSessionException('统一认证登录页结构异常，请稍后重试');
+    }
     return _UnifiedAuthChallengeContext(
       serviceUrl: serviceUrl,
-      lt: _extractHiddenField(html, 'lt'),
-      execution: _extractHiddenField(html, 'execution'),
-      actionUri: _resolveUri(loginUri, _extractFormAction(html)),
+      lt: lt,
+      execution: execution,
+      actionUri: actionUri,
       session: session,
       expectedEpoch: expectedEpoch,
     );
@@ -274,8 +303,8 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
   Future<Uint8List> _fetchChallengeCaptcha(
     IsolatedAuthSession session,
     String serviceUrl, {
-    required int expectedEpoch,
     required AuthRequestOrigin origin,
+    required String? account,
     CancelToken? cancelToken,
   }) async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -283,63 +312,35 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     final captchaUri = Uri.parse(
       '${UnifiedAuthService._newcaOrigin}/cas/captcha.html?t=$timestamp',
     );
-    final Response<List<int>> resp;
-    try {
-      resp = await session.send<List<int>>(
-        label: '统一认证验证码',
-        cancelToken: cancelToken,
-        requestTimeout: UnifiedAuthService._requestTimeout,
-        request: (dio, token) => dio.getUri<List<int>>(
-          captchaUri,
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: {'Referer': referer},
-          ),
+    final resp = await session.send<List<int>>(
+      label: '统一认证验证码',
+      cancelToken: cancelToken,
+      requestTimeout: UnifiedAuthService._requestTimeout,
+      request: (dio, token) => dio.getUri<List<int>>(
+        captchaUri,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 1000,
+          headers: {'Referer': referer},
         ),
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
-      final status = error.response?.statusCode;
-      if (AuthRateLimiter.isRateLimitStatus(status)) {
-        final retryAfter = AuthRateLimiter.extractRetryAfter(
-          error.response!.headers,
-        );
-        await AuthRateLimiter.instance.recordFailure(
-          AuthRecoveryDomain.cas,
-          account: currentAccount,
-          reason: 'cas_captcha_http_$status',
-          retryAfter: retryAfter,
-          routeEpoch: expectedEpoch,
-          origin: origin,
-          serverRateLimited: true,
-        );
-        throw AuthRateLimiter.instance.buildException(
-          AuthRecoveryDomain.cas,
-          account: currentAccount,
-          reason: 'cas_captcha_http_$status',
-          serverRateLimited: true,
-        );
-      }
-      rethrow;
-    }
-    if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
-      final status = resp.statusCode!;
-      final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.cas,
-        account: currentAccount,
-        reason: 'cas_captcha_http_$status',
-        retryAfter: retryAfter,
-        routeEpoch: expectedEpoch,
-        origin: origin,
-        serverRateLimited: true,
-      );
-      throw AuthRateLimiter.instance.buildException(
-        AuthRecoveryDomain.cas,
-        account: currentAccount,
-        reason: 'cas_captcha_http_$status',
-        serverRateLimited: true,
+      ),
+    );
+    await AuthRateLimiter.instance.enforceResponseRateLimit(
+      resp,
+      domain: AuthRecoveryDomain.cas,
+      account: account,
+      origin: origin,
+      stage: 'cas_captcha',
+    );
+    if (resp.statusCode != 200) {
+      final kind = AuthFailureClassifier.fromHttpResponse(resp.statusCode);
+      throw UnifiedAuthCaptchaException(
+        '统一认证验证码加载失败，请稍后重试',
+        failureKind: kind == AuthFailureKind.unknown
+            ? AuthFailureKind.captchaLoadFailed
+            : kind,
       );
     }
 
@@ -377,6 +378,25 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     bool syncWebViewCookies = true,
   }) async {
     try {
+      final origin = recoveryTicket == null
+          ? AuthRequestOrigin.manual
+          : AuthRequestOrigin.automatic;
+      await AuthRateLimiter.instance.check(
+        AuthRecoveryDomain.cas,
+        account: username,
+        origin: origin,
+      );
+      cancelToken.throwIfCancelled();
+      if (_isAttemptStale(
+        revisionAtStart,
+        attemptGeneration,
+        challengeStore: challengeStore,
+      )) {
+        return UnifiedAuthLoginFailure(
+          '登录状态已变化，请重试',
+          kind: AuthFailureKind.staleOperation,
+        );
+      }
       if (context.lt.isEmpty || context.execution.isEmpty) {
         // 空上下文只允许已知身份同账号短路，不得把输入学号绑到旧 session。
         if (isLoggedIn && currentAccount == username) {
@@ -434,13 +454,44 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
 
       final location = response.headers.value('location') ?? '';
       final html = response.data ?? '';
+      await AuthRateLimiter.instance.enforceResponseRateLimit(
+        response,
+        domain: AuthRecoveryDomain.cas,
+        account: username,
+        origin: origin,
+        stage: 'cas_login_submit',
+      );
+      final httpFailure = AuthFailureClassifier.fromHttpResponse(
+        response.statusCode,
+      );
+      if (httpFailure == AuthFailureKind.serverError) {
+        return UnifiedAuthLoginFailure('统一认证服务暂不可用，请稍后重试', kind: httpFailure);
+      }
       if (isLoginSuccess(response.statusCode, location, html)) {
-        await _followChallengeRedirectChain(
-          context.session,
-          context.actionUri,
-          location,
-          cancelToken: cancelToken,
-        );
+        try {
+          if (location.isNotEmpty) {
+            await _followChallengeRedirectChain(
+              context.session,
+              context.actionUri,
+              location,
+              cancelToken: cancelToken,
+            );
+          }
+        } on DioException catch (error) {
+          cancelToken.throwIfCancelled();
+          final cookies = await context.session.cookiesForRequest(
+            context.actionUri,
+          );
+          if (error.type == DioExceptionType.cancel ||
+              !cookies.any(
+                (c) =>
+                    (c.name == 'TGC' || c.name == 'CASTGC') &&
+                    c.value.isNotEmpty,
+              )) {
+            rethrow;
+          }
+          AppLogger.instance.auth(LogLevel.warn, 'CAS 已签发主会话，下游回调连接失败');
+        }
         cancelToken.throwIfCancelled();
         if (_isAttemptStale(
           revisionAtStart,
@@ -504,10 +555,12 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           unawaited(_syncCookiesToWebViewSafely());
         }
         _applySessionIdentity(active: true, account: username);
-        await AuthRateLimiter.instance.reset(
-          AuthRecoveryDomain.cas,
-          account: username,
-        );
+        if (recoveryTicket == null) {
+          await AuthOperationCoordinator.instance.recordSuccess(
+            AuthRecoveryDomain.cas,
+            account: username,
+          );
+        }
         _notifyLoginSuccess();
         AppLogger.instance.auth(
           LogLevel.info,
@@ -516,16 +569,20 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         return UnifiedAuthLoginSuccess(receipt: result);
       }
 
-      final msg = extractLoginFailureMessage(html);
-      final kind = AuthFailureClassifier.classify(html: html);
+      final kind = response.statusCode == 200
+          ? AuthFailureClassifier.fromLoginHtml(html)
+          : AuthFailureKind.unknown;
+      final msg = response.statusCode == 200
+          ? extractLoginFailureMessage(html)
+          : '统一认证登录响应异常，请稍后重试';
       AppLogger.instance.auth(LogLevel.warn, '统一认证登录失败: $msg');
       return UnifiedAuthLoginFailure(msg, kind: kind);
+    } on AuthRateLimitException catch (error) {
+      if (recoveryTicket != null) rethrow;
+      return UnifiedAuthLoginFailure(error.message, kind: error.failureKind);
     } on UnifiedAuthIncompleteSessionException catch (error) {
       AppLogger.instance.auth(LogLevel.warn, error.message);
-      return UnifiedAuthLoginFailure(
-        error.message,
-        kind: AuthFailureKind.protocolChanged,
-      );
+      return UnifiedAuthLoginFailure(error.message, kind: error.failureKind);
     } on DioException catch (error) {
       if (_isAttemptStale(
         revisionAtStart,
@@ -537,16 +594,14 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           kind: AuthFailureKind.staleOperation,
         );
       }
-      AppLogger.instance.auth(
-        LogLevel.error,
-        '统一认证登录网络异常: ${error.type} ${error.message}',
-      );
+      AppLogger.instance.auth(LogLevel.error, '统一认证登录传输异常: ${error.type.name}');
       return UnifiedAuthLoginFailure(
-        '统一认证网络异常：${error.message}',
+        '统一认证网络异常，请重试',
         kind: AuthFailureClassifier.fromTransport(error),
       );
     } catch (error) {
-      return UnifiedAuthLoginFailure('统一认证登录失败：$error');
+      final kind = AuthFailureClassifier.fromTransport(error);
+      return UnifiedAuthLoginFailure('统一认证登录失败，请重试', kind: kind);
     }
   }
 

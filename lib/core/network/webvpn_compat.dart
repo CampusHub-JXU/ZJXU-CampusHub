@@ -8,6 +8,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../auth/cas_auth_broker.dart';
 import '../auth/cas_routed_access.dart';
 import '../auth/unified_auth.dart';
+import '../auth/webview_cookie_bridge.dart';
+import '../auth/webview_cookie_sync.dart';
 import '../auth/zhengfang_auth.dart';
 import '../logging/app_logger.dart';
 import 'dio_client.dart';
@@ -15,6 +17,7 @@ import 'network_settings.dart';
 import 'proxy_mode.dart';
 import 'route_failure.dart';
 import 'route_gate.dart';
+import 'webvpn_routes.dart';
 
 /// WebVPN 网关确保结果：ready 三态 + 本次选中的连接模式。
 class WebVpnGatewayEnsureResult {
@@ -33,10 +36,9 @@ class WebVpnGatewayEnsureResult {
 
 /// 校外内网业务的最小化 WebVPN 兼容模块。
 ///
-/// 教务系统（`jwzx.zjxu.edu.cn`）已退出 WebVPN 默认路径与回退链路；
-/// 本模块仅服务仍依赖校内网关代理的非教务业务（如实践教学 `sjjx`、体测
-/// `jkjy`、移动大厅 `mobilehall`、图书馆 `libapp`、旧版一卡通 `ecard:8012`、
-/// 校务服务等），并共用全局唯一 [RouteGate.instance]。
+/// 白天教务默认直连；学校夜间把 `jwzx` 直连 302/307 改道到 WebVPN 时，
+/// 认证编排放到运行时按需补建网关会话并走代理。本模块共用全局唯一
+/// [RouteGate.instance]，逐 host 映射集中在 [WebVpnRoutes]。
 class WebVpnCompat {
   WebVpnCompat._();
 
@@ -49,21 +51,15 @@ class WebVpnCompat {
       'https://webvpn.zjxu.edu.cn/login';
   static const String _webVpnCasPath = '/login';
 
-  static const Map<String, String> _webVpnHostPrefixes = <String, String>{
-    'twdekt.zjxu.edu.cn':
-        '77726476706e69737468656265737421e4e045992c24264a74109ce29d51367bc8e6',
-    'libapp.zjxu.edu.cn':
-        '77726476706e69737468656265737421fcfe439d3720264a74109ce29d51367b2b47',
-    'zhx.zjxu.edu.cn':
-        '77726476706e69737468656265737421eaff59d23d3a7045300d8db9d6562d',
-    'sjjx.zjxu.edu.cn':
-        '77726476706e69737468656265737421e3fd4b84692a62486b468ca88d1b203b',
-    'jkjy.zjxu.edu.cn':
-        '77726476706e69737468656265737421fafc4b85692a62486b468ca88d1b203b',
-    'mobilehall.zjxu.edu.cn': '77726476706e69737468656265737421fdf843952b3560517204c7b6924d367bdd166b13aa07',
-    'ecard.zjxu.edu.cn':
-        '77726476706e69737468656265737421f5f4408e237e725a661dc7a99c406d363e',
-  };
+  /// 是否为教务 `jwzx` 的 WebVPN 代理地址。
+  static bool isAcademicProxy(Uri uri) => WebVpnRoutes.isAcademicProxy(uri);
+
+  /// 学校是否把 `jwzx` 的直连响应改道到 WebVPN。
+  static bool requiresAcademicProxy(
+    Uri source,
+    int? status,
+    String? location,
+  ) => WebVpnRoutes.requiresAcademicProxy(source, status, location);
 
   bool _gatewaySessionActive = false;
 
@@ -79,29 +75,7 @@ class WebVpnCompat {
   }
 
   /// 将支持的内网 URL 重写为 WebVPN 代理 URL；未配置或已是代理 URL 原样返回。
-  String buildProxyUrl(String rawUrl) {
-    final url = rawUrl.trim();
-    if (url.isEmpty) return url;
-
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return url;
-    }
-    if (uri.host.toLowerCase() == 'webvpn.zjxu.edu.cn') {
-      return url;
-    }
-
-    final protocol = uri.scheme.toLowerCase();
-    final portSegment = uri.hasPort ? '-${uri.port}' : '';
-    final encryptedHost = _webVpnHostPrefixes[uri.host.toLowerCase()];
-    if (encryptedHost == null) {
-      return url;
-    }
-    final query = uri.hasQuery ? '?${uri.query}' : '';
-    final fragment = uri.hasFragment ? '#${uri.fragment}' : '';
-
-    return '$webVpnBase/$protocol$portSegment/$encryptedHost${uri.path}$query$fragment';
-  }
+  String buildProxyUrl(String rawUrl) => WebVpnRoutes.buildProxyUrl(rawUrl);
 
   /// 探测 WebVPN 网关可达性。
   Future<RouteFailureReason?> probeGatewayFailure() async {
@@ -278,10 +252,35 @@ class WebVpnCompat {
   Future<void> clearWebViewCookies() async {
     try {
       final cookieManager = CookieManager.instance();
-      await cookieManager.deleteCookies(
-        url: WebUri(webVpnBase),
-        domain: Uri.parse(webVpnBase).host,
-      );
+      final webVpnHost = Uri.parse(webVpnBase).host;
+      final origins = ['$webVpnBase/', '$webVpnBase$_webVpnCasPath'];
+      for (final origin in origins) {
+        final existing = await cookieManager.getCookies(url: WebUri(origin));
+        for (final cookie in existing) {
+          final rawDomain = (cookie.domain ?? '').trim();
+          final cookiePath = (cookie.path ?? '').trim().isNotEmpty
+              ? cookie.path!.trim()
+              : '/';
+          final domains = <String?>{
+            null,
+            webVpnHost,
+            '.$webVpnHost',
+            if (rawDomain.isNotEmpty) ...[
+              rawDomain,
+              WebViewCookieSync.normalizeDomain(rawDomain),
+            ],
+          };
+          for (final domain in domains) {
+            await cookieManager.deleteCookie(
+              url: WebUri(origin),
+              name: cookie.name,
+              domain: domain,
+              path: cookiePath,
+            );
+          }
+        }
+      }
+      await WebViewCookieBridge.instance.flush(probeUrls: origins);
     } catch (_) {}
   }
 

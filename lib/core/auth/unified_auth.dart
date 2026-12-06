@@ -6,6 +6,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import '../crypto/auth_crypto.dart';
 import '../logging/app_logger.dart';
@@ -21,6 +22,8 @@ import 'captcha_challenge.dart';
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
 import 'login_page_detection.dart';
+import 'webview_cookie_bridge.dart';
+import 'webview_cookie_sync.dart';
 
 // 登录页 URL / HTML 判定的唯一实现在 login_page_detection.dart；这里 re-export
 // 以保持既有 `import 'unified_auth.dart'` 调用点不变。
@@ -28,6 +31,19 @@ export 'login_page_detection.dart'
     show isUnifiedAuthLoginEntryUrl, looksLikeUnifiedAuthLoginHtml;
 
 part 'unified_auth_challenge.dart';
+
+bool confirmsCasSessionRejection(Response<dynamic> response, String html) {
+  final uri = response.realUri;
+  if (response.statusCode != 200 ||
+      uri.origin != 'https://newca.zjxu.edu.cn' ||
+      !isUnifiedAuthLoginEntryUrl(uri.toString())) {
+    return false;
+  }
+  final cookie = response.requestOptions.headers[io.HttpHeaders.cookieHeader];
+  return cookie is String &&
+      RegExp(r'(?:^|;\s*)(?:TGC|CASTGC)=[^;\s]+').hasMatch(cookie) &&
+      looksLikeUnifiedAuthLoginHtml(html);
+}
 
 bool urlHasCasTicket(String location) {
   if (location.isEmpty) return false;
@@ -92,19 +108,29 @@ class UnifiedAuthLoginFailure extends UnifiedAuthLoginResult {
   final AuthFailureKind kind;
 }
 
-class UnifiedAuthCaptchaException implements Exception {
-  UnifiedAuthCaptchaException(this.message);
+class UnifiedAuthCaptchaException implements AuthFailureException {
+  UnifiedAuthCaptchaException(
+    this.message, {
+    this.failureKind = AuthFailureKind.captchaLoadFailed,
+  });
 
   final String message;
+  @override
+  final AuthFailureKind failureKind;
 
   @override
   String toString() => message;
 }
 
-class UnifiedAuthIncompleteSessionException implements Exception {
-  UnifiedAuthIncompleteSessionException(this.message);
+class UnifiedAuthIncompleteSessionException implements AuthFailureException {
+  UnifiedAuthIncompleteSessionException(
+    this.message, {
+    this.failureKind = AuthFailureKind.protocolParseError,
+  });
 
   final String message;
+  @override
+  final AuthFailureKind failureKind;
 
   @override
   String toString() => message;
@@ -235,16 +261,18 @@ class UnifiedAuthService extends ChangeNotifier {
     }
     cancelToken.throwIfCancelled();
     if (isLoggedIn) return true;
+    final origin = automatic
+        ? AuthRequestOrigin.automatic
+        : AuthRequestOrigin.manual;
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.cas,
       account: currentAccount,
-      origin: automatic
-          ? AuthRequestOrigin.automatic
-          : AuthRequestOrigin.manual,
+      origin: origin,
     );
     try {
       final context = await _refreshLoginContext(
         serviceUrl,
+        origin: origin,
         cancelToken: cancelToken,
       );
       return isLoggedIn && context.lt.isEmpty && context.execution.isEmpty;
@@ -336,15 +364,7 @@ class UnifiedAuthService extends ChangeNotifier {
               ));
 
       if (!hasActiveSession) {
-        final explicitlyExpired =
-            statusCode == 401 ||
-            statusCode == 901 ||
-            (statusCode == 200 && looksLikeUnifiedAuthLoginHtml(html)) ||
-            ((statusCode == 302 || statusCode == 303) &&
-                isUnifiedAuthLoginEntryUrl(
-                  _resolveUri(loginUri, location).toString(),
-                ));
-        if (!explicitlyExpired) return null;
+        if (!confirmsCasSessionRejection(response, html)) return null;
         if (revisionAtStart != _sessionRevision) return null;
         AppLogger.instance.auth(LogLevel.warn, '统一认证会话已失效，标记登出');
         await _markLoggedOutBestEffort();
@@ -426,7 +446,10 @@ class UnifiedAuthService extends ChangeNotifier {
       );
       return challenge.bytes;
     } on UnifiedAuthIncompleteSessionException catch (error) {
-      throw UnifiedAuthCaptchaException(error.message);
+      throw UnifiedAuthCaptchaException(
+        error.message,
+        failureKind: error.failureKind,
+      );
     }
   }
 
@@ -502,25 +525,23 @@ class UnifiedAuthService extends ChangeNotifier {
     }
     await syncCookiesToWebView();
 
+    final manager = _cookieManager ??= CookieManager.instance();
     final uri = Uri.parse(targetUrl);
-    final cookies = await _cookieJar.loadForRequest(uri);
-    for (final cookie in cookies) {
-      await _setWebViewCookie(uri, cookie);
-    }
-    if (verify && cookies.isNotEmpty) {
-      final synced = await (_cookieManager ??= CookieManager.instance())
-          .getCookies(url: WebUri('${uri.scheme}://${uri.host}${uri.path}'));
-      final syncedValues = {for (final c in synced) c.name: c.value};
-      for (final cookie in cookies) {
-        if (syncedValues[cookie.name] != cookie.value) {
-          throw StateError('WebView Cookie 同步校验未通过: ${uri.host}${uri.path}');
-        }
-      }
-    }
+    await WebViewCookieSync.syncFromJar(
+      cookieManager: manager,
+      cookieJar: _cookieJar,
+      uris: [uri],
+      verify: verify,
+      allowParentDomainCleanup: true,
+      onStrictError: (message) => throw StateError(message),
+      onBestEffortError: (message, error) =>
+          AppLogger.instance.auth(LogLevel.error, '$message: $error'),
+    );
   }
 
   Future<void> _syncCookiesToWebViewInternal() async {
     await DioClient.instance.ensureInitialized();
+    final manager = _cookieManager ??= CookieManager.instance();
     // loadForRequest 需要带 path 的完整 URI 才能匹配到子路径 cookie
     final uris = [
       Uri.parse('$_newcaOrigin/cas/login'),
@@ -529,19 +550,14 @@ class UnifiedAuthService extends ChangeNotifier {
       Uri.parse('$_libraryOrigin/Info/Thirdparty/ssoFromDingDing'),
     ];
 
-    for (final uri in uris) {
-      final cookies = await _cookieJar.loadForRequest(uri);
-      for (final cookie in cookies) {
-        try {
-          await _setWebViewCookie(uri, cookie);
-        } catch (error) {
-          AppLogger.instance.auth(
-            LogLevel.error,
-            '同步 Cookie 失败 ${uri.host}/${cookie.name}: $error',
-          );
-        }
-      }
-    }
+    await WebViewCookieSync.syncFromJar(
+      cookieManager: manager,
+      cookieJar: _cookieJar,
+      uris: uris,
+      allowParentDomainCleanup: true,
+      onBestEffortError: (message, error) =>
+          AppLogger.instance.auth(LogLevel.error, '$message: $error'),
+    );
   }
 
   Future<void> recordExplicitLogout() =>
@@ -594,18 +610,28 @@ class UnifiedAuthService extends ChangeNotifier {
         final cookies = await manager.getCookies(url: WebUri(rootUrl));
         for (final cookie in cookies) {
           final domain = (cookie.domain ?? '').trim();
-          final candidate = domain.isNotEmpty ? domain : 'newca.zjxu.edu.cn';
-          if (candidate.startsWith('.zjxu.edu.cn')) continue;
-          await manager.deleteCookie(
-            url: WebUri(rootUrl),
-            name: cookie.name,
-            domain: candidate,
-            path: (cookie.path ?? '').trim().isNotEmpty
-                ? cookie.path!.trim()
-                : '/',
-          );
+          if (domain.startsWith('.zjxu.edu.cn') || domain == 'zjxu.edu.cn') {
+            continue;
+          }
+          final cookiePath = (cookie.path ?? '').trim().isNotEmpty
+              ? cookie.path!.trim()
+              : '/';
+          final domainsToDelete = <String?>{
+            null,
+            if (domain.isNotEmpty) domain,
+            'newca.zjxu.edu.cn',
+          };
+          for (final candidate in domainsToDelete) {
+            await manager.deleteCookie(
+              url: WebUri(rootUrl),
+              name: cookie.name,
+              domain: candidate,
+              path: cookiePath,
+            );
+          }
         }
       }
+      await WebViewCookieBridge.instance.flush(probeUrls: origins);
     } catch (_) {}
   }
 
@@ -673,40 +699,9 @@ class UnifiedAuthService extends ChangeNotifier {
     }
   }
 
-  Future<void> _setWebViewCookie(Uri uri, io.Cookie cookie) async {
-    final manager = _cookieManager ??= CookieManager.instance();
-    final domain = (cookie.domain ?? '').trim();
-    final targetDomain = domain.isNotEmpty ? domain : uri.host;
-    final path = (cookie.path ?? '').trim();
-    final targetPath = path.isNotEmpty ? path : '/';
-    // Android CookieManager 对 HttpOnly Cookie 原位覆盖不可靠，写入前先定向删除同名旧 Cookie。
-    for (final candidate in {
-      targetDomain,
-      targetDomain.replaceFirst(RegExp(r'^\.'), ''),
-    }) {
-      try {
-        await manager.deleteCookie(
-          url: WebUri('${uri.scheme}://${uri.host}/'),
-          name: cookie.name,
-          domain: candidate,
-          path: targetPath,
-        );
-      } catch (_) {}
-    }
-    await manager.setCookie(
-      url: WebUri('${uri.scheme}://${uri.host}/'),
-      name: cookie.name,
-      value: cookie.value,
-      domain: targetDomain,
-      path: targetPath,
-      isSecure: cookie.secure,
-      isHttpOnly: cookie.httpOnly,
-      expiresDate: cookie.expires?.millisecondsSinceEpoch,
-    );
-  }
-
   Future<_UnifiedAuthLoginContext> _refreshLoginContext(
     String serviceUrl, {
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     // 重新获取登录页会刷新 lt/execution；兼容 path 仅失效人工通道，不波及自动恢复通道。
@@ -723,6 +718,7 @@ class UnifiedAuthService extends ChangeNotifier {
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
     final revisionAtStart = _sessionRevision;
+    final accountAtStart = currentAccount;
     if (!isLoggedIn) {
       await _clearCasOriginCookies();
     }
@@ -762,15 +758,29 @@ class UnifiedAuthService extends ChangeNotifier {
     }
 
     final statusCode = response.statusCode ?? 0;
+    await AuthRateLimiter.instance.enforceResponseRateLimit(
+      response,
+      domain: AuthRecoveryDomain.cas,
+      account: accountAtStart,
+      origin: origin,
+      stage: 'cas_prepare_login',
+    );
     final location = response.headers.value('location') ?? '';
     if ((statusCode == 302 || statusCode == 303) && location.isNotEmpty) {
-      final lowerLocation = location.toLowerCase();
-      if (!lowerLocation.contains('/cas/login')) {
+      final reference = Uri.tryParse(location);
+      final redirectUri = reference == null
+          ? null
+          : loginUri.resolveUri(reference);
+      if (redirectUri == null ||
+          redirectUri.scheme != 'https' ||
+          redirectUri.port != 443 ||
+          redirectUri.userInfo.isNotEmpty ||
+          !isUnifiedAuthLoginEntryUrl(redirectUri.toString())) {
         AppLogger.instance.auth(LogLevel.warn, '统一认证已有未知身份 session，拒绝写成已登录');
         throw UnifiedAuthIncompleteSessionException('统一认证会话身份未知，请刷新后重试');
       }
       // 302 回到 /cas/login，需要跟随获取登录页面
-      final redirectUrl = _resolveUri(loginUri, location).toString();
+      final redirectUrl = redirectUri.toString();
       final casResp = await _sendWithProxyFallback<String>(
         label: '统一认证登录页重定向',
         cancelToken: cancelToken,
@@ -779,33 +789,44 @@ class UnifiedAuthService extends ChangeNotifier {
           cancelToken: token,
           options: Options(
             responseType: ResponseType.plain,
+            followRedirects: false,
+            validateStatus: (status) => status != null && status < 1000,
             headers: {'Referer': loginUri.toString()},
           ),
         ),
+      );
+      await AuthRateLimiter.instance.enforceResponseRateLimit(
+        casResp,
+        domain: AuthRecoveryDomain.cas,
+        account: accountAtStart,
+        origin: origin,
+        stage: 'cas_prepare_login_redirect',
       );
       cancelToken.throwIfCancelled();
       if (revisionAtStart != _sessionRevision) {
         AppLogger.instance.auth(LogLevel.debug, '统一认证登录上下文放弃：登录页重定向期间登录态已变化');
         throw UnifiedAuthIncompleteSessionException('统一认证登录上下文已过期，请重试');
       }
+      if (casResp.statusCode != 200) {
+        throw UnifiedAuthIncompleteSessionException('统一认证登录页加载失败，请重试');
+      }
       final html = casResp.data ?? '';
-      final lt = _extractHiddenField(html, 'lt');
-      final execution = _extractHiddenField(html, 'execution');
-      final action = _extractFormAction(html);
+      final (lt, execution, action) = _parseLoginForm(html);
       final context = _UnifiedAuthLoginContext(
         serviceUrl: serviceUrl,
         lt: lt,
         execution: execution,
-        actionUri: _resolveUri(loginUri, action),
+        actionUri: _resolveUri(redirectUri, action),
       );
 
       return context;
     }
 
+    if (statusCode != 200) {
+      throw UnifiedAuthIncompleteSessionException('统一认证登录页加载失败，请重试');
+    }
     final html = response.data ?? '';
-    final lt = _extractHiddenField(html, 'lt');
-    final execution = _extractHiddenField(html, 'execution');
-    final action = _extractFormAction(html);
+    final (lt, execution, action) = _parseLoginForm(html);
     final context = _UnifiedAuthLoginContext(
       serviceUrl: serviceUrl,
       lt: lt,
@@ -875,6 +896,7 @@ class UnifiedAuthService extends ChangeNotifier {
           urlHasCasTicket(location);
     }
 
+    if (statusCode != 200) return false;
     final lowerHtml = html.toLowerCase();
     if (looksLikeUnifiedAuthLoginHtml(lowerHtml)) return false;
     return lowerHtml.contains('登录中') ||
@@ -893,32 +915,27 @@ class UnifiedAuthService extends ChangeNotifier {
     );
     if (message.isNotEmpty) return message;
 
-    if (html.contains('用户名或密码错误') || html.contains('密码错误')) {
-      return '一卡通账号或密码错误，请检查后重试';
-    }
-    if (html.contains('验证码错误') ||
-        html.contains('验证码已失效') ||
-        html.contains('验证码不正确')) {
-      return '验证码错误或已过期，请刷新后重试';
-    }
-
-    return '统一认证登录失败，请检查账号、密码和验证码';
+    return switch (AuthFailureClassifier.fromLoginHtml(html)) {
+      AuthFailureKind.invalidCredentials => '一卡通账号或密码错误，请检查后重试',
+      AuthFailureKind.captchaRejected => '验证码错误或已过期，请刷新后重试',
+      _ => '统一认证登录失败，请检查账号、密码和验证码',
+    };
   }
 
-  String _extractHiddenField(String html, String fieldName) {
-    final pattern = RegExp(
-      'name=["\']$fieldName["\'][^>]*value=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    );
-    return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
-  }
-
-  String _extractFormAction(String html) {
-    final pattern = RegExp(
-      r'''<form[^>]+id=["']fm1["'][^>]+action=["']([^"']+)["']''',
-      caseSensitive: false,
-    );
-    return pattern.firstMatch(html)?.group(1)?.trim() ?? '';
+  (String, String, String) _parseLoginForm(String html) {
+    final forms = html_parser.parse(html).querySelectorAll('form');
+    final form =
+        forms.where((f) => f.id == 'fm1').firstOrNull ??
+        forms
+            .where((f) => f.querySelector('input[name="execution"]') != null)
+            .firstOrNull;
+    String value(String name) =>
+        form
+            ?.querySelector('input[name="$name"]')
+            ?.attributes['value']
+            ?.trim() ??
+        '';
+    return (value('lt'), value('execution'), form?.attributes['action'] ?? '');
   }
 
   String _decodeHtmlEntities(String value) {

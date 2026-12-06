@@ -9,6 +9,7 @@ class AuthRequiredView extends StatelessWidget {
     required this.message,
     required this.buttonLabel,
     required this.onAction,
+    this.secondaryAction,
     this.icon = Icons.lock_outline,
   });
 
@@ -16,6 +17,7 @@ class AuthRequiredView extends StatelessWidget {
   final String message;
   final String buttonLabel;
   final VoidCallback onAction;
+  final Widget? secondaryAction;
   final IconData icon;
 
   @override
@@ -68,6 +70,7 @@ class AuthRequiredView extends StatelessWidget {
                           child: Text(buttonLabel),
                         ),
                       ),
+                      ?secondaryAction,
                     ],
                   ),
                 ),

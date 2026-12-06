@@ -304,7 +304,9 @@ Future<void> main() async {
             // 退到后台/失焦：禁止启动新的日历写入（在途轮次在下一个 await
             // 边界失效）。
             CalendarSyncCoordinator.instance.onAppInactive();
-            CampusRefreshCoordinator.instance.setForeground(false);
+            if (state != AppLifecycleState.inactive) {
+              CampusRefreshCoordinator.instance.setForeground(false);
+            }
             // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
             // 弹窗）期间应用仍可见，心跳继续。
             if (state != AppLifecycleState.inactive &&

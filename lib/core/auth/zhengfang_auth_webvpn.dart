@@ -15,6 +15,7 @@ enum AcademicEntrySessionStatus {
   unknown,
   connectionFailed,
   unknownRedirect,
+  webVpnRequired,
   schoolBackendError,
 }
 
@@ -63,12 +64,38 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
   required String location,
   required String html,
 }) {
+  if (mode == ZhengfangMode.direct &&
+      WebVpnCompat.requiresAcademicProxy(requestUri, status, location)) {
+    return AcademicEntrySessionStatus.webVpnRequired;
+  }
+  if (status == 401 || status == 901) {
+    return AcademicEntrySessionStatus.academicLoginRequired;
+  }
+  if (status >= 500 && status < 600) {
+    return AcademicEntrySessionStatus.schoolBackendError;
+  }
+  if (mode == ZhengfangMode.webVpn && status == 307) {
+    final target = Uri.tryParse(location);
+    final kind = target == null
+        ? null
+        : classifyLoginUrl(requestUri.resolveUri(target).toString());
+    return switch (kind) {
+      LoginPageKind.unifiedAuth || LoginPageKind.webVpnGateway =>
+        AcademicEntrySessionStatus.unifiedLoginRequired,
+      LoginPageKind.zhengfang =>
+        AcademicEntrySessionStatus.academicLoginRequired,
+      null => AcademicEntrySessionStatus.unknown,
+    };
+  }
+  if (status != 200 && status != 302 && status != 303) {
+    return AcademicEntrySessionStatus.unknown;
+  }
   final redirect = Uri.tryParse(location);
-  if (redirect == null) return AcademicEntrySessionStatus.unknown;
-  final resolvedLocation = requestUri.resolveUri(redirect).toString();
 
   switch (classifyLoginExchange(
-    realUrl: resolvedLocation,
+    requestUri: requestUri,
+    statusCode: status,
+    location: location,
     html: status == 200 ? html : null,
   )) {
     case LoginPageKind.unifiedAuth || LoginPageKind.webVpnGateway:
@@ -80,8 +107,13 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
   }
 
   if (status == 302 || status == 303) {
-    if (_isAuthenticatedAcademicLocation(resolvedLocation)) {
-      return AcademicEntrySessionStatus.authenticated;
+    if (redirect != null && location.isNotEmpty) {
+      final target = requestUri.resolveUri(redirect);
+      final authenticated = mode == ZhengfangMode.webVpn
+          ? WebVpnCompat.isAcademicProxy(target) &&
+                isZhengfangAuthenticatedUrl(target.path)
+          : _isAuthenticatedAcademicLocation(target.toString());
+      if (authenticated) return AcademicEntrySessionStatus.authenticated;
     }
     return AcademicEntrySessionStatus.unknown;
   }
@@ -89,13 +121,6 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
     if (looksLikeAuthenticatedAcademicHtml(html)) {
       return AcademicEntrySessionStatus.authenticated;
     }
-    return AcademicEntrySessionStatus.unknown;
-  }
-  // 401 属于未认证；403 属于权限/业务拒绝，不判会话失效。
-  if (status == 401) {
-    return AcademicEntrySessionStatus.academicLoginRequired;
-  }
-  if (status == 403) {
     return AcademicEntrySessionStatus.unknown;
   }
   return AcademicEntrySessionStatus.unknown;
@@ -190,110 +215,53 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
     await DioClient.instance.ensureInitialized();
 
     final cookieManager = CookieManager.instance();
-    final cookieJar = _cookieJar;
-    final uris = [
-      Uri.parse('${ZhengfangAuth._directOrigin}/'),
-      Uri.parse(
-        '${ZhengfangAuth._directOrigin}${ZhengfangAuth._directLoginPath}',
-      ),
-      Uri.parse('${ZhengfangAuth._directBase}/'),
-      Uri.parse(
-        '${ZhengfangAuth._directOrigin}/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
-      ),
-    ];
+    final proxy = mode == ZhengfangMode.webVpn;
+    final cookieJar = proxy
+        ? DioClient.instance.unifiedAuthCookieJar
+        : _cookieJar;
+    final uris = proxy
+        ? [
+            Uri.parse(WebVpnCompat.webVpnBase),
+            Uri.parse(
+              CasRoute(mode).url(ZhengfangAuth.directAcademicServiceUrl),
+            ),
+          ]
+        : [
+            Uri.parse('${ZhengfangAuth._directOrigin}/'),
+            Uri.parse(
+              '${ZhengfangAuth._directOrigin}${ZhengfangAuth._directLoginPath}',
+            ),
+            Uri.parse('${ZhengfangAuth._directBase}/'),
+            Uri.parse(
+              '${ZhengfangAuth._directOrigin}/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
+            ),
+          ];
 
-    var loadedAnyCookie = false;
-
-    for (final uri in uris) {
-      if (isIdentityCurrent != null && !isIdentityCurrent()) {
-        if (strict) {
-          throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-        }
-        return;
-      }
-      try {
-        final cookies = await cookieJar.loadForRequest(uri);
-        if (cookies.isNotEmpty) loadedAnyCookie = true;
-        if (isIdentityCurrent != null && !isIdentityCurrent()) {
-          if (strict) {
-            throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-          }
-          return;
-        }
-        await _clearWebViewCookiesForUri(
-          cookieManager,
-          uri,
-          cookies,
-          isIdentityCurrent: isIdentityCurrent,
-          strict: strict,
-        );
-        for (final cookie in cookies) {
-          if (isIdentityCurrent != null && !isIdentityCurrent()) {
-            if (strict) {
-              throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-            }
-            return;
-          }
-          final domain = (cookie.domain ?? '').trim();
-          await cookieManager.setCookie(
-            url: WebUri('${uri.scheme}://${uri.host}/'),
-            name: cookie.name,
-            value: cookie.value,
-            domain: domain.isNotEmpty ? domain : uri.host,
-            path: (cookie.path ?? '').trim().isNotEmpty
-                ? cookie.path!.trim()
-                : '/',
-            isSecure: cookie.secure,
-            isHttpOnly: cookie.httpOnly,
-            expiresDate: cookie.expires?.millisecondsSinceEpoch,
-          );
-        }
-
-        final syncedCookies = await cookieManager.getCookies(
-          url: WebUri('${uri.scheme}://${uri.host}${uri.path}'),
-        );
-        if (isIdentityCurrent != null && !isIdentityCurrent()) {
-          if (strict) {
-            throw const AcademicCookieSyncException('Cookie 同步期间身份已变化');
-          }
-          return;
-        }
-        final expectedValues = {
-          for (final cookie in cookies) cookie.name: cookie.value,
-        };
-        final syncedValues = {
-          for (final cookie in syncedCookies) cookie.name: cookie.value,
-        };
-        final mismatchCount = expectedValues.entries
-            .where((entry) => syncedValues[entry.key] != entry.value)
-            .length;
-        if (mismatchCount > 0) {
-          if (strict) {
-            throw AcademicCookieSyncException(
-              '教务 Cookie 同步校验不完整: ${uri.host}${uri.path} '
-              '($mismatchCount 项未更新)',
-            );
-          }
-          AppLogger.instance.auth(
-            LogLevel.warn,
-            '教务 Cookie 同步不完整: ${uri.host}${uri.path} '
-            '($mismatchCount 项未更新)',
-          );
-        }
-      } on AcademicCookieSyncException {
-        rethrow;
-      } catch (e) {
-        if (strict) {
-          throw AcademicCookieSyncException(
-            '同步教务 Cookie 失败: ${uri.host}${uri.path}',
-          );
-        }
-        AppLogger.instance.auth(LogLevel.error, '同步教务 Cookie 失败: $e');
-      }
-    }
-
-    if (strict && !loadedAnyCookie) {
-      throw const AcademicCookieSyncException('已认证会话未读到任何可同步的教务 Cookie');
+    await WebViewCookieSync.syncFromJar(
+      cookieManager: cookieManager,
+      cookieJar: cookieJar,
+      uris: uris,
+      isIdentityCurrent: isIdentityCurrent,
+      strict: strict,
+      requireAnyCookie: strict,
+      allowParentDomainCleanup: false,
+      onStrictError: (message) => throw AcademicCookieSyncException(message),
+      onBestEffortError: (message, error) =>
+          AppLogger.instance.auth(LogLevel.error, '$message: $error'),
+    );
+    if (proxy) {
+      await WebViewCookieSync.syncFromJar(
+        cookieManager: cookieManager,
+        cookieJar: cookieJar,
+        uris: [Uri.parse('https://newca.zjxu.edu.cn/cas/login')],
+        isIdentityCurrent: isIdentityCurrent,
+        strict: strict,
+        requireAnyCookie: strict,
+        allowParentDomainCleanup: false,
+        onStrictError: (message) => throw AcademicCookieSyncException(message),
+        onBestEffortError: (message, error) =>
+            AppLogger.instance.auth(LogLevel.warn, message),
+      );
     }
   }
 
@@ -308,24 +276,29 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
     if (requestUri == null) return AcademicEntrySessionStatus.unknown;
 
     try {
-      final response = await _sendWithProxyFallback<String>(
-        label: '教务受信入口会话探测',
-        cancelToken: cancelToken,
-        request: (dio, token) => dio.get<String>(
-          requestUrl,
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.plain,
-            followRedirects: false,
-            validateStatus: (status) => status != null && status < 1000,
-            headers: {'Referer': _loginPageUrl},
-          ),
-        ),
-      );
+      Future<Response<String>> probe(Dio dio, CancelToken? token) =>
+          dio.get<String>(
+            requestUrl,
+            cancelToken: token,
+            options: Options(
+              responseType: ResponseType.plain,
+              followRedirects: false,
+              validateStatus: (status) => status != null && status < 1000,
+              headers: {'Referer': _loginPageUrl},
+            ),
+          );
+      final response = mode == ZhengfangMode.webVpn
+          ? await probe(academicDioForMode(mode), cancelToken)
+          : await _sendWithProxyFallback<String>(
+              label: '教务受信入口会话探测',
+              cancelToken: cancelToken,
+              request: probe,
+            );
 
       final status = response.statusCode ?? 0;
       final location = response.headers.value('location') ?? '';
       final classified = classifyAcademicEntryResponse(
+        mode: mode,
         requestUri: requestUri,
         status: status,
         location: location,
@@ -363,18 +336,8 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
   }
 
   Future<Map<String, String>> buildWebViewHeaders(String targetUrl) async {
-    await DioClient.instance.ensureInitialized();
-    final resolvedUrl = resolvePortalUrl(targetUrl);
-    final uri = Uri.parse(resolvedUrl);
-    final cookies = await _cookieJar.loadForRequest(uri);
-    final cookieHeader = cookies
-        .map((cookie) => '${cookie.name}=${cookie.value}')
-        .join('; ');
-
-    return {
-      if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
-      'Referer': _loginPageUrl,
-    };
+    // CookieManager selects cookies for each request, including redirects.
+    return const {};
   }
 
   Future<Map<String, String>> buildWebViewHeadersForMode({

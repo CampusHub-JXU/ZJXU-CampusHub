@@ -312,21 +312,23 @@ LoginPageKind? classifyLoginExchange({
   String? html,
   Set<LoginPageKind>? kinds,
 }) {
+  if (statusCode != null && statusCode >= 400) return null;
   final found = <LoginPageKind>{};
 
-  final resolvedRealUrl =
-      (realUrl != null && realUrl.trim().isNotEmpty && requestUri != null)
-      ? requestUri.resolve(realUrl.trim()).toString()
-      : realUrl;
-  final urlKind = classifyLoginUrl(resolvedRealUrl, kinds: kinds);
+  String? resolve(String? value) {
+    final reference = value?.trim();
+    if (reference == null || reference.isEmpty) return null;
+    final parsed = Uri.tryParse(reference);
+    if (parsed == null) return null;
+    return requestUri?.resolveUri(parsed).toString() ?? reference;
+  }
+
+  final urlKind = classifyLoginUrl(resolve(realUrl), kinds: kinds);
   if (urlKind != null) found.add(urlKind);
 
   final code = statusCode ?? 0;
   if ((code == 302 || code == 303) && location != null && location.isNotEmpty) {
-    final resolved = requestUri == null
-        ? location
-        : requestUri.resolve(location).toString();
-    final locationKind = classifyLoginUrl(resolved, kinds: kinds);
+    final locationKind = classifyLoginUrl(resolve(location), kinds: kinds);
     if (locationKind != null) found.add(locationKind);
   }
 

@@ -11,6 +11,8 @@ LoginPageKind? _detectExpiredAuthRedirect({
   required Response<dynamic> response,
   String? html,
 }) {
+  final status = response.statusCode ?? 0;
+  if (status != 200 && status != 302 && status != 303) return null;
   final location = response.headers.value('location');
   return classifyLoginExchange(
     realUrl: response.realUri.toString(),
@@ -27,6 +29,10 @@ String _expiredAuthMessage(LoginPageKind kind) =>
     ? '统一认证会话已过期，请重新登录'
     : '当前网络重定向至校内认证网关，请检查直连网络或尝试一卡通统一登录';
 
+class _AcademicChallengeBounce extends CaptchaException {
+  _AcademicChallengeBounce(super.message, {required super.failureKind});
+}
+
 /// 登录 POST 判成功后、提交前的会话校验结论。
 enum _PostLoginVerdict {
   /// 菜单入口返回正向已认证证据。
@@ -42,8 +48,9 @@ enum _PostLoginVerdict {
   /// 验证）。**不阻断提交**：后续 `validateSession` 对 unknown 同样不撤销。
   unconfirmed,
 
-  /// 校验请求传输失败，无法确认登录结果：fail closed，不提交。
-  networkError,
+  /// 收到无法确认身份的 HTTP 错误响应。
+  httpError,
+  serverError,
 }
 
 /// 教务验证码事务扩展。
@@ -62,14 +69,17 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
   ///
   /// [mode] 为空时取当前全局模式；自动恢复必须显式传入自己解析出的模式，
   /// 不得为此修改全局模式。[automatic] 选择自动恢复通道。
+  /// [recoveryTicket] 标记由协调器负责计数的自动事务。
   Future<CaptchaChallenge> prepareCaptchaChallenge({
     CancelToken? cancelToken,
     ZhengfangMode? mode,
     bool automatic = false,
+    String? account,
     AcademicSession? expectedSession,
+    AuthRecoveryTicket? recoveryTicket,
   }) async {
     const txMode = ZhengfangMode.direct;
-    final accountAtStart = currentStudentId;
+    final accountAtStart = account ?? currentStudentId;
     final origin = automatic
         ? AuthRequestOrigin.automatic
         : AuthRequestOrigin.manual;
@@ -86,15 +96,32 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         domain: AuthRecoveryDomain.academic,
         account: accountAtStart,
         origin: origin,
-        flightKey: 'zf_challenge:${txMode.name}:auto',
+        flightKey:
+            'zf_challenge:${txMode.name}:${recoveryTicket?.id ?? 'auto'}',
         cancelToken: cancelToken,
-        action: () => _prepareCaptchaChallengeInner(
-          cancelToken: cancelToken,
-          txMode: txMode,
-          automatic: automatic,
-          origin: origin,
-          expectedSession: expectedSession,
-        ),
+        action: () async {
+          try {
+            return await _prepareCaptchaChallengeInner(
+              cancelToken: cancelToken,
+              txMode: txMode,
+              automatic: automatic,
+              origin: origin,
+              accountAtStart: accountAtStart,
+              expectedSession: expectedSession,
+            );
+          } on _AcademicChallengeBounce catch (error) {
+            cancelToken.throwIfCancelled();
+            if (recoveryTicket == null) {
+              await AuthRateLimiter.instance.recordFailure(
+                AuthRecoveryDomain.academic,
+                account: accountAtStart,
+                reason: 'challenge_auth_bounce',
+                failureKind: error.failureKind,
+              );
+            }
+            rethrow;
+          }
+        },
       );
     }
     return _prepareCaptchaChallengeInner(
@@ -102,6 +129,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       txMode: txMode,
       automatic: automatic,
       origin: origin,
+      accountAtStart: accountAtStart,
       expectedSession: expectedSession,
     );
   }
@@ -111,12 +139,12 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     required ZhengfangMode txMode,
     required bool automatic,
     required AuthRequestOrigin origin,
+    required String? accountAtStart,
     AcademicSession? expectedSession,
   }) async {
     // prepareCaptchaChallenge 已检查限流冷却；自动通道另经 runSingleflight 检查。
     final store = _challengeStore(automatic: automatic);
     final revisionAtStart = _sessionRevision;
-    final accountAtStart = currentStudentId;
     final trace = _AcademicAuthTrace(
       mode: txMode,
       sessionRevision: revisionAtStart,
@@ -131,7 +159,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         (expectedSession != null &&
             (expectedSession.epoch != expectedEpoch ||
                 !isAcademicIdentityCurrent(expectedSession)))) {
-      throw CaptchaException('登录上下文已过期，请重试');
+      throw CaptchaException(
+        '登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     var session = await IsolatedAuthSession.create(
@@ -157,7 +188,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     );
     cancelToken.throwIfCancelled();
     if (revisionAtStart != _sessionRevision) {
-      throw CaptchaException('登录上下文已过期，请重试');
+      throw CaptchaException(
+        '登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     // 服务端残留会话但本地没有可信身份：该会话无法绑定到任何账号，登录页
@@ -183,7 +217,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       );
       cancelToken.throwIfCancelled();
       if (revisionAtStart != _sessionRevision) {
-        throw CaptchaException('登录上下文已过期，请重试');
+        throw CaptchaException(
+          '登录上下文已过期，请重试',
+          failureKind: AuthFailureKind.staleOperation,
+        );
       }
       if (context.indicatesLoggedIn) {
         AppLogger.instance.auth(LogLevel.warn, '教务残留会话重置后仍跳转首页');
@@ -196,13 +233,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       txMode,
       trace: trace,
       accountAtStart: accountAtStart,
-      expectedEpoch: expectedEpoch,
       origin: origin,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
     if (revisionAtStart != _sessionRevision) {
-      throw CaptchaException('登录上下文已过期，请重试');
+      throw CaptchaException(
+        '登录上下文已过期，请重试',
+        failureKind: AuthFailureKind.staleOperation,
+      );
     }
 
     final challenge = store.arm(
@@ -341,79 +380,51 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     CancelToken? cancelToken,
   }) async {
     final loginPageUrl = _loginPageUrl;
-    final Response<String> pageResp;
-    try {
-      pageResp = await trace.send<String>(
-        session: session,
-        stage: 'login_page',
-        label: '教务登录页上下文',
-        cancelToken: cancelToken,
-        classify: (response) {
-          final status = response.statusCode ?? 0;
-          if (AuthRateLimiter.isRateLimitStatus(status)) return 'http_$status';
-          final respLocation = response.headers.value('location') ?? '';
-          final expiredKind = _detectExpiredAuthRedirect(
-            response: response,
-            html: response.data,
-          );
-          if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
-          if (isLoginSuccess(status, respLocation, '')) {
-            return 'existing_session';
-          }
-          return status == 200 ? 'page_received' : 'http_$status';
-        },
-        request: (dio, token) => dio.get<String>(
-          '$_baseUrl/xtgl/login_slogin.html',
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.plain,
-            headers: {'Referer': loginPageUrl},
-          ),
+    final pageResp = await trace.send<String>(
+      session: session,
+      stage: 'login_page',
+      label: '教务登录页上下文',
+      cancelToken: cancelToken,
+      classify: (response) {
+        final status = response.statusCode ?? 0;
+        if (status >= 400) return 'http_$status';
+        final respLocation = response.headers.value('location') ?? '';
+        final expiredKind = _detectExpiredAuthRedirect(
+          response: response,
+          html: response.data,
+        );
+        if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
+        if (isLoginSuccess(status, respLocation, '')) {
+          return 'existing_session';
+        }
+        return status == 200 ? 'page_received' : 'http_$status';
+      },
+      request: (dio, token) => dio.get<String>(
+        '$_baseUrl/xtgl/login_slogin.html',
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.plain,
+          validateStatus: (status) => status != null && status < 1000,
+          headers: {'Referer': loginPageUrl},
         ),
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
-      final status = error.response?.statusCode;
-      if (AuthRateLimiter.isRateLimitStatus(status)) {
-        final retryAfter = AuthRateLimiter.extractRetryAfter(
-          error.response!.headers,
-        );
-        await AuthRateLimiter.instance.recordFailure(
-          AuthRecoveryDomain.academic,
-          account: accountAtStart,
-          reason: 'login_page_http_$status',
-          retryAfter: retryAfter,
-          routeEpoch: expectedEpoch,
-          origin: origin,
-          serverRateLimited: true,
-        );
-        throw AuthRateLimiter.instance.buildException(
-          AuthRecoveryDomain.academic,
-          account: accountAtStart,
-          reason: 'login_page_http_$status',
-          serverRateLimited: true,
-        );
-      }
-      rethrow;
-    }
+      ),
+    );
 
     final statusCode = pageResp.statusCode ?? 0;
-    if (AuthRateLimiter.isRateLimitStatus(statusCode)) {
-      final retryAfter = AuthRateLimiter.extractRetryAfter(pageResp.headers);
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'login_page_http_$statusCode',
-        retryAfter: retryAfter,
-        routeEpoch: expectedEpoch,
-        origin: origin,
-        serverRateLimited: true,
-      );
-      throw AuthRateLimiter.instance.buildException(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'login_page_http_$statusCode',
-        serverRateLimited: true,
+    await AuthRateLimiter.instance.enforceResponseRateLimit(
+      pageResp,
+      domain: AuthRecoveryDomain.academic,
+      account: accountAtStart,
+      origin: origin,
+      stage: 'login_page',
+    );
+    if (statusCode >= 400) {
+      final kind = AuthFailureClassifier.fromHttpResponse(statusCode);
+      throw CaptchaException(
+        '教务登录页加载失败，请稍后重试',
+        failureKind: kind == AuthFailureKind.unknown
+            ? AuthFailureKind.protocolParseError
+            : kind,
       );
     }
     final location = pageResp.headers.value('location') ?? '';
@@ -423,18 +434,16 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       html: pageResp.data,
     );
     if (expiredKind != null) {
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'auth_expired_${expiredKind.name}',
-        routeEpoch: expectedEpoch,
-        origin: origin,
-      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务登录页命中${_expiredAuthMessage(expiredKind)}',
       );
-      throw CaptchaException(_expiredAuthMessage(expiredKind));
+      throw _AcademicChallengeBounce(
+        _expiredAuthMessage(expiredKind),
+        failureKind: expiredKind == LoginPageKind.unifiedAuth
+            ? AuthFailureKind.casSessionExpired
+            : AuthFailureKind.protocolParseError,
+      );
     }
 
     if (isLoginSuccess(statusCode, location, '')) {
@@ -486,90 +495,55 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     ZhengfangMode mode, {
     required _AcademicAuthTrace trace,
     required String? accountAtStart,
-    required int expectedEpoch,
     required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final Response<List<int>> resp;
-    try {
-      resp = await trace.send<List<int>>(
-        session: session,
-        stage: 'captcha',
-        label: '教务验证码',
-        cancelToken: cancelToken,
-        classify: (response) {
-          final status = response.statusCode ?? 0;
-          if (AuthRateLimiter.isRateLimitStatus(status)) return 'http_$status';
-          final expiredKind = _detectExpiredAuthRedirect(
-            response: response,
-            // bytes 响应：data 为 List<int>，不得当 HTML 判定。
-            html: null,
-          );
-          if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
-          final contentType = response.headers.value('content-type') ?? '';
-          if (contentType.contains('text/html')) return 'html_response';
-          final bytes = response.data;
-          if (bytes == null || bytes.isEmpty) return 'empty_response';
-          if (!ZhengfangAuth._isValidImage(Uint8List.fromList(bytes))) {
-            return 'invalid_image';
-          }
-          return 'image_received';
-        },
-        request: (dio, token) => dio.get<List<int>>(
-          '$_baseUrl/kaptcha',
-          queryParameters: {'time': ts},
-          cancelToken: token,
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: {'Referer': _loginPageUrl},
-          ),
+    final resp = await trace.send<List<int>>(
+      session: session,
+      stage: 'captcha',
+      label: '教务验证码',
+      cancelToken: cancelToken,
+      classify: (response) {
+        final status = response.statusCode ?? 0;
+        if (status >= 400) return 'http_$status';
+        final expiredKind = _detectExpiredAuthRedirect(
+          response: response,
+          // bytes 响应：data 为 List<int>，不得当 HTML 判定。
+          html: null,
+        );
+        if (expiredKind != null) return 'auth_expired_${expiredKind.name}';
+        final contentType = response.headers.value('content-type') ?? '';
+        if (contentType.contains('text/html')) return 'html_response';
+        final bytes = response.data;
+        if (bytes == null || bytes.isEmpty) return 'empty_response';
+        if (!ZhengfangAuth._isValidImage(Uint8List.fromList(bytes))) {
+          return 'invalid_image';
+        }
+        return 'image_received';
+      },
+      request: (dio, token) => dio.get<List<int>>(
+        '$_baseUrl/kaptcha',
+        queryParameters: {'time': ts},
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.bytes,
+          validateStatus: (status) => status != null && status < 1000,
+          headers: {'Referer': _loginPageUrl},
         ),
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
-      final status = error.response?.statusCode;
-      if (AuthRateLimiter.isRateLimitStatus(status)) {
-        final retryAfter = AuthRateLimiter.extractRetryAfter(
-          error.response!.headers,
-        );
-        await AuthRateLimiter.instance.recordFailure(
-          AuthRecoveryDomain.academic,
-          account: accountAtStart,
-          reason: 'captcha_http_$status',
-          retryAfter: retryAfter,
-          routeEpoch: expectedEpoch,
-          origin: origin,
-          serverRateLimited: true,
-        );
-        throw AuthRateLimiter.instance.buildException(
-          AuthRecoveryDomain.academic,
-          account: accountAtStart,
-          reason: 'captcha_http_$status',
-          serverRateLimited: true,
-        );
-      }
-      rethrow;
-    }
+      ),
+    );
 
-    if (AuthRateLimiter.isRateLimitStatus(resp.statusCode)) {
-      final statusCode = resp.statusCode!;
-      final retryAfter = AuthRateLimiter.extractRetryAfter(resp.headers);
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'captcha_http_$statusCode',
-        retryAfter: retryAfter,
-        routeEpoch: expectedEpoch,
-        origin: origin,
-        serverRateLimited: true,
-      );
-      throw AuthRateLimiter.instance.buildException(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'captcha_http_$statusCode',
-        serverRateLimited: true,
-      );
+    await AuthRateLimiter.instance.enforceResponseRateLimit(
+      resp,
+      domain: AuthRecoveryDomain.academic,
+      account: accountAtStart,
+      origin: origin,
+      stage: 'captcha',
+    );
+    final httpFailure = AuthFailureClassifier.fromHttpResponse(resp.statusCode);
+    if (httpFailure == AuthFailureKind.serverError) {
+      throw CaptchaException('教务验证码加载失败，请稍后重试', failureKind: httpFailure);
     }
 
     final expiredCaptchaKind = _detectExpiredAuthRedirect(
@@ -577,20 +551,19 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       html: null,
     );
     if (expiredCaptchaKind != null) {
-      await AuthRateLimiter.instance.recordFailure(
-        AuthRecoveryDomain.academic,
-        account: accountAtStart,
-        reason: 'captcha_auth_expired_${expiredCaptchaKind.name}',
-        routeEpoch: expectedEpoch,
-        origin: origin,
-      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务验证码请求命中${_expiredAuthMessage(expiredCaptchaKind)}',
       );
-      throw CaptchaException(_expiredAuthMessage(expiredCaptchaKind));
+      throw _AcademicChallengeBounce(
+        _expiredAuthMessage(expiredCaptchaKind),
+        failureKind: expiredCaptchaKind == LoginPageKind.unifiedAuth
+            ? AuthFailureKind.casSessionExpired
+            : AuthFailureKind.protocolParseError,
+      );
     }
 
+    if (resp.statusCode != 200) throw CaptchaException('教务验证码加载失败，请稍后重试');
     final contentType = resp.headers.value('content-type') ?? '';
     if (contentType.contains('text/html')) {
       AppLogger.instance.auth(LogLevel.warn, '验证码返回 HTML，教务直连可能不可达');
@@ -624,8 +597,17 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     AuthRecoveryTicket? recoveryTicket,
   }) async {
     final mode = context.mode;
+    final origin = recoveryTicket == null
+        ? AuthRequestOrigin.manual
+        : AuthRequestOrigin.automatic;
     bool isStale() => _isLoginStale(revisionAtStart, attemptGeneration, store);
+    var verifying = false;
     try {
+      await AuthRateLimiter.instance.check(
+        AuthRecoveryDomain.academic,
+        account: username,
+        origin: origin,
+      );
       cancelToken.throwIfCancelled();
       if (isStale()) {
         return _staleLoginFailure('公钥请求前');
@@ -733,7 +715,9 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           if (isLoginSuccess(response.statusCode, respLocation, respHtml)) {
             return 'login_success_candidate';
           }
-          final kind = AuthFailureClassifier.fromLoginHtml(respHtml);
+          final kind = response.statusCode == 200
+              ? AuthFailureClassifier.fromLoginHtml(respHtml)
+              : AuthFailureKind.unknown;
           if (kind != AuthFailureKind.unknown) return kind.name;
           return response.statusCode == 200
               ? 'login_page_unclassified'
@@ -796,11 +780,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         // POST 被判成功不等于服务端保留了会话（移动网络 / 高铁换 IP 时会话会被
         // 立刻丢弃，随后任何业务请求都被打回登录页）。提交前先用本事务的隔离
         // 会话校验一次；校验未通过则不提交、不通知，避免「静默假成功」。
+        verifying = true;
         final verdict = await _verifyPostLoginSession(
           context,
+          account: username,
+          origin: origin,
           cancelToken: cancelToken,
           attemptGeneration: attemptGeneration,
         );
+        verifying = false;
         cancelToken.throwIfCancelled();
         if (isStale()) {
           return _staleLoginFailure('登录后会话校验后');
@@ -817,10 +805,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
               '统一认证会话已过期，请重新登录',
               kind: AuthFailureKind.casSessionExpired,
             );
-          case _PostLoginVerdict.networkError:
+          case _PostLoginVerdict.httpError:
             return LoginFailure(
-              '登录结果无法确认（网络异常），请重试',
-              kind: AuthFailureKind.networkUnavailable,
+              '登录结果无法确认（服务响应异常），请重试',
+              kind: AuthFailureKind.protocolParseError,
+            );
+          case _PostLoginVerdict.serverError:
+            return LoginFailure(
+              '登录结果无法确认（教务服务暂不可用），请稍后重试',
+              kind: AuthFailureKind.serverError,
             );
           case _PostLoginVerdict.verified:
           case _PostLoginVerdict.unconfirmed:
@@ -876,10 +869,12 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           studentId: username,
           forceRevision: true,
         );
-        await AuthRateLimiter.instance.reset(
-          AuthRecoveryDomain.academic,
-          account: username,
-        );
+        if (recoveryTicket == null) {
+          await AuthOperationCoordinator.instance.recordSuccess(
+            AuthRecoveryDomain.academic,
+            account: username,
+          );
+        }
 
         AppLogger.instance.auth(LogLevel.info, '教务系统登录成功 [直连]');
         context.trace.recordEvent(
@@ -893,8 +888,12 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         return LoginSuccess(receipt: result);
       }
 
-      final msg = extractLoginFailureMessage(html);
-      final kind = AuthFailureClassifier.classify(html: html);
+      final msg = loginResp.statusCode == 200
+          ? extractLoginFailureMessage(html)
+          : '教务登录响应异常，请稍后重试';
+      final kind = loginResp.statusCode == 200
+          ? AuthFailureClassifier.fromLoginHtml(html)
+          : AuthFailureKind.unknown;
 
       context.trace.recordEvent(
         stage: 'login_result',
@@ -905,6 +904,9 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       );
       AppLogger.instance.auth(LogLevel.warn, '教务系统登录失败: $msg');
       return LoginFailure(msg, kind: kind);
+    } on AuthRateLimitException catch (error) {
+      if (recoveryTicket != null) rethrow;
+      return LoginFailure(error.message, kind: error.failureKind);
     } on DioException catch (e) {
       if (isStale()) {
         return _staleLoginFailure('网络异常时已过期');
@@ -921,17 +923,34 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         AppLogger.instance.auth(LogLevel.info, '教务登录已取消（被人工登录接管）');
         return LoginFailure('登录已取消', kind: AuthFailureKind.staleOperation);
       }
+      try {
+        await AuthRateLimiter.instance.enforceResponseRateLimit(
+          e.response,
+          domain: AuthRecoveryDomain.academic,
+          account: username,
+          origin: origin,
+          stage: 'academic_login_exchange',
+        );
+      } on AuthRateLimitException catch (error) {
+        if (recoveryTicket != null) rethrow;
+        return LoginFailure(error.message, kind: error.failureKind);
+      }
+      final kind = AuthFailureClassifier.fromTransport(e);
       AppLogger.instance.auth(LogLevel.error, '教务系统登录传输异常: ${e.type.name}');
       context.trace.recordEvent(
         stage: 'login_result',
         session: context.session,
-        classification: AuthFailureClassifier.fromTransport(e).name,
+        classification: kind.name,
         attemptGeneration: attemptGeneration,
         level: LogLevel.warn,
       );
       return LoginFailure(
-        '网络错误：${e.message}',
-        kind: AuthFailureClassifier.fromTransport(e),
+        verifying
+            ? '登录结果无法确认，请重试'
+            : (kind == AuthFailureKind.serverError
+                  ? '教务服务暂不可用，请稍后重试'
+                  : '教务登录请求失败，请重试'),
+        kind: kind,
       );
     } catch (e) {
       context.trace.recordEvent(
@@ -941,7 +960,10 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         attemptGeneration: attemptGeneration,
         level: LogLevel.warn,
       );
-      return LoginFailure('登录异常：$e');
+      return LoginFailure(
+        '登录异常，请重试',
+        kind: AuthFailureClassifier.fromTransport(e),
+      );
     }
   }
 
@@ -949,9 +971,11 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
   /// 菜单入口，判定逻辑复用 [classifyAcademicEntryResponse]（与受信入口探测
   /// 同一份），不碰共享 jar、不改全局模式、不撤销任何会话。
   ///
-  /// 取消异常原样上抛；其它传输失败归为 [_PostLoginVerdict.networkError]。
+  /// 传输异常由外层分类。
   Future<_PostLoginVerdict> _verifyPostLoginSession(
     _ZhengfangChallengeContext context, {
+    required String account,
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
     int? attemptGeneration,
   }) async {
@@ -983,6 +1007,13 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           ),
         ),
       );
+      await AuthRateLimiter.instance.enforceResponseRateLimit(
+        response,
+        domain: AuthRecoveryDomain.academic,
+        account: account,
+        origin: origin,
+        stage: 'session_verify',
+      );
       final status = response.statusCode ?? 0;
       final location = response.headers.value('location') ?? '';
       final requestUri = response.requestOptions.uri;
@@ -999,6 +1030,8 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
           _PostLoginVerdict.bounced,
         AcademicEntrySessionStatus.unifiedLoginRequired =>
           _PostLoginVerdict.gatewayExpired,
+        AcademicEntrySessionStatus.schoolBackendError =>
+          _PostLoginVerdict.serverError,
         _ => _PostLoginVerdict.unconfirmed,
       };
       // 901 是正方「会话无效」状态码（与 validateSession 一致）。
@@ -1007,18 +1040,22 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       } else if (verdict == _PostLoginVerdict.unconfirmed && status >= 400) {
         // 5xx / 400 等错误状态：服务端没有给出任何可用结论，无法确认登录结果，
         // 与传输失败同样 fail closed（不能把错误页当作「未发现问题」）。
-        verdict = _PostLoginVerdict.networkError;
+        verdict = _PostLoginVerdict.httpError;
       }
       final reason = switch (verdict) {
         _PostLoginVerdict.bounced || _PostLoginVerdict.gatewayExpired =>
-          location.isNotEmpty &&
-                  classifyLoginUrl(requestUri.resolve(location).toString()) !=
-                      null
+          classifyLoginExchange(
+                    statusCode: status,
+                    location: location,
+                    requestUri: requestUri,
+                  ) !=
+                  null
               ? 'redirected'
               : status == 200
               ? 'loginHtml'
               : 'status$status',
-        _PostLoginVerdict.networkError => 'httpError',
+        _PostLoginVerdict.httpError ||
+        _PostLoginVerdict.serverError => 'httpError',
         _ => verdict.name,
       };
       _logAcademicSessionProbe(
@@ -1056,21 +1093,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         response: e.response,
         request: e.requestOptions,
       );
-      return _PostLoginVerdict.networkError;
-    } catch (_) {
-      context.trace.recordEvent(
-        stage: 'session_verify_result',
-        session: context.session,
-        classification: 'networkError',
-        attemptGeneration: attemptGeneration,
-        level: LogLevel.warn,
-      );
-      _logAcademicSessionProbe(
-        caller: caller,
-        reason: 'exception',
-        outcome: 'networkError',
-      );
-      return _PostLoginVerdict.networkError;
+      rethrow;
     }
   }
 

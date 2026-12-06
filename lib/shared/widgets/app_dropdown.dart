@@ -4,10 +4,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
+import 'app_menu_transition.dart';
 
 /// 定制下拉选择组件，替代原生 [DropdownButton]。
 ///
-/// 使用 Overlay + AnimatedSwitcher 实现弹出菜单，避免原生样式的不一致。
+/// 使用 Overlay 和共享菜单转场实现弹出菜单。
 /// 支持泛型 [T]，通过 [items] 提供选项，[value] 标记当前选中项。
 ///
 /// 菜单展开期间拦截返回手势/系统返回键：返回只关闭菜单，不会 pop 外层页面或
@@ -100,26 +101,16 @@ class _AppDropdownState<T> extends State<AppDropdown<T>>
   final _buttonKey = GlobalKey();
 
   late final AnimationController _animController;
-  late final Animation<double> _fadeAnim;
-  late final Animation<Offset> _slideAnim;
 
   @override
   void initState() {
     super.initState();
     _overlayEntry = null;
     _animController = AnimationController(
-      duration: const Duration(milliseconds: 180),
-      reverseDuration: const Duration(milliseconds: 120),
+      duration: AppMenuTransition.duration,
+      reverseDuration: AppMenuTransition.reverseDuration,
       vsync: this,
     );
-    _fadeAnim = CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOutCubic,
-    );
-    _slideAnim = Tween<Offset>(begin: const Offset(0, -0.08), end: Offset.zero)
-        .animate(
-          CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic),
-        );
   }
 
   @override
@@ -239,8 +230,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>>
         items: widget.items,
         selectedValue: widget.value,
         colorScheme: cs,
-        fadeAnim: _fadeAnim,
-        slideAnim: _slideAnim,
+        animation: _animController,
         onItemSelected: (value) {
           _closeOverlay();
           widget.onChanged?.call(value);
@@ -265,7 +255,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>>
       if (mounted) setState(() => _isOpen = false);
       return;
     }
-    // 只移除本次关闭的那个菜单：120ms 关闭动画内重新打开时，新菜单不能被
+    // 只移除本次关闭的那个菜单：关闭动画内重新打开时，新菜单不能被
     // 迟到的回调删掉（否则按钮卡在「已展开」）。
     final closing = _overlayEntry;
     _animController.reverse().then((_) {
@@ -360,9 +350,7 @@ class _DropdownButton extends StatelessWidget {
           onTap: onTap,
           splashFactory: InkRipple.splashFactory,
           borderRadius: BorderRadius.circular(AppRadius.input),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
+          child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
@@ -388,7 +376,9 @@ class _DropdownButton extends StatelessWidget {
                 const SizedBox(width: 8),
                 AnimatedRotation(
                   turns: isOpen ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 180),
+                  duration: isOpen
+                      ? AppMenuTransition.duration
+                      : AppMenuTransition.reverseDuration,
                   curve: Curves.easeOutCubic,
                   child: Icon(
                     Icons.keyboard_arrow_down_rounded,
@@ -479,8 +469,7 @@ class _AppDropdownOverlay<T> extends StatelessWidget {
     required this.items,
     required this.selectedValue,
     required this.colorScheme,
-    required this.fadeAnim,
-    required this.slideAnim,
+    required this.animation,
     required this.onItemSelected,
     required this.onDismiss,
   });
@@ -494,8 +483,7 @@ class _AppDropdownOverlay<T> extends StatelessWidget {
   final List<AppDropdownItem<T>> items;
   final T? selectedValue;
   final ColorScheme colorScheme;
-  final Animation<double> fadeAnim;
-  final Animation<Offset> slideAnim;
+  final Animation<double> animation;
   final ValueChanged<T> onItemSelected;
   final VoidCallback onDismiss;
 
@@ -531,47 +519,47 @@ class _AppDropdownOverlay<T> extends StatelessWidget {
           left: left,
           top: top,
           width: menuWidth,
-          child: FadeTransition(
-            opacity: fadeAnim,
-            child: SlideTransition(
-              position: slideAnim,
-              child: Material(
-                key: const ValueKey('app-dropdown-menu'),
-                elevation: 6,
-                borderRadius: BorderRadius.circular(AppRadius.input),
-                shadowColor: cs.shadow,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 320),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(AppRadius.input),
-                      border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.3),
-                      ),
+          child: AppMenuTransition(
+            animation: animation,
+            alignment: top == belowTop
+                ? Alignment.topLeft
+                : Alignment.bottomLeft,
+            child: Material(
+              key: const ValueKey('app-dropdown-menu'),
+              elevation: 6,
+              borderRadius: BorderRadius.circular(AppRadius.input),
+              shadowColor: cs.shadow,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(AppRadius.input),
+                    border: Border.all(
+                      color: cs.outlineVariant.withValues(alpha: 0.3),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            itemCount: items.length,
-                            itemBuilder: (context, index) {
-                              final item = items[index];
-                              final isSelected = item.value == selectedValue;
-                              return _DropdownOption(
-                                item: item,
-                                isSelected: isSelected,
-                                colorScheme: cs,
-                                onTap: () => onItemSelected(item.value),
-                              );
-                            },
-                          ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            final isSelected = item.value == selectedValue;
+                            return _DropdownOption(
+                              item: item,
+                              isSelected: isSelected,
+                              colorScheme: cs,
+                              onTap: () => onItemSelected(item.value),
+                            );
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),

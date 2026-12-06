@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
+import 'package:jxu_campus_hub/core/auth/auth_rate_limiter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/captcha_challenge.dart';
@@ -54,6 +55,9 @@ String _ltFromBody(Object? data) {
 class _ChallengeCasAdapter extends MockHttpClientAdapter {
   _ChallengeCasAdapter({
     this.postBody = '<html>登录中</html>',
+    this.postStatus = 200,
+    this.retryAfter,
+    this.captchaBody,
     this.beforePost,
     this.firstCaptchaGate,
     this.onFirstCaptcha,
@@ -62,8 +66,8 @@ class _ChallengeCasAdapter extends MockHttpClientAdapter {
     register('GET', '/cas/login', (options) async {
       final n = 'n${nonce++}';
       return ResponseBody.fromString(
-        '<html><form id="fm1" action="/cas/login">'
-        '<input type="hidden" name="lt" value="LT-$n" />'
+        '<html><form action="/cas/login" id="fm1">'
+        '<input type="hidden" value="LT-$n" name="lt" />'
         '<input type="hidden" name="execution" value="e1s1" />'
         '</form></html>',
         200,
@@ -79,13 +83,14 @@ class _ChallengeCasAdapter extends MockHttpClientAdapter {
       if (isFirst && firstCaptchaGate != null) {
         await firstCaptchaGate!.future;
       }
-      return ResponseBody.fromBytes(
-        _png,
-        200,
-        headers: <String, List<String>>{
-          Headers.contentTypeHeader: <String>['image/png'],
-        },
-      );
+      return captchaBody ??
+          ResponseBody.fromBytes(
+            _png,
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>['image/png'],
+            },
+          );
     });
     register('POST', '/cas/login', (options) async {
       loginPosts++;
@@ -100,15 +105,19 @@ class _ChallengeCasAdapter extends MockHttpClientAdapter {
       }
       return ResponseBody.fromString(
         postBody,
-        200,
+        postStatus,
         headers: <String, List<String>>{
           Headers.contentTypeHeader: <String>['text/html; charset=utf-8'],
+          if (retryAfter != null) 'retry-after': [retryAfter!],
         },
       );
     });
   }
 
   final String postBody;
+  final int postStatus;
+  final String? retryAfter;
+  final ResponseBody? captchaBody;
   final Future<void> Function()? beforePost;
   final Completer<void>? firstCaptchaGate;
   final void Function()? onFirstCaptcha;
@@ -152,6 +161,123 @@ void main() {
     DioClient.instance.debugReset();
     NetworkSettings.instance.debugReset();
     if (await lockDir.exists()) await lockDir.delete(recursive: true);
+  });
+
+  test('issued TGC survives downstream connection failure', () async {
+    final adapter = _ChallengeCasAdapter()
+      ..register(
+        'POST',
+        '/cas/login',
+        (_) async => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://mobilehall.zjxu.edu.cn/callback?ticket=ST-fixture',
+            ],
+            'set-cookie': ['TGC=fixture; Path=/cas'],
+          },
+        ),
+      )
+      ..register(
+        'GET',
+        '/callback',
+        (options) async => throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        ),
+      );
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    auth.debugProxyFallbackAdapter = adapter;
+    final challenge = await auth.prepareCaptchaChallenge();
+    final result = await auth.submitCaptchaChallenge(
+      challengeId: challenge.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1234',
+      syncWebViewCookies: false,
+    );
+    expect(result, isA<UnifiedAuthLoginSuccess>());
+    expect(auth.verifiedAccount, 'A');
+    final saved = await DioClient.instance.unifiedAuthCookieJar.loadForRequest(
+      Uri.parse('https://newca.zjxu.edu.cn/cas/login'),
+    );
+    expect(
+      saved.any((cookie) => cookie.name == 'TGC' && cookie.value == 'fixture'),
+      isTrue,
+    );
+  });
+
+  test('captcha HTML cannot count as rejected credentials', () async {
+    final adapter = _ChallengeCasAdapter(
+      captchaBody: ResponseBody.fromString(
+        '<html>用户名或密码错误</html>',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html'],
+        },
+      ),
+    );
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    await expectLater(
+      auth.prepareCaptchaChallenge(),
+      throwsA(
+        isA<UnifiedAuthCaptchaException>().having(
+          (e) => e.failureKind,
+          'kind',
+          AuthFailureKind.captchaLoadFailed,
+        ),
+      ),
+    );
+    expect(adapter.loginPosts, 0);
+    expect(auth.isLoggedIn, isFalse);
+  });
+
+  test(
+    'CAS 5xx login response overrides success and credential text',
+    () async {
+      DioClient.instance.unifiedAuthDio.httpClientAdapter =
+          _ChallengeCasAdapter(
+            postStatus: 503,
+            postBody: '<html>登录中 用户名或密码错误</html>',
+          );
+      final challenge = await auth.prepareCaptchaChallenge();
+      final result = await auth.submitCaptchaChallenge(
+        challengeId: challenge.id,
+        username: 'A',
+        password: 'pw',
+        captcha: '1234',
+      );
+      expect(
+        (result as UnifiedAuthLoginFailure).kind,
+        AuthFailureKind.serverError,
+      );
+      expect(auth.isLoggedIn, isFalse);
+    },
+  );
+
+  test('CAS POST Retry-After allows neither automatic nor manual requests for the same account', () async {
+    final adapter = _ChallengeCasAdapter(postStatus: 503, retryAfter: '40');
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    final challenge = await auth.prepareCaptchaChallenge(account: 'A');
+    final result = await auth.submitCaptchaChallenge(
+      challengeId: challenge.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1234',
+    );
+    expect(
+      (result as UnifiedAuthLoginFailure).kind,
+      AuthFailureKind.serverRateLimited,
+    );
+    for (final automatic in [false, true]) {
+      await expectLater(
+        auth.prepareCaptchaChallenge(account: 'A', automatic: automatic),
+        throwsA(isA<AuthRateLimitException>()),
+      );
+    }
+    await auth.prepareCaptchaChallenge(account: 'B');
+    expect(adapter.loginPosts, 1);
   });
 
   test('sessionRevision is exposed and only bumps on identity change', () {

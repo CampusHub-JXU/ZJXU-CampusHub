@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -8,8 +7,9 @@ import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
 import '../network/route_gate.dart';
 import '../network/webvpn_compat.dart';
+import 'auth_session_persistence.dart';
 import 'cas_auth_broker.dart';
-import 'login_page_detection.dart';
+import 'credential_store.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -33,7 +33,7 @@ class CasRoute {
 /// 「统一认证 CAS 业务接入」的共享选路入口。
 ///
 /// 业务服务不再各自拼「`CasSession.ensure` → 选路 → 补 WebVPN 网关」：
-/// 1. [prepare]：用注册的 [CasService] 确认统一认证主会话，按**目标 origin**
+/// 1. [prepare]：确认统一认证主会话，按**目标 origin**
 ///    经 [RouteGate] 选直连 / WebVPN，WebVPN 时用
 ///    [CasService.webVpnGateway] 的真实逐跳 CAS 回调链补网关会话；
 /// 2. 业务请求用 [CasRoute.url] 重建地址，自行用统一认证 Dio 发送；
@@ -57,9 +57,12 @@ class CasRoutedAccess {
     CancelToken? cancelToken,
     DateTime? deadline,
   }) async {
-    await _ensureCasSession(service);
-    final auth = UnifiedAuthService.instance;
-    final identity = (auth.verifiedAccount, auth.sessionRevision);
+    await _ensureCasSession(
+      service,
+      cancelToken: cancelToken,
+      deadline: deadline,
+    );
+    final identity = await _routeIdentity();
     final lease = await RouteGate.instance.acquire(
       Uri.parse(targetUrl),
       scope: 'cas-gateway',
@@ -68,9 +71,7 @@ class CasRoutedAccess {
       cancelToken: cancelToken,
       deadline: deadline,
     );
-    if (identity != (auth.verifiedAccount, auth.sessionRevision)) {
-      throw const CasAuthExpiredException();
-    }
+    await _requireCurrent(identity);
     return CasRoute(lease.mode);
   }
 
@@ -82,10 +83,19 @@ class CasRoutedAccess {
     CancelToken? cancelToken,
     DateTime? deadline,
   }) async {
+    // 先确认主会话，再补网关：网关落回登录页才能安全地归因为网关失败，
+    // 而不是把主会话过期误报成网关异常。
+    await _ensureCasSession(
+      service,
+      restoreFromStore: false,
+      cancelToken: cancelToken,
+      deadline: deadline,
+    );
     if (route.isWebVpn) {
+      final identity = await _routeIdentity();
       await ensureGateway(cancelToken, deadline);
+      await _requireCurrent(identity);
     }
-    await _ensureCasSession(service, restoreFromStore: false);
   }
 
   /// 「attempt → 命中 [CasAuthExpiredException] → [recover] → 仅再试一次」。
@@ -120,11 +130,21 @@ class CasRoutedAccess {
   static Future<void> _ensureCasSession(
     CasService service, {
     bool restoreFromStore = true,
+    CancelToken? cancelToken,
+    DateTime? deadline,
   }) async {
+    // 体测和畅行各自沿选定路由访问业务入口。预检使用主会话 service，
+    // 以免在选路前走直连业务回调，或提前消费畅行的一次性业务参数。
+    final sessionService = switch (service) {
+      CasService.physicalTest || CasService.changxing => CasService.ydd,
+      _ => service,
+    };
     final status = await CasSession.ensure(
-      service.serviceUrl,
+      sessionService.serviceUrl,
       restoreFromStore: restoreFromStore,
       syncWebViewCookies: false,
+      cancelToken: cancelToken,
+      deadline: deadline,
     );
     switch (status) {
       case CasSessionStatus.active:
@@ -133,6 +153,28 @@ class CasRoutedAccess {
         throw const CasAuthExpiredException();
       case CasSessionStatus.unknown:
         throw TimeoutException('统一认证暂时无法连接，请稍后重试');
+    }
+  }
+
+  static Future<(String?, int, int, (int, int))> _routeIdentity() async {
+    final auth = UnifiedAuthService.instance;
+    final epoch = await AuthSessionPersistence.instance.readEpoch(
+      CredentialSessionDomain.unified,
+    );
+    return (
+      auth.verifiedAccount,
+      auth.sessionRevision,
+      epoch,
+      CasAuthBroker.networkGeneration,
+    );
+  }
+
+  static Future<void> _requireCurrent(
+    (String?, int, int, (int, int)) identity,
+  ) async {
+    final current = await _routeIdentity();
+    if (current != identity) {
+      throw TimeoutException('认证会话或网络已变化，请重试');
     }
   }
 
@@ -153,21 +195,14 @@ class CasRoutedAccess {
         await hook(cancelToken, deadline);
         return;
       }
-      await CasAuthBroker.getResource(
-        CasService.webVpnGateway.serviceUrl,
+      await CasAuthBroker.completeGatewayExchange(
         cancelToken: cancelToken,
         deadline: deadline,
-        needsLogin: webVpnGatewayResponseNeedsLogin,
-        // WebVPN 登录页可能带着上一跳未登录资源的重定向记忆（如
-        // `/http/.../weixin/login.jsp?ticket=...`）；CAS 换票完成并下发网关
-        // Cookie 后若继续跟随该跳转，会重放已失效的 ticket 导致业务端 500。
-        // 只要网关已放行到 `/http/` 或 `/https/` 代理路径，网关会话即已就绪。
-        stopAtRedirect: (next) =>
-            next.host == 'webvpn.zjxu.edu.cn' &&
-            (next.path.startsWith('/http/') || next.path.startsWith('/https/')),
       );
     } on CasAuthExpiredException {
-      rethrow;
+      // 进入网关前已校验过统一认证主会话；网关仍落回登录页说明网关票据
+      // 兑换失败，不能当作全局统一认证过期，否则上层会反复重新认证。
+      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     } on StateError catch (error) {
       // 逐跳链路异常（重定向超限 / 缺 Location）：网关状态不确定，非登录过期。
       AppLogger.instance.auth(
@@ -178,7 +213,9 @@ class CasRoutedAccess {
     } on TimeoutException {
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) rethrow;
+      if (CancelToken.isCancel(error) && (cancelToken?.isCancelled ?? false)) {
+        rethrow;
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         'WebVPN 网关会话建立失败（网络异常）: ${describeGatewayDioFailure(error)}',
@@ -201,7 +238,4 @@ String describeGatewayDioFailure(DioException error) {
 /// [CasAuthBroker.getResource] 的 `needsLogin` 适配：对响应应用
 /// [isWebVpnGatewayLoginBounce]。
 bool webVpnGatewayResponseNeedsLogin(Response<List<int>> response) =>
-    isWebVpnGatewayLoginBounce(
-      response.realUri.toString(),
-      utf8.decode(response.data ?? const [], allowMalformed: true),
-    );
+    CasAuthBroker.webVpnGatewayResponseNeedsLogin(response);

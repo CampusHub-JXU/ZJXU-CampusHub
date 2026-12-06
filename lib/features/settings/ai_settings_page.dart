@@ -12,6 +12,7 @@ import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 enum _ProfileRowAction { edit, delete }
 
@@ -335,7 +336,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         subtitle: _profileSubtitle(profile),
         showChevron: false,
         onTap: () => unawaited(_activateProfile(profile.id)),
-        trailing: PopupMenuButton<_ProfileRowAction>(
+        trailing: AppPopupMenuButton<_ProfileRowAction>(
           key: Key('ai_profile_menu_${profile.id}'),
           tooltip: '更多操作',
           icon: Icon(Icons.more_vert, size: 20, color: cs.onSurfaceVariant),

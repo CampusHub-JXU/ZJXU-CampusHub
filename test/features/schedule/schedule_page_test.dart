@@ -19,6 +19,8 @@ import '../../helpers/mock_http_client_adapter.dart';
 
 import '../../helpers/test_setup.dart';
 
+import 'package:jxu_campus_hub/shared/widgets/app_popup_menu_button.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -117,16 +119,24 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byTooltip('调课提醒'), findsOneWidget);
+    // 调课提醒已收进 ⋮ 溢出菜单：顶栏不再有直达图标，菜单项带计数尾注。
+    expect(find.byTooltip('调课提醒'), findsNothing);
     expect(find.text('已根据这些提醒自动修正课表显示'), findsNothing);
 
     // 页面在登录态下会保留一个后台刷新（顶部线性进度条持续动画），
     // 因此用固定时长 pump 完成弹层入场，而不是 pumpAndSettle。
-    await tester.tap(find.byTooltip('调课提醒'));
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('调课提醒'), findsOneWidget);
+    expect(find.text('1'), findsWidgets);
+
+    await tester.tap(find.text('调课提醒'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('调课提醒'), findsOneWidget);
+    // 弹层标题与菜单项同为「调课提醒」，菜单退场动画期间文本可能并存。
+    expect(find.text('调课提醒'), findsWidgets);
     expect(find.text('AI+创新创业基础'), findsWidgets);
     // 调课为「原 / 改」对照，时段统一「周X a–b 节」。
     expect(find.textContaining('周四 8–9 节'), findsOneWidget);
@@ -134,6 +144,69 @@ void main() {
     expect(find.textContaining(' -> '), findsNothing);
     expect(find.text('胡亚楠'), findsWidgets);
   });
+
+  testWidgets(
+    'top-right bar keeps at most two direct actions with the rest in overflow',
+    (tester) async {
+      final termContext = ScheduleTermContext.current();
+      ZhengfangAuth.instance.debugSetSession(
+        active: true,
+        studentId: '2025000001',
+      );
+      ScheduleService.instance.debugSetSnapshot(
+        cachedSnapshotFor('2025000001', '顶栏动作收敛', termContext),
+      );
+
+      await tester.pumpWidget(const MaterialApp(home: SchedulePage()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // 直达动作 = 刷新 + 更多（≤2），其余低频入口全部收进溢出菜单。
+      final directButtons = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(IconButton),
+      );
+      final directMenus = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byWidgetPredicate((w) => w is AppPopupMenuButton),
+      );
+      // AppPopupMenuButton 内部自带一个 IconButton，因此「独立 IconButton」
+      // 数量 = 真实直达图标数。
+      final popupCount = tester.widgetList(directMenus).length;
+      final standaloneButtons =
+          tester.widgetList(directButtons).length - popupCount;
+      expect(standaloneButtons + popupCount, lessThanOrEqualTo(2));
+      expect(find.byTooltip('刷新课表'), findsOneWidget);
+      expect(find.byTooltip('更多操作'), findsOneWidget);
+
+      // 溢出菜单承载全部既有功能入口。
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pump();
+      final surface = find.ancestor(
+        of: find.text('添加自定义课程'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.type == MaterialType.card,
+        ),
+      );
+      final fullSize = tester.getSize(surface);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getSize(surface), fullSize);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getSize(surface), fullSize);
+      expect(find.text('添加自定义课程'), findsOneWidget);
+      expect(find.text('第一学期'), findsOneWidget);
+      expect(find.text('第二学期'), findsOneWidget);
+      expect(find.text('显示非本周课程'), findsOneWidget);
+      final route = ModalRoute.of(tester.element(surface))!;
+      await tester.tapAt(const Offset(8, 580));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 95));
+      expect(route.animation!.value, closeTo(0, 0.001));
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(surface, findsNothing);
+    },
+  );
 
   testWidgets('switching accounts replaces the visible schedule immediately', (
     tester,
@@ -188,7 +261,8 @@ void main() {
     await tester.pump();
     expect(find.text('本学期专属课程'), findsWidgets);
 
-    await tester.tap(find.byTooltip('切换学期'));
+    // 学期切换已收进 ⋮ 溢出菜单（当前学期带选中标记）。
+    await tester.tap(find.byTooltip('更多操作'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text(other.term == 12 ? '第二学期' : '第一学期'));

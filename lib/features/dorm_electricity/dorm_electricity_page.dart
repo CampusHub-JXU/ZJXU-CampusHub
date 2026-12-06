@@ -21,6 +21,7 @@ import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 页面当前绑定的统一认证身份（账号 + sessionRevision）；未登录 / 空白
 /// 账号一律账号 null，与服务 owner 判定保持一致。
@@ -403,7 +404,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       appBar: AppAppBar(
         title: const Text('寝室电费'),
         actions: [
-          PopupMenuButton<_DormElectricityMenuAction>(
+          AppPopupMenuButton<_DormElectricityMenuAction>(
             tooltip: '更多操作',
             icon: const Icon(Icons.more_vert),
             onSelected: (action) {

@@ -5,6 +5,7 @@ import '../../../core/academic/schedule_constants.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_status_tag.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 
 /// 纯展示层判定「只换教室」：调课且原/新时段相同（或缺一方），
 /// 新教室非空且与原教室不同。
@@ -296,8 +297,14 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     );
     final original = rule.originalLesson;
     final target = rule.targetLesson;
-    final oldRoom = (rule.originalClassroom ?? '').trim();
-    final newRoom = (rule.classroom ?? '').trim();
+    final oldRoom = PreferredCampusScope.location(
+      context,
+      rule.originalClassroom ?? '',
+    );
+    final newRoom = PreferredCampusScope.location(
+      context,
+      rule.classroom ?? '',
+    );
 
     if (roomOnly) {
       final slot = _formatSlot(target ?? original, weekText);

@@ -36,6 +36,8 @@ class IsolatedAuthSession {
 
   final _TransactionCookieJar _jar;
   final CookieJar _sourceJar;
+
+  Future<List<Cookie>> cookiesForRequest(Uri uri) => _jar.loadForRequest(uri);
   final List<(Uri, SerializableCookie)> _seed;
   final Dio _dio;
   final Dio _template;

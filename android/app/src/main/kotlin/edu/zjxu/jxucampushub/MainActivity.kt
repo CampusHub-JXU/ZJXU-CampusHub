@@ -13,6 +13,7 @@ import edu.zjxu.jxucampushub.platform.reminder.CourseReminderChannelHandler
 import edu.zjxu.jxucampushub.platform.shortcut.ShortcutChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateChannelHandler
 import edu.zjxu.jxucampushub.platform.update.AppUpdateManager
+import edu.zjxu.jxucampushub.platform.webview.WebViewCookieChannelHandler
 import edu.zjxu.jxucampushub.platform.monitor.ForegroundMonitorService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -67,6 +68,7 @@ class MainActivity : FlutterActivity() {
         CourseReminderChannelHandler(this).register(messenger)
         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
         CampusDirectTransportChannelHandler.get(applicationContext).register(messenger)
+        WebViewCookieChannelHandler().register(messenger)
         ForegroundMonitorService.register(this, flutterEngine)
     }
 

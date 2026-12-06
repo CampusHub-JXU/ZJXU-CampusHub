@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/update/apk_download_route.dart';
@@ -24,6 +25,78 @@ const String _fullApkUrl =
     'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/JXU-CampusHub-v1.2.2-arm64-v8a.apk';
 const String _deltaCanonicalUrl =
     'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/JXU-CampusHub-v1.2.0-to-v1.2.2-arm64-v8a.hdiff';
+const String _manifestCanonicalUrl =
+    'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json';
+
+String _manifestSha256(Map<String, dynamic> manifest) =>
+    sha256.convert(utf8.encode(jsonEncode(manifest))).toString();
+
+Map<String, dynamic> _validManifest() => <String, dynamic>{
+  'schema': 1,
+  'targetTag': 'v1.2.2',
+  'patches': <Map<String, dynamic>>[
+    <String, dynamic>{
+      'abi': 'arm64-v8a',
+      'baseTag': 'v1.2.0',
+      'baseVersion': '1.2.0',
+      'baseSha256': _shaBaseA,
+      'baseSize': 39000000,
+      'targetSha256': _shaTargetA,
+      'targetSize': 40000000,
+      'fileName': 'JXU-CampusHub-v1.2.0-to-v1.2.2-arm64-v8a.hdiff',
+      'size': 1500000,
+      'sha256': _shaPatchA,
+    },
+  ],
+};
+
+/// 含 APK + 差分包 + 清单资产的标准 release payload。
+Map<String, dynamic> _releasePayload({
+  bool withR2Marker = false,
+  String? manifestDigest,
+  bool includeHdiffAsset = true,
+}) {
+  final assets = <Map<String, dynamic>>[
+    <String, dynamic>{
+      'id': 901,
+      'name': 'JXU-CampusHub-v1.2.2-arm64-v8a.apk',
+      'size': 40000000,
+      'digest': 'sha256:$_shaTargetA',
+      'browser_download_url': _fullApkUrl,
+    },
+    if (includeHdiffAsset)
+      <String, dynamic>{
+        'id': 902,
+        'name': 'JXU-CampusHub-v1.2.0-to-v1.2.2-arm64-v8a.hdiff',
+        'size': 1500000,
+        'digest': 'sha256:$_shaPatchA',
+        'browser_download_url': _deltaCanonicalUrl,
+      },
+    <String, dynamic>{
+      'id': 903,
+      'name': 'delta-manifest.json',
+      if (manifestDigest != null) 'digest': 'sha256:$manifestDigest',
+      'browser_download_url': _manifestCanonicalUrl,
+    },
+    if (withR2Marker) <String, dynamic>{'id': 904, 'name': 'r2-mirror.json'},
+  ];
+  return <String, dynamic>{
+    'tag_name': 'v1.2.2',
+    'html_url':
+        'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/tag/v1.2.2',
+    'published_at': '2026-12-06T00:00:00Z',
+    'assets': assets,
+  };
+}
+
+GitHubReleaseUpdateSource _sourceFor(MockHttpClientAdapter adapter) {
+  return GitHubReleaseUpdateSource(
+    dio: Dio()..httpClientAdapter = adapter,
+    latestReleaseApiUrl: 'https://api.github.com/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
+    releaseMirrorPrefix: 'https://edgeone.gh-proxy.org/',
+    deviceAbiProvider: () => 'arm64-v8a',
+  );
+}
 
 AppRelease _releaseWithDelta({bool r2Available = true}) {
   return AppRelease(
@@ -149,65 +222,14 @@ void main() {
         adapter.registerJson(
           'GET',
           '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
-          <String, dynamic>{
-            'tag_name': 'v1.2.2',
-            'html_url': 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/tag/v1.2.2',
-            'published_at': '2026-12-06T00:00:00Z',
-            'assets': <Map<String, dynamic>>[
-              <String, dynamic>{
-                'id': 901,
-                'name': 'JXU-CampusHub-v1.2.2-arm64-v8a.apk',
-                'size': 40000000,
-                'digest': 'sha256:$_shaTargetA',
-                'browser_download_url': _fullApkUrl,
-              },
-              <String, dynamic>{
-                'id': 902,
-                'name': 'JXU-CampusHub-v1.2.0-to-v1.2.2-arm64-v8a.hdiff',
-                'size': 1500000,
-                'digest': 'sha256:$_shaPatchA',
-                'browser_download_url': _deltaCanonicalUrl,
-              },
-              <String, dynamic>{
-                'id': 903,
-                'name': 'delta-manifest.json',
-                'browser_download_url': 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
-              },
-              <String, dynamic>{'id': 904, 'name': 'r2-mirrored.txt'},
-            ],
-          },
+          _releasePayload(),
         );
         adapter.registerJson(
           'GET',
           '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
-          <String, dynamic>{
-            'schema': 1,
-            'targetTag': 'v1.2.2',
-            'patches': <Map<String, dynamic>>[
-              <String, dynamic>{
-                'abi': 'arm64-v8a',
-                'baseTag': 'v1.2.0',
-                'baseVersion': '1.2.0',
-                'baseSha256': _shaBaseA,
-                'baseSize': 39000000,
-                'targetSha256': _shaTargetA,
-                'targetSize': 40000000,
-                'fileName': 'JXU-CampusHub-v1.2.0-to-v1.2.2-arm64-v8a.hdiff',
-                'size': 1500000,
-                'sha256': _shaPatchA,
-              },
-            ],
-          },
+          _validManifest(),
         );
-        final dio = Dio()..httpClientAdapter = adapter;
-        final source = GitHubReleaseUpdateSource(
-          dio: dio,
-          latestReleaseApiUrl: 'https://api.github.com/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
-          releaseMirrorPrefix: 'https://edgeone.gh-proxy.org/',
-          deviceAbiProvider: () => 'arm64-v8a',
-        );
-
-        final release = await source.fetchLatestRelease();
+        final release = await _sourceFor(adapter).fetchLatestRelease();
         expect(release.deltaPatches, hasLength(1));
         expect(
           release.deltaPatches.first.fileName,
@@ -223,25 +245,7 @@ void main() {
         adapter.registerJson(
           'GET',
           '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
-          <String, dynamic>{
-            'tag_name': 'v1.2.2',
-            'html_url': 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/tag/v1.2.2',
-            'published_at': '2026-12-06T00:00:00Z',
-            'assets': <Map<String, dynamic>>[
-              <String, dynamic>{
-                'id': 901,
-                'name': 'JXU-CampusHub-v1.2.2-arm64-v8a.apk',
-                'size': 40000000,
-                'digest': 'sha256:$_shaTargetA',
-                'browser_download_url': _fullApkUrl,
-              },
-              <String, dynamic>{
-                'id': 903,
-                'name': 'delta-manifest.json',
-                'browser_download_url': 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
-              },
-            ],
-          },
+          _releasePayload(),
         );
         adapter.register(
           'GET',
@@ -253,15 +257,108 @@ void main() {
           '/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
           (_) async => ResponseBody.fromString(jsonEncode('wrong-shape'), 200),
         );
-        final dio = Dio()..httpClientAdapter = adapter;
-        final source = GitHubReleaseUpdateSource(
-          dio: dio,
-          latestReleaseApiUrl: 'https://api.github.com/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
-          releaseMirrorPrefix: 'https://edgeone.gh-proxy.org/',
-          deviceAbiProvider: () => 'arm64-v8a',
-        );
+        final release = await _sourceFor(adapter).fetchLatestRelease();
+        expect(release.version, '1.2.2');
+        expect(release.deltaPatches, isEmpty);
+      },
+    );
 
-        final release = await source.fetchLatestRelease();
+    test('fetches manifest from R2 first when r2-mirror.json marker is present and mirror fails', () async {
+      final adapter = MockHttpClientAdapter();
+      adapter.registerJson(
+        'GET',
+        '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
+        _releasePayload(withR2Marker: true),
+      );
+      final manifestUrls = <String>[];
+      adapter.register('GET', '/v1.2.2/delta-manifest.json', (request) async {
+        manifestUrls.add(request.uri.toString());
+        return ResponseBody.fromString('r2 boom', 500);
+      });
+      adapter.register(
+        'GET',
+        '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
+        (request) async {
+          manifestUrls.add(request.uri.toString());
+          return ResponseBody.fromString(jsonEncode(_validManifest()), 200);
+        },
+      );
+      final release = await _sourceFor(adapter).fetchLatestRelease();
+      expect(release.deltaPatches, hasLength(1));
+      expect(manifestUrls, <String>[
+        'https://download.fhfanshu.xyz/v1.2.2/delta-manifest.json',
+        'https://edgeone.gh-proxy.org/$_manifestCanonicalUrl',
+      ]);
+    });
+
+    test('rejects manifest whose bytes mismatch asset digest and accepts next candidate', () async {
+      final adapter = MockHttpClientAdapter();
+      adapter.registerJson(
+        'GET',
+        '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
+        _releasePayload(
+          withR2Marker: true,
+          manifestDigest: _manifestSha256(_validManifest()),
+        ),
+      );
+      var r2Calls = 0;
+      adapter.register('GET', '/v1.2.2/delta-manifest.json', (_) async {
+        r2Calls++;
+        // R2 返回内容被篡改：字节摘要与发布资产 digest 不符，必须拒绝并
+        // 继续尝试下一个候选源。
+        return ResponseBody.fromString('{"tampered":true}', 200);
+      });
+      adapter.registerJson(
+        'GET',
+        '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
+        _validManifest(),
+      );
+      final release = await _sourceFor(adapter).fetchLatestRelease();
+      expect(r2Calls, 1);
+      expect(release.deltaPatches, hasLength(1));
+    });
+
+    test('never tries R2 manifest URL when marker asset is absent', () async {
+      final adapter = MockHttpClientAdapter();
+      adapter.registerJson(
+        'GET',
+        '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
+        _releasePayload(),
+      );
+      adapter.registerJson(
+        'GET',
+        '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
+        _validManifest(),
+      );
+      final release = await _sourceFor(adapter).fetchLatestRelease();
+      expect(release.deltaPatches, hasLength(1));
+      expect(
+        adapter.requestLog.any(
+          (line) => line == 'GET /v1.2.2/delta-manifest.json',
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'zero-patch manifest yields empty deltaPatches without throwing',
+      () async {
+        final adapter = MockHttpClientAdapter();
+        adapter.registerJson(
+          'GET',
+          '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
+          _releasePayload(),
+        );
+        adapter.registerJson(
+          'GET',
+          '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
+          <String, dynamic>{
+            'schema': 1,
+            'targetTag': 'v1.2.2',
+            'patches': <Map<String, dynamic>>[],
+          },
+        );
+        final release = await _sourceFor(adapter).fetchLatestRelease();
         expect(release.version, '1.2.2');
         expect(release.deltaPatches, isEmpty);
       },

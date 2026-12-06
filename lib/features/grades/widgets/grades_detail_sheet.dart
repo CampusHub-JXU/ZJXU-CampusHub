@@ -3,8 +3,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/academic/academic_exceptions.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../shared/widgets/network_error_toast.dart';
 import '../grades_model.dart';
 import '../grades_score_palette.dart';
 import '../grades_service.dart';
@@ -65,7 +67,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
         return;
       }
       setState(() {
-        _error = '获取分项成绩失败：$e';
+        _error = '获取分项成绩失败：${_describeError(e)}';
         _loading = false;
       });
     }
@@ -351,6 +353,13 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
         ),
       ],
     );
+  }
+
+  /// 业务异常用它自己的中文 message；其余（Dio / 路由失败等）走统一网络
+  /// 异常文案映射，避免把 `DioException [...]` 原样抛给用户。
+  static String _describeError(Object error) {
+    if (error is AcademicRequestException) return error.message;
+    return NetworkErrorToast.resolveMessage(NetworkErrorToast.classify(error));
   }
 
   static String _formatNum(double value) => value == value.roundToDouble()

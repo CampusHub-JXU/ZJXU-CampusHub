@@ -17,6 +17,7 @@ import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/system_downloader.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 原网页（受统一认证保护的 WebView）路由参数：详情页兜底与「查看原网页」
 /// 共用，与改造前列表直接打开 WebView 的参数一致。
@@ -134,7 +135,7 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
       appBar: AppAppBar(
         title: const Text('通知详情'),
         actions: [
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'original') _openOriginal();
               if (value == 'copy') copyTextWithFeedback(context, widget.url);
