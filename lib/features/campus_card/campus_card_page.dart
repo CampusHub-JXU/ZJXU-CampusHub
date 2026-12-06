@@ -24,6 +24,7 @@ import 'campus_card_consumption.dart';
 import 'campus_card_service.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 class CampusCardPage extends StatefulWidget {
   const CampusCardPage({super.key});
@@ -326,7 +327,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
         // 余额」给不习惯下拉的用户（见 design-guidelines 4.5 / 4.6）。
         actions: [
           if (!authRequired || isAndroid)
-            PopupMenuButton<_CampusCardMenuAction>(
+            AppPopupMenuButton<_CampusCardMenuAction>(
               tooltip: '更多操作',
               onSelected: (action) {
                 switch (action) {

@@ -26,6 +26,7 @@ import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
 import 'widgets/schedule_info_banner.dart';
 import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 教务登录弹层的呈现函数：返回 true 表示弹层内登录成功。
 typedef ScheduleLoginPromptPresenter = Future<bool> Function(
@@ -650,7 +651,7 @@ class _SchedulePageState extends State<SchedulePage>
                         icon: const Icon(Icons.refresh),
                         onPressed: _refreshScheduleOrLogin,
                       ),
-                      PopupMenuButton<_ScheduleMenuAction>(
+                      AppPopupMenuButton<_ScheduleMenuAction>(
                         key: const ValueKey('schedule-more-menu'),
                         tooltip: '更多操作',
                         icon: const Icon(Icons.more_vert),

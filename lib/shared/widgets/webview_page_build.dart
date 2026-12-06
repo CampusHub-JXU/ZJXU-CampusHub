@@ -160,7 +160,7 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
   }
 
   Widget _buildWebViewPopupMenu() {
-    return PopupMenuButton<_WebViewMenuAction>(
+    return AppPopupMenuButton<_WebViewMenuAction>(
       icon: const Icon(Icons.more_vert),
       tooltip: '更多操作',
       onSelected: (action) {

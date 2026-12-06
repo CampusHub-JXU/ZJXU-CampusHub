@@ -19,6 +19,8 @@ import '../../helpers/mock_http_client_adapter.dart';
 
 import '../../helpers/test_setup.dart';
 
+import 'package:jxu_campus_hub/shared/widgets/app_popup_menu_button.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -166,9 +168,9 @@ void main() {
       );
       final directMenus = find.descendant(
         of: find.byType(AppBar),
-        matching: find.byWidgetPredicate((w) => w is PopupMenuButton),
+        matching: find.byWidgetPredicate((w) => w is AppPopupMenuButton),
       );
-      // PopupMenuButton 内部自带一个 IconButton，因此「独立 IconButton」
+      // AppPopupMenuButton 内部自带一个 IconButton，因此「独立 IconButton」
       // 数量 = 真实直达图标数。
       final popupCount = tester.widgetList(directMenus).length;
       final standaloneButtons =
@@ -180,11 +182,29 @@ void main() {
       // 溢出菜单承载全部既有功能入口。
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      final surface = find.ancestor(
+        of: find.text('添加自定义课程'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.type == MaterialType.card,
+        ),
+      );
+      final fullSize = tester.getSize(surface);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getSize(surface), fullSize);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getSize(surface), fullSize);
       expect(find.text('添加自定义课程'), findsOneWidget);
       expect(find.text('第一学期'), findsOneWidget);
       expect(find.text('第二学期'), findsOneWidget);
       expect(find.text('显示非本周课程'), findsOneWidget);
+      final route = ModalRoute.of(tester.element(surface))!;
+      await tester.tapAt(const Offset(8, 580));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 95));
+      expect(route.animation!.value, closeTo(0, 0.001));
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(surface, findsNothing);
     },
   );
 
