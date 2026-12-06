@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/maintenance_window.dart';
 
 const _nightNotice =
-    '校园夜间维护时段（$maintenanceWindowLabel）：一卡通统一认证可能休眠，已缓存数据及教务学号直连仍可尝试使用';
+    '校园夜间时段（$maintenanceWindowLabel）：校外直连教务将自动切换至 WebVPN 访问，请保持一卡通已登录';
 
 /// Optional shell content retains its navigation state and consumes the top inset once.
 class WorldNoticeTicker extends StatefulWidget {

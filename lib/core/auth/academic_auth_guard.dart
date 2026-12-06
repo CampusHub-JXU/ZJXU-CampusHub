@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
+import '../network/webvpn_compat.dart';
 import 'academic_cas_sso_adapter.dart';
 import 'academic_request_identity.dart';
 import 'auth_failure.dart';
@@ -84,7 +85,6 @@ class _RecoveryLease {
 
 /// 封装教务业务请求的「认证过期识别 + CAS 静默换票恢复 + 自动重试一次」链路。
 ///
-/// 教务（`jwzx.zjxu.edu.cn`）只走公网直连，已退出 WebVPN 默认路径与回退链路。
 class AcademicAuthGuard {
   const AcademicAuthGuard._();
 
@@ -112,6 +112,16 @@ class AcademicAuthGuard {
   static bool isAuthExpiredResponse<T>(Response<T>? response) {
     if (response == null) return false;
     final code = response.statusCode ?? 0;
+    if (code == 307 &&
+        WebVpnCompat.isAcademicProxy(response.requestOptions.uri)) {
+      final location = response.headers.value('location');
+      final target = location == null ? null : Uri.tryParse(location);
+      return target != null &&
+          classifyLoginUrl(
+                response.requestOptions.uri.resolveUri(target).toString(),
+              ) !=
+              null;
+    }
     if (code == 901 || code == 401) return true;
     if (code == 302 || code == 303) {
       return classifyLoginExchange(
@@ -167,7 +177,7 @@ class AcademicAuthGuard {
     authExpiredException: authExpiredException,
   )).response;
 
-  /// 只读教务查询守卫（直连固定路径，支持 CAS 静默换票恢复与身份 receipt 校验）。
+  /// 只读教务查询守卫，保留换票恢复后的身份 receipt。
   static Future<AcademicGuardedResponse<T>> guardRoutedQuery<T>({
     required String owner,
     required Future<Response<T>> Function(ZhengfangMode mode) request,
@@ -188,8 +198,55 @@ class AcademicAuthGuard {
     return _guard<T>(
       authExpiredException: authExpiredException,
       expectedSession: expectedSession,
-      request: (_) => request(ZhengfangMode.direct),
+      request: (_) => queryDirectFirst(request, authExpiredException),
     );
+  }
+
+  /// 仅用于可重放的只读查询。每次调用从直连开始。
+  static Future<Response<T>> queryDirectFirst<T>(
+    Future<Response<T>> Function(ZhengfangMode) request,
+    Object expired,
+  ) async {
+    final identity = currentAcademicIdentity;
+    final unified = UnifiedAuthService.instance;
+    final revision = unified.sessionRevision;
+    final first = await _safeRequest(() => request(ZhengfangMode.direct));
+    if (!WebVpnCompat.requiresAcademicProxy(
+      first.requestOptions.uri,
+      first.statusCode,
+      first.headers.value('location'),
+    )) {
+      return first;
+    }
+    bool current() =>
+        unified.isLoggedIn &&
+        revision == unified.sessionRevision &&
+        identity == currentAcademicIdentity;
+    if (!current()) throw expired;
+    final adapter = AcademicCasSsoAdapter.instance;
+    if (adapter.hasVerifiedProxySession) {
+      final response = await _safeRequest(() => request(ZhengfangMode.webVpn));
+      if (!current()) throw expired;
+      if (!isAuthExpiredResponse(response)) return response;
+    }
+    final session = await captureAcademicSession(identity);
+    if (session == null || !current()) throw expired;
+    final result = await adapter.establishAcademicSession(
+      useWebVpn: true,
+      automatic: true,
+      expectedAcademicSession: session,
+      syncWebViewCookies: false,
+    );
+    if (!current()) throw expired;
+    if (result is! AcademicCasSsoSuccess) {
+      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+    }
+    final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
+    if (!current()) throw expired;
+    if (isAuthExpiredResponse(retry)) {
+      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+    }
+    return retry;
   }
 
   /// 只读业务的有界再查询，同时返回可用于私有缓存条件提交的身份版本。
@@ -535,7 +592,13 @@ class AcademicAuthGuard {
       return await request();
     } on DioException catch (e) {
       final response = e.response;
-      if (response == null || !isAuthExpiredResponse(response)) {
+      if (response == null ||
+          (!isAuthExpiredResponse(response) &&
+              !WebVpnCompat.requiresAcademicProxy(
+                response.requestOptions.uri,
+                response.statusCode,
+                response.headers.value('location'),
+              ))) {
         rethrow;
       }
       return Response<T>(

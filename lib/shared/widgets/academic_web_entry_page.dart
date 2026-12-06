@@ -5,6 +5,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_web_entry_preparer.dart';
+import '../../core/network/webvpn_compat.dart';
 import '../../core/auth/academic_cas_sso_adapter.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
@@ -116,6 +117,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   bool _lastKnownVpnActive = false;
 
   int _recoveryAttempts = 0;
+  ZhengfangMode _activeMode = ZhengfangMode.direct;
   bool _casHandoff = false;
   int _networkPreparationRetries = 0;
   bool _webViewPositiveConfirmed = false;
@@ -233,7 +235,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     }
   }
 
-  Future<void> _prepare({bool resetRecovery = false}) async {
+  Future<void> _prepare({
+    bool resetRecovery = false,
+    bool useWebVpn = false,
+  }) async {
     _casHandoff = false;
     if (resetRecovery) {
       _recoveryAttempts = 0;
@@ -263,7 +268,11 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
     AcademicWebEntryResult result;
     try {
-      result = await _preparer.prepare(jsdm: widget.jsdm, cancelToken: token);
+      result = await _preparer.prepare(
+        jsdm: widget.jsdm,
+        cancelToken: token,
+        useWebVpn: useWebVpn,
+      );
     } catch (error, stackTrace) {
       AppLogger.instance.webview(
         LogLevel.warn,
@@ -321,6 +330,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     _networkHandoverPending = false;
     _webViewPositiveConfirmed = false;
     _readyUrl = ready.url;
+    _activeMode = ready.selectedMode;
     _readyHeaders = ready.headers;
     _webViewKey = UniqueKey();
     if (!mounted) return;
@@ -329,7 +339,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       _errorMessage = '';
       _errorRetryable = false;
     });
-    _maybeShowDirectRouteHint();
+    if (_activeMode == ZhengfangMode.direct) _maybeShowDirectRouteHint();
   }
 
   void _showError(String message, {required bool retryable}) {
@@ -440,7 +450,17 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     Uri uri,
   ) async {
     final target = uri.toString();
-    if (_casHandoff) {
+    if (_activeMode == ZhengfangMode.direct &&
+        WebVpnCompat.isAcademicProxy(uri)) {
+      unawaited(
+        _handleWebViewBounce(
+          target,
+          kind: _AcademicWebBounceKind.routeMismatch,
+        ),
+      );
+      return NavigationActionPolicy.CANCEL;
+    }
+    if (_casHandoff && !WebVpnCompat.isAcademicProxy(uri)) {
       if (!AcademicCasSsoAdapter.isTrustedSsoUri(uri)) {
         _showError('统一认证跳转到了非受信入口', retryable: true);
         return NavigationActionPolicy.CANCEL;
@@ -459,7 +479,9 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       );
       return NavigationActionPolicy.CANCEL;
     }
-    if (isWebVpnHostUrl(target)) {
+    if (isWebVpnHostUrl(target) &&
+        !(_activeMode == ZhengfangMode.webVpn &&
+            WebVpnCompat.isAcademicProxy(uri))) {
       unawaited(
         _handleWebViewBounce(
           target,
@@ -479,6 +501,17 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       return false;
     }
 
+    final uri = Uri.tryParse(currentUrl.trim());
+    final academicProxy = uri != null && WebVpnCompat.isAcademicProxy(uri);
+    if (_activeMode == ZhengfangMode.direct && academicProxy) {
+      unawaited(
+        _handleWebViewBounce(
+          currentUrl,
+          kind: _AcademicWebBounceKind.routeMismatch,
+        ),
+      );
+      return false;
+    }
     if (isWebViewAuthBounceUrl(currentUrl)) {
       unawaited(
         _handleWebViewBounce(
@@ -497,7 +530,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       );
       return false;
     }
-    if (isWebVpnHostUrl(currentUrl)) {
+    final proxy = _activeMode == ZhengfangMode.webVpn && academicProxy;
+    if (isWebVpnHostUrl(currentUrl) && !proxy) {
       unawaited(
         _handleWebViewBounce(
           currentUrl,
@@ -507,13 +541,12 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       return false;
     }
 
-    final uri = Uri.tryParse(currentUrl.trim());
     if (_casHandoff && uri?.host == AcademicCasSsoAdapter.newcaHost) {
       return false;
     }
     if (_casHandoff && uri?.path == '/jwglxt/zfssologin') return false;
     final host = uri?.host.toLowerCase() ?? '';
-    if (host != 'jwzx.zjxu.edu.cn') {
+    if (host != 'jwzx.zjxu.edu.cn' && !proxy) {
       if (isSsoIntermediateLandingUrl(currentUrl)) {
         return false;
       }
@@ -625,7 +658,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
     if (_recoveryAttempts < maxRecoveryAttempts) {
       _recoveryAttempts++;
-      if (kind != _AcademicWebBounceKind.routeMismatch) {
+      if (kind != _AcademicWebBounceKind.routeMismatch &&
+          _activeMode == ZhengfangMode.direct) {
         final entry = AcademicCasSsoAdapter.entryUri.toString();
         final generation = ++_generation;
         setState(() => _status = AcademicEntryPageStatus.preparing);
@@ -653,16 +687,22 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
         '教务 WebView 命中认证/路由回跳 ($kind)，执行有界重准备 '
         'attempt=$_recoveryAttempts/$maxRecoveryAttempts',
       );
-      await _prepare(resetRecovery: false);
+      _casHandoff = false;
+      await _prepare(
+        useWebVpn:
+            _activeMode == ZhengfangMode.webVpn ||
+            WebVpnCompat.isAcademicProxy(Uri.parse(currentUrl)),
+      );
       return;
     }
 
     final netSnap = CampusNetworkController.instance.snapshot.value;
     final routeMismatchActive =
         kind == _AcademicWebBounceKind.routeMismatch ||
-        _directLeaseApplied == false ||
-        netSnap?.vpnActive == true ||
-        netSnap?.isBypassBlocked == true;
+        (_activeMode == ZhengfangMode.direct &&
+            (_directLeaseApplied == false ||
+                netSnap?.vpnActive == true ||
+                netSnap?.isBypassBlocked == true));
 
     if (routeMismatchActive) {
       AppLogger.instance.webview(
@@ -829,7 +869,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   Map<String, String> get debugReadyHeaders => _readyHeaders;
 
   @visibleForTesting
-  ZhengfangMode get debugReadyMode => ZhengfangMode.direct;
+  ZhengfangMode get debugReadyMode => _activeMode;
 
   @visibleForTesting
   bool get debugErrorRetryable => _errorRetryable;

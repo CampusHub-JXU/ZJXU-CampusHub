@@ -17,6 +17,9 @@ import 'package:jxu_campus_hub/shared/widgets/webview_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/academic_web_entry_page.dart';
 
 import '../../helpers/test_setup.dart';
+
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
+
 import '../../helpers/fake_inappwebview.dart';
 
 const _directUrl =
@@ -44,14 +47,17 @@ class _FakePreparer extends AcademicWebEntryPreparer {
   final List<CancelToken?> tokens = <CancelToken?>[];
   void Function()? onPrepare;
   int calls = 0;
+  final selectedProxy = <bool>[];
 
   @override
   Future<AcademicWebEntryResult> prepare({
+    bool useWebVpn = false,
     String jsdm = 'xs',
     CancelToken? cancelToken,
     Duration totalBudget = AcademicWebEntryPreparer.defaultTotalBudget,
   }) {
     onPrepare?.call();
+    selectedProxy.add(useWebVpn);
     tokens.add(cancelToken);
     final index = calls < steps.length ? calls : steps.length - 1;
     calls++;
@@ -430,6 +436,33 @@ void main() {
   });
 
   group('WebView 正向校验、有界恢复与路由不匹配', () {
+    testWidgets('直连主框架切换至教务代理，随后代理导航放行', (tester) async {
+      final url = WebVpnCompat.instance
+          .buildProxyUrl(_directUrl)
+          .replaceFirst('/jwglxt/', '//jwglxt/');
+      final preparer = _FakePreparer([
+        () async => _ready(_directUrl),
+        () async => _ready(url, mode: ZhengfangMode.webVpn),
+      ]);
+      await _pumpPage(tester, preparer: preparer);
+      Future<NavigationActionPolicy?> navigate(String url) =>
+          _boundParams(tester).shouldOverrideUrlLoading!(
+            _testController(),
+            NavigationAction(
+              request: URLRequest(url: WebUri(url)),
+              isForMainFrame: true,
+            ),
+          );
+      expect(await navigate(url), NavigationActionPolicy.CANCEL);
+      await _settle(tester);
+      expect(await navigate(url), NavigationActionPolicy.ALLOW);
+      expect(
+        await navigate('https://webvpn.zjxu.edu.cn/login'),
+        NavigationActionPolicy.CANCEL,
+      );
+      await _settle(tester);
+      expect(preparer.selectedProxy, [false, true]);
+    });
     testWidgets('导航跳转到 WebVPN 代理时：先有界重准备 1 次，仍不匹配则如实报错', (tester) async {
       final preparer = _FakePreparer([
         () async => _ready(_directUrl),

@@ -286,6 +286,48 @@ void main() {
   });
 
   group('直连与 CAS 静默换票建立教务会话', () {
+    for (final loggedIn in [false, true]) {
+      test('直连入口 307 改道，CAS 登录状态 $loggedIn', () async {
+        ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+        UnifiedAuthService.instance.debugSetSession(
+          active: loggedIn,
+          account: loggedIn ? 'U' : null,
+        );
+        final modes = <ZhengfangMode>[];
+        final result = await AcademicWebEntryPreparer(
+          academicSessionProber: (mode, url, _) async {
+            modes.add(mode);
+            if (mode == ZhengfangMode.webVpn) {
+              return AcademicEntrySessionStatus.authenticated;
+            }
+            return classifyAcademicEntryResponse(
+              requestUri: Uri.parse(url),
+              status: 307,
+              location: 'https://webvpn.zjxu.edu.cn/login',
+              html: '',
+            );
+          },
+          webVpnSsoEstablisher: (_) async => const AcademicCasSsoSuccess(
+            studentId: 'A',
+            receipt: SessionCommitResult(account: 'A', epoch: 1),
+            selectedMode: ZhengfangMode.webVpn,
+          ),
+          cookieSyncer: (mode, _) async => expect(mode, ZhengfangMode.webVpn),
+          headerBuilder: (_, _) async => {},
+        ).prepare();
+        if (loggedIn) {
+          expect(modes, [ZhengfangMode.direct, ZhengfangMode.webVpn]);
+          expect(
+            (result as AcademicWebEntryReady).selectedMode,
+            ZhengfangMode.webVpn,
+          );
+          expect(Uri.parse(result.url).host, 'webvpn.zjxu.edu.cn');
+        } else {
+          expect(modes, [ZhengfangMode.direct]);
+          expect(result, isA<AcademicWebEntryNeedsUnifiedLogin>());
+        }
+      });
+    }
     test('直连探测通过后返回直连 Ready', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
@@ -876,6 +918,25 @@ void main() {
   });
 
   group('严格 Cookie 同步（fail closed，仅入口准备使用）', () {
+    test('代理教务和 CAS 分别写入各自的 WebView 域', () async {
+      await DioClient.instance.ensureInitialized();
+      final gateway = Uri.https('webvpn.zjxu.edu.cn', '/');
+      final cas = Uri.https('newca.zjxu.edu.cn', '/cas/login');
+      final jar = DioClient.instance.unifiedAuthCookieJar;
+      await jar.saveFromResponse(gateway, [
+        io.Cookie('vpn', 'active')..path = '/',
+      ]);
+      await jar.saveFromResponse(cas, [
+        io.Cookie('TGC', 'active')..path = '/cas',
+      ]);
+      await ZhengfangAuth.instance.syncCookiesToWebViewForMode(
+        ZhengfangMode.webVpn,
+        strict: true,
+      );
+      final hosts = webViewPlatform.cookieManager._byHost;
+      expect(hosts[gateway.host], {'vpn': 'active'});
+      expect(hosts[cas.host], {'TGC': 'active'});
+    });
     test('严格同步成功：写入并校验通过，不抛错', () async {
       await _seedJar('https://jwzx.zjxu.edu.cn/', 'JSESSIONID', 'abc');
 

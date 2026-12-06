@@ -7,6 +7,8 @@ import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
 import 'academic_cas_sso_adapter.dart';
+import 'academic_request_identity.dart';
+import 'cas_routed_access.dart';
 import 'auth_failure.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
@@ -116,23 +118,20 @@ typedef AcademicCasSsoEstablisher = Future<AcademicCasSsoResult> Function(
   CancelToken token,
 );
 
-/// 受信教务 H5 入口的有界 headless 准备控制器（直连唯一入口）。
-///
-/// 只处理固定入口
-/// `https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html`（`jsdm` 仅
-/// `xs` / `query`），不走 WebVPN；当教务会话缺失或已过期但 CAS 会话有效时，
-/// 先静默换取教务会话，再做直连业务会话探测与严格 Cookie 同步。
+/// 从固定的教务 H5 入口准备业务会话，并为实际选中的路由同步 Cookie。
 class AcademicWebEntryPreparer {
   AcademicWebEntryPreparer({
     AcademicSessionProber? academicSessionProber,
     AcademicCookieSyncer? cookieSyncer,
     AcademicHeaderBuilder? headerBuilder,
     AcademicCasSsoEstablisher? casSsoEstablisher,
+    AcademicCasSsoEstablisher? webVpnSsoEstablisher,
   }) : _academicSessionProber =
            academicSessionProber ?? _defaultAcademicSessionProber,
        _cookieSyncer = cookieSyncer ?? _defaultCookieSyncer,
        _headerBuilder = headerBuilder ?? _defaultHeaderBuilder,
-       _casSsoEstablisher = casSsoEstablisher ?? _defaultCasSsoEstablisher;
+       _casSsoEstablisher = casSsoEstablisher ?? _defaultCasSsoEstablisher,
+       _webVpnSsoEstablisher = webVpnSsoEstablisher ?? _establishWebVpn;
 
   static final AcademicWebEntryPreparer instance = AcademicWebEntryPreparer();
 
@@ -145,6 +144,27 @@ class AcademicWebEntryPreparer {
   final AcademicCookieSyncer _cookieSyncer;
   final AcademicHeaderBuilder _headerBuilder;
   final AcademicCasSsoEstablisher _casSsoEstablisher;
+  final AcademicCasSsoEstablisher _webVpnSsoEstablisher;
+
+  static Future<AcademicCasSsoResult> _establishWebVpn(
+    CancelToken token,
+  ) async {
+    final identity = currentAcademicIdentity;
+    final session = await captureAcademicSession(identity);
+    if (currentAcademicIdentity != identity ||
+        (identity.owner != null && session == null)) {
+      return const AcademicCasSsoFailure(
+        '教务身份已变化',
+        kind: AuthFailureKind.staleOperation,
+      );
+    }
+    return AcademicCasSsoAdapter.instance.establishAcademicSession(
+      useWebVpn: true,
+      expectedAcademicSession: session,
+      cancelToken: token,
+      syncWebViewCookies: false,
+    );
+  }
 
   /// 构造受信入口 URL；`jsdm` 不在白名单时返回 null。
   static String? trustedEntryUrl({String jsdm = 'xs'}) {
@@ -176,6 +196,7 @@ class AcademicWebEntryPreparer {
 
   /// 准备受信教务入口（直连 `jwzx.zjxu.edu.cn`，必要时优先通过 CAS 静默建立会话）。
   Future<AcademicWebEntryResult> prepare({
+    bool useWebVpn = false,
     String jsdm = 'xs',
     CancelToken? cancelToken,
     Duration totalBudget = defaultTotalBudget,
@@ -187,13 +208,18 @@ class AcademicWebEntryPreparer {
 
     final budget = _EntryBudget(cancelToken ?? CancelToken(), totalBudget);
     try {
-      return await _prepare(targetUrl: targetUrl, budget: budget);
+      return await _prepare(
+        targetUrl: targetUrl,
+        budget: budget,
+        useWebVpn: useWebVpn,
+      );
     } finally {
       budget.dispose();
     }
   }
 
   Future<AcademicWebEntryResult> _prepare({
+    required bool useWebVpn,
     required String targetUrl,
     required _EntryBudget budget,
   }) async {
@@ -256,14 +282,22 @@ class AcademicWebEntryPreparer {
     if (initGuard != null) return initGuard;
 
     var attemptedCasSso = false;
+    var mode = useWebVpn ? ZhengfangMode.webVpn : ZhengfangMode.direct;
+    if (useWebVpn && !unified.isLoggedIn) {
+      return const AcademicWebEntryNeedsUnifiedLogin();
+    }
 
     Future<AcademicWebEntryResult?> tryCasSso() async {
       attemptedCasSso = true;
-      final sso = await _casSsoEstablisher(budget.token);
+      final establish = mode == ZhengfangMode.webVpn
+          ? _webVpnSsoEstablisher
+          : _casSsoEstablisher;
+      final sso = await establish(budget.token);
       final guard = afterAwait(allowAcademicUpdate: true);
       if (guard != null) return guard;
       switch (sso) {
-        case AcademicCasSsoSuccess(:final studentId):
+        case AcademicCasSsoSuccess(:final studentId, :final selectedMode):
+          mode = selectedMode;
           zfRevision = zhengfang.sessionRevision;
           zfAccount = zhengfang.currentStudentId?.trim() ?? '';
           if (zfAccount != studentId) {
@@ -280,7 +314,7 @@ class AcademicWebEntryPreparer {
       }
     }
 
-    if (!zhengfang.isLoggedIn) {
+    if (!zhengfang.isLoggedIn || useWebVpn) {
       if (unified.isLoggedIn) {
         final ssoResult = await tryCasSso();
         if (ssoResult != null) return ssoResult;
@@ -289,7 +323,12 @@ class AcademicWebEntryPreparer {
       }
     }
 
-    var probe = await _probe(requestUrl: targetUrl, budget: budget);
+    Future<AcademicEntrySessionStatus> probeSelected() => _probe(
+      mode: mode,
+      requestUrl: CasRoute(mode).url(targetUrl),
+      budget: budget,
+    );
+    var probe = await probeSelected();
     final probeGuard = afterAwait();
     if (probeGuard != null) return probeGuard;
 
@@ -298,17 +337,28 @@ class AcademicWebEntryPreparer {
         unified.isLoggedIn) {
       final ssoResult = await tryCasSso();
       if (ssoResult != null) return ssoResult;
-      probe = await _probe(requestUrl: targetUrl, budget: budget);
+      probe = await probeSelected();
       final secondProbeGuard = afterAwait();
       if (secondProbeGuard != null) return secondProbeGuard;
     }
 
+    if (probe == AcademicEntrySessionStatus.webVpnRequired &&
+        mode == ZhengfangMode.direct) {
+      if (!unified.isLoggedIn) return const AcademicWebEntryNeedsUnifiedLogin();
+      mode = ZhengfangMode.webVpn;
+      final ssoResult = await tryCasSso();
+      if (ssoResult != null) return ssoResult;
+      probe = await probeSelected();
+      final guard = afterAwait();
+      if (guard != null) return guard;
+    }
+    final resolvedUrl = CasRoute(mode).url(targetUrl);
     final probeResult = _interpretProbe(probe);
     if (probeResult != null) return probeResult;
 
     try {
       await _cookieSyncer(
-        ZhengfangMode.direct,
+        mode,
         () => identityCurrent() && networkCurrent() && !budget.exhausted,
       );
     } catch (error, stackTrace) {
@@ -327,7 +377,7 @@ class AcademicWebEntryPreparer {
 
     final Map<String, String> headers;
     try {
-      headers = await _headerBuilder(ZhengfangMode.direct, targetUrl);
+      headers = await _headerBuilder(mode, resolvedUrl);
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
@@ -342,11 +392,11 @@ class AcademicWebEntryPreparer {
     final headerGuard = afterAwait();
     if (headerGuard != null) return headerGuard;
 
-    AppLogger.instance.auth(LogLevel.info, '教务 H5 入口就绪 [直连]');
+    AppLogger.instance.auth(LogLevel.info, '教务 H5 入口就绪 [${mode.name}]');
     return AcademicWebEntryReady(
-      url: targetUrl,
+      url: resolvedUrl,
       headers: headers,
-      selectedMode: ZhengfangMode.direct,
+      selectedMode: mode,
     );
   }
 
@@ -359,6 +409,7 @@ class AcademicWebEntryPreparer {
       case AcademicEntrySessionStatus.unifiedLoginRequired:
         return const AcademicWebEntryNeedsUnifiedLogin();
       case AcademicEntrySessionStatus.unknown:
+      case AcademicEntrySessionStatus.webVpnRequired:
         return const AcademicWebEntryUnavailable('无法确认教务会话状态');
       case AcademicEntrySessionStatus.connectionFailed:
         return AcademicWebEntryUnavailable(
@@ -376,15 +427,12 @@ class AcademicWebEntryPreparer {
   }
 
   Future<AcademicEntrySessionStatus> _probe({
+    required ZhengfangMode mode,
     required String requestUrl,
     required _EntryBudget budget,
   }) async {
     try {
-      return await _academicSessionProber(
-        ZhengfangMode.direct,
-        requestUrl,
-        budget.token,
-      );
+      return await _academicSessionProber(mode, requestUrl, budget.token);
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
