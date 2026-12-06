@@ -21,7 +21,8 @@ class ProfileOverviewSection extends StatefulWidget {
   /// 统一认证或教务任一域已登录时为 true；双域均未登录时静默隐藏、不加载。
   final bool enabled;
 
-  /// 测试注入点：替换本地缓存恢复函数；生产默认 [ProfileOverview.restore]。
+  /// 缓存恢复函数：生产由 `app/` 组合层注入 `restoreProfileOverview`，
+  /// 测试可直接注入假实现；为 null 时返回空概览。
   final Future<ProfileOverview> Function()? loader;
 
   /// 测试注入点：当前时间，用于相对更新时间文案。
@@ -62,8 +63,8 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     final generation = ++_loadGeneration;
     ProfileOverview result;
     try {
-      final load = widget.loader ?? ProfileOverview.restore;
-      result = await load();
+      final load = widget.loader;
+      result = load == null ? const ProfileOverview() : await load();
     } catch (_) {
       result = const ProfileOverview();
     }

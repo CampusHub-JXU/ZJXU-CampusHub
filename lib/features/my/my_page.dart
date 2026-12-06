@@ -20,6 +20,7 @@ import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
+import 'profile_overview.dart';
 import 'widgets/profile_overview_section.dart';
 
 /// 版本号签名到底栏上缘的留白（底部 inset 已含 58dp `GlassNavBar` 高度）。
@@ -69,7 +70,11 @@ class MyPage extends StatefulWidget {
     this.academicLoginPrompt,
     this.logoutStepGate,
     this.academicCasSyncHandler,
+    this.overviewLoader,
   });
+
+  /// 只读学习概览缓存恢复函数，由 `app/` 组合层注入，避免 feature 间横向依赖。
+  final Future<ProfileOverview> Function()? overviewLoader;
 
   /// 测试注入点：替换教务登录弹窗。为 null 时走生产弹窗
   /// [showAcademicSystemLoginModal]，默认行为不变。
@@ -632,6 +637,7 @@ class _MyPageState extends State<MyPage> {
                         // 旧账号的 GPA / 余额绝不残留在新账号的概览里。
                         key: ValueKey('profile-overview-$_overviewIdentityKey'),
                         enabled: loggedIn,
+                        loader: widget.overviewLoader,
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xl),

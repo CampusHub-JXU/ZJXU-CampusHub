@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/app/profile_overview_loader.dart';
 import 'package:jxu_campus_hub/features/grades/grades_model.dart';
 import 'package:jxu_campus_hub/features/grades/progress/academic_progress_model.dart';
 import 'package:jxu_campus_hub/features/my/profile_overview.dart';
@@ -47,7 +48,7 @@ void main() {
     });
 
     test('空成绩列表不产生 0 学分或 0 绩点', () {
-      final overview = ProfileOverview.fromParts(grades: const []);
+      final overview = buildProfileOverviewFromParts(grades: const []);
       expect(overview.isEmpty, isTrue);
       expect(overview.gpa, isNull);
       expect(overview.gradedCredits, isNull);
@@ -55,7 +56,7 @@ void main() {
     });
 
     test('只有空白学期标签视为未知', () {
-      final overview = ProfileOverview.fromParts(termLabel: '   ');
+      final overview = buildProfileOverviewFromParts(termLabel: '   ');
       expect(overview.termLabel, isNull);
       expect(overview.isEmpty, isTrue);
     });
@@ -63,7 +64,7 @@ void main() {
 
   group('ProfileOverview 成绩派生', () {
     test('按学分加权计算 GPA，并给出均分与计绩点学分', () {
-      final overview = ProfileOverview.fromParts(
+      final overview = buildProfileOverviewFromParts(
         grades: [
           _grade(course: 'A', score: '90', gpa: 4.0, credits: 4),
           _grade(course: 'B', score: '80', gpa: 3.0, credits: 2),
@@ -78,7 +79,7 @@ void main() {
     });
 
     test('等级制课程不计绩点：GPA 与学分缺失，均分仍保留', () {
-      final overview = ProfileOverview.fromParts(
+      final overview = buildProfileOverviewFromParts(
         grades: [_grade(course: '体育', score: '', gpa: 0, credits: 1)],
       );
       expect(overview.gpa, isNull);
@@ -110,7 +111,7 @@ void main() {
           ),
         ],
       );
-      final overview = ProfileOverview.fromParts(
+      final overview = buildProfileOverviewFromParts(
         progress: report,
         progressUpdatedAt: DateTime(2026, 4, 1),
       );
@@ -133,7 +134,7 @@ void main() {
           ),
         ],
       );
-      final overview = ProfileOverview.fromParts(progress: report);
+      final overview = buildProfileOverviewFromParts(progress: report);
       expect(overview.earnedCredits, isNull);
       expect(overview.requiredCredits, isNull);
       expect(overview.coursesPassed, isNull);
@@ -155,7 +156,7 @@ void main() {
           ),
         ],
       );
-      final overview = ProfileOverview.fromParts(progress: report);
+      final overview = buildProfileOverviewFromParts(progress: report);
       expect(overview.earnedCredits, closeTo(8, 1e-9));
       expect(overview.requiredCredits, closeTo(8, 1e-9));
     });
@@ -163,7 +164,7 @@ void main() {
 
   group('ProfileOverview 一卡通余额', () {
     test('0 元是真实余额，不是缺失', () {
-      final overview = ProfileOverview.fromParts(
+      final overview = buildProfileOverviewFromParts(
         cardBalance: 0,
         balanceUpdatedAt: DateTime(2026, 5, 1),
       );
@@ -173,7 +174,7 @@ void main() {
     });
 
     test('无余额时不带更新时间', () {
-      final overview = ProfileOverview.fromParts(
+      final overview = buildProfileOverviewFromParts(
         balanceUpdatedAt: DateTime(2026, 5, 1),
       );
       expect(overview.cardBalance, isNull);
