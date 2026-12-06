@@ -125,17 +125,26 @@ LoginPageKind? classifyLoginUrl(String? url, {Set<LoginPageKind>? kinds}) {
 // ---------------------------------------------------------------------------
 
 /// 响应体是否为统一认证（CAS）登录页。
+///
+/// 先检查明确的 CAS 表单/验证码标记；若页面本身是正方教务登录页（例如
+/// jwzx 登录页底部带有「统一身份认证登录」跳转按钮），即使 HTML 中包含
+/// `统一身份认证` 字样也**不能**误判为 CAS 登录页。
 bool looksLikeUnifiedAuthLoginHtml(String html) {
   final normalizedHtml = html.toLowerCase();
   if (normalizedHtml.isEmpty) return false;
-  return normalizedHtml.contains('id="fm1"') ||
+  if (normalizedHtml.contains('id="fm1"') ||
       normalizedHtml.contains("id='fm1'") ||
       normalizedHtml.contains('name="execution"') ||
       normalizedHtml.contains("name='execution'") ||
       normalizedHtml.contains('name="lt"') ||
       normalizedHtml.contains("name='lt'") ||
-      normalizedHtml.contains('/cas/captcha.html') ||
-      normalizedHtml.contains('统一身份认证');
+      normalizedHtml.contains('/cas/captcha.html')) {
+    return true;
+  }
+  if (looksLikeZhengfangLoginHtml(html)) {
+    return false;
+  }
+  return normalizedHtml.contains('统一身份认证');
 }
 
 /// 响应体是否为严格命中的教务（正方）登录页：正常页面里出现「登录」字样不算。

@@ -13,11 +13,16 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
   /// 准备一次验证码事务：隔离会话 → 登录表单 → 验证码图片 → arm。
   Future<CaptchaChallenge> prepareCaptchaChallenge({
     String serviceUrl = UnifiedAuthService.defaultServiceUrl,
+    bool automatic = false,
     CancelToken? cancelToken,
   }) async {
+    final origin = automatic
+        ? AuthRequestOrigin.automatic
+        : AuthRequestOrigin.manual;
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.cas,
       account: currentAccount,
+      origin: origin,
     );
     await DioClient.instance.ensureInitialized();
     cancelToken.throwIfCancelled();
@@ -55,6 +60,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       session,
       serviceUrl,
       expectedEpoch: expectedEpoch,
+      origin: origin,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -66,6 +72,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       session,
       serviceUrl,
       expectedEpoch: expectedEpoch,
+      origin: origin,
       cancelToken: cancelToken,
     );
     cancelToken.throwIfCancelled();
@@ -165,6 +172,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     IsolatedAuthSession session,
     String serviceUrl, {
     required int expectedEpoch,
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     if (isLoggedIn) {
@@ -204,6 +212,8 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         reason: 'cas_login_http_$statusCode',
         retryAfter: retryAfter,
         routeEpoch: expectedEpoch,
+        origin: origin,
+        serverRateLimited: true,
       );
       throw AuthRateLimitException(
         remaining: delay,
@@ -259,6 +269,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     IsolatedAuthSession session,
     String serviceUrl, {
     required int expectedEpoch,
+    required AuthRequestOrigin origin,
     CancelToken? cancelToken,
   }) async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -294,6 +305,8 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           reason: 'cas_captcha_http_$status',
           retryAfter: retryAfter,
           routeEpoch: expectedEpoch,
+          origin: origin,
+          serverRateLimited: true,
         );
         throw AuthRateLimitException(
           remaining: delay,
@@ -313,6 +326,8 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         reason: 'cas_captcha_http_$status',
         retryAfter: retryAfter,
         routeEpoch: expectedEpoch,
+        origin: origin,
+        serverRateLimited: true,
       );
       throw AuthRateLimitException(
         remaining: delay,
@@ -470,6 +485,10 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
           unawaited(_syncCookiesToWebViewSafely());
         }
         _applySessionIdentity(active: true, account: username);
+        await AuthRateLimiter.instance.reset(
+          AuthRecoveryDomain.cas,
+          account: username,
+        );
         _notifyLoginSuccess();
         AppLogger.instance.auth(
           LogLevel.info,

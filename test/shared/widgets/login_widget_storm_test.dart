@@ -208,12 +208,7 @@ void main() {
       expect(find.widgetWithText(FilledButton, '登录教务系统'), findsNothing);
       expect(zhengfangHttpCount, 1);
       expect(casHttpCount, lessThanOrEqualTo(2));
-
-      // Verify rate limiter recorded the academic bounce cooldown.
-      expect(
-        AuthRateLimiter.instance.remainingFor(AuthRecoveryDomain.academic),
-        greaterThan(Duration.zero),
-      );
+      expect(ZhengfangAuth.instance.isWebVpnLoggedIn, isFalse);
     },
   );
 
@@ -266,6 +261,64 @@ void main() {
       expect(find.text('重新检测'), findsOneWidget);
       expect(find.text('WebVPN 会话校验连续失败，请稍后重新检测或切换登录方式'), findsOneWidget);
       expect(challengeCalls, 2);
+    },
+  );
+
+  testWidgets(
+    'manual LoginWidget renders academic form even when automatic breaker is open',
+    (tester) async {
+      for (var i = 0; i < 5; i++) {
+        await AuthRateLimiter.instance.recordFailure(
+          AuthRecoveryDomain.academic,
+          reason: 'auto_fail_$i',
+          origin: AuthRequestOrigin.automatic,
+        );
+      }
+
+      DioClient.instance.dio.httpClientAdapter = _FnAdapter((options) async {
+        if (options.uri.toString().contains('/xtgl/login_slogin.html')) {
+          return ResponseBody.fromString(
+            '<form action="/jwglxt/xtgl/login_slogin.html">'
+            '<input type="hidden" id="csrftoken" name="csrftoken" value="t1" />'
+            '<input id="yhm" name="yhm" /><input id="mm" name="mm" />'
+            '<input id="yzm" name="yzm" /><button id="dl">登 录</button>'
+            '<a href="https://newca.zjxu.edu.cn/cas/login">统一身份认证登录</a>'
+            '</form>',
+            200,
+            headers: {
+              'content-type': ['text/html; charset=utf-8'],
+            },
+          );
+        }
+        return ResponseBody.fromBytes(
+          tinyPng(),
+          200,
+          headers: {
+            'content-type': ['image/png'],
+          },
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LoginWidget(
+                onLoginSuccess: () {},
+                directReachabilityChecker: () async => true,
+                credentialLoader: () async => ('20250001', 'pw'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.widgetWithText(FilledButton, '登录教务系统'), findsOneWidget);
+      expect(find.textContaining('保护性熔断'), findsNothing);
     },
   );
 }

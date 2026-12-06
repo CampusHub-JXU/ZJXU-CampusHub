@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -41,63 +42,71 @@ void main() {
     UnifiedAuthService.instance.debugReset();
   });
 
-  test('302 /login storm is bounded by cooldown and invalidates gateway cookies', () async {
-    var physicalRequests = 0;
-    final adapter = _FnAdapter((options) async {
-      physicalRequests++;
-      return ResponseBody.fromString(
-        '',
-        302,
-        headers: {
-          'location': ['/login'],
-        },
+  test(
+    '302 /login storm is bounded by cooldown and invalidates gateway cookies',
+    () async {
+      var physicalRequests = 0;
+      final adapter = _FnAdapter((options) async {
+        physicalRequests++;
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['/login'],
+          },
+        );
+      });
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
+      ZhengfangAuth.instance.markWebVpnLoggedIn();
+
+      // Seed a stale WebVPN cookie and verify it gets cleared on 302 /login.
+      final webVpnUri = Uri.parse('https://webvpn.zjxu.edu.cn/');
+      await DioClient.instance.unifiedAuthCookieJar.saveFromResponse(
+        webVpnUri,
+        [
+          Cookie('wengine_vpn_ticket', 'stale-ticket')
+            ..domain = 'webvpn.zjxu.edu.cn',
+        ],
       );
-    });
-    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-    ZhengfangAuth.instance.setMode(ZhengfangMode.webVpn);
-    ZhengfangAuth.instance.markWebVpnLoggedIn();
+      final casUri = Uri.parse('https://newca.zjxu.edu.cn/');
+      await DioClient.instance.unifiedAuthCookieJar.saveFromResponse(casUri, [
+        Cookie('TGC', 'valid-cas-cookie')..domain = 'newca.zjxu.edu.cn',
+      ]);
 
-    // Seed a stale WebVPN cookie and verify it gets cleared on 302 /login.
-    final webVpnUri = Uri.parse('https://webvpn.zjxu.edu.cn/');
-    await DioClient.instance.unifiedAuthCookieJar.saveFromResponse(webVpnUri, [
-      Cookie('wengine_vpn_ticket', 'stale-ticket')
-        ..domain = 'webvpn.zjxu.edu.cn',
-    ]);
-    final casUri = Uri.parse('https://newca.zjxu.edu.cn/');
-    await DioClient.instance.unifiedAuthCookieJar.saveFromResponse(casUri, [
-      Cookie('TGC', 'valid-cas-cookie')..domain = 'newca.zjxu.edu.cn',
-    ]);
-
-    await expectLater(
-      ZhengfangAuth.instance.prepareCaptchaChallenge(
-        mode: ZhengfangMode.webVpn,
-      ),
-      throwsA(isA<CaptchaException>()),
-    );
-    expect(physicalRequests, 1);
-    expect(ZhengfangAuth.instance.isWebVpnLoggedIn, isFalse);
-
-    // WebVPN cookie was cleared, CAS cookie was preserved.
-    expect(
-      await DioClient.instance.unifiedAuthCookieJar.loadForRequest(webVpnUri),
-      isEmpty,
-    );
-    expect(
-      await DioClient.instance.unifiedAuthCookieJar.loadForRequest(casUri),
-      isNotEmpty,
-    );
-
-    // Next 20 rapid retries within cooldown make ZERO additional HTTP requests.
-    for (var i = 0; i < 20; i++) {
       await expectLater(
         ZhengfangAuth.instance.prepareCaptchaChallenge(
           mode: ZhengfangMode.webVpn,
+          automatic: true,
         ),
-        throwsA(isA<AuthRateLimitException>()),
+        throwsA(isA<CaptchaException>()),
       );
-    }
-    expect(physicalRequests, 1);
-  });
+      expect(physicalRequests, 1);
+      expect(ZhengfangAuth.instance.isWebVpnLoggedIn, isFalse);
+
+      // WebVPN cookie was cleared, CAS cookie was preserved.
+      expect(
+        await DioClient.instance.unifiedAuthCookieJar.loadForRequest(webVpnUri),
+        isEmpty,
+      );
+      expect(
+        await DioClient.instance.unifiedAuthCookieJar.loadForRequest(casUri),
+        isNotEmpty,
+      );
+
+      // Next 20 rapid automatic retries within cooldown make ZERO additional HTTP requests.
+      for (var i = 0; i < 20; i++) {
+        await expectLater(
+          ZhengfangAuth.instance.prepareCaptchaChallenge(
+            mode: ZhengfangMode.webVpn,
+            automatic: true,
+          ),
+          throwsA(isA<AuthRateLimitException>()),
+        );
+      }
+      expect(physicalRequests, 1);
+    },
+  );
 
   test(
     'HTTP 429 with Retry-After enforces server cooldown in academic challenge',
@@ -175,4 +184,142 @@ void main() {
       expect(physicalRequests, 1);
     },
   );
+
+  test('manual direct challenge succeeds on Zhengfang HTML with CAS button even when automatic breaker is open', () async {
+    // Trip 5-minute automatic circuit breaker first.
+    for (var i = 0; i < 5; i++) {
+      await AuthRateLimiter.instance.recordFailure(
+        AuthRecoveryDomain.academic,
+        reason: 'auto_fail_$i',
+        origin: AuthRequestOrigin.automatic,
+      );
+    }
+    expect(
+      AuthRateLimiter.instance.remainingFor(
+        AuthRecoveryDomain.academic,
+        origin: AuthRequestOrigin.automatic,
+      ),
+      greaterThan(const Duration(minutes: 4)),
+    );
+
+    final tinyPng = Uint8List.fromList(const [
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x48,
+      0x44,
+      0x52,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x08,
+      0x06,
+      0x00,
+      0x00,
+      0x00,
+      0x1F,
+      0x15,
+      0xC4,
+      0x89,
+      0x00,
+      0x00,
+      0x00,
+      0x0A,
+      0x49,
+      0x44,
+      0x41,
+      0x54,
+      0x78,
+      0x9C,
+      0x63,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x05,
+      0x00,
+      0x01,
+      0x0D,
+      0x0A,
+      0x2D,
+      0xB4,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x49,
+      0x45,
+      0x4E,
+      0x44,
+      0xAE,
+      0x42,
+      0x60,
+      0x82,
+    ]);
+
+    DioClient.instance.dio.httpClientAdapter = _FnAdapter((options) async {
+      final url = options.uri.toString();
+      if (url.contains('/xtgl/login_slogin.html')) {
+        return ResponseBody.fromString(
+          '''
+<!doctype html>
+<html>
+<head><title>教学管理信息服务平台</title></head>
+<body>
+<form action="/jwglxt/xtgl/login_slogin.html" method="post">
+  <input type="hidden" id="csrftoken" name="csrftoken" value="csrf-live" />
+  <h5>用户登录</h5>
+  <input type="text" id="yhm" name="yhm" />
+  <input type="text" id="mm" name="mm" />
+  <input type="text" id="yzm" name="yzm" />
+  <button type="button" id="dl">登 录</button>
+  <a class="btn btn-primary btn-block" href="https://newca.zjxu.edu.cn/cas/login?service=https://newca.zjxu.edu.cn/casClient/login/jw?xtgl/index_initMenu.html=">统一身份认证登录</a>
+</form>
+</body>
+</html>
+''',
+          200,
+          headers: {
+            'content-type': ['text/html; charset=utf-8'],
+          },
+        );
+      }
+      return ResponseBody.fromBytes(
+        tinyPng,
+        200,
+        headers: {
+          'content-type': ['image/png'],
+        },
+      );
+    });
+
+    final challenge = await ZhengfangAuth.instance.prepareCaptchaChallenge(
+      mode: ZhengfangMode.direct,
+      automatic: false,
+    );
+    expect(challenge.bytes, isNotEmpty);
+    // Successful challenge arm resets the automatic breaker too.
+    expect(
+      AuthRateLimiter.instance.remainingFor(
+        AuthRecoveryDomain.academic,
+        origin: AuthRequestOrigin.automatic,
+      ),
+      Duration.zero,
+    );
+  });
 }

@@ -640,6 +640,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
     bool forceWebVpn = false,
     bool updateMode = true,
     bool allowReverseFallback = true,
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
     CancelToken? cancelToken,
   }) async {
     await DioClient.instance.ensureInitialized();
@@ -663,7 +664,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
         prepareWebVpn: (token, deadline) async {
           if (!identityCurrent()) throw const CasAuthExpiredException();
           if (updateMode) {
-            await _prepareWebVpnGateway(token, identityCurrent);
+            await _prepareWebVpnGateway(token, identityCurrent, origin: origin);
           } else {
             if (!unified.isLoggedIn) throw const CasAuthExpiredException();
             await CasRoutedAccess.ensureGateway(token, deadline);
@@ -710,13 +711,15 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
 
   Future<void> _prepareWebVpnGateway(
     CancelToken token,
-    bool Function() identityCurrent,
-  ) async {
+    bool Function() identityCurrent, {
+    AuthRequestOrigin origin = AuthRequestOrigin.automatic,
+  }) async {
     final account = UnifiedAuthService.instance.currentAccount;
     final unifiedRevision = UnifiedAuthService.instance.sessionRevision;
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.cas,
       account: account,
+      origin: origin,
     );
     try {
       final active = await UnifiedAuthService.instance.validateSession(
@@ -731,6 +734,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           account: account,
           reason: 'cas_expired_on_gateway',
           routeEpoch: unifiedRevision,
+          origin: origin,
         );
         throw const CasAuthExpiredException();
       }
@@ -763,6 +767,8 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           reason: 'gateway_http_$statusCode',
           retryAfter: retryAfter,
           routeEpoch: unifiedRevision,
+          origin: origin,
+          serverRateLimited: true,
         );
         throw AuthRateLimitException(
           remaining: delay,
@@ -790,6 +796,7 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           account: account,
           reason: 'webvpn_gateway_bounce',
           routeEpoch: unifiedRevision,
+          origin: origin,
         );
         throw const CasAuthExpiredException();
       }
@@ -810,6 +817,8 @@ extension ZhengfangAuthWebVpnExtension on ZhengfangAuth {
           reason: 'gateway_http_$status',
           retryAfter: retryAfter,
           routeEpoch: unifiedRevision,
+          origin: origin,
+          serverRateLimited: true,
         );
         throw AuthRateLimitException(
           remaining: delay,

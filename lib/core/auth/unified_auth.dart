@@ -215,6 +215,7 @@ class UnifiedAuthService extends ChangeNotifier {
 
   Future<bool> prepareLogin({
     String serviceUrl = defaultServiceUrl,
+    bool automatic = false,
     CancelToken? cancelToken,
   }) async {
     if (!isLoggedIn) {
@@ -225,6 +226,9 @@ class UnifiedAuthService extends ChangeNotifier {
     await AuthRateLimiter.instance.check(
       AuthRecoveryDomain.cas,
       account: currentAccount,
+      origin: automatic
+          ? AuthRequestOrigin.automatic
+          : AuthRequestOrigin.manual,
     );
     try {
       final context = await _refreshLoginContext(

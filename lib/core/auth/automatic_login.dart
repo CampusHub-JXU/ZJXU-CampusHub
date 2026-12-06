@@ -415,7 +415,7 @@ class AutomaticLoginService {
     for (var attempt = 1; attempt <= maxCaptchaChallenges; attempt++) {
       token.throwIfCancelled();
       final challenge = await UnifiedAuthService.instance
-          .prepareCaptchaChallenge(cancelToken: token);
+          .prepareCaptchaChallenge(cancelToken: token, automatic: true);
       final captcha = await _recognize(challenge, casCaptchaLength);
       token.throwIfCancelled();
       if (captcha == null) {
