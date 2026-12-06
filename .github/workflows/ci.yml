@@ -82,8 +82,6 @@ jobs:
     name: Format, Analyze And Diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    outputs:
-      run_update_native: ${{ steps.changed.outputs.run_update_native }}
 
     steps:
       - name: Checkout repository
@@ -91,13 +89,13 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Detect update-native changes
+      - name: Detect Android build inputs
         id: changed
         shell: bash
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run_update_native=true" >> "${GITHUB_OUTPUT}"
+            echo "build_android=${{ inputs.run_apk_build }}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           base_ref=""
@@ -107,17 +105,18 @@ jobs:
             base_ref="${{ github.event.before }}"
           fi
           if [ -z "${base_ref}" ]; then
-            echo "run_update_native=true" >> "${GITHUB_OUTPUT}"
+            echo "build_android=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          if git diff --name-only "${base_ref}" HEAD | grep -Eq '^(android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/update/|tools/update_native_tests/|\.github/workflows/ci\.yml$)'; then
-            echo "run_update_native=true" >> "${GITHUB_OUTPUT}"
+          changed=$(git diff --no-renames --name-only "${base_ref}" HEAD)
+          if grep -Eq '^(android/|packages/|pubspec\.(yaml|lock)$|\.github/workflows/ci\.yml$)' <<<"${changed}"; then
+            echo "build_android=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "run_update_native=false" >> "${GITHUB_OUTPUT}"
+            echo "build_android=false" >> "${GITHUB_OUTPUT}"
           fi
 
       - name: Set up Java
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_apk_build == true }}
+        if: steps.changed.outputs.build_android == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -155,9 +154,13 @@ jobs:
           set -euo pipefail
           if [ -f .github/workflows/release-to-public-github.yml ]; then
             python3 tools/check_release_workflow.py
+            python3 -m unittest tools/test_check_release_workflow.py
           else
             echo "Public repository checkout: skipping private release workflow checks"
           fi
+
+      - name: Test APK delta generation
+        run: python3 -m unittest tools/apk_delta/test_generate_deltas.py
 
       - name: Analyze project source
         run: flutter analyze
@@ -185,12 +188,22 @@ jobs:
           path: build/test_diagnostics/
           if-no-files-found: ignore
 
-      - name: Optional Android APK build smoke test
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_apk_build == true }}
+      - name: Use upstream Gradle distribution on GitHub-hosted runners
+        if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
+        shell: bash
+        run: sed -i 's@mirrors.cloud.tencent.com/gradle/@services.gradle.org/distributions/@' android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Assemble debug APK
+        if: steps.changed.outputs.build_android == 'true'
         run: flutter build apk --debug
 
-      - name: Optional check that the minimal ONNX Runtime is packaged
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_apk_build == true }}
+      - name: Run Android app unit tests
+        if: steps.changed.outputs.build_android == 'true'
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Check that the minimal ONNX Runtime is packaged
+        if: steps.changed.outputs.build_android == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -241,7 +254,9 @@ jobs:
           WITH_COVERAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.with_coverage == true }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(find test -name '*_test.dart' | LC_ALL=C sort | awk -v n=2 -v i=${{ matrix.shard }} '(NR - 1) % n == i - 1')
+          find test -name '*_test.dart' | LC_ALL=C sort | awk -v n=2 -v i=${{ matrix.shard }} '(NR - 1) % n == i - 1' > "$RUNNER_TEMP/tests.txt"
+          mapfile -t files < "$RUNNER_TEMP/tests.txt"
+          test "${#files[@]}" -gt 0
           echo "Shard ${{ matrix.shard }}/2: ${#files[@]} test files"
           if [ "${WITH_COVERAGE}" = "true" ]; then
             flutter test --coverage "${files[@]}"
@@ -271,10 +286,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "checks: ${{ needs.checks.result }}"
-          echo "test: ${{ needs.test.result }}"
-          echo "update-native-tests: ${{ needs.update-native-tests.result }}"
-          [ "${{ needs.feedback-worker.result }}" = "success" ] && [ "${{ needs.checks.result }}" = "success" ] && [ "${{ needs.test.result }}" = "success" ] && { [ "${{ needs.update-native-tests.result }}" = "success" ] || [ "${{ needs.update-native-tests.result }}" = "skipped" ]; }
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"
 
   # Production update-lifecycle Kotlin (state machine / store / manager) compiled
   # and run on the JVM against Android stubs; no Android SDK, emulator or Flutter.
@@ -283,8 +295,6 @@ jobs:
   # read from android/settings.gradle.kts, no second pin).
   update-native-tests:
     name: Update Native Host Tests
-    needs: [checks]
-    if: ${{ needs.checks.outputs.run_update_native == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

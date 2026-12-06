@@ -270,23 +270,25 @@ void main() {
         '/repos/CampusHub-JXU/ZJXU-CampusHub/releases/latest',
         _releasePayload(withR2Marker: true),
       );
-      adapter.register('GET', '/v1.2.2/delta-manifest.json', (_) async {
+      final manifestUrls = <String>[];
+      adapter.register('GET', '/v1.2.2/delta-manifest.json', (request) async {
+        manifestUrls.add(request.uri.toString());
         return ResponseBody.fromString('r2 boom', 500);
       });
-      adapter.registerJson(
+      adapter.register(
         'GET',
         '/https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
-        _validManifest(),
+        (request) async {
+          manifestUrls.add(request.uri.toString());
+          return ResponseBody.fromString(jsonEncode(_validManifest()), 200);
+        },
       );
       final release = await _sourceFor(adapter).fetchLatestRelease();
       expect(release.deltaPatches, hasLength(1));
-      expect(
-        adapter.requestLog.where((line) => line.contains('v1.2.2/delta')),
-        <String>[
-          'GET /v1.2.2/delta-manifest.json',
-          'GET /https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/download/v1.2.2/delta-manifest.json',
-        ],
-      );
+      expect(manifestUrls, <String>[
+        'https://download.fhfanshu.xyz/v1.2.2/delta-manifest.json',
+        'https://edgeone.gh-proxy.org/$_manifestCanonicalUrl',
+      ]);
     });
 
     test('rejects manifest whose bytes mismatch asset digest and accepts next candidate', () async {
