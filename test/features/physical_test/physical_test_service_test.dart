@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_service.dart';
@@ -1039,6 +1040,121 @@ void main() {
       expect(menuRequests, 2);
       expect(gatewayCalls, 2);
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    });
+
+    test('代理返回游客菜单时经同一路由兑换体测票据，再读取成绩', () async {
+      forceWebVpn();
+      UnifiedAuthService.instance.debugSessionValidator = null;
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
+      final jarDirectory = await Directory.systemTemp.createTemp(
+        'physical-test-',
+      );
+      final client = DioClient.instance;
+      client.debugCookieDirectoryPathProvider = (folder) async =>
+          '${jarDirectory.path}/$folder';
+      addTearDown(() async {
+        client.debugReset();
+        await jarDirectory.delete(recursive: true);
+      });
+      await client.ensureInitialized();
+      const menu = '$proxyPrefix/weixin/main.jsp';
+      const callback = '$proxyPrefix/weixin/login.jsp';
+      final guestMenu = _menuHtml.replaceFirst(_stuNo, 'bnVsbA==');
+      var callbackConsumed = false;
+      final adapter = MockHttpClientAdapter()
+        ..register(
+          'GET',
+          menu,
+          (_) async => ResponseBody.fromString(
+            callbackConsumed ? _menuHtml : guestMenu,
+            200,
+          ),
+        )
+        ..register('GET', '/cas/login', (request) async {
+          expect(
+            request.uri.queryParameters['service'],
+            CasService.physicalTest.serviceUrl,
+          );
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': [
+                '${CasService.physicalTest.serviceUrl}?ticket=ST-fixture',
+              ],
+            },
+          );
+        })
+        ..register('GET', callback, (request) async {
+          expect(request.uri.host, 'webvpn.zjxu.edu.cn');
+          if (request.uri.queryParameters.containsKey('ticket')) {
+            expect(callbackConsumed, isFalse);
+            callbackConsumed = true;
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'set-cookie': [
+                  'fixture_session=demo; Path=$proxyPrefix/; Secure',
+                ],
+                'location': ['login.jsp'],
+              },
+            );
+          }
+          return ResponseBody.fromString('<html>callback complete</html>', 200);
+        })
+        ..register('POST', '$proxyPrefix/spQuery', (request) async {
+          expect(callbackConsumed, isTrue);
+          expect((request.data as Map)['stuNo'], _stuNo);
+          return ResponseBody.fromString(
+            request.uri.queryParameters['method'] == 'scoreTotal'
+                ? _yearListHtml
+                : _currentHtml,
+            200,
+          );
+        })
+        ..registerText('GET', '$proxyPrefix/spQuery', _detailHtml);
+      client.unifiedAuthDio.httpClientAdapter = adapter;
+
+      final snapshot = await PhysicalTestService.instance.fetchSnapshot();
+
+      expect(snapshot.records, hasLength(2));
+      expect(adapter.requestLog.take(5), [
+        'GET $menu',
+        'GET /cas/login',
+        'GET $callback',
+        'GET $callback',
+        'GET $menu',
+      ]);
+    });
+
+    test('体测回调后仍为游客菜单时停止，不提交成绩查询', () async {
+      forceWebVpn();
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          '$proxyPrefix/weixin/main.jsp',
+          _menuHtml.replaceFirst(_stuNo, 'bnVsbA=='),
+        );
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(
+          isA<StateError>().having(
+            PhysicalTestService.failureMessage,
+            'failure message',
+            '体测身份信息缺失，请重新登录后重试',
+          ),
+        ),
+      );
+      expect(
+        adapter.requestLog,
+        List.filled(2, 'GET $proxyPrefix/weixin/main.jsp'),
+      );
+      expect(service.peekCachedSnapshot(), isNull);
     });
 
     test('网关回登录页时按网关失败处理，不发业务请求且保留统一认证', () async {

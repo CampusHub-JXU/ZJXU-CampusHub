@@ -109,11 +109,8 @@ class CasRoutedAccess {
       await ensureGateway(cancelToken, deadline);
       await _requireCurrent(identity);
     }
-    // 畅行自行换取 tokenId。体测的代理资源自身会处理 CAS 跳转，
-    // 在这里访问直连回调会把校外请求带出已选定的代理路由。
-    final resourceHandlesExchange =
-        service == CasService.changxing ||
-        (service == CasService.physicalTest && route.isWebVpn);
+    // 畅行自行换取 tokenId。体测则在选定路由消费自身的 CAS 回调。
+    final resourceHandlesExchange = service == CasService.changxing;
     if (!resourceHandlesExchange ||
         UnifiedAuthService.instance.hasCustomSessionValidator) {
       await _ensureCasSession(
