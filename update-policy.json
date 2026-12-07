@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "minSupportedVersionCode": 2075,
+  "minSupportedVersionCode": 2076,
   "minSupportedVersionCodeByAbi": {
-    "armeabi-v7a": 3075,
-    "arm64-v8a": 4075
+    "armeabi-v7a": 3076,
+    "arm64-v8a": 4076
   },
-  "updatedAt": "2026-12-06T17:18:00Z",
-  "message": "v1.3.0 及更早版本存在严重兼容问题，请更新至 v1.3.1 后继续使用。",
-  "releaseTag": "v1.3.1"
+  "updatedAt": "2026-12-07T16:12:00Z",
+  "message": "v1.3.1 及更早版本存在认证恢复、夜间访问与启动闪退问题，请更新至 v1.3.2 后继续使用。",
+  "releaseTag": "v1.3.2"
 }
