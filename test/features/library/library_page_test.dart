@@ -121,12 +121,17 @@ void main() {
   });
 
   for (final path in ['/http/example/cas/login', '/', '/m/portal']) {
-    testWidgets('官网跳到 WebVPN $path 时交给受保护读者入口', (tester) async {
+    testWidgets('官网跳到 WebVPN $path 时直接走图书馆官网 WebVPN 代理', (tester) async {
       UnifiedAuthService.instance.debugSetSession(
         active: true,
         account: 'test',
       );
-      LibraryPage.debugPrepareEntryOverride = () async => _proxiedSiteRoot;
+      final proxiedPortal = WebVpnCompat.instance.buildProxyUrl(
+        LibraryPortalPage.portalUrl,
+      );
+      expect(proxiedPortal, startsWith('https://webvpn.zjxu.edu.cn/https/'));
+      LibraryPortalPage.debugPreparePortalOverride = () async => proxiedPortal;
+      addTearDown(() => LibraryPortalPage.debugPreparePortalOverride = null);
       await tester.pumpWidget(const MaterialApp(home: LibraryPortalPage()));
       final policy = await _invokeShouldOverrideUrlLoading(
         tester,
@@ -137,7 +142,7 @@ void main() {
       expect(find.byType(UnifiedAuthProtectedWebViewPage), findsOneWidget);
       expect(
         tester.widget<WebViewPage>(find.byType(WebViewPage)).url,
-        _proxiedSiteRoot,
+        proxiedPortal,
       );
     });
   }

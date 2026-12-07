@@ -21,27 +21,72 @@ import 'library_session.dart';
 class LibraryPortalPage extends StatefulWidget {
   const LibraryPortalPage({super.key});
 
+  static const portalUrl = 'https://lib.zjxu.edu.cn/';
+
+  @visibleForTesting
+  static Future<String> Function()? debugPreparePortalOverride;
+
   @override
   State<LibraryPortalPage> createState() => _LibraryPortalPageState();
 }
 
 class _LibraryPortalPageState extends State<LibraryPortalPage> {
-  bool _needsReaderGateway = false;
+  static const _portalUrl = LibraryPortalPage.portalUrl;
+  bool _needsWebVpnPortal = false;
 
   bool _handleAuthBounce(String url) {
     if (!isWebViewAuthBounceUrl(url) && !isWebVpnPortalUrl(url)) return false;
-    if (mounted && !_needsReaderGateway) {
-      setState(() => _needsReaderGateway = true);
+    if (mounted && !_needsWebVpnPortal) {
+      setState(() => _needsWebVpnPortal = true);
     }
     return true;
   }
 
+  Future<String> _prepareWebVpnPortalEntry() {
+    final override = LibraryPortalPage.debugPreparePortalOverride;
+    if (override != null) return override();
+    return ProtectedWebEntryPreparer.prepare(
+      targetUrl: _portalUrl,
+      serviceUrl: CasService.webVpnGateway.serviceUrl,
+      forceWebVpn: true,
+      gatewayTimeoutMessage: '图书馆网关暂时无法连接',
+      authTimeoutMessage: '图书馆认证暂时无法连接',
+    );
+  }
+
+  List<Widget> _buildActions(BuildContext context) => [
+    IconButton(
+      tooltip: '读者服务（WebVPN）',
+      icon: const Icon(Icons.badge_outlined),
+      onPressed: () => context.pushNamed('library-reader'),
+    ),
+    IconButton(
+      tooltip: '我的借阅',
+      icon: const Icon(Icons.menu_book_outlined),
+      onPressed: () => context.pushNamed('library-borrows'),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    if (_needsReaderGateway) return const LibraryPage();
+    if (_needsWebVpnPortal) {
+      return UnifiedAuthProtectedWebViewPage(
+        title: LibraryPage.titleText,
+        url: _portalUrl,
+        serviceUrl: CasService.webVpnGateway.serviceUrl,
+        preparationFailureMessage: '暂时无法通过 WebVPN 打开图书馆官网，请稍后重试。',
+        prepareAuthenticatedUrl: _prepareWebVpnPortalEntry,
+        loginDescription: LibraryPage.authLoginDescription,
+        preserveSessionOnAuthBounce: true,
+        emulateDingTalkEnvironment: false,
+        showWebViewBottomBackButton: true,
+        onHomePressed: () => context.goNamed('home'),
+        appBarActions: _buildActions(context),
+      );
+    }
     return WebViewPage(
       title: '图书馆',
-      url: 'https://lib.zjxu.edu.cn/',
+      url: _portalUrl,
       emulateDingTalkEnvironment: false,
       showWebViewBottomBackButton: true,
       onHomePressed: () => context.goNamed('home'),
@@ -51,18 +96,7 @@ class _LibraryPortalPageState extends State<LibraryPortalPage> {
       onLoadStop: (_, url) async {
         _handleAuthBounce(url);
       },
-      appBarActions: [
-        IconButton(
-          tooltip: '读者服务（WebVPN）',
-          icon: const Icon(Icons.badge_outlined),
-          onPressed: () => context.pushNamed('library-reader'),
-        ),
-        IconButton(
-          tooltip: '我的借阅',
-          icon: const Icon(Icons.menu_book_outlined),
-          onPressed: () => context.pushNamed('library-borrows'),
-        ),
-      ],
+      appBarActions: _buildActions(context),
     );
   }
 }

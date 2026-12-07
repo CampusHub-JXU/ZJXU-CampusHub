@@ -20,6 +20,8 @@ class WebVpnRoutes {
     'jwzx.zjxu.edu.cn': academicHostPrefix,
     'twdekt.zjxu.edu.cn':
         '77726476706e69737468656265737421e4e045992c24264a74109ce29d51367bc8e6',
+    'lib.zjxu.edu.cn':
+        '77726476706e69737468656265737421fcfe43d23d3a7045300d8db9d6562d',
     'libapp.zjxu.edu.cn':
         '77726476706e69737468656265737421fcfe439d3720264a74109ce29d51367b2b47',
     'zhx.zjxu.edu.cn':
