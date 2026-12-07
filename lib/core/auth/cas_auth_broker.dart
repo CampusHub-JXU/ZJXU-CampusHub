@@ -626,6 +626,13 @@ class CasAuthBroker {
           throw StateError('认证重定向成环');
         }
         final issuing = isUnifiedAuthLoginEntryUrl(current.toString());
+        if (issuing && expectedService == null) {
+          await AuthRateLimiter.instance.check(
+            AuthRecoveryDomain.cas,
+            account: UnifiedAuthService.instance.verifiedAccount,
+          );
+          token.throwIfCancelled();
+        }
         if (expectedService != null &&
             issuing &&
             (current.origin != _casLogin.origin ||
