@@ -743,7 +743,7 @@ class UnifiedAuthProtectedWebViewPageState
       if (!showNotice) return page;
       final text = _networkHandoverPending
           ? '检测到网络切换，若页面状态异常请刷新重连'
-          : '当前检测到系统 VPN/代理，原生请求走物理直连；WebView 网页流量仍可能经由系统 VPN/TUN';
+          : '检测到系统 VPN/代理，页面加载可能受影响；若页面异常请关闭 VPN 后重试';
       return Column(
         children: [
           Material(

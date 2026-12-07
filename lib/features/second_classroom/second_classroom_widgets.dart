@@ -129,8 +129,11 @@ class _ActivityDetailSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // 底部动作行是常驻主操作（立即报名 / 取消报名），必须避开系统手势导航条；
+    // 键盘弹起时再叠加 viewInsets，否则按钮会贴在手势条上或被键盘顶出可点区域。
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + bottomInset),
+      padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + safeBottom + bottomInset),
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.86,
         child: Column(
