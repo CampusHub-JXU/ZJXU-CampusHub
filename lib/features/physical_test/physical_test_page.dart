@@ -37,8 +37,8 @@ enum PhysicalTestPageMode { scores, calculator }
 /// * 未登录：在「我的成绩」模式展示统一认证原生登录引导 [AuthRequiredView]，
 ///   唤起登录弹窗 [showUnifiedAuthLoginModal]；
 /// * 登录成功 / 账号切换：自动拉取对应账号体测成绩，登出立即清除历史成绩；
-/// * 有数据：第一屏单列「最新学年总分 + 等级」读数，历史学年用轻量年份选择器切换，
-///   选中学年下方是单列项目明细（项目名在左、原始测量值在右、得分 / 评价为次级带标签信息）；
+/// * 有数据：学年选择器（多学年时）+ 无框「总分 + 等级」读数 + 选中学年的
+///   单列项目明细（项目名在左，原始测量值 / 得分 / 评价按固定列位右对齐）；
 /// * 首次从「我的成绩」切换到「成绩计算」且计算器无输入时，自动提取选中记录中的测量值与性别；
 /// * 严禁挂载任何 WebView、CAS H5 页面或凭据快速填充。
 class PhysicalTestPage extends StatefulWidget {
@@ -376,13 +376,15 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     return _buildRecords(records);
   }
 
-  /// 有数据：无框主读数 + 历史学年选择器 + 选中学年的单列项目明细。
+  /// 有数据：学年选择器 → 无框总分读数 → 选中学年的单列项目明细。
+  ///
+  /// 学年只出现一次（在选择器里），不再在读数区重复；总分与等级合成一组读数，
+  /// 不再拆成「最新」胶囊 / 「历年」标题 / 「等级」标签等零散小组件。
   Widget _buildRecords(List<PhysicalTestRecord> records) {
     final maxIndex = records.length - 1;
     final selectedIndex = _selectedIndex < 0
         ? 0
         : (_selectedIndex > maxIndex ? maxIndex : _selectedIndex);
-    final latestIndex = _latestRecordIndex(records);
     final selected = records[selectedIndex];
 
     return RefreshIndicator(
@@ -397,12 +399,11 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           AppSpacing.xl,
         ),
         children: [
-          _buildReadout(selected, isLatest: selectedIndex == latestIndex),
           if (records.length > 1) ...[
-            const SizedBox(height: AppSpacing.lg),
-            const PlainSectionHeader('历年'),
             _buildYearSelector(records, selectedIndex),
+            const SizedBox(height: AppSpacing.lg),
           ],
+          _buildReadout(selected),
           const SizedBox(height: AppSpacing.lg),
           _buildItems(selected),
         ],
@@ -410,12 +411,11 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     );
   }
 
-  /// 主读数：学年（+「最新」标签）在上；「总分」大数字与「等级」状态标签分行分层，
-  /// 不把总分与等级拼成一串等权文本。缺失值如实占位，不伪造 0。
-  Widget _buildReadout(PhysicalTestRecord record, {required bool isLatest}) {
+  /// 主读数：总分大数字 + 等级同行，合成一组克制读数（与成绩页概览同节奏）。
+  /// 缺失值如实占位，不伪造 0。
+  Widget _buildReadout(PhysicalTestRecord record) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
-    final year = record.academicYear.isEmpty ? '学年未知' : record.academicYear;
     final totalMissing = record.totalScore.isEmpty;
     final gradeMissing = record.grade.isEmpty;
 
@@ -424,78 +424,43 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        Text('总分', style: text.meta),
+        const SizedBox(height: 2),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
             Flexible(
-              child: Text(
-                year,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.rowTitle,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  totalMissing ? '--' : record.totalScore,
+                  style: text.overview.copyWith(
+                    color: totalMissing ? cs.outlineVariant : cs.primary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
             ),
-            if (isLatest) ...[
+            if (!gradeMissing) ...[
               const SizedBox(width: AppSpacing.sm),
-              const AppStatusTag('最新'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  record.grade,
+                  style: text.rowTitle.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
             ],
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              flex: 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('总分', style: text.meta),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      totalMissing ? '--' : record.totalScore,
-                      style: text.overview.copyWith(
-                        color: totalMissing ? cs.outlineVariant : cs.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              flex: 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('等级', style: text.meta),
-                  const SizedBox(height: 4),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: gradeMissing
-                        ? Text(
-                            '暂无等级',
-                            style: text.secondary.copyWith(
-                              color: cs.outlineVariant,
-                            ),
-                          )
-                        : AppStatusTag(record.grade),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ],
     );
   }
 
-  /// 历史学年选择器：共享的 [AppFilterChips]（与成绩页学期 chip 同款），
-  /// 值是记录下标；每个记录一格，重复学年也不合并。
+  /// 学年选择器：共享的 [AppFilterChips]（与成绩页学期 chip 同款），
+  /// 值是记录下标；每个记录一格，重复学年也不合并。学年只在这里出现一次。
   Widget _buildYearSelector(
     List<PhysicalTestRecord> records,
     int selectedIndex,
@@ -516,6 +481,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   }
 
   /// 选中学年的项目明细：单列行列表，用留白分隔（无 Divider / 竖线 / 描边）。
+  /// 列表本身已清楚呈现各项目，不再加「项目明细 · N」这类装饰性标题。
   Widget _buildItems(PhysicalTestRecord record) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
@@ -531,105 +497,95 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    return PlainListGroup(
       children: [
-        PlainSectionHeader('项目明细 · ${record.items.length}'),
-        PlainListGroup(
-          children: [
-            for (var i = 0; i < record.items.length; i++)
-              _buildItemRow(record.items[i], i),
-          ],
-        ),
+        for (var i = 0; i < record.items.length; i++)
+          _buildItemRow(record.items[i], i),
       ],
     );
   }
 
-  /// 单项行：项目名在左（第一视觉锚点）；最重要的原始测量值在右；得分 / 评价
-  /// 作为次级信息在固定位置单独一行、各自带标签，绝不 `join(' · ')` 成等权串。
+  /// 单项行：项目名在左；右侧两列对齐——原始测量值（主）与得分（次），
+  /// 评价作为得分右侧的着色状态词。不再每行重复「得分」「评价」标签，
+  /// 层级由固定列位与字重建立。
   Widget _buildItemRow(PhysicalTestItem item, int index) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final name = item.name.isEmpty ? '未命名项目' : item.name;
     final resultMissing = item.result.isEmpty;
-    final metrics = <Widget>[
-      if (item.score.isNotEmpty) _buildMetric('得分', item.score),
-      if (item.level.isNotEmpty) _buildMetric('评价', item.level),
-    ];
+    final level = item.level;
 
-    return LayoutBuilder(
+    return Padding(
       key: ValueKey('physical_test_item_row_$index'),
-      builder: (context, constraints) {
-        final maxTrailing = constraints.maxWidth * 0.52;
-        return Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: kPlainListRowInset,
-            vertical: AppSpacing.md,
+      padding: const EdgeInsets.symmetric(
+        horizontal: kPlainListRowInset,
+        vertical: AppSpacing.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.rowTitle,
+            ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Text(name, style: text.rowTitle)),
-              const SizedBox(width: AppSpacing.md),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxTrailing),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        resultMissing ? '--' : item.result,
-                        style: resultMissing
-                            ? text.rowValue.copyWith(color: cs.outlineVariant)
-                            : text.rowValue,
-                      ),
+          const SizedBox(width: AppSpacing.md),
+          Flexible(
+            child: Text(
+              resultMissing ? '--' : item.result,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: resultMissing
+                  ? text.rowValue.copyWith(color: cs.outlineVariant)
+                  : text.rowValue.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    if (metrics.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: AppSpacing.lg,
-                        runSpacing: 2,
-                        children: metrics,
-                      ),
-                    ],
-                  ],
+            ),
+          ),
+          if (item.score.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.lg),
+            SizedBox(
+              width: 44,
+              child: Text(
+                item.score,
+                maxLines: 1,
+                textAlign: TextAlign.right,
+                style: text.meta.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+          if (level.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.sm),
+            SizedBox(
+              width: 44,
+              child: Text(
+                level,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: text.meta.copyWith(
+                  color: _levelColor(cs, level),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
-  /// 带标签的次级指标（`得分 90` / `评价 优秀`）：标签用 `meta`，值用同字号但
-  /// 更重的 `onSurface`，与项目名 / 原始测量值拉开层次。
-  Widget _buildMetric(String label, String value) {
-    final cs = Theme.of(context).colorScheme;
-    final text = context.appText;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label, style: text.meta),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.meta.copyWith(
-              color: cs.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
-    );
+  /// 评价词着色：不及格 / 免测用 error，其余用次要色。不改变文案，只做状态着色。
+  Color _levelColor(ColorScheme cs, String level) {
+    const failing = {'不及格', '免测', '未参加'};
+    return failing.contains(level) ? cs.error : cs.onSurfaceVariant;
   }
 
   /// 无缓存首次加载：一组结构化骨架卡片，替代整页空白/spinner。

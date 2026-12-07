@@ -107,7 +107,7 @@ PhysicalTestSnapshot _multiYearSnapshot() {
   );
 }
 
-/// 主读数区（学年 / 总分 / 等级）内的文本；避免与年份 chip 上同名学年文字重影。
+/// 主读数区（总分 / 等级）内的文本；避免与年份 chip 上同名学年文字重影。
 Finder _readout(String text) => find.descendant(
   of: find.byKey(const Key('physical_test_primary_readout')),
   matching: find.text(text),
@@ -137,21 +137,24 @@ void main() {
 
       expect(find.text('体测成绩'), findsOneWidget);
 
-      // 主读数分层：学年 + 「最新」标签，总分与等级各自带标签、不拼成一串。
-      expect(find.text('2025-2026'), findsOneWidget);
-      expect(find.text('最新'), findsOneWidget);
+      // 学年只在选择器出现一次；总分与等级合成一组读数，不再拆成
+      // 「最新」胶囊 / 「历年」标题 / 「等级」标签。单学年时无选择器。
+      expect(find.text('2025-2026'), findsNothing);
+      expect(find.text('最新'), findsNothing);
+      expect(find.text('历年'), findsNothing);
       expect(find.text('总分'), findsOneWidget);
       expect(find.text('86.5'), findsOneWidget);
-      expect(find.text('等级'), findsOneWidget);
+      expect(find.text('等级'), findsNothing);
       expect(find.text('良好'), findsOneWidget);
 
-      // 单项：项目名在左、原始测量值在右、得分 / 评价各自带标签。
+      // 单项：项目名在左，测量值 / 得分 / 评价按固定列位右对齐，
+      // 不再每行重复「得分」「评价」标签。
       expect(find.text('50 米跑'), findsOneWidget);
       expect(find.text('7.2 秒'), findsOneWidget);
       expect(find.text('立定跳远'), findsOneWidget);
       expect(find.text('2.35 米'), findsOneWidget);
-      expect(find.text('得分'), findsNWidgets(2));
-      expect(find.text('评价'), findsOneWidget);
+      expect(find.text('得分'), findsNothing);
+      expect(find.text('评价'), findsNothing);
       expect(find.text('90'), findsOneWidget);
       expect(find.text('83'), findsOneWidget);
       expect(find.text('优秀'), findsOneWidget);
@@ -241,11 +244,10 @@ void main() {
       expect(find.byType(LoginShell), findsNothing);
       expect(find.byType(AuthRequiredView), findsNothing);
       expect(find.text('50 米跑'), findsOneWidget);
-      expect(find.text('2025-2026'), findsOneWidget);
+      expect(find.text('86.5'), findsOneWidget);
       expect(calls, greaterThanOrEqualTo(2));
     },
   );
-
   testWidgets('empty state refresh re-queries the boundary', (tester) async {
     var calls = 0;
     await tester.pumpWidget(
@@ -436,18 +438,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 最新学年在主读数，总分 + 等级 + 「最新」，第一屏可见。
-    expect(_readout('2025-2026'), findsOneWidget);
-    expect(_readout('最新'), findsOneWidget);
+    // 最新学年默认选中：总分 + 等级同组读数，第一屏可见。
     expect(_readout('86.5'), findsOneWidget);
     expect(_readout('良好'), findsOneWidget);
     expect(find.text('50 米跑'), findsOneWidget);
 
-    // 全部历史学年都可发现（横向选择器 + 每个记录一格）。
-    expect(find.text('历年'), findsOneWidget);
+    // 全部历史学年都可发现（横向选择器 + 每个记录一格）；学年只出现在选择器里。
+    expect(find.text('历年'), findsNothing);
     expect(_yearChip(0), findsOneWidget);
     expect(_yearChip(1), findsOneWidget);
     expect(_yearChip(2), findsOneWidget);
+    expect(find.text('2025-2026'), findsOneWidget);
     expect(find.text('2024-2025'), findsOneWidget);
     expect(find.text('2023-2024'), findsOneWidget);
 
@@ -455,12 +456,10 @@ void main() {
     await tester.tap(_yearChip(1));
     await tester.pumpAndSettle();
 
-    expect(_readout('2024-2025'), findsOneWidget);
     expect(_readout('78'), findsOneWidget);
     expect(_readout('及格'), findsOneWidget);
     expect(find.text('1000 米跑'), findsOneWidget);
     expect(find.text('4 分 10 秒'), findsOneWidget);
-    expect(_readout('最新'), findsNothing);
     expect(find.text('86.5'), findsNothing);
     expect(find.text('50 米跑'), findsNothing);
   });
@@ -482,7 +481,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('--'), findsOneWidget);
-    expect(find.text('暂无等级'), findsOneWidget);
+    // 等级缺失时不渲染等级词（总分读数旁留空），不伪造 0。
+    expect(find.text('暂无等级'), findsNothing);
     expect(find.text('暂无项目数据'), findsOneWidget);
     expect(find.text('0'), findsNothing);
     expect(find.text('0 分'), findsNothing);
@@ -619,7 +619,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('86.5'), findsOneWidget);
-    expect(find.text('最新'), findsOneWidget);
     expect(find.text('78'), findsNothing);
   });
 
@@ -643,7 +642,7 @@ void main() {
     await tester.tap(_yearChip(1));
     await tester.pumpAndSettle();
     expect(_chipSelected(tester, 1), isTrue);
-    expect(_readout('2024-2025'), findsOneWidget);
+    expect(_readout('78'), findsOneWidget);
 
     // 点刷新：同样的数据回来后仍停在 2024-2025，不弹回最新学年。
     await tester.tap(find.byTooltip('刷新'));
@@ -651,8 +650,7 @@ void main() {
     expect(calls, 2);
     expect(_chipSelected(tester, 1), isTrue);
     expect(_chipSelected(tester, 0), isFalse);
-    expect(_readout('2024-2025'), findsOneWidget);
-    expect(_readout('最新'), findsNothing);
+    expect(_readout('78'), findsOneWidget);
   });
 
   testWidgets('refresh falls back to latest when selected year disappears', (
@@ -676,13 +674,12 @@ void main() {
 
     await tester.tap(_yearChip(2));
     await tester.pumpAndSettle();
-    expect(_readout('2023-2024'), findsOneWidget);
+    expect(find.text('2023-2024'), findsOneWidget);
 
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
 
-    expect(_readout('2025-2026'), findsOneWidget);
-    expect(_readout('最新'), findsOneWidget);
+    expect(_readout('86.5'), findsOneWidget);
   });
 
   testWidgets('narrow 360 screen with text scale 2 has no overflow', (
