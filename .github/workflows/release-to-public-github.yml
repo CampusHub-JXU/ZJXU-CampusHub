@@ -1,4 +1,4 @@
-name: Release To Public GitHub
+﻿name: Release To Public GitHub
 
 on:
   push:
@@ -123,11 +123,13 @@ jobs:
             exit 1
           fi
 
-          app_version="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+[[:space:]]*$/\1/p' pubspec.yaml)"
-          if [ -z "${app_version}" ]; then
-            echo "Unable to parse versionName from pubspec.yaml" >&2
+          app_version_full="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)[[:space:]]*$/\1/p' pubspec.yaml)"
+          if [ -z "${app_version_full}" ]; then
+            echo "Unable to parse versionName+versionCode from pubspec.yaml" >&2
             exit 1
           fi
+          app_version="${app_version_full%%+*}"
+          app_code="${app_version_full##*+}"
           expected_tag="v${app_version}"
           if [ "${release_tag}" != "${expected_tag}" ]; then
             echo "Release tag ${release_tag} does not match pubspec version ${expected_tag}" >&2
@@ -138,6 +140,42 @@ jobs:
             echo "  详见 D:/_agent/lessons/jxuc-release.md" >&2
             exit 1
           fi
+
+          # 强更策略的时间顺序闸门：阈值一旦高于本次构建，老客户端会立刻被锁在门外，
+          # 而它们被要求安装的 APK 此刻还没上传完。这里在构建任何产物之前就拦下。
+          # 允许阈值低于当前版本（灰度/不强制），只禁止"指向未来"。
+          policy_floor="$(sed -nE 's/^[[:space:]]*"minSupportedVersionCode"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*,?[[:space:]]*$/\1/p' update-policy.json | head -1)"
+          if [ -z "${policy_floor}" ]; then
+            echo "Unable to parse minSupportedVersionCode from update-policy.json" >&2
+            exit 1
+          fi
+
+          # flutter build apk --split-per-abi 的编码约定：v7a = base+1000，arm64 = base+2000。
+          declare -A abi_offset=( [armeabi-v7a]=1000 [arm64-v8a]=2000 )
+          failed=0
+          if [ "${policy_floor}" -gt "${app_code}" ]; then
+            echo "  minSupportedVersionCode=${policy_floor} > build ${app_code} (${app_version})" >&2
+            failed=1
+          fi
+          for abi in armeabi-v7a arm64-v8a; do
+            abi_floor="$(sed -nE "s/^[[:space:]]*\"${abi}\"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*,?[[:space:]]*$/\1/p" update-policy.json | head -1)"
+            [ -n "${abi_floor}" ] || continue
+            abi_build=$(( app_code + ${abi_offset[$abi]} ))
+            if [ "${abi_floor}" -gt "${abi_build}" ]; then
+              echo "  minSupportedVersionCodeByAbi[${abi}]=${abi_floor} > ${abi} build ${abi_build}" >&2
+              failed=1
+            fi
+          done
+
+          if [ "${failed}" -ne 0 ]; then
+            echo "" >&2
+            echo "update-policy.json points at a build newer than the one being published." >&2
+            echo "Older clients would be locked out while the APK they must install does not exist yet." >&2
+            echo "Fix: lower the policy floor(s) to <= this build and publish the bump in a later release." >&2
+            exit 1
+          fi
+          echo "Policy floor ${policy_floor} is not ahead of build ${app_code}: OK"
+
           echo "RELEASE_TAG=${release_tag}" >> "${GITHUB_ENV}"
 
       - name: Decode release keystore
