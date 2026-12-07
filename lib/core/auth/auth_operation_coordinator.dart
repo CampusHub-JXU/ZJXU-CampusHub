@@ -490,8 +490,11 @@ class AuthOperationCoordinator {
         now: now,
       );
       if (ticket == null) {
-        return const AuthAutomaticOutcome(
-          decision: AuthRecoveryDecision.disabled,
+        final current = await _eligibility(domain, account: account, now: now);
+        return AuthAutomaticOutcome(
+          decision: current == AuthRecoveryDecision.proceed
+              ? AuthRecoveryDecision.busy
+              : current,
         );
       }
 

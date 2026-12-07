@@ -447,7 +447,7 @@ class AuthRateLimiter {
   /// 计算退避时间：前 `maxFailuresBeforeCircuitBreak - 1` 次采用
   /// `1s, 2s, 4s, 8s, 16s...`（封顶 [maxExponentialBackoff]），第
   /// `maxFailuresBeforeCircuitBreak` 次起进入至少 [circuitBreakCooldown] 熔断冷却；
-  /// 叠加 0–25% 正向 Jitter，且当 [retryAfter] 更大时取较大值。
+  /// 普通退避使用 Full Jitter，熔断保持完整冷却。服务端 Retry-After 为下限。
   Duration computeBackoff(
     int failureCount, {
     Duration? retryAfter,
@@ -466,9 +466,10 @@ class AuthRateLimiter {
           : 1000 << shift;
       baseMs = math.min(rawMs, maxExponentialBackoff.inMilliseconds);
     }
-    final jitterBound = math.max(1, baseMs ~/ 4 + 1);
-    final extraMs = _jitter(jitterBound).clamp(0, jitterBound - 1);
-    var delay = Duration(milliseconds: baseMs + extraMs);
+    final delayMs = circuitOpen
+        ? baseMs
+        : baseMs - _jitter(baseMs + 1).clamp(0, baseMs);
+    var delay = Duration(milliseconds: delayMs);
     if (retryAfter != null && retryAfter > delay) {
       delay = retryAfter;
     }
@@ -557,7 +558,7 @@ class AuthRateLimiter {
   }
 
   /// 网络切换后清除「仅由网络/DNS/VPN 引起」的客户端自动退避，
-  /// 严格保留服务端 429/503 限流与非网络失败状态。
+  /// 保留已打开的熔断、服务端 429/503 限流与非网络失败状态。
   Future<void> onNetworkChanged(int newGeneration) async {
     if (_networkGeneration != null && newGeneration <= _networkGeneration!) {
       return;
@@ -568,6 +569,7 @@ class AuthRateLimiter {
             (!key.startsWith('server_rl:') &&
                 bucket.failures == 1 &&
                 bucket.lastFailureKind.isNetworkRelated)) &&
+        !bucket.circuitOpen &&
         bucket.networkGeneration != newGeneration;
     _buckets.removeWhere(isOldNetworkFailure);
     if (!debugDisableFilePersistence) {

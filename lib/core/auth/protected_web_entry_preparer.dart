@@ -1,19 +1,19 @@
 import 'dart:async';
 
-import '../network/campus_network_controller.dart';
+import 'package:dio/dio.dart';
+
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
 import 'cas_routed_access.dart';
+import 'connect_mode_resolver.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
 /// 受保护 Web 入口的统一准备流程（PRD 0.7.0 §27 / §32）。
 ///
-/// 校外访问校内业务页时，CAS 主会话、WebVPN（wengine）网关会话、业务侧
-/// CAS service 三者缺一不可：只有三者都就绪，页面自身的 SSO 跳转才会直接
-/// 带票回跳，否则会停在登录页（服务大厅曾因此报 `{"errorCode":3,"not supported"}`）。
+/// 先确认 CAS 身份并准备选定路由。服务大厅的 SSO 中间页交由 WebView 执行。
 ///
 /// 与校园卡账单页 `CampusCardService.prepareStatusPage` 同一套顺序；
 /// 目标 URL 绝不能再当作 CAS service 传给 [CasSession.ensure]。
@@ -35,13 +35,15 @@ class ProtectedWebEntryPreparer {
     }
 
     final authRevision = auth.sessionRevision;
-    final netGeneration = CampusNetworkController.instance.generation;
+    final netGeneration = CasAuthBroker.networkGeneration;
+    final deadline = DateTime.now().add(CasAuthBroker.defaultResourceBudget);
+    final target = Uri.parse(targetUrl);
 
     void checkStillCurrent() {
       if (auth.sessionRevision != authRevision || !auth.isLoggedIn) {
         throw const CasAuthExpiredException();
       }
-      if (CampusNetworkController.instance.generation != netGeneration) {
+      if (CasAuthBroker.networkGeneration != netGeneration) {
         throw TimeoutException('网络已切换，请重试');
       }
     }
@@ -54,6 +56,7 @@ class ProtectedWebEntryPreparer {
           preferredMode: requireWebVpn ? ZhengfangMode.webVpn : null,
           allowReverseFallback: !requireWebVpn,
           rethrowGatewayAuthExpired: true,
+          deadline: deadline,
         );
       } on RouteFailure catch (error) {
         if (error.reason != RouteFailureReason.webVpnGatewayFailed) rethrow;
@@ -64,16 +67,27 @@ class ProtectedWebEntryPreparer {
       return route;
     }
 
-    Future<void> ensureService(CasRoute route) async {
+    Future<String> ensureService(CasRoute route) async {
       if (route.isWebVpn && serviceUrl == CasService.webVpnGateway.serviceUrl) {
-        return; // RouteGate 已换取网关票据。
+        return route.url(targetUrl); // RouteGate 已换取网关票据。
       }
       final result = await CasSession.ensureDetailed(
         serviceUrl,
+        restoreFromStore: false,
         syncWebViewCookies: false,
+        useWebVpn: route.isWebVpn,
+        handoffToWebView:
+            serviceUrl == CasService.ydd.serviceUrl &&
+            target.host == 'mobilehall.zjxu.edu.cn',
+        deadline: deadline,
       );
-      if (result.isActive) return;
+      if (result.isActive) return route.url(targetUrl);
       final error = result.error;
+      if (error is MobileHallWebViewSsoRequiredException &&
+          serviceUrl == CasService.ydd.serviceUrl &&
+          target.host == 'mobilehall.zjxu.edu.cn') {
+        return error.handoff.toString();
+      }
       if (error != null) {
         Error.throwWithStackTrace(
           error,
@@ -85,22 +99,29 @@ class ProtectedWebEntryPreparer {
     }
 
     var route = await prepareRoute(requireWebVpn: forceWebVpn);
+    String url;
     try {
-      await ensureService(route);
-    } on CasAuthExpiredException {
-      rethrow;
-    } on AuthRateLimitException {
-      rethrow;
-    } catch (_) {
-      if (forceWebVpn || route.isWebVpn) rethrow;
+      url = await ensureService(route);
+    } catch (error) {
+      final redirected = error is CasWebVpnRedirectException;
+      final connectionFailure =
+          error is DioException &&
+          error.requestOptions.uri.origin == target.origin &&
+          isRouteConnectionFailure(error);
+      if (forceWebVpn ||
+          route.isWebVpn ||
+          (!redirected && !connectionFailure) ||
+          const CasRoute(ZhengfangMode.webVpn).url(targetUrl) == targetUrl) {
+        rethrow;
+      }
       checkStillCurrent();
+      if (redirected) ConnectModeResolver.instance.markWebVpnRedirected(target);
       CasRoutedAccess.invalidateRoute(targetUrl);
       route = await prepareRoute(requireWebVpn: true);
-      await ensureService(route);
+      url = await ensureService(route);
     }
     checkStillCurrent();
 
-    final url = route.url(targetUrl);
     if (route.isWebVpn) {
       final webVpnRoot = '${WebVpnCompat.webVpnBase}/';
       if (url != webVpnRoot) {
@@ -108,7 +129,8 @@ class ProtectedWebEntryPreparer {
       }
     }
     checkStillCurrent();
-    await auth.syncCookiesToWebViewForUrl(url, verify: true);
+    final cookieUrl = url.split(RegExp(r'[?#]')).first;
+    await auth.syncCookiesToWebViewForUrl(cookieUrl, verify: true);
     checkStillCurrent();
     return url;
   }

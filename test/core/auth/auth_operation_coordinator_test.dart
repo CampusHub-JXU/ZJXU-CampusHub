@@ -591,14 +591,15 @@ void main() {
       AuthRecoveryDomain.cas,
       account: 'A',
     );
+    expect(stale, isNotNull);
     // 模拟 lease 过期接管：更新的 ticket 取代旧 ticket。
     final fresh = await store.beginAttempt(
       AuthRecoveryDomain.cas,
       account: 'A',
+      now: stale!.expiresAt,
     );
-    expect(stale, isNotNull);
     expect(fresh, isNotNull);
-    expect(fresh!.id, isNot(stale!.id));
+    expect(fresh!.id, isNot(stale.id));
 
     await store.completeAttempt(
       AuthRecoveryDomain.cas,

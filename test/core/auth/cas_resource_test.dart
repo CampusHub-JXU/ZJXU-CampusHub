@@ -115,7 +115,7 @@ void main() {
       ),
       throwsStateError,
     );
-    expect(adapter.requestLog, hasLength(16));
+    expect(adapter.requestLog, ['GET /loop']);
   });
 
   test('HTTP server failure cannot become a valid page', () async {

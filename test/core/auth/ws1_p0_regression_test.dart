@@ -288,11 +288,48 @@ void main() {
     expect(requestedServices, isNot(contains(CasService.ydd.serviceUrl)));
   });
 
+  test(
+    'CAS Retry-After blocks sequential exchanges across different services',
+    () async {
+      await DioClient.instance.ensureInitialized();
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          '/cas/login',
+          '',
+          statusCode: 429,
+          headers: {
+            'retry-after': ['30'],
+          },
+        );
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+      for (final service in [CasService.ydd, CasService.campusCardStatus]) {
+        final result = await CasSession.ensureDetailed(
+          service.serviceUrl,
+          restoreFromStore: false,
+          syncWebViewCookies: false,
+        );
+        expect(result.status, CasSessionStatus.unknown);
+        expect(
+          result.error,
+          isA<AuthRateLimitException>().having(
+            (error) => error.serverRateLimited,
+            'server rate limited',
+            true,
+          ),
+        );
+      }
+      expect(adapter.requestLog, ['GET /cas/login']);
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    },
+  );
+
   group(
     '(d) MobileHall SSO (casClient/login/ydd -> ssoLogin.html, WebVPN, 403)',
     () {
       test(
-        'direct ssoLogin.html landing succeeds even without Set-Cookie',
+        'direct ssoLogin.html is handed to WebView without an HTTP replay',
         () async {
           await DioClient.instance.ensureInitialized();
           final adapter = MockHttpClientAdapter()
@@ -330,96 +367,116 @@ void main() {
             restoreFromStore: false,
             syncWebViewCookies: false,
           );
-          expect(result.status, CasSessionStatus.active);
+          expect(result.status, CasSessionStatus.unknown);
+          expect(result.error, isA<MobileHallWebViewSsoRequiredException>());
+          expect(adapter.requestLog, [
+            'GET /cas/login',
+            'GET /casClient/login/ydd',
+          ]);
         },
       );
 
-      test('WebVPN-wrapped ssoLogin.html followed by 403 on mobilehall root succeeds when callback/landing succeeded', () async {
-        await DioClient.instance.ensureInitialized();
-        final wrappedSso = WebVpnCompat.instance.buildProxyUrl(
-          'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?token=tok-1',
-        );
-        final wrappedRoot = WebVpnCompat.instance.buildProxyUrl(
-          'https://mobilehall.zjxu.edu.cn/',
-        );
-        final adapter = MockHttpClientAdapter()
-          ..registerText(
-            'GET',
-            '/cas/login',
-            '',
-            statusCode: 302,
-            headers: {
-              'location': ['${CasService.ydd.serviceUrl}?ticket=ST-ydd-2'],
-            },
-          )
-          ..registerText(
-            'GET',
-            '/casClient/login/ydd',
-            '',
-            statusCode: 302,
-            headers: {
-              'location': [wrappedSso],
-            },
-          )
-          ..registerText(
-            'GET',
-            Uri.parse(wrappedSso).path,
-            '',
-            statusCode: 302,
-            headers: {
-              'location': [wrappedRoot],
-            },
-          )
-          ..registerText(
-            'GET',
-            Uri.parse(wrappedRoot).path,
-            'Forbidden',
-            statusCode: 403,
+      test(
+        'WebVPN-wrapped SSO remains a WebView handoff before the root 403',
+        () async {
+          await DioClient.instance.ensureInitialized();
+          final wrappedSso = WebVpnCompat.instance.buildProxyUrl(
+            'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?token=tok-1',
           );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-
-        final result = await CasSession.ensureDetailed(
-          CasService.ydd.serviceUrl,
-          restoreFromStore: false,
-          syncWebViewCookies: false,
-        );
-        expect(result.status, CasSessionStatus.active);
-      });
-
-      test('earlier-hop cookie on casClient/login/ydd + 403 on direct mobilehall root succeeds', () async {
-        await DioClient.instance.ensureInitialized();
-        final adapter = MockHttpClientAdapter()
-          ..registerText(
-            'GET',
-            '/cas/login',
-            '',
-            statusCode: 302,
-            headers: {
-              'location': ['${CasService.ydd.serviceUrl}?ticket=ST-ydd-3'],
-            },
-          )
-          ..register(
-            'GET',
-            '/casClient/login/ydd',
-            (_) async => ResponseBody.fromString(
+          final wrappedRoot = WebVpnCompat.instance.buildProxyUrl(
+            'https://mobilehall.zjxu.edu.cn/',
+          );
+          final adapter = MockHttpClientAdapter()
+            ..registerText(
+              'GET',
+              '/cas/login',
               '',
-              302,
+              statusCode: 302,
               headers: {
-                'set-cookie': ['YDD_SESSION=ok; Path=/; HttpOnly'],
-                'location': ['https://mobilehall.zjxu.edu.cn/'],
+                'location': ['${CasService.ydd.serviceUrl}?ticket=ST-ydd-2'],
               },
-            ),
-          )
-          ..registerText('GET', '/', 'Forbidden', statusCode: 403);
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+            )
+            ..registerText(
+              'GET',
+              '/casClient/login/ydd',
+              '',
+              statusCode: 302,
+              headers: {
+                'location': [wrappedSso],
+              },
+            )
+            ..registerText(
+              'GET',
+              Uri.parse(wrappedSso).path,
+              '',
+              statusCode: 302,
+              headers: {
+                'location': [wrappedRoot],
+              },
+            )
+            ..registerText(
+              'GET',
+              Uri.parse(wrappedRoot).path,
+              'Forbidden',
+              statusCode: 403,
+            );
+          DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
 
-        final result = await CasSession.ensureDetailed(
-          CasService.ydd.serviceUrl,
-          restoreFromStore: false,
-          syncWebViewCookies: false,
-        );
-        expect(result.status, CasSessionStatus.active);
-      });
+          final result = await CasSession.ensureDetailed(
+            CasService.ydd.serviceUrl,
+            restoreFromStore: false,
+            syncWebViewCookies: false,
+          );
+          expect(result.status, CasSessionStatus.unknown);
+          expect(result.error, isA<MobileHallWebViewSsoRequiredException>());
+        },
+      );
+
+      test(
+        'CAS callback cookie and root 403 do not activate a business session',
+        () async {
+          await DioClient.instance.ensureInitialized();
+          final adapter = MockHttpClientAdapter()
+            ..registerText(
+              'GET',
+              '/cas/login',
+              '',
+              statusCode: 302,
+              headers: {
+                'location': ['${CasService.ydd.serviceUrl}?ticket=ST-ydd-3'],
+              },
+            )
+            ..register(
+              'GET',
+              '/casClient/login/ydd',
+              (_) async => ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'set-cookie': ['YDD_SESSION=ok; Path=/; HttpOnly'],
+                  'location': ['https://mobilehall.zjxu.edu.cn/'],
+                },
+              ),
+            )
+            ..registerText('GET', '/', 'Forbidden', statusCode: 403);
+          DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+          final result = await CasSession.ensureDetailed(
+            CasService.ydd.serviceUrl,
+            restoreFromStore: false,
+            syncWebViewCookies: false,
+          );
+          expect(result.status, CasSessionStatus.unknown);
+          expect(
+            result.error,
+            isA<DioException>().having(
+              (error) => error.response?.statusCode,
+              'status',
+              403,
+            ),
+          );
+        },
+      );
 
       test(
         'rejects CAS login bounce and ticket replay on MobileHall flow',
@@ -788,46 +845,44 @@ void main() {
       expect(directHits, hitsBeforeNext + 1);
     });
 
-    test(
-      'MobileHall ssoLogin.html with username/sysDate/verify/services handoff succeeds',
-      () async {
-        await DioClient.instance.ensureInitialized();
-        final adapter = MockHttpClientAdapter()
-          ..registerText(
-            'GET',
-            '/cas/login',
-            '',
-            statusCode: 302,
-            headers: {
-              'location': [
-                'https://newca.zjxu.edu.cn/casClient/login/ydd?ticket=ST-ydd-verify-1',
-              ],
-            },
-          )
-          ..registerText(
-            'GET',
-            '/casClient/login/ydd',
-            '',
-            statusCode: 302,
-            headers: {
-              'location': [
-                'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?username=2025000001&sysDate=20261207&verify=verify-hmac-123&services=ydd',
-              ],
-            },
-          )
-          ..registerText(
-            'GET',
-            '/mportal/start/ssoLogin.html',
-            '<html>ok</html>',
-          );
-        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
-        final result = await CasSession.ensureDetailed(
-          CasService.ydd.serviceUrl,
-          restoreFromStore: false,
-          syncWebViewCookies: false,
+    test('MobileHall ssoLogin.html with username/sysDate/verify/services requires WebView', () async {
+      await DioClient.instance.ensureInitialized();
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          '/cas/login',
+          '',
+          statusCode: 302,
+          headers: {
+            'location': [
+              'https://newca.zjxu.edu.cn/casClient/login/ydd?ticket=ST-ydd-verify-1',
+            ],
+          },
+        )
+        ..registerText(
+          'GET',
+          '/casClient/login/ydd',
+          '',
+          statusCode: 302,
+          headers: {
+            'location': [
+              'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?username=2025000001&sysDate=20261207&verify=verify-hmac-123&services=ydd',
+            ],
+          },
+        )
+        ..registerText(
+          'GET',
+          '/mportal/start/ssoLogin.html',
+          '<html>ok</html>',
         );
-        expect(result.status, CasSessionStatus.active);
-      },
-    );
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      final result = await CasSession.ensureDetailed(
+        CasService.ydd.serviceUrl,
+        restoreFromStore: false,
+        syncWebViewCookies: false,
+      );
+      expect(result.status, CasSessionStatus.unknown);
+      expect(result.error, isA<MobileHallWebViewSsoRequiredException>());
+    });
   });
 }

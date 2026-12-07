@@ -429,6 +429,7 @@ void main() {
         '',
         302,
         headers: {
+          'set-cookie': ['wengine_vpn_ticket=fake; Path=/; Secure'],
           'location': [
             'https://webvpn.zjxu.edu.cn/http/example/entry?ticket=ST-old-fake',
           ],

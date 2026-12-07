@@ -240,7 +240,9 @@ class DioClient {
         validateStatus: (status) => status != null && status < 400,
       ),
     );
-    client.interceptors.add(buildCookieInterceptor(jar));
+    client.interceptors.add(
+      buildCookieInterceptor(jar, responseOriginOnly: true),
+    );
     client.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
@@ -248,7 +250,7 @@ class DioClient {
           if (AppLogger.instance.config.value.networkVerboseEnabled) {
             AppLogger.instance.network(
               LogLevel.debug,
-              '→ ${options.method} ${options.uri}',
+              '→ ${options.method} ${_requestLocationForLog(options.uri)}',
             );
           }
           handler.next(options);
@@ -260,12 +262,13 @@ class DioClient {
           final duration = _elapsedTimeLabel(requestOptions);
           if (code == 302 || code == 303) {
             final location = response.headers.value('location') ?? '';
+            final redirectUri = Uri.tryParse(location);
             AppLogger.instance.network(
               LogLevel.info,
-              '← $code ${requestOptions.method} $uri ($duration) → $location',
+              '← $code ${requestOptions.method} ${_requestLocationForLog(uri)} '
+              '($duration) → ${location.isEmpty || redirectUri == null ? "-" : _requestLocationForLog(uri.resolveUri(redirectUri))}',
             );
             final normalizedLocation = location.toLowerCase();
-            final redirectUri = Uri.tryParse(location);
             final casTicket = redirectUri?.queryParameters['ticket'] ?? '';
             final isCasServiceRedirect = casTicket.startsWith('ST-');
             if (normalizedLocation.contains('webvpn.zjxu.edu.cn/login') &&
@@ -284,7 +287,7 @@ class DioClient {
           } else if (AppLogger.instance.config.value.networkVerboseEnabled) {
             AppLogger.instance.network(
               LogLevel.debug,
-              '← $code ${requestOptions.method} $uri ($duration)',
+              '← $code ${requestOptions.method} ${_requestLocationForLog(uri)} ($duration)',
             );
           }
           handler.next(response);
@@ -292,7 +295,9 @@ class DioClient {
         onError: (error, handler) {
           final duration = _elapsedTimeLabel(error.requestOptions);
           final msg =
-              '请求失败: ${error.type} - ${error.requestOptions.method} ${error.requestOptions.uri} ($duration) - ${error.message}';
+              '请求失败: ${error.type} - ${error.requestOptions.method} '
+              '${_requestLocationForLog(error.requestOptions.uri)} ($duration) '
+              'status=${error.response?.statusCode ?? "-"}';
           if (error.type == DioExceptionType.connectionError ||
               error.type == DioExceptionType.connectionTimeout ||
               error.type == DioExceptionType.receiveTimeout) {
@@ -315,6 +320,15 @@ class DioClient {
     }
     final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
     return '${elapsed}ms';
+  }
+
+  String _requestLocationForLog(Uri uri) {
+    final path = uri.path.split(';').first;
+    final safePath = path.replaceFirst(
+      RegExp(r'(/oauth/forward/).*'),
+      r'/oauth/forward/[REDACTED]',
+    );
+    return '${uri.host}$safePath';
   }
 
   Future<String> _resolveCookieDirectoryPath(String folderName) async {

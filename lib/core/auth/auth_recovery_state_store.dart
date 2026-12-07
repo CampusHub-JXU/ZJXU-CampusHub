@@ -716,7 +716,8 @@ class AuthRecoveryStateStore {
       final snapshot = await _readLocked();
       final record = snapshot.recordFor(domain);
       if (_eligibility(record, account: account, now: effectiveNow) !=
-          AuthRecoveryDecision.proceed) {
+              AuthRecoveryDecision.proceed ||
+          record.activeAttempt?.isExpiredAt(effectiveNow) == false) {
         _snapshot = snapshot;
         return null;
       }

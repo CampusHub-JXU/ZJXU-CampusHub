@@ -9,7 +9,7 @@ import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 
 void main() {
   test(
-    'exponential backoff, positive jitter, and circuit break at 5th failure',
+    'exponential backoff, Full Jitter, and circuit break at 5th failure',
     () async {
       var elapsed = Duration.zero;
       var wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
@@ -57,7 +57,7 @@ void main() {
     },
   );
 
-  test('positive jitter adds up to 25% without cutting below base', () async {
+  test('Full Jitter can use the entire exponential window', () async {
     var elapsed = Duration.zero;
     var wall = DateTime.utc(2026, 12, 6, 10, 0, 0);
     final limiter = AuthRateLimiter(
@@ -72,13 +72,8 @@ void main() {
       account: 'u1',
       reason: 'test',
     );
-    expect(delay, const Duration(milliseconds: 1250));
-    elapsed += const Duration(milliseconds: 1000);
-    await expectLater(
-      () => limiter.check(AuthRecoveryDomain.academic, account: 'u1'),
-      throwsA(isA<AuthRateLimitException>()),
-    );
-    elapsed += const Duration(milliseconds: 250);
+    expect(delay, Duration.zero);
+    expect(limiter.computeBackoff(4), Duration.zero);
     await limiter.check(AuthRecoveryDomain.academic, account: 'u1');
   });
 
@@ -370,81 +365,84 @@ void main() {
     },
   );
 
-  test('network change resets persisted network circuit without removing other causes', () async {
-    final dir = await Directory.systemTemp.createTemp('auth_network_limits_');
-    addTearDown(() => dir.delete(recursive: true));
-    final now = DateTime.utc(2026, 1, 1);
-    AuthRateLimiter limiter() => AuthRateLimiter(
-      directoryProvider: () async => dir,
-      jitter: (_) => 0,
-      now: () => now,
-      maxFailuresBeforeCircuitBreak: 2,
-    );
-    const domain = AuthRecoveryDomain.cas;
-    final original = limiter()..initializeNetworkGeneration(1);
-    for (var i = 0; i < 2; i++) {
+  test(
+    'network change preserves persisted network circuit and other causes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('auth_network_limits_');
+      addTearDown(() => dir.delete(recursive: true));
+      final now = DateTime.utc(2026, 1, 1);
+      AuthRateLimiter limiter() => AuthRateLimiter(
+        directoryProvider: () async => dir,
+        jitter: (_) => 0,
+        now: () => now,
+        maxFailuresBeforeCircuitBreak: 2,
+      );
+      const domain = AuthRecoveryDomain.cas;
+      final original = limiter()..initializeNetworkGeneration(1);
+      for (var i = 0; i < 2; i++) {
+        await original.recordFailure(
+          domain,
+          account: 'a',
+          reason: 'dns',
+          failureKind: AuthFailureKind.dnsOrConnectionFailed,
+        );
+        await original.recordFailure(
+          domain,
+          account: 'b',
+          reason: 'outage',
+          failureKind: AuthFailureKind.serverError,
+        );
+      }
       await original.recordFailure(
         domain,
         account: 'a',
-        reason: 'dns',
-        failureKind: AuthFailureKind.dnsOrConnectionFailed,
+        reason: 'captcha',
+        failureKind: AuthFailureKind.captchaRejected,
       );
       await original.recordFailure(
         domain,
-        account: 'b',
-        reason: 'outage',
-        failureKind: AuthFailureKind.serverError,
+        account: 'a',
+        reason: '429',
+        serverRateLimited: true,
+        retryAfter: const Duration(seconds: 30),
       );
-    }
-    await original.recordFailure(
-      domain,
-      account: 'a',
-      reason: 'captcha',
-      failureKind: AuthFailureKind.captchaRejected,
-    );
-    await original.recordFailure(
-      domain,
-      account: 'a',
-      reason: '429',
-      serverRateLimited: true,
-      retryAfter: const Duration(seconds: 30),
-    );
 
-    final recovering = limiter();
-    await recovering.onNetworkChanged(2);
-    expect(
-      await recovering.recordFailure(
-        domain,
-        account: 'c',
-        reason: 'late',
-        failureKind: AuthFailureKind.timeout,
-        networkGeneration: 1,
-      ),
-      Duration.zero,
-    );
-    final reopened = limiter();
-    await expectLater(
-      reopened.check(domain, account: 'a', origin: AuthRequestOrigin.manual),
-      throwsA(
-        isA<AuthRateLimitException>().having(
-          (e) => e.failureKind,
-          'kind',
-          AuthFailureKind.serverRateLimited,
+      final recovering = limiter();
+      await recovering.onNetworkChanged(2);
+      expect(
+        await recovering.recordFailure(
+          domain,
+          account: 'c',
+          reason: 'late',
+          failureKind: AuthFailureKind.timeout,
+          networkGeneration: 1,
         ),
-      ),
-    );
-    await expectLater(
-      reopened.check(domain, account: 'a'),
-      throwsA(isA<AuthRateLimitException>()),
-    );
-    expect(reopened.isAutoCircuitOpen(domain, account: 'a'), isFalse);
-    await expectLater(
-      reopened.check(domain, account: 'b'),
-      throwsA(isA<AuthRateLimitException>()),
-    );
-    expect(reopened.isAutoCircuitOpen(domain, account: 'b'), isTrue);
-    await reopened.check(domain, account: 'c');
-  });
+        Duration.zero,
+      );
+      final reopened = limiter();
+      await expectLater(
+        reopened.check(domain, account: 'a', origin: AuthRequestOrigin.manual),
+        throwsA(
+          isA<AuthRateLimitException>().having(
+            (e) => e.failureKind,
+            'kind',
+            AuthFailureKind.serverRateLimited,
+          ),
+        ),
+      );
+      await expectLater(
+        reopened.check(domain, account: 'a'),
+        throwsA(isA<AuthRateLimitException>()),
+      );
+      expect(reopened.isAutoCircuitOpen(domain, account: 'a'), isTrue);
+      await expectLater(
+        reopened.check(domain, account: 'b'),
+        throwsA(isA<AuthRateLimitException>()),
+      );
+      expect(reopened.isAutoCircuitOpen(domain, account: 'b'), isTrue);
+      await reopened.check(domain, account: 'c');
+    },
+  );
 
   test('onNetworkChanged clears network-related backoff while preserving server 429 and non-network limits', () async {
     final limiter = AuthRateLimiter(

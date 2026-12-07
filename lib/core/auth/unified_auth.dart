@@ -431,6 +431,7 @@ class UnifiedAuthService extends ChangeNotifier {
     createFallback: () => createSystemProxyFallbackDio(
       template: _dio,
       jar: _cookieJar,
+      responseOriginOnly: true,
       adapterOverride: debugProxyFallbackAdapter,
     ),
     label: label,

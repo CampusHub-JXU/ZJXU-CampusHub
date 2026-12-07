@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import '../auth/cas_auth_broker.dart';
 import '../auth/unified_auth.dart';
 import '../logging/app_logger.dart';
 
@@ -661,9 +660,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       }
     }
 
-    // 先确认 App 侧的一卡通 CAS 会话仍然有效，再把 Cookie 同步进隐藏
-    // WebView。这样 epay100 的 checkCas 只在后台走 SSO，不把认证页面带到
-    // 业务原生页面上。
+    // epay100 页面自己的 checkCas 完成 SSO，随后校验其 origin 和 RPC 凭据。
     try {
       final auth = UnifiedAuthService.instance;
       if (!auth.isLoggedIn) {
@@ -680,29 +677,6 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       }
       _boundAccount = auth.currentAccount;
       _boundSessionRevision = auth.sessionRevision;
-
-      // Background may reuse an existing session, never validate via a path
-      // that could persistently revoke it or initiate credential recovery.
-      await _checkBackgroundUsageGuard();
-      final sessionStatus = backgroundUsageGuard != null
-          ? CasSessionStatus.unknown
-          : await CasSession.ensure(
-              CasService.ydd.serviceUrl,
-              restoreFromStore: false,
-              syncWebViewCookies: false,
-            );
-      if (sessionStatus == CasSessionStatus.inactive) {
-        throw const EpaySessionUnavailableException('统一认证已失效，请重新登录');
-      }
-      if (sessionStatus == CasSessionStatus.unknown) {
-        AppLogger.instance.network(
-          LogLevel.warn,
-          '一卡通网关：统一认证校验遇到网络异常，继续尝试复用现有 Cookie',
-        );
-      }
-      if (_startupAuthChanged) {
-        throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
-      }
 
       await _checkBackgroundUsageGuard();
       await auth.syncCookiesToWebView();

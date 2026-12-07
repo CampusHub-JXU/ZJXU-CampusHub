@@ -12,6 +12,7 @@ import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_gate.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 
+import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/test_setup.dart';
 
 void main() {
@@ -109,7 +110,12 @@ void main() {
     auth.debugSessionValidator = (url) async {
       expect(url, CasService.ydd.serviceUrl);
       events.add('service');
-      if (++serviceCalls == 1) throw StateError('直连回调链异常');
+      if (++serviceCalls == 1) {
+        throw DioException.connectionTimeout(
+          timeout: const Duration(seconds: 1),
+          requestOptions: RequestOptions(path: hallUrl),
+        );
+      }
       return true;
     };
     final proxyUrl = WebVpnCompat.instance.buildProxyUrl(hallUrl);
@@ -130,7 +136,68 @@ void main() {
     ]);
   });
 
+  test('真实回调改道时只在选定的 WebVPN 地址消费新票据', () async {
+    await DioClient.instance.ensureInitialized();
+    final service = Uri.parse(CasService.campusCardStatus.serviceUrl);
+    final proxy = Uri.parse(WebVpnCompat.instance.buildProxyUrl('$service'));
+    var issued = 0;
+    final adapter = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (options) async {
+        expect(options.uri.queryParameters['service'], '$service');
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['$service&ticket=ST-${++issued}'],
+          },
+        );
+      })
+      ..register('GET', service.path, (options) async {
+        expect(options.uri.queryParameters['ticket'], 'ST-1');
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['$proxy&ticket=ST-1'],
+            'set-cookie': ['directOnly=1; Path=/'],
+          },
+        );
+      })
+      ..register('GET', proxy.path, (options) async {
+        expect(options.uri.queryParameters['ticket'], 'ST-2');
+        expect(
+          options.headers['cookie']?.toString() ?? '',
+          isNot(contains('directOnly')),
+        );
+        return ResponseBody.fromString(
+          '',
+          204,
+          headers: {
+            'set-cookie': ['sessionID=stub; Path=${proxy.path}; Secure'],
+          },
+        );
+      });
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    CasRoutedAccess.debugGatewayEnsurer = (_, _) async => events.add('gateway');
+
+    expect(
+      await ProtectedWebEntryPreparer.prepare(
+        targetUrl: '$service#/form',
+        serviceUrl: '$service',
+      ),
+      '$proxy#/form',
+    );
+    expect(issued, 2);
+    expect(events, [
+      'direct probe',
+      'gateway',
+      'sync $webVpnRoot',
+      'sync ${proxy.origin}${proxy.path}',
+    ]);
+  });
+
   for (final error in [
+    StateError('回调链异常'),
     CasAuthExpiredException(),
     AuthRateLimitException(
       remaining: const Duration(seconds: 30),

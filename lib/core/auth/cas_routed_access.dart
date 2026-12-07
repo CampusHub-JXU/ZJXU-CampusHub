@@ -119,6 +119,7 @@ class CasRoutedAccess {
       await _ensureCasSession(
         service,
         restoreFromStore: false,
+        useWebVpn: route.isWebVpn,
         cancelToken: cancelToken,
         deadline: deadline,
       );
@@ -159,6 +160,7 @@ class CasRoutedAccess {
   static Future<void> _ensureCasSession(
     CasService service, {
     bool restoreFromStore = true,
+    bool? useWebVpn,
     CancelToken? cancelToken,
     DateTime? deadline,
   }) async {
@@ -166,6 +168,7 @@ class CasRoutedAccess {
       service.serviceUrl,
       restoreFromStore: restoreFromStore,
       syncWebViewCookies: false,
+      useWebVpn: useWebVpn,
       cancelToken: cancelToken,
       deadline: deadline,
     );

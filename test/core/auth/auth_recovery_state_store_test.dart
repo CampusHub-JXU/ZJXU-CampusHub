@@ -237,6 +237,25 @@ void main() {
     );
   });
 
+  test('two store instances cannot replace a live recovery ticket', () async {
+    final now = DateTime.utc(2026, 12, 7);
+    const domain = AuthRecoveryDomain.cas;
+    await store.enable(domain, account: 'A', credentialRevision: 0);
+    final other = AuthRecoveryStateStore.debugNew(
+      directoryProvider: () async => dir,
+    );
+    final issued = await Future.wait([
+      store.beginAttempt(domain, account: 'A', now: now),
+      other.beginAttempt(domain, account: 'A', now: now),
+    ]);
+    final live = issued.whereType<AuthRecoveryTicket>().single;
+    expect(await other.verifyTicket(live, now: now), isTrue);
+    expect(
+      await other.beginAttempt(domain, account: 'A', now: live.expiresAt),
+      isNotNull,
+    );
+  });
+
   test(
     'corrupt or unsupported state fails closed instead of throwing',
     () async {

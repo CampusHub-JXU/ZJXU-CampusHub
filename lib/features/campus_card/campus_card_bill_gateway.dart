@@ -329,12 +329,6 @@ class CampusCardBillGateway {
     }
     final index = url.indexOf('/webroot/decision');
     _proxyBase = index <= 0 ? null : url.substring(0, index);
-    // prepareStatusPage(..., syncWebViewCookies: false) 只把 CAS/mobilehall
-    // 会话写进了 dio CookieJar；HeadlessWebView 加载前必须把 cookie 同步进
-    // Android CookieManager，否则请求被打回登录页。
-    try {
-      await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(url);
-    } catch (_) {}
     AppLogger.instance.network(LogLevel.info, '校园卡账单：加载移动大厅页面');
 
     final ready = Completer<void>();
