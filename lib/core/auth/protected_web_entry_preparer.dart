@@ -1,17 +1,20 @@
 import 'dart:async';
 
-import '../network/campus_network_controller.dart';
+import 'package:dio/dio.dart';
+
 import '../network/dio_client.dart';
+import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
+import 'cas_routed_access.dart';
+import 'connect_mode_resolver.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
 /// 受保护 Web 入口的统一准备流程（PRD 0.7.0 §27 / §32）。
 ///
-/// 校外访问校内业务页时，CAS 主会话、WebVPN（wengine）网关会话、业务侧
-/// CAS service 三者缺一不可：只有三者都就绪，页面自身的 SSO 跳转才会直接
-/// 带票回跳，否则会停在登录页（服务大厅曾因此报 `{"errorCode":3,"not supported"}`）。
+/// 先确认 CAS 身份并准备选定路由。服务大厅返回的 SSO URL 仅表示可交接
+/// 给 WebView。业务就绪需等待 SPA 兑换 token 后取得受保护的 API 响应。
 ///
 /// 与校园卡账单页 `CampusCardService.prepareStatusPage` 同一套顺序；
 /// 目标 URL 绝不能再当作 CAS service 传给 [CasSession.ensure]。
@@ -26,62 +29,109 @@ class ProtectedWebEntryPreparer {
     String authTimeoutMessage = '统一认证暂时无法连接',
   }) async {
     await DioClient.instance.ensureInitialized();
-    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
-    if (!UnifiedAuthService.instance.isLoggedIn) {
+    final auth = UnifiedAuthService.instance;
+    await auth.restoreSession(syncWebViewCookies: false);
+    if (!auth.isLoggedIn) {
       throw const CasAuthExpiredException();
     }
 
-    final authRevision = UnifiedAuthService.instance.sessionRevision;
-    final netGeneration = CampusNetworkController.instance.generation;
+    final authRevision = auth.sessionRevision;
+    final netGeneration = CasAuthBroker.networkGeneration;
+    final deadline = DateTime.now().add(CasAuthBroker.defaultResourceBudget);
+    final target = Uri.parse(targetUrl);
 
     void checkStillCurrent() {
-      if (UnifiedAuthService.instance.sessionRevision != authRevision ||
-          !UnifiedAuthService.instance.isLoggedIn) {
+      if (auth.sessionRevision != authRevision || !auth.isLoggedIn) {
         throw const CasAuthExpiredException();
       }
-      if (CampusNetworkController.instance.generation != netGeneration) {
+      if (CasAuthBroker.networkGeneration != netGeneration) {
         throw TimeoutException('网络已切换，请重试');
       }
     }
 
-    final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
-      syncWebViewCookies: false,
-      targetUrl: targetUrl,
-      forceWebVpn: forceWebVpn,
-    );
-    if (gateway.ready == false) throw const CasAuthExpiredException();
-    if (gateway.ready == null) throw TimeoutException(gatewayTimeoutMessage);
-    checkStillCurrent();
-
-    final sessionStatus = await CasSession.ensure(
-      serviceUrl,
-      syncWebViewCookies: false,
-    );
-    if (sessionStatus == CasSessionStatus.inactive) {
-      throw const CasAuthExpiredException();
+    Future<CasRoute> prepareRoute({required bool requireWebVpn}) async {
+      final CasRoute route;
+      try {
+        route = await CasRoutedAccess.prepare(
+          targetUrl: targetUrl,
+          preferredMode: requireWebVpn ? ZhengfangMode.webVpn : null,
+          allowReverseFallback: !requireWebVpn,
+          rethrowGatewayAuthExpired: true,
+          deadline: deadline,
+        );
+      } on RouteFailure catch (error) {
+        if (error.reason != RouteFailureReason.webVpnGatewayFailed) rethrow;
+        throw TimeoutException(gatewayTimeoutMessage);
+      }
+      checkStillCurrent();
+      if (route.isWebVpn) WebVpnCompat.instance.markGatewayLoggedIn();
+      return route;
     }
-    if (sessionStatus == CasSessionStatus.unknown) {
+
+    Future<String> ensureService(CasRoute route) async {
+      if (route.isWebVpn && serviceUrl == CasService.webVpnGateway.serviceUrl) {
+        return route.url(targetUrl); // RouteGate 已换取网关票据。
+      }
+      final result = await CasSession.ensureDetailed(
+        serviceUrl,
+        restoreFromStore: false,
+        syncWebViewCookies: false,
+        useWebVpn: route.isWebVpn,
+        handoffToWebView:
+            serviceUrl == CasService.ydd.serviceUrl &&
+            target.host == 'mobilehall.zjxu.edu.cn',
+        deadline: deadline,
+      );
+      if (result.isActive) return route.url(targetUrl);
+      final error = result.error;
+      if (error is MobileHallWebViewSsoRequiredException &&
+          serviceUrl == CasService.ydd.serviceUrl &&
+          target.host == 'mobilehall.zjxu.edu.cn') {
+        return error.handoff.toString();
+      }
+      if (error != null) {
+        Error.throwWithStackTrace(
+          error,
+          result.stackTrace ?? StackTrace.current,
+        );
+      }
+      if (result.isInactive) throw const CasAuthExpiredException();
       throw TimeoutException(authTimeoutMessage);
     }
+
+    var route = await prepareRoute(requireWebVpn: forceWebVpn);
+    String url;
+    try {
+      url = await ensureService(route);
+    } catch (error) {
+      final redirected = error is CasWebVpnRedirectException;
+      final connectionFailure =
+          error is DioException &&
+          error.requestOptions.uri.origin == target.origin &&
+          isRouteConnectionFailure(error);
+      if (forceWebVpn ||
+          route.isWebVpn ||
+          (!redirected && !connectionFailure) ||
+          const CasRoute(ZhengfangMode.webVpn).url(targetUrl) == targetUrl) {
+        rethrow;
+      }
+      checkStillCurrent();
+      if (redirected) ConnectModeResolver.instance.markWebVpnRedirected(target);
+      CasRoutedAccess.invalidateRoute(targetUrl);
+      route = await prepareRoute(requireWebVpn: true);
+      url = await ensureService(route);
+    }
     checkStillCurrent();
 
-    final url = gateway.selectedMode == ZhengfangMode.webVpn
-        ? WebVpnCompat.instance.buildProxyUrl(targetUrl)
-        : targetUrl;
-    if (gateway.selectedMode == ZhengfangMode.webVpn) {
+    if (route.isWebVpn) {
       final webVpnRoot = '${WebVpnCompat.webVpnBase}/';
       if (url != webVpnRoot) {
-        await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
-          webVpnRoot,
-          verify: true,
-        );
+        await auth.syncCookiesToWebViewForUrl(webVpnRoot, verify: true);
       }
     }
     checkStillCurrent();
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
-      url,
-      verify: true,
-    );
+    final cookieUrl = url.split(RegExp(r'[?#]')).first;
+    await auth.syncCookiesToWebViewForUrl(cookieUrl, verify: true);
     checkStillCurrent();
     return url;
   }

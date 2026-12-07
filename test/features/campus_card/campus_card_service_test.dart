@@ -161,6 +161,9 @@ void main() {
         active: true,
         account: 'test',
       );
+      UnifiedAuthService.instance.debugSyncCookiesToWebViewForUrlOverride = (
+        _,
+      ) async {};
       ConnectModeResolver.instance.directReachabilityChecker = () async => true;
       ConnectModeResolver.instance.targetDirectReachabilityChecker = (
         _,

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Second Classroom</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.sc { background: var(--bg); }
+
+  .searchp {
+    margin: 16px var(--page-margin) 0; height: 52px;
+    border-radius: var(--r-floating);
+    background: #edeff2;
+    display: flex; align-items: center; gap: 12px; padding: 0 18px;
+    color: #5f6368; font-size: 16px;
+  }
+  .chips { display: flex; gap: 10px; padding: 16px 0 0 var(--page-margin); overflow: hidden; }
+  .chip {
+    flex: 0 0 auto; height: 38px; padding: 0 20px; border-radius: 19px;
+    display: flex; align-items: center; font-size: 15px;
+    background: #e7e9ec; color: #1f2226;
+  }
+  .chip.on { background: #f9dcd8; color: #6b1418; font-weight: 600; }
+  .chip.cut { padding-right: 26px; }
+
+  .stats {
+    display: flex; align-items: center; gap: 18px;
+    padding: 18px var(--page-margin) 0; font-size: 16px; color: #2b2f34;
+  }
+  .stats .sort { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .stats .flt { color: #2b2f34; }
+  .upd { padding: 10px var(--page-margin) 0; font-size: 14px; color: #6f7378; }
+
+  .act {
+    display: flex; gap: 16px;
+    margin: 18px var(--page-margin) 0; padding: 16px;
+    background: var(--card); border-radius: var(--r-card);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+  .poster {
+    flex: 0 0 82px; width: 82px; height: 96px; border-radius: 12px;
+    background: linear-gradient(165deg, #2f7fd8 0%, #1f6ec4 55%, #14539b 100%);
+    position: relative; overflow: hidden;
+    color: #fff; text-align: center; padding: 6px 4px;
+  }
+  .poster .pl1 { font-size: 8px; opacity: 0.9; letter-spacing: 1px; }
+  .poster .pl2 { margin-top: 2px; font-size: 9px; font-weight: 700; line-height: 1.25; }
+  .poster .pl3 { margin-top: 4px; font-size: 6.5px; opacity: 0.92; line-height: 1.4; }
+  .poster .pl4 { position: absolute; left: 0; right: 0; bottom: 26px; font-size: 6px; opacity: 0.85; }
+  .poster .st {
+    position: absolute; left: 5px; bottom: 5px;
+    background: #f7d3cf; color: #6b1418; font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 9px;
+  }
+  .act .right { flex: 1; min-width: 0; }
+  .act .tt { font-size: 18px; font-weight: 700; line-height: 1.35; }
+  .act .hd { display: flex; align-items: flex-start; gap: 8px; }
+  .act .hd .bell { margin-left: auto; stroke: #4a4e54; flex: 0 0 auto; }
+  .act .org { margin-top: 6px; font-size: 14px; color: #5f6368; }
+  .act .l { display: flex; align-items: flex-start; gap: 7px; margin-top: 7px; font-size: 14px; color: #3c4045; }
+  .act .l .glyph { flex: 0 0 auto; margin-top: 1px; stroke: #5f6368; }
+  .act .l .clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .act .cnt { margin-top: 8px; font-size: 18px; font-weight: 700; }
+  .bar { margin-top: 6px; height: 6px; border-radius: 3px; background: #e3e5e8; overflow: hidden; }
+  .bar i { display: block; height: 6px; width: 28.6%; border-radius: 3px; background: var(--wine); }
+
+  .end { margin-top: 26px; text-align: center; font-size: 13px; color: #7c8086; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Second Classroom</h1>
+    <p class="sub">
+      全应用信息密度与信息量最不匹配的页面：一张卡承载了标题、归属、报名窗口、地点、人数、进度六件事，
+      而屏幕下方 55% 是空的。
+    </p>
+    <span class="route">/second-classroom · 深 1 · jxucampushub://action/second-classroom.open</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone sc">
+        <div class="statusbar">
+          <span>22:07</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="appbar">
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 12H4"/><path d="m10 6-6 6 6 6"/></svg></span>
+          <span class="title">第二课堂</span>
+          <span class="spacer"></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3l-1.6 3.2A1 1 0 0 0 6.3 16h11.4a1 1 0 0 0 .9-1.8L17 11V8a5 5 0 0 0-5-5Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></span>
+        </div>
+
+        <div class="searchp">
+          <svg class="glyph" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+          <span>搜索活动名称、地点或组织</span>
+        </div>
+
+        <div class="chips">
+          <span class="chip">全部</span>
+          <span class="chip on">正在招募</span>
+          <span class="chip">活动预热</span>
+          <span class="chip">正在进行</span>
+          <span class="chip cut">活</span>
+        </div>
+
+        <div class="stats">
+          <span>共 1 个活动</span>
+          <span class="sort">即将开始
+            <svg class="glyph sm" viewBox="0 0 24 24" style="stroke:#2b2f34;fill:#2b2f34"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+          <span class="flt">筛选</span>
+        </div>
+        <div class="upd">22:06 更新</div>
+
+        <div class="act">
+          <div class="poster">
+            <div class="pl1">生涯嘉年华</div>
+            <div class="pl2">嘉兴大学 生涯嘉年华</div>
+            <div class="pl3">★ 10 大闯关体验　★ 技能挑战互动<br>★ 生涯愿景书写　★ 现场集章抽奖</div>
+            <div class="pl4">2026年11月10日–12日</div>
+            <div class="st">招募中</div>
+          </div>
+          <div class="right">
+            <div class="hd">
+              <div class="tt">生涯嘉年华（经济学院）</div>
+              <svg class="glyph sm bell" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3l-1.6 3.2A1 1 0 0 0 6.3 16h11.4a1 1 0 0 0 .9-1.8L17 11V8a5 5 0 0 0-5-5Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
+            </div>
+            <div class="org">思想成长 · 嘉兴大学经济学院团委办公室</div>
+            <div class="l">
+              <svg class="glyph sm" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+              <span class="clip">报名 11月9日 12:10 至 11月12日 0…</span>
+            </div>
+            <div class="l">
+              <svg class="glyph sm" viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <span class="clip">梁林一期学生活动中心广场</span>
+            </div>
+            <div class="cnt">286/1000 人</div>
+            <div class="bar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="end">已加载全部活动</div>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/16-second-classroom.png" alt="真机：第二课堂"></div>
+      <p class="cap"><b>真机</b> · light/16-second-classroom.png · 22:07</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>关键信息被裁掉：报名截止时间</h3>
+      <p>
+        「报名 11月9日 12:10 至 11月12日 0…」——<b>截止日期永远看不见</b>。
+        这是活动卡上唯一决定「能不能报」的信息，却被单行 <code>ellipsis</code> 吃掉。
+        上方的分类 chip「活动…」同样被右缘裁切：横向可滚但没有渐隐、没有箭头、没有滚动条。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>卡片承担六件事，没有主次</h3>
+      <p>
+        标题 18/w700、组织 14、时间 14、地点 14、人数 18/w700、进度条 6dp。
+        <b>人数（286/1000）与标题同字号同字重</b>，而报名截止时间是 14sp 灰色单行。
+        卡内真正重要的三件事——能不能报、什么时候截止、在哪——权重依次下降，正好和需要相反。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>55% 的视口是空的，但没有任何「下一步」</h3>
+      <p>
+        「已加载全部活动」之后到手势条之间约 380dp 全空。页面没有推荐、没有「我的活动」、没有报名入口，
+        用户看完这一张卡就没有别的可做。空态与「只有一条数据」在视觉上完全一样。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>海报是位图，标题是文字，两者内容重复</h3>
+      <p>
+        海报内部写着「嘉兴大学 生涯嘉年华」「2026年11月10日–12日」，右侧又写一遍标题、又给一个被截断的日期区间。
+        海报尺寸 82×96dp，内部最小的字约 6.5dp——在任何手机上都不可能读。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

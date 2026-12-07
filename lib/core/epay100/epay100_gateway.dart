@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import '../auth/cas_auth_broker.dart';
 import '../auth/unified_auth.dart';
 import '../logging/app_logger.dart';
 
@@ -123,10 +122,13 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   /// 当前 WebView 会话绑定的统一认证账号（会话启动成功后写入）。
   String? _boundAccount;
 
-  /// 统一认证身份纪元：每次收到统一认证 notifier 通知（登录/登出/会话恢复
-  /// /切换账号）递增。同一账号 logout→login 后凭据组（token、指纹、CAS
-  /// 会话）也已换新，仅比对账号相等不足以拦截旧会话的迟到结果。
+  /// 统一认证身份纪元：仅当实质身份快照 `(isLoggedIn, currentAccount,
+  /// sessionRevision)` 发生真实变化时递增。同一账号 logout→login 后凭据组
+  /// （token、指纹、CAS 会话）也已换新，仅比对账号相等不足以拦截旧会话的
+  /// 迟到结果；而无实质变化的 `notifyListeners()` 不应推进纪元或作废在途调用。
   int _authEpoch = 0;
+
+  late (bool, String?, int) _lastAuthSnapshot;
 
   /// 启动完成身份绑定后发生了外部登录态变化：本次 startup 不得继续。
   bool _startupAuthChanged = false;
@@ -142,30 +144,51 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   }
 
   HeadlessEpay100Gateway() {
+    _lastAuthSnapshot = _readAuthSnapshot();
     // 账号绑定：统一认证登出 / 切换账号即刻作废本会话，下次启动连同
     // epay token 与 client_uuid 一起定向清理（不动全局 Cookie），
     // 确保 A 账号的凭据不会被下一账号复用。
     UnifiedAuthService.instance.addListener(_onUnifiedAuthChanged);
   }
 
-  void _onUnifiedAuthChanged() {
-    _authEpoch++;
-    _handleAccountChange(UnifiedAuthService.instance.currentAccount);
+  static (bool, String?, int) _readAuthSnapshot() {
+    final auth = UnifiedAuthService.instance;
+    return (auth.isLoggedIn, auth.currentAccount, auth.sessionRevision);
   }
 
-  void _handleAccountChange(String? currentAccount) {
+  void _onUnifiedAuthChanged() {
+    final nextSnapshot = _readAuthSnapshot();
+    if (nextSnapshot == _lastAuthSnapshot) return;
+    _lastAuthSnapshot = nextSnapshot;
+    _authEpoch++;
+    _handleAccountChange(nextSnapshot);
+  }
+
+  int? _boundSessionRevision;
+
+  void _handleAccountChange((bool, String?, int) nextSnapshot) {
+    final (_, currentAccount, sessionRevision) = nextSnapshot;
     if (_starting != null && _boundAccount != null) {
       // 启动已完成身份绑定后发生外部登录态变化：作废本次启动（连同
       // full reset），防止旧 startup 以旧身份继续跑完并出码。
       _startupAuthChanged = true;
       _needsFullReset = true;
       _boundAccount = null;
+      _boundSessionRevision = null;
       unawaited(invalidate());
       return;
     }
-    if (!accountChangeInvalidatesSession(_boundAccount, currentAccount)) return;
+    final revisionChangedForBound =
+        _boundAccount != null &&
+        _boundSessionRevision != null &&
+        _boundSessionRevision != sessionRevision;
+    if (!accountChangeInvalidatesSession(_boundAccount, currentAccount) &&
+        !revisionChangedForBound) {
+      return;
+    }
     _needsFullReset = true;
     _boundAccount = null;
+    _boundSessionRevision = null;
     unawaited(invalidate());
   }
 
@@ -203,17 +226,29 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   }
 
   Future<void> _invalidateAfterCalls() async {
-    // 只等真正正在执行的 RPC，不等整个 _callTail。排队中的后续调用会在
-    // _ensureReady 里等本次 invalidate，若这里再等它们就会互相等待死锁。
-    final inFlight = _inFlightCall;
-    if (inFlight != null) await inFlight;
-    await _invalidateInternal();
+    // 立即同步作废当前代次与控制器，避免在途 RPC 重入 _ensureReady 时互等死锁。
+    _generation++;
+    _controller = null;
     _starting = null;
+    _boundAccount = null;
+    _boundSessionRevision = null;
+    final webview = _webview;
+    _webview = null;
+    final inFlight = _inFlightCall;
+    try {
+      if (inFlight != null) await inFlight;
+    } finally {
+      try {
+        await webview?.dispose();
+      } catch (_) {}
+    }
   }
 
   Future<void> _invalidateInternal() async {
     _generation++;
     _controller = null;
+    _boundAccount = null;
+    _boundSessionRevision = null;
     final webview = _webview;
     _webview = null;
     try {
@@ -246,6 +281,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     _needsFullReset = false;
     _boundAccount = null;
     _startupAuthChanged = false;
+    _lastAuthSnapshot = _readAuthSnapshot();
     debugRpcSendCount = 0;
     debugStartupGate = null;
     final webview = _webview;
@@ -377,7 +413,15 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     int depth = 0,
   }) async {
     await _checkBackgroundUsageGuard();
-    final controller = await _ensureReady();
+    final InAppWebViewController controller;
+    try {
+      controller = await _ensureReady();
+    } on EpayGatewayException {
+      if (identity.established) {
+        _ensureOperationSession(identity, method);
+      }
+      rethrow;
+    }
     await _checkBackgroundUsageGuard();
     // 会话就绪后固定操作身份（仅一次；入队时未登录的冷启动调用在
     // restoreSession 建立身份后采样，递归重试沿用同一 identity，不重采样）。
@@ -444,6 +488,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       throw const EpaySessionUnavailableException('一卡通网关返回无法识别');
     }
     await _checkBackgroundUsageGuard();
+    _ensureOperationSession(identity, method);
     final action = classifyRpcError(
       method: method,
       json: json,
@@ -569,9 +614,6 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   // ── 内部：会话启动 ──────────────────────────────────────────────────────
 
   Future<InAppWebViewController> _ensureReady() async {
-    final invalidating = _invalidating;
-    if (invalidating != null) await invalidating;
-
     final activeStart = _starting;
     if (activeStart != null) {
       try {
@@ -618,9 +660,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       }
     }
 
-    // 先确认 App 侧的一卡通 CAS 会话仍然有效，再把 Cookie 同步进隐藏
-    // WebView。这样 epay100 的 checkCas 只在后台走 SSO，不把认证页面带到
-    // 业务原生页面上。
+    // epay100 页面自己的 checkCas 完成 SSO，随后校验其 origin 和 RPC 凭据。
     try {
       final auth = UnifiedAuthService.instance;
       if (!auth.isLoggedIn) {
@@ -636,29 +676,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
         throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
       }
       _boundAccount = auth.currentAccount;
-
-      // Background may reuse an existing session, never validate via a path
-      // that could persistently revoke it or initiate credential recovery.
-      await _checkBackgroundUsageGuard();
-      final sessionStatus = backgroundUsageGuard != null
-          ? CasSessionStatus.unknown
-          : await CasSession.ensure(
-              CasService.ydd.serviceUrl,
-              restoreFromStore: false,
-              syncWebViewCookies: false,
-            );
-      if (sessionStatus == CasSessionStatus.inactive) {
-        throw const EpaySessionUnavailableException('统一认证已失效，请重新登录');
-      }
-      if (sessionStatus == CasSessionStatus.unknown) {
-        AppLogger.instance.network(
-          LogLevel.warn,
-          '一卡通网关：统一认证校验遇到网络异常，继续尝试复用现有 Cookie',
-        );
-      }
-      if (_startupAuthChanged) {
-        throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
-      }
+      _boundSessionRevision = auth.sessionRevision;
 
       await _checkBackgroundUsageGuard();
       await auth.syncCookiesToWebView();

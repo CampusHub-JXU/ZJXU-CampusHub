@@ -46,6 +46,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
   String? _boundAccount;
   int _requestGeneration = 0;
   int _authEpoch = 0;
+  late (bool, String?, int) _lastAuthSnapshot;
   Timer? _refreshTimer;
 
   AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
@@ -56,8 +57,14 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
   void initState() {
     super.initState();
     _service = widget.service ?? EpayPaymentCodeService();
+    final auth = UnifiedAuthService.instance;
+    _lastAuthSnapshot = (
+      auth.isLoggedIn,
+      auth.currentAccount,
+      auth.sessionRevision,
+    );
     WidgetsBinding.instance.addObserver(this);
-    UnifiedAuthService.instance.addListener(_onAuthChanged);
+    auth.addListener(_onAuthChanged);
     _fetchCode();
   }
 
@@ -125,10 +132,15 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
   }
 
   void _onAuthChanged() {
-    _authEpoch++;
     final auth = UnifiedAuthService.instance;
     final currentAccount = auth.currentAccount;
     final isLoggedIn = auth.isLoggedIn;
+    final nextSnapshot = (isLoggedIn, currentAccount, auth.sessionRevision);
+    if (nextSnapshot == _lastAuthSnapshot) {
+      return;
+    }
+    _lastAuthSnapshot = nextSnapshot;
+    _authEpoch++;
 
     _cancelTimerAndClearCode();
 
@@ -146,21 +158,28 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
     }
 
     if (currentAccount != _boundAccount) {
-      // 账号真正变化：清除旧账户的待绑定状态，按既有流程为新账号重新拉取
+      // 账号真正变化：清除旧账户的待绑定/待认证状态，按既有流程为新账号重新拉取
       _bindingRequired = false;
+      _needsAuth = false;
       _boundAccount = currentAccount;
-      if (mounted) {
+      if (mounted &&
+          _isRouteForeground &&
+          _appLifecycleState == AppLifecycleState.resumed) {
         _fetchCode();
       }
       return;
     }
 
-    // 同账号通知：若处于待认证/待绑定状态，无意义 notify 不恢复自动取码
+    // 同账号通知：若处于待绑定状态，无意义 notify 不恢复自动取码
     if (_bindingRequired) {
       return;
     }
 
-    if (mounted) {
+    // 实质性新会话（如后台重登或重新认证）允许等待中的可见付款码页面重取一次。
+    _needsAuth = false;
+    if (mounted &&
+        _isRouteForeground &&
+        _appLifecycleState == AppLifecycleState.resumed) {
       _fetchCode();
     }
   }

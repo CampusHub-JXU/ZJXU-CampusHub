@@ -165,6 +165,10 @@ void main() {
 
       final loginPath = _proxyPath('https://zhx.zjxu.edu.cn/api/cas_wap_login');
       final callbackPath = _proxyPath(_callback);
+      final upgradedCallbackPath = callbackPath.replaceFirst(
+        '/http-',
+        '/https-',
+      );
       final tokenPath = _proxyPath('https://zhx.zjxu.edu.cn/api/getToken');
       Uri? tokenUri;
 
@@ -183,6 +187,10 @@ void main() {
           return _redirect('$_callback?ticket=ST-1');
         })
         ..register('GET', callbackPath, (_) async {
+          return _redirect('$upgradedCallbackPath?ticket=ST-1');
+        })
+        ..register('GET', upgradedCallbackPath, (options) async {
+          expect(options.uri.queryParameters['ticket'], 'ST-1');
           return _redirect(
             'https://webvpn.zjxu.edu.cn/https/ENCRYPTED/wap?type=x&tokenId=T-9',
           );
@@ -201,6 +209,7 @@ void main() {
         'GET $loginPath',
         'GET /cas/login',
         'GET $callbackPath',
+        'GET $upgradedCallbackPath',
         'GET $tokenPath',
       ]);
       // 直连形态的回调路径从未被直接请求。

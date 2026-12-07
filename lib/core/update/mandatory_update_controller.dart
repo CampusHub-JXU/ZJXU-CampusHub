@@ -14,10 +14,15 @@ import 'update_service.dart';
 enum MandatoryUpdateCheckStatus { unknown, allowed, blocked }
 
 class InstalledBuildIdentity {
-  const InstalledBuildIdentity({required this.versionCode, this.abi});
+  const InstalledBuildIdentity({
+    required this.versionCode,
+    this.abi,
+    this.isDevBuild = false,
+  });
 
   final int versionCode;
   final String? abi;
+  final bool isDevBuild;
 }
 
 /// 强制更新全局闸门控制器。
@@ -108,7 +113,11 @@ class MandatoryUpdateController {
     final code = (nativeInfo?.versionCode ?? 0) > 0
         ? nativeInfo!.versionCode!
         : pkgCode;
-    return InstalledBuildIdentity(versionCode: code, abi: nativeInfo?.abi);
+    return InstalledBuildIdentity(
+      versionCode: code,
+      abi: nativeInfo?.abi,
+      isDevBuild: pkg.packageName.endsWith('.dev'),
+    );
   }
 
   /// 仅基于本地可信缓存与锁存状态评估（不发网络请求；适用于同步门控或后台 isolate）。
@@ -195,6 +204,9 @@ class MandatoryUpdateController {
       fallbackBlocked = fallbackBlocked || snapshot.blockedVersionCode != null;
       identity = await _identityForSnapshot(snapshot);
       cachedBlocked = await _applySnapshot(snapshot, identity);
+      if (identity.isDevBuild) {
+        return false;
+      }
     } catch (error, stackTrace) {
       AppLogger.instance.log(
         LogLevel.warn,
@@ -271,8 +283,10 @@ class MandatoryUpdateController {
     MandatoryUpdateCacheSnapshot snapshot,
   ) async {
     if (snapshot.blockedVersionCode != null) _setBlockedState(true);
-    if (snapshot.policy == null && snapshot.blockedVersionCode == null &&
-        activePolicy.value == null && !isBlocked) {
+    if (snapshot.policy == null &&
+        snapshot.blockedVersionCode == null &&
+        activePolicy.value == null &&
+        !isBlocked) {
       _setBlockedState(false);
     }
     final identity = await _buildIdentityProvider();
@@ -285,9 +299,18 @@ class MandatoryUpdateController {
     MandatoryUpdateCacheSnapshot snapshot,
     InstalledBuildIdentity identity,
   ) async {
+    if (identity.isDevBuild) {
+      if (snapshot.blockedVersionCode != null) {
+        await _store.clearBlockedLatch();
+      }
+      _setBlockedState(false);
+      return false;
+    }
+
     final stored = snapshot.policy;
     final current = activePolicy.value;
-    final policy = current != null &&
+    final policy =
+        current != null &&
             (stored == null || current.updatedAt.isAfter(stored.updatedAt))
         ? current
         : stored;

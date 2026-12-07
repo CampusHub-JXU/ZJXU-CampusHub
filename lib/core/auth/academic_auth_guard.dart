@@ -10,6 +10,7 @@ import 'auth_failure.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'automatic_login.dart';
+import 'cas_auth_broker.dart';
 import 'credential_store.dart';
 import 'login_page_detection.dart';
 import 'unified_auth.dart';
@@ -89,6 +90,46 @@ class AcademicAuthGuard {
   const AcademicAuthGuard._();
 
   static final _recoveries = <(String?, int, int?), Future<_RecoveryLease>>{};
+  static const Duration _directToWebVpnStickyTtl = Duration(minutes: 3);
+  static ({Object networkKey, DateTime expiresAt})? _directToWebVpnSticky;
+
+  @visibleForTesting
+  static DateTime Function() debugNow = DateTime.now;
+
+  static Object _stickyNetworkKey() => (
+    AcademicCasSsoAdapter.instance.networkGenerationProvider(),
+    CasAuthBroker.networkGeneration,
+  );
+
+  static bool _isDirectToWebVpnSticky() {
+    final sticky = _directToWebVpnSticky;
+    if (sticky == null) return false;
+    if (sticky.networkKey != _stickyNetworkKey() ||
+        !debugNow().isBefore(sticky.expiresAt)) {
+      _directToWebVpnSticky = null;
+      return false;
+    }
+    return true;
+  }
+
+  static void _markDirectToWebVpnSticky(Object networkKey) {
+    if (networkKey != _stickyNetworkKey()) return;
+    _directToWebVpnSticky = (
+      networkKey: networkKey,
+      expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+    );
+  }
+
+  static void _clearRouteStickinessIfNetwork(Object networkKey) {
+    if (_directToWebVpnSticky?.networkKey == networkKey) {
+      _directToWebVpnSticky = null;
+    }
+  }
+
+  /// 清除直连改道 WebVPN 的路由粘性缓存（如网络切换或测试重置）。
+  static void clearRouteStickiness() {
+    _directToWebVpnSticky = null;
+  }
 
   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
   @visibleForTesting
@@ -202,7 +243,9 @@ class AcademicAuthGuard {
     );
   }
 
-  /// 仅用于可重放的只读查询。每次调用从直连开始。
+  /// 仅用于可重放的只读查询。未命中直连改道 WebVPN 粘性缓存时从直连开始；
+  /// 一旦在同一网络代次与 TTL 内观察到 `jwzx` 302/307 改道到 WebVPN，
+  /// 后续查询直接走 WebVPN，避免连续请求反复触发直连 302 风暴。
   static Future<Response<T>> queryDirectFirst<T>(
     Future<Response<T>> Function(ZhengfangMode) request,
     Object expired,
@@ -210,24 +253,42 @@ class AcademicAuthGuard {
     final identity = currentAcademicIdentity;
     final unified = UnifiedAuthService.instance;
     final revision = unified.sessionRevision;
-    final first = await _safeRequest(() => request(ZhengfangMode.direct));
-    if (!WebVpnCompat.requiresAcademicProxy(
-      first.requestOptions.uri,
-      first.statusCode,
-      first.headers.value('location'),
-    )) {
-      return first;
-    }
+    final dispatchedNetworkKey = _stickyNetworkKey();
     bool current() =>
         unified.isLoggedIn &&
         revision == unified.sessionRevision &&
         identity == currentAcademicIdentity;
+
+    if (!_isDirectToWebVpnSticky()) {
+      final first = await _safeRequest(() => request(ZhengfangMode.direct));
+      if (!WebVpnCompat.requiresAcademicProxy(
+        first.requestOptions.uri,
+        first.statusCode,
+        first.headers.value('location'),
+      )) {
+        return first;
+      }
+      if (current()) {
+        _markDirectToWebVpnSticky(dispatchedNetworkKey);
+      }
+    }
+
     if (!current()) throw expired;
+    final webVpnNetworkKey = _stickyNetworkKey();
     final adapter = AcademicCasSsoAdapter.instance;
     if (adapter.hasVerifiedProxySession) {
-      final response = await _safeRequest(() => request(ZhengfangMode.webVpn));
-      if (!current()) throw expired;
-      if (!isAuthExpiredResponse(response)) return response;
+      try {
+        final response = await _safeRequest(
+          () => request(ZhengfangMode.webVpn),
+        );
+        if (!current()) throw expired;
+        if (!isAuthExpiredResponse(response)) return response;
+      } on DioException catch (e) {
+        if (!CancelToken.isCancel(e)) {
+          _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+        }
+        rethrow;
+      }
     }
     final session = await captureAcademicSession(identity);
     if (session == null || !current()) throw expired;
@@ -239,14 +300,23 @@ class AcademicAuthGuard {
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
+      _clearRouteStickinessIfNetwork(webVpnNetworkKey);
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     }
-    final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
-    if (!current()) throw expired;
-    if (isAuthExpiredResponse(retry)) {
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+    try {
+      final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
+      if (!current()) throw expired;
+      if (isAuthExpiredResponse(retry)) {
+        _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+      }
+      return retry;
+    } on DioException catch (e) {
+      if (!CancelToken.isCancel(e)) {
+        _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+      }
+      rethrow;
     }
-    return retry;
   }
 
   /// 只读业务的有界再查询，同时返回可用于私有缓存条件提交的身份版本。

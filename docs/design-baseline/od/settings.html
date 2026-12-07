@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Settings</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.st { background: #fff; }
+  .grp { padding: 22px var(--page-margin) 0; }
+  .grp > .lbl { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 8px; }
+  .grp .box {
+    background: var(--card);
+    border-radius: var(--r-card);
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    overflow: hidden;
+  }
+  .r {
+    display: flex; align-items: center; gap: 12px;
+    min-height: 62px; padding: 12px var(--card-pad);
+  }
+  .r + .r { padding-top: 14px; }
+  .r .k { font-size: 16px; color: var(--ink); }
+  .r .k small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+  .r .v { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--ink-2); }
+  .r .v .glyph { stroke: #8b8f95; }
+  .switch {
+    width: 52px; height: 30px; border-radius: 15px; background: #dfe1e4;
+    box-shadow: inset 0 0 0 2px #8d9096;
+    display: flex; align-items: center; padding: 3px;
+    margin-left: auto;
+  }
+  .switch .knob { width: 22px; height: 22px; border-radius: 50%; background: #6f737a; }
+  .ud { display: flex; flex-direction: column; gap: 1px; margin-left: 2px; }
+  .ud svg { width: 18px; height: 18px; stroke: #6f737a; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .r.tall { min-height: 88px; align-items: flex-start; }
+  .r.tall .chev { margin-left: auto; align-self: center; stroke: #8b8f95; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Settings</h1>
+    <p class="sub">
+      全应用控件密度最高的页面：33 个可点目标压在一屏里，右缘并排出现四种不同形态的控件。
+      它也是唯一一个「内容分组很正确、但视觉几乎不表达分组」的页面。
+    </p>
+    <span class="route">/settings · 深 1 · 从 /my 进入</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone st">
+        <div class="statusbar">
+          <span>22:09</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="appbar">
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 12H4"/><path d="m10 6-6 6 6 6"/></svg></span>
+          <span class="title">设置</span>
+        </div>
+
+        <div class="grp">
+          <div class="lbl">外观</div>
+          <div class="box">
+            <div class="r">
+              <span class="k">主题与色彩</span>
+              <span class="v"><svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </div>
+            <div class="r">
+              <span class="k">个性化</span>
+              <span class="v"><svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="lbl">学期</div>
+          <div class="box">
+            <div class="r">
+              <span class="k">当前学期</span>
+              <span class="v">2026-2027学年 第一学期</span>
+            </div>
+            <div class="r">
+              <span class="k">开学日</span>
+              <span class="v">9月1日<svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="lbl">课表与后台</div>
+          <div class="box">
+            <div class="r">
+              <span class="k">同步到系统日历</span>
+              <span class="switch"><span class="knob"></span></span>
+            </div>
+            <div class="r">
+              <span class="k">课前提醒</span>
+              <span class="v">提前 20 分钟
+                <span class="ud">
+                  <svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg>
+                  <svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg>
+                </span>
+              </span>
+            </div>
+            <div class="r tall">
+              <span class="k">扫描遗留日程<small>只读扫描，不会删除</small></span>
+              <svg class="glyph sm chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+            </div>
+            <div class="r">
+              <span class="k">桌面组件与后台</span>
+              <span class="v"><svg class="glyph sm" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="lbl">其他</div>
+          <div class="box">
+            <div class="r">
+              <span class="k">检查更新</span>
+              <span class="v">v0.11.9</span>
+            </div>
+            <div class="r">
+              <span class="k">更新下载线路</span>
+              <span class="v">自动
+                <span class="ud">
+                  <svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg>
+                  <svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg>
+                </span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/30-settings.png" alt="真机：设置"></div>
+      <p class="cap"><b>真机</b> · light/30-settings.png · 22:09</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p1">P1</span>右缘四种控件，没有一种说明「点下去会发生什么」</h3>
+      <ul>
+        <li><b>chevron ›</b> —— 会进入下一个页面（主题与色彩、个性化、开学日、扫描遗留日程、桌面组件与后台）。</li>
+        <li><b>纯文本</b> —— 只读，点了没反应（当前学期、检查更新）。</li>
+        <li><b>switch</b> —— 就地生效，不离开本页（同步到系统日历）。</li>
+        <li><b>上下箭头 ↕</b> —— 点击弹出选择器（课前提醒、更新下载线路）。</li>
+      </ul>
+      <p>
+        这四种在视觉上没有任何形态区别能预测行为：只读文本与「开学日」并排时，两者长得几乎一样，
+        但一个能点一个不能。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>分组标题 13sp，是三套段标题里最弱的一套</h3>
+      <p>
+        同一个 App 里：首页「功能」22/w700、我的页「账号」20/w700、设置页「外观」13/w600 灰。
+        设置页是层级最深、内容最密的页面，却用了最弱的段标题——分组语义只靠 22dp 留白和圆角卡边界。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>卡内零分割线，行高不一致</h3>
+      <p>
+        「扫描遗留日程」因为带副标题变成 88dp，相邻行是 62dp。没有分割线时，行边界只能靠文本基线推断；
+        副标题行的文字块起算点比其它行低 6dp，视觉上像另一组。全仓库 <code>Divider</code> 用量为 0，
+        这是被设计规范强制的（<code>decorative_dividers_test.dart</code>），但替代方案没有跟上。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>最后一行被手势条压住</h3>
+      <p>
+        「更新下载线路」的下边缘压在系统手势条上（y≈828dp）。页面 <code>ListView</code> 只给了常规底部 padding，
+        没有按 <code>MediaQuery.viewPadding.bottom</code> 追加 safe-area。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

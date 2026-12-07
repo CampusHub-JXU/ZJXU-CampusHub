@@ -187,25 +187,16 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     if (widget.skipSessionPreflight) {
       return false;
     }
+    // 人工登录页只信任显式注入的会话预检钩子；`isLoggedIn` 或
+    // `prepareLogin()` 之类的隐式短路一律移除，未传钩子时统一进入
+    // prepareCaptchaChallenge → submitCaptchaChallenge 真实拉码链路，
+    // 绝不在未拉验证码时直接触发 onLoginSuccess。
     if (widget.sessionPreflight != null) {
       final hasActiveSession = await widget.sessionPreflight!.call();
       token.throwIfCancelled();
       return mounted && hasActiveSession;
-    } else if (UnifiedAuthService.instance.isLoggedIn) {
-      return true;
     }
-
-    if (widget.challengeLoader != null || widget.captchaLoader != null) {
-      return false;
-    }
-    if (widget.loginHandler != null || widget.challengeSubmitter != null) {
-      return false;
-    }
-
-    return UnifiedAuthService.instance.prepareLogin(
-      serviceUrl: widget.serviceUrl,
-      cancelToken: token,
-    );
+    return false;
   }
 
   void _startCooldown(AuthRateLimitException error) {
@@ -271,6 +262,11 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     final token = CancelToken();
     _captchaCancelToken?.cancel('New captcha requested');
     _captchaCancelToken = token;
+
+    AppLogger.instance.auth(
+      LogLevel.info,
+      '统一认证人工登录：开始拉取验证码挑战（requestId=$requestId，prepare=$prepare）',
+    );
 
     final oldChallengeId = _challengeId;
     _invalidateChallenge(oldChallengeId);
@@ -341,11 +337,19 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
         return;
       }
       if (challengeResult == null) {
+        AppLogger.instance.auth(
+          LogLevel.info,
+          '统一认证人工登录：会话预检命中已有会话，跳过验证码直接进入登录成功链路',
+        );
         await _establishAcademicViaCasIfRequested(token);
         if (!mounted || token.isCancelled) return;
         widget.onLoginSuccess();
         return;
       }
+      AppLogger.instance.auth(
+        LogLevel.info,
+        '统一认证验证码挑战拉取成功（requestId=$requestId，challengeId=${challengeResult.id}）',
+      );
       final codec = await ui.instantiateImageCodec(challengeResult.bytes);
       codec.dispose();
       if (!mounted || requestId != _captchaRequestId || token.isCancelled) {
@@ -360,6 +364,12 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
       armedChallengeId = null;
     } on AuthRateLimitException catch (error) {
       if (!mounted || requestId != _captchaRequestId) return;
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证验证码拉取被限流，进入冷却',
+        error: error,
+        failureStage: 'captcha',
+      );
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
@@ -367,6 +377,12 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
       });
     } on UnifiedAuthCaptchaException catch (error) {
       if (!mounted || requestId != _captchaRequestId) return;
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证验证码拉取失败：${error.message}',
+        error: error,
+        failureStage: 'captcha',
+      );
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
@@ -375,15 +391,32 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     } on DioException catch (e) {
       if (!mounted || requestId != _captchaRequestId) return;
       if (e.type == DioExceptionType.cancel && e.error is! TimeoutException) {
+        AppLogger.instance.auth(
+          LogLevel.info,
+          '统一认证验证码拉取被取消（${e.message ?? e.error}）',
+        );
         return;
       }
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证验证码拉取网络失败',
+        error: e,
+        failureStage: 'captcha',
+      );
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
         _error = _friendlyNetworkMessage(e, fallback: '验证码加载失败，请点击重试');
       });
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (!mounted || requestId != _captchaRequestId) return;
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证验证码拉取异常',
+        error: error,
+        stackTrace: stackTrace,
+        failureStage: 'captcha',
+      );
       setState(() {
         _captchaBytes = null;
         _challengeId = null;
@@ -471,6 +504,10 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
       _loading = true;
       _error = null;
     });
+    AppLogger.instance.auth(
+      LogLevel.info,
+      '统一认证人工登录：提交登录（challengeId=$challengeId）',
+    );
 
     try {
       if (widget.challengeSubmitter != null) {
@@ -484,6 +521,10 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
         if (!mounted || token.isCancelled) return;
         switch (result) {
           case UnifiedAuthLoginSuccess():
+            AppLogger.instance.auth(
+              LogLevel.info,
+              '统一认证登录提交成功（challengeId=$challengeId）',
+            );
             await _applyAutoLoginPreference(
               username: username,
               password: password,
@@ -492,6 +533,11 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             if (!mounted || token.isCancelled) return;
             widget.onLoginSuccess();
           case UnifiedAuthLoginFailure(:final message, :final kind):
+            AppLogger.instance.auth(
+              LogLevel.warn,
+              '统一认证登录提交失败（kind=${kind.name}）：$message',
+              failureStage: 'submit',
+            );
             final displayMessage = kind == AuthFailureKind.staleOperation
                 ? (message.isNotEmpty ? message : '验证码已失效，请刷新后重试')
                 : (message.isNotEmpty ? message : '登录失败，请重试');
@@ -509,6 +555,10 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
         final message = await widget.loginHandler!(username, password, captcha);
         if (!mounted || token.isCancelled) return;
         if (message == null) {
+          AppLogger.instance.auth(
+            LogLevel.info,
+            '统一认证登录提交成功（challengeId=$challengeId）',
+          );
           await _applyAutoLoginPreference(
             username: username,
             password: password,
@@ -523,6 +573,11 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
           _loading = false;
           _error = message;
         });
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '统一认证登录提交失败：$message',
+          failureStage: 'submit',
+        );
         _captchaCtrl.clear();
         await _refreshCaptcha(preserveError: true);
         return;
@@ -539,6 +594,10 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
 
       switch (result) {
         case UnifiedAuthLoginSuccess():
+          AppLogger.instance.auth(
+            LogLevel.info,
+            '统一认证登录提交成功（challengeId=$challengeId）',
+          );
           await _applyAutoLoginPreference(
             username: username,
             password: password,
@@ -547,6 +606,11 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
           if (!mounted || token.isCancelled) return;
           widget.onLoginSuccess();
         case UnifiedAuthLoginFailure(:final message, :final kind):
+          AppLogger.instance.auth(
+            LogLevel.warn,
+            '统一认证登录提交失败（kind=${kind.name}）：$message',
+            failureStage: 'submit',
+          );
           final displayMessage = kind == AuthFailureKind.staleOperation
               ? (message.isNotEmpty ? message : '验证码已失效，请刷新后重试')
               : (message.isNotEmpty ? message : '登录失败，请重试');
@@ -557,8 +621,15 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
           _captchaCtrl.clear();
           await _refreshCaptcha(preserveError: true);
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (!mounted) return;
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证登录提交异常',
+        error: error,
+        stackTrace: stackTrace,
+        failureStage: 'submit',
+      );
       setState(() {
         _loading = false;
         _error = _friendlyNetworkMessage(error, fallback: '登录未完成，请重试');
@@ -654,6 +725,9 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
     _captchaCancelToken?.cancel('Login page closed');
     _loginCancelToken?.cancel('Login page closed');
     _invalidateChallenge(_challengeId);
+    // 页面关闭时把本阶段产生的 auth 轨迹立即刷盘：既消除「取消在途自动
+    // 恢复」后的日志黑洞，也避免批刷 Timer 悬挂到测试树卸载之后。
+    unawaited(AppLogger.instance.flushMinimalDiagnostics());
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
     _captchaCtrl.dispose();

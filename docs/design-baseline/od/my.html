@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — My</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.my {
+    background: linear-gradient(180deg,
+      #6d474e 0%, #8a5d64 7%, #b18c92 15%, #d5bec2 24%,
+      #ece2e3 33%, #f6f1f1 44%, #f8f6f6 58%, #f8f6f6 100%);
+  }
+  .my-top { display: flex; align-items: flex-start; justify-content: space-between; padding: 22px var(--page-margin) 0; }
+  .my-top h2 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; color: #17100f; }
+  .my-top .org { margin: 4px 0 0; font-size: 16px; color: #5a4a4d; }
+  .my-top .glyph { stroke: #2a2224; margin-top: 6px; }
+
+  .sec-line { display: flex; align-items: baseline; justify-content: space-between; padding: 34px var(--page-margin) 12px; }
+  .sec-line .t { font-size: 20px; font-weight: 700; }
+  .sec-line .h { font-size: 13px; color: #5a4a4d; }
+
+  .acct { display: flex; gap: 14px; padding: 0 var(--page-margin); }
+  .acct .c {
+    flex: 1; padding: 16px;
+    border-radius: var(--r-card);
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.8), 0 6px 18px -14px rgba(90, 50, 56, 0.4);
+    min-height: 158px;
+    display: flex; flex-direction: column;
+  }
+  .acct .c .badge { width: 48px; height: 48px; flex: 0 0 48px; }
+  .acct .c .nm { margin-top: auto; font-size: 20px; font-weight: 700; }
+  .acct .c .st { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 15px; color: #4c3f41; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--wine); }
+
+  .plain-row {
+    display: flex; align-items: center; gap: 14px;
+    margin: 14px var(--page-margin) 0; padding: 14px;
+    border-radius: var(--r-card);
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.8), 0 6px 18px -14px rgba(90, 50, 56, 0.4);
+  }
+  .plain-row .badge { width: 48px; height: 48px; flex: 0 0 48px; }
+  .plain-row .txt { flex: 1; }
+  .plain-row .tt { font-size: 18px; font-weight: 700; }
+  .plain-row .ts { margin-top: 2px; font-size: 13px; color: #5d5153; }
+  .plain-row .chev { stroke: #8d7f81; }
+
+  .ver { position: absolute; left: 0; right: 0; bottom: 118px; text-align: center; font-size: 15px; color: #7b6e70; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>My</h1>
+    <p class="sub">
+      第二个（也是最后一个）shell 分支。它承担三件事：<b>两个账号的登录状态</b>、<b>设置入口</b>、<b>AI 导出入口</b>。
+      页面不显示学号、姓名、学院——这是有意的隐私约束。
+    </p>
+    <span class="route">/my · branch 1 · 无 AppBar</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone my">
+        <div class="statusbar">
+          <span>22:04</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="my-top">
+          <div>
+            <h2>我的</h2>
+            <p class="org">嘉兴大学</p>
+          </div>
+          <svg class="glyph lg" viewBox="0 0 24 24"><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M10 8l4 4-4 4"/><path d="M14 12H3.5"/></svg>
+        </div>
+
+        <div class="sec-line">
+          <span class="t">账号</span>
+          <span class="h">点按进入对应服务</span>
+        </div>
+
+        <div class="acct">
+          <div class="c">
+            <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9.5h6M9 13h4"/><circle cx="15.5" cy="15" r="1.6"/></svg></span>
+            <div class="nm">统一认证</div>
+            <div class="st"><span class="dot"></span>已登录</div>
+          </div>
+          <div class="c">
+            <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 4 9 4.5-9 4.5-9-4.5L12 4Z"/><path d="M7 10.5V15c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-4.5"/></svg></span>
+            <div class="nm">教务系统</div>
+            <div class="st"><span class="dot"></span>已登录</div>
+          </div>
+        </div>
+
+        <div class="plain-row">
+          <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg></span>
+          <span class="txt">
+            <div class="tt">设置</div>
+            <div class="ts">主题、学期、网络与关于</div>
+          </span>
+          <svg class="glyph chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        </div>
+
+        <div class="plain-row">
+          <span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 3 2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7L12 3Z"/><path d="m18.5 16 1 2.3 2.5.7-2.5.7-1 2.3-1-2.3-2.5-.7 2.5-.7 1-2.3Z"/></svg></span>
+          <span class="txt">
+            <div class="tt">导出给 AI</div>
+            <div class="ts">整理学业数据，交给 AI 助手</div>
+          </span>
+          <svg class="glyph chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        </div>
+
+        <div class="ver">嘉兴大学 v0.11.9</div>
+
+        <nav class="dock">
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+            <span>主页</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>功能</span>
+          </div>
+          <div class="item on">
+            <svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>
+            <span>我的</span>
+          </div>
+        </nav>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/01-my-tab.png" alt="真机：我的"></div>
+      <p class="cap"><b>真机</b> · light/01-my-tab.png · 22:04</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>三个分组用了三种标题样式</h3>
+      <ul>
+        <li>「我的」是 40sp/w800 —— 页面标题，但<b>没有 AppBar</b>，它靠字号撑起标题的语义。</li>
+        <li>「账号」是 20sp/w700 —— 与首页「功能」一致。</li>
+        <li>设置页的分组标题是 13sp/w600 灰色。</li>
+      </ul>
+      <p>同一份信息层级，三处三种写法；共享的 <code>PlainSectionHeader</code>（13/w600）只覆盖其中一处。</p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>两张账号卡并排，是布局而不是内容</h3>
+      <p>
+        它们不是列表行、不是并列的可比项，也没有先后。并排只因为它们刚好都是"账号"。
+        一旦任一系统退出登录，两张卡的副标题会变成两种不同长度的文案，并排开始不齐。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>约 40% 的视口是空的，而最常用的动作在最下面</h3>
+      <p>
+        「设置」是这一页最高频的出口，但它排在两张账号卡之后；下方 350dp 空白里只放了版本号。
+        版本号的位置（<code>bottom: 118px</code>）是硬编码，不随内容变化。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>红点在这里表示「已登录」</h3>
+      <p>
+        同一个 maroon 圆点：课表页代表「4 条调课」、成绩页代表「不及格」、电费页代表「充足」、
+        首页代表「有未读公告」。这里是「已登录」——<b>一个形状，五种语义</b>。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

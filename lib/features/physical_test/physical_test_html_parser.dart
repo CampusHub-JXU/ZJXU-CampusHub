@@ -42,6 +42,16 @@ PhysicalTestIdentity parsePhysicalTestIdentity(String html) {
   return (stuNo: stuNo, schoolid: schoolid);
 }
 
+/// Recognizes the menu shell even when its identity fields have no values.
+bool isPhysicalTestMenuPage(String html) {
+  final doc = html_parser.parse(html);
+  return doc.querySelector('input[type=hidden][name=stuNo]') != null &&
+      doc.querySelector('input[type=hidden][name=schoolid]') != null &&
+      doc
+          .querySelectorAll('script')
+          .any((script) => script.text.contains('healthscore'));
+}
+
 /// 解析成绩页（`healthscore` 当前成绩与 `scoreDetails` 历年明细共用版式）。
 ///
 /// 页面版式缺失（改版页、错误页）一律抛 [StateError]，绝不把解析失败当作

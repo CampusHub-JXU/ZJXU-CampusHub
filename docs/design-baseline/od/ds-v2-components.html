@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC Design System v2 — 令牌与组件库</title>
+<link rel="stylesheet" href="ds-v2.css">
+<style>
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 980px) {
+    .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  .mode-box {
+    border-radius: var(--r-card);
+    background: var(--bg);
+    color: var(--ink-1);
+    padding: 16px;
+    border: 1px solid rgba(128, 134, 144, 0.20);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .swatch-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .swatch {
+    border-radius: 10px; padding: 10px; min-height: 64px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    font-size: 11px; font-weight: 600;
+  }
+
+  .type-table { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+  .type-item {
+    display: grid;
+    grid-template-columns: 150px 140px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 14px;
+    padding: 10px 12px;
+    border-radius: 12px;
+  }
+  .type-item:nth-child(odd) { background: var(--surface-low); }
+
+  .ov-card {
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .ov-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  .radii-strip {
+    display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px;
+  }
+  .r-demo {
+    background: var(--surface-lowest);
+    box-shadow: var(--card-shadow);
+    padding: 14px 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    text-align: center;
+  }
+  .r-shape {
+    width: 56px; height: 42px;
+    background: var(--brand-tint);
+    border: 1.5px solid var(--brand);
+  }
+
+  .hue-grid {
+    display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px;
+  }
+
+  .glass-stage {
+    position: relative;
+    height: 112px;
+    border-radius: var(--r-card);
+    overflow: hidden;
+    padding: 14px;
+    background:
+      radial-gradient(circle at 18% 30%, rgba(139, 26, 45, 0.24), transparent 52%),
+      radial-gradient(circle at 82% 72%, rgba(27, 69, 128, 0.20), transparent 54%),
+      var(--surface-low);
+    display: flex; align-items: flex-end;
+  }
+  .glass-stage .bg-dots {
+    position: absolute; inset: 12px 16px auto;
+    display: flex; justify-content: space-between;
+    font-size: 13px; font-weight: 600; color: var(--ink-2);
+  }
+  .glass-stage .ds-dock {
+    position: relative; left: auto; right: auto; bottom: auto; width: 100%;
+  }
+</style>
+</head>
+<body class="ds-board">
+<div class="board-wrap">
+
+  <!-- Header & Interactive Theme Switcher -->
+  <header class="board-top">
+    <div>
+      <span class="board-kicker">JXU-CAMPUSHUB · DESIGN SYSTEM v2</span>
+      <h1 class="board-title">令牌与组件库（Apple 玻璃壳 × 瑞士无分割线内容）</h1>
+      <p class="board-sub">
+        面向 <b>385 × 837 dp</b> 视口的可复用系统基线：覆盖 <b>Light / Dark / AMOLED</b> 三态表面、<b>轻量中文节奏 + 强对比等宽数字</b>、<b>O1–O5 五类白名单字号 Override</b>、零装饰分割线列表与 <b>六态反馈状态机</b>。
+      </p>
+    </div>
+    <div>
+      <div class="t-group" style="margin-bottom:6px">全局预览模式切换</div>
+      <div class="ds-seg" role="tablist" aria-label="Theme mode">
+        <button type="button" class="on" data-set-theme="light">浅色 Light</button>
+        <button type="button" data-set-theme="dark">深色 Dark</button>
+        <button type="button" data-set-theme="amoled">纯黑 AMOLED</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1. Surfaces, 3-Mode Parity & Glass vs Solid Split -->
+  <section class="board-sec" data-od-id="surfaces-and-color">
+    <div class="board-sec-hd">
+      <h2>1. 三态中性表面与壳层毛玻璃边界</h2>
+      <span>内容面零粉色偏色 · 实时模糊仅限 Dock / 滚动顶栏 / 浮层</span>
+    </div>
+
+    <div class="grid-3">
+      <!-- Light static specimen -->
+      <div class="mode-box" data-theme="light">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="t-row-strong">Light 浅色基线</span>
+          <span class="code-pill">#F3F4F6 → #FFFFFF</span>
+        </div>
+        <div class="ds-card" style="padding:12px">
+          <div class="t-group">SURFACE-LOWEST (主内容卡)</div>
+          <div class="t-row" style="margin-top:4px">无描边平色圆角面 · 靠明度阶差分层</div>
+          <div class="ds-tile" style="padding:9px 10px;margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+            <span class="t-meta" style="color:var(--ink-1)">surface-low 内嵌块</span>
+            <span class="ds-tag brand">嘉大红 #8B1A2D</span>
+          </div>
+        </div>
+        <div class="glass-stage">
+          <div class="bg-dots"><span>底层滚动内容透射测试</span><span>blur(22px)</span></div>
+          <nav class="ds-dock" aria-label="Dock light">
+            <div class="ds-dock-item on">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <span>首页</span>
+            </div>
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/></svg>
+              <span>课表</span>
+            </div>
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-3.6 5-5.5 8-5.5s6.2 1.9 8 5.5"/></svg>
+              <span>我的</span>
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Dark static specimen -->
+      <div class="mode-box" data-theme="dark">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="t-row-strong">Dark 深色基线</span>
+          <span class="code-pill">#111315 → #1A1D21</span>
+        </div>
+        <div class="ds-card" style="padding:12px">
+          <div class="t-group">SURFACE-LOWEST (深灰石板)</div>
+          <div class="t-row" style="margin-top:4px">低饱和提亮语义色 · 零刺眼荧光</div>
+          <div class="ds-tile" style="padding:9px 10px;margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+            <span class="t-meta" style="color:var(--ink-1)">surface-low #22262B</span>
+            <span class="ds-tag brand">提亮红 #E06C7E</span>
+          </div>
+        </div>
+        <div class="glass-stage">
+          <div class="bg-dots"><span>深色乳雾 6% + 10% 亮边</span><span>sigma 22</span></div>
+          <nav class="ds-dock" aria-label="Dock dark">
+            <div class="ds-dock-item on">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <span>首页</span>
+            </div>
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/></svg>
+              <span>课表</span>
+            </div>
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-3.6 5-5.5 8-5.5s6.2 1.9 8 5.5"/></svg>
+              <span>我的</span>
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      <!-- AMOLED static specimen -->
+      <div class="mode-box" data-theme="amoled">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="t-row-strong">AMOLED 纯黑模式</span>
+          <span class="code-pill">#000000 → #0D0F12</span>
+        </div>
+        <div class="ds-card" style="padding:12px">
+          <div class="t-group">PURE BLACK OLED</div>
+          <div class="t-row" style="margin-top:4px">关闭阴影 · 靠 #0D0F12 / #16191E 台阶定界</div>
+          <div class="ds-tile" style="padding:9px 10px;margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+            <span class="t-meta" style="color:var(--ink-1)">surface-low #16191E</span>
+            <span class="ds-tag success"><i class="ds-dot"></i>对比度 ≥ 7:1</span>
+          </div>
+        </div>
+        <div class="glass-stage">
+          <div class="bg-dots"><span>OLED 夜间寝室防眩光</span><span>12% 内亮边</span></div>
+          <nav class="ds-dock" aria-label="Dock amoled">
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <span>首页</span>
+            </div>
+            <div class="ds-dock-item on">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/></svg>
+              <span>课表</span>
+            </div>
+            <div class="ds-dock-item">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-3.6 5-5.5 8-5.5s6.2 1.9 8 5.5"/></svg>
+              <span>我的</span>
+            </div>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Semantic & 8-Hue Schedule Palette -->
+    <div class="ds-card" style="margin-top:14px;padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+        <span class="t-group">语义状态色（每屏品牌红 ≤ 3 处）与课表 8 色无障碍色板（切换顶部浅/深色可验双态对比度）</span>
+        <span class="code-pill">WCAG AA ≥ 4.5:1</span>
+      </div>
+      <div class="swatch-row" style="margin-bottom:12px">
+        <div class="swatch" style="background:var(--brand-tint);color:var(--brand)"><span>Brand 主强调</span><span>主动作 / 当前态</span></div>
+        <div class="swatch" style="background:var(--success-tint);color:var(--success)"><span>Success 正常</span><span>已报名 / 余额足</span></div>
+        <div class="swatch" style="background:var(--warning-tint);color:var(--warning)"><span>Warning 预警</span><span>离线缓存 / 低电费</span></div>
+        <div class="swatch" style="background:var(--danger-tint);color:var(--danger)"><span>Danger 异常</span><span>拉取失败 / 会话过期</span></div>
+        <div class="swatch" style="background:var(--neutral-tint);color:var(--neutral-ink)"><span>Neutral 中性</span><span>已截止 / 默认图标底</span></div>
+      </div>
+      <div class="hue-grid">
+        <div class="sch-course c-hue-1"><div class="o1-cell-title">高等数学A</div><div class="o1-cell-room">@梁林1-204</div></div>
+        <div class="sch-course c-hue-2"><div class="o1-cell-title">大学英语</div><div class="o1-cell-room">@越秀3-402</div></div>
+        <div class="sch-course c-hue-3"><div class="o1-cell-title">数据结构</div><div class="o1-cell-room">@同仁2-308</div></div>
+        <div class="sch-course c-hue-4"><div class="o1-cell-title">线性代数</div><div class="o1-cell-room">@梁林1-105</div></div>
+        <div class="sch-course c-hue-5"><div class="o1-cell-title">计算机网络</div><div class="o1-cell-room">@实验楼410</div></div>
+        <div class="sch-course c-hue-6"><div class="o1-cell-title">大学体育</div><div class="o1-cell-room">@中心体育馆</div></div>
+        <div class="sch-course c-hue-7"><div class="o1-cell-title">近代史纲要</div><div class="o1-cell-room">@梁林2-301</div></div>
+        <div class="sch-course c-hue-8"><div class="o1-cell-title">概率论统计</div><div class="o1-cell-room">@梁林1-408</div></div>
+        <div class="sch-course c-dim"><div class="o1-cell-title">[非本周] 选修</div><div class="o1-cell-room">@梁林2-102</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Typography Scale + O1-O5 Whitelisted Overrides -->
+  <section class="board-sec" data-od-id="typography-and-overrides">
+    <div class="board-sec-hd">
+      <h2>2. 字体节奏（7+4 主字阶）与 5 类受控白名单 Override</h2>
+      <span>列表行标题降重至 500 消除中文拥堵 · Inter tabular-nums 锁定数字对比 · 严禁白名单外自造字号</span>
+    </div>
+
+    <div class="ds-card type-table">
+      <div class="type-item">
+        <span class="code-pill">display · 36/700</span>
+        <span class="t-meta">-0.8px · LH 1.14</span>
+        <div class="t-display">下午 14:00 有课</div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">title · 26/700</span>
+        <span class="t-meta">-0.5px · LH 1.20</span>
+        <div class="t-title">学业成绩与绩点</div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">section · 19/600</span>
+        <span class="t-meta">-0.2px · LH 1.28</span>
+        <div class="t-section">校园公告与教务通知</div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">rowTitle · 16/500</span>
+        <span class="t-meta">0px · LH 1.35</span>
+        <div class="t-row">关于 2026-2027 学年第一学期期末考试安排的通知 <span class="ds-tag brand" style="margin-left:6px">未读态可用 600</span></div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">body · 15/400</span>
+        <span class="t-meta">0px · LH 1.55</span>
+        <div class="t-body">教务系统原始数据同步正常，绩点按学校教务处原始口径展示，不做二次换算。</div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">group/meta · 13</span>
+        <span class="t-meta">600 组标 / 400 说明</span>
+        <div><span class="t-group" style="margin-right:16px">账号与教务会话</span><span class="t-meta">教务处 · 2026-11-10 09:30</span></div>
+      </div>
+      <div class="type-item">
+        <span class="code-pill">num + unit · tnum</span>
+        <span class="t-meta">68 / 46 / 24 + 14/12</span>
+        <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:28px">
+          <div><span class="t-num-readout">34.2</span><span class="t-unit">kWh</span></div>
+          <div><span class="t-num-stat">3.82</span><span class="t-unit">GPA</span></div>
+          <div><span class="t-num-value">128.50</span><span class="t-unit-sm">元</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 Whitelisted Overrides -->
+    <div class="grid-3" style="margin-top:14px">
+      <div class="ds-card ov-card">
+        <div class="ov-head">
+          <span class="ds-tag brand">Override O1 · 课表网格微字阶</span>
+          <span class="code-pill">scale [0.95, 1.08]</span>
+        </div>
+        <p class="t-meta">解决 385dp 七列网格（单列仅 ~48dp）13sp 三字即断行截断教室号的问题。</p>
+        <div style="display:flex;gap:8px;align-items:stretch;margin-top:4px">
+          <div class="ds-tile" style="width:42px;padding:6px 4px;text-align:center;display:flex;flex-direction:column;justify-content:center">
+            <span class="o1-slot-num">3</span>
+            <span class="o1-slot-time">10:05<br>10:50</span>
+          </div>
+          <div class="sch-course c-hue-2" style="width:54px;height:96px">
+            <div class="o1-cell-title">面向对象程序设计</div>
+            <div class="o1-cell-room">@同仁楼2-308</div>
+          </div>
+          <div class="t-meta" style="flex:1;align-self:center">
+            课名 <b>11/600</b><br>教室 <b>9.5/500</b><br>节次 <b>12/700</b><br>时刻 <b>9.5/400</b>
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-card ov-card">
+        <div class="ov-head">
+          <span class="ds-tag brand">Override O2 · 长文阅读面</span>
+          <span class="code-pill">17sp / LH 1.75</span>
+        </div>
+        <p class="t-meta">延续真机审计最佳阅读面（通知详情），放开系统字号缩放 [0.85, 1.35]。</p>
+        <div class="ds-tile" style="padding:10px 12px">
+          <div class="o2-article-body" style="font-size:17px">
+            <p style="margin:0">各学院：本学期通识选修课补退选将于周四 12:30 截止，请核对个人课表。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-card ov-card">
+        <div class="ov-head">
+          <span class="ds-tag brand">Override O3 · 双/三列紧凑读数</span>
+          <span class="code-pill">20/700 + 12sp 单位</span>
+        </div>
+        <p class="t-meta">双列资产卡在含千分位小数 + 状态胶囊时避免 24sp 挤压截断。</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div class="ds-tile" style="padding:10px">
+            <div class="t-meta">一卡通余额</div>
+            <div style="margin-top:4px"><span class="o3-compact-val">1,248.50</span><span class="t-unit-sm">元</span></div>
+          </div>
+          <div class="ds-tile" style="padding:10px">
+            <div class="t-meta">寝室剩余电量</div>
+            <div style="margin-top:4px"><span class="o3-compact-val">34.20</span><span class="t-unit-sm">kWh</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:14px">
+      <div class="ds-card ov-card">
+        <div class="ov-head">
+          <span class="ds-tag brand">Override O4 · 首页 Hero 课名按字数自适应</span>
+          <span class="code-pill">≤6字 34 · 7–11字 28 · ≥12字 22</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px">
+          <div class="ds-tile" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:12px">
+            <p class="o4-hero-short">高等数学A</p>
+            <span class="t-tag" style="color:var(--ink-2);flex:0 0 auto">5 字 → 34/700</span>
+          </div>
+          <div class="ds-tile" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:12px">
+            <p class="o4-hero-mid">计算机组成原理实验</p>
+            <span class="t-tag" style="color:var(--ink-2);flex:0 0 auto">9 字 → 28/700</span>
+          </div>
+          <div class="ds-tile" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:12px">
+            <p class="o4-hero-long" style="max-width:320px">习近平新时代中国特色社会主义思想概论</p>
+            <span class="t-tag" style="color:var(--ink-2);flex:0 0 auto">16 字 → 22/600 (2行不裁)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-card ov-card">
+        <div class="ov-head">
+          <span class="ds-tag brand">Override O5 · 导航壳层与分段控件锁缩放</span>
+          <span class="code-pill">13.5/600 · textScaler ≤ 1.10</span>
+        </div>
+        <p class="t-meta">SegmentedButton 统一圆角 11dp、无外框无段间分割线、触控热区 ≥48dp，系统大字号下不撑破顶栏。</p>
+        <div class="ds-seg full" style="margin-top:4px">
+          <button type="button" class="on">周视图</button>
+          <button type="button">今日议程</button>
+          <button type="button">实践周</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 7-Tier Squircle Radii -->
+  <section class="board-sec" data-od-id="squircle-radii">
+    <div class="board-sec-hd">
+      <h2>3. 七档超椭圆圆角体系（与 Flutter AppRadius 对齐）</h2>
+      <span>修复 v0 压平至 4 档导致的组件圆角失真</span>
+    </div>
+    <div class="radii-strip">
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:6px"></div><span class="t-tag">Tag 6dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:9px"></div><span class="t-tag">Cell 9dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:10px"></div><span class="t-tag">Control 10dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:11px"></div><span class="t-tag">Segment 11dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:12px"></div><span class="t-tag">Badge 12dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:16px"></div><span class="t-tag">Card 16dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:22px"></div><span class="t-tag">Dock 22dp</span></div>
+      <div class="r-demo" style="border-radius:12px"><div class="r-shape" style="border-radius:28px 28px 6px 6px"></div><span class="t-tag">Sheet 28dp</span></div>
+    </div>
+  </section>
+
+  <!-- 4. Dividerless List Rows & Single-Trailing-Slot Controls -->
+  <section class="board-sec" data-od-id="dividerless-lists-and-controls">
+    <div class="board-sec-hd">
+      <h2>4. 零分割线列表（PlainListGroup）与单槽尾部规范</h2>
+      <span>严守 decorative_dividers_test · InfoPopover 紧贴标题右侧绝不塞入 trailing</span>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="t-group" style="margin:0 0 6px 4px">交互与表单控件行（无 0.5px 分割线）</div>
+        <div class="ds-list">
+          <!-- Navigation + value -->
+          <div class="ds-row interactive">
+            <div class="ds-ib brand">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 2L3 7l9 5 9-5-9-5z"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5"/></svg>
+            </div>
+            <div class="ds-row-main">
+              <p class="t-row">教务系统账号</p>
+              <div class="ds-row-sub">会话有效 · 自动重连已就绪</div>
+            </div>
+            <div class="ds-row-trail">
+              <span>已绑定</span>
+              <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+            </div>
+          </div>
+
+          <!-- Switch + InfoPopover beside title -->
+          <div class="ds-row">
+            <div class="ds-ib">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+            </div>
+            <div class="ds-row-main">
+              <div class="ds-row-title-wrap">
+                <p class="t-row">系统日历课表同步</p>
+                <button type="button" class="ds-info-btn" title="仅删除本应用写入的三元组自有事件">?</button>
+              </div>
+              <div class="ds-row-sub">关闭时先扫描预览自有事件，绝不清空个人日程</div>
+            </div>
+            <button type="button" class="ds-switch on" aria-label="开启日历同步"></button>
+          </div>
+
+          <!-- Stepper -->
+          <div class="ds-row">
+            <div class="ds-ib">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </div>
+            <div class="ds-row-main">
+              <p class="t-row">课前提醒时间</p>
+            </div>
+            <div class="ds-stepper">
+              <button type="button" class="step-btn">−</button>
+              <span class="step-val">20 分钟</span>
+              <button type="button" class="step-btn">+</button>
+            </div>
+          </div>
+
+          <!-- Dropdown -->
+          <div class="ds-row interactive">
+            <div class="ds-ib">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            </div>
+            <div class="ds-row-main">
+              <p class="t-row">查询学期</p>
+            </div>
+            <div class="ds-dropdown">
+              <span class="tnum">2026-2027-1</span>
+              <svg class="ic sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Domain Specific: Read-only Second Classroom + Freshness -->
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:0 4px 6px">
+          <span class="t-group">第二课堂只读三态卡（严禁伪造「立即报名」按钮）</span>
+          <span class="ds-fresh"><i class="live-dot"></i>更新于 2 分钟前</span>
+        </div>
+        <div class="ds-list">
+          <div class="ds-row interactive">
+            <div class="ds-row-main">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+                <span class="ds-tag success"><i class="ds-dot"></i>已报名</span>
+                <span class="ds-tag">思想成长 · 0.5 学时</span>
+              </div>
+              <p class="t-row">南湖红船精神青年研学讲座（第四期）</p>
+              <div class="ds-row-sub tnum">11-12 14:00 · 梁林校区大礼堂 · 已报名≠已认定学时</div>
+            </div>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+
+          <div class="ds-row interactive">
+            <div class="ds-row-main">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+                <span class="ds-tag brand">未报名 · 报名中</span>
+                <span class="ds-tag">文体活动 · 1.0 学时</span>
+              </div>
+              <p class="t-row">校园秋季荧光夜跑志愿服务</p>
+              <div class="ds-row-sub">报名请前往微信「第二课堂」小程序操作</div>
+            </div>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+
+          <div class="ds-row interactive">
+            <div class="ds-row-main">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+                <span class="ds-tag">未报名 · 已截止</span>
+                <span class="ds-tag">创新创业 · 0.5 学时</span>
+              </div>
+              <p class="t-row">挑战杯院级选拔赛路演观摩</p>
+              <div class="ds-row-sub tnum">11-05 已结束 · 仅作活动记录备查</div>
+            </div>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Six-State Feedback Machine -->
+  <section class="board-sec" data-od-id="six-state-feedback">
+    <div class="board-sec-hd">
+      <h2>5. 六态反馈状态机（根治 D6「首拉失败伪装成空态」债务）</h2>
+      <span>Loading · Empty · FetchFailed · StaleCacheBanner · AuthRequired · EnvironmentNotice</span>
+    </div>
+
+    <!-- Inline Banners -->
+    <div class="grid-2" style="margin-bottom:14px">
+      <div class="ds-stale-bar">
+        <span><b>离线缓存</b> · 当前展示今日 08:40 同步的课表与成绩，重刷失败未覆盖旧数据</span>
+        <a href="#retry" class="act" onclick="return false">重试</a>
+      </div>
+      <div class="ds-env-bar">
+        <svg class="ic sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+        <span>校园网选路已平滑切换至 WebVPN 通道（不打断阅读，替代冷启动弹窗警告）</span>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <!-- 1. Skeleton -->
+      <div class="ds-card" style="padding:18px;display:flex;flex-direction:column;gap:10px;justify-content:center">
+        <span class="t-tag" style="color:var(--ink-2)">1. LOADING 骨架屏</span>
+        <div class="ds-skel-box" style="height:18px;width:58%"></div>
+        <div class="ds-skel-box" style="height:44px;width:100%;border-radius:12px"></div>
+        <div class="ds-skel-box" style="height:44px;width:100%;border-radius:12px"></div>
+        <span class="t-meta">同构几何占位，禁转圈闪屏</span>
+      </div>
+
+      <!-- 2. True Empty -->
+      <div class="ds-state-card">
+        <div class="ds-state-ic">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M4 13h5l2 2h2l2-2h5"/></svg>
+        </div>
+        <p class="ds-state-title">暂无当前借阅图书</p>
+        <p class="ds-state-desc">服务端已确认返回 0 条在借记录（仅真为空时使用）</p>
+      </div>
+
+      <!-- 3. Fetch Failed (distinct from Empty!) -->
+      <div class="ds-state-card">
+        <div class="ds-state-ic warning">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+        </div>
+        <p class="ds-state-title">校园公告拉取未完成</p>
+        <p class="ds-state-desc">校园网响应超时，尚未获取到列表（绝不显示“暂无公告”）</p>
+        <div class="ds-state-act">
+          <button type="button" class="ds-btn sm">重新获取</button>
+        </div>
+      </div>
+
+      <!-- 4. Auth Required -->
+      <div class="ds-state-card">
+        <div class="ds-state-ic brand">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </div>
+        <p class="ds-state-title">教务会话需重新验证</p>
+        <p class="ds-state-desc">拦截 CAS H5 登录页，统一收口至原生验证组件</p>
+        <div class="ds-state-act">
+          <button type="button" class="ds-btn sm brand-tonal">立即验证</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-set-theme');
+      document.documentElement.setAttribute('data-theme', mode);
+      document.querySelectorAll('[data-set-theme]').forEach((b) => {
+        b.classList.toggle('on', b === btn);
+      });
+    });
+  });
+</script>
+</body>
+</html>

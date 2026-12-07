@@ -75,63 +75,72 @@ void main() {
   Future<void> enable() =>
       store.enable(AuthRecoveryDomain.cas, account: 'A', credentialRevision: 0);
 
-  test('generation recovery releases persisted network cooldown, retaining identity lock', () async {
-    final now = DateTime.now();
-    await enable();
-    await store.recordTransientFailure(
-      AuthRecoveryDomain.cas,
-      kind: AuthFailureKind.dnsOrConnectionFailed,
-      now: now,
-      cooldown: const Duration(minutes: 5),
-    );
-    await store.enable(
-      AuthRecoveryDomain.academic,
-      account: 'A',
-      credentialRevision: 0,
-    );
-    for (
-      var i = 0;
-      i < AuthRecoveryStateStore.identityFailurePauseThreshold;
-      i++
-    ) {
-      await store.recordIdentityFailure(
-        AuthRecoveryDomain.academic,
-        kind: AuthFailureKind.invalidCredentials,
+  test(
+    'network change preserves persisted domain cooldown and identity lock',
+    () async {
+      final now = DateTime.now();
+      await enable();
+      await store.recordTransientFailure(
+        AuthRecoveryDomain.cas,
+        kind: AuthFailureKind.dnsOrConnectionFailed,
         now: now,
+        cooldown: const Duration(minutes: 5),
       );
-    }
-    expect(
-      await coordinator.automaticEligibility(
-        AuthRecoveryDomain.cas,
-        account: 'A',
-      ),
-      AuthRecoveryDecision.cooldown,
-    );
-    coordinator.onNetworkChanged(2);
-    expect(
-      await coordinator.automaticEligibility(
-        AuthRecoveryDomain.cas,
-        account: 'A',
-      ),
-      AuthRecoveryDecision.proceed,
-    );
-    expect(
-      await coordinator.automaticEligibility(
+      await store.enable(
         AuthRecoveryDomain.academic,
         account: 'A',
-      ),
-      AuthRecoveryDecision.manualRequired,
-    );
-    expect((await store.read(AuthRecoveryDomain.cas)).cooldownUntil, isNull);
-    await coordinator.recordSuccess(AuthRecoveryDomain.academic, account: 'B');
-    expect(
-      await coordinator.automaticEligibility(
+        credentialRevision: 0,
+      );
+      for (
+        var i = 0;
+        i < AuthRecoveryStateStore.identityFailurePauseThreshold;
+        i++
+      ) {
+        await store.recordIdentityFailure(
+          AuthRecoveryDomain.academic,
+          kind: AuthFailureKind.invalidCredentials,
+          now: now,
+        );
+      }
+      expect(
+        await coordinator.automaticEligibility(
+          AuthRecoveryDomain.cas,
+          account: 'A',
+        ),
+        AuthRecoveryDecision.cooldown,
+      );
+      coordinator.onNetworkChanged(2);
+      expect(
+        await coordinator.automaticEligibility(
+          AuthRecoveryDomain.cas,
+          account: 'A',
+        ),
+        AuthRecoveryDecision.cooldown,
+      );
+      expect(
+        await coordinator.automaticEligibility(
+          AuthRecoveryDomain.academic,
+          account: 'A',
+        ),
+        AuthRecoveryDecision.manualRequired,
+      );
+      expect(
+        (await store.read(AuthRecoveryDomain.cas)).cooldownUntil,
+        isNotNull,
+      );
+      await coordinator.recordSuccess(
         AuthRecoveryDomain.academic,
-        account: 'A',
-      ),
-      AuthRecoveryDecision.manualRequired,
-    );
-  });
+        account: 'B',
+      );
+      expect(
+        await coordinator.automaticEligibility(
+          AuthRecoveryDomain.academic,
+          account: 'A',
+        ),
+        AuthRecoveryDecision.manualRequired,
+      );
+    },
+  );
 
   Future<SessionCommitResult?> commitViaExchange(
     AuthRecoveryTicket ticket,
@@ -582,14 +591,15 @@ void main() {
       AuthRecoveryDomain.cas,
       account: 'A',
     );
+    expect(stale, isNotNull);
     // 模拟 lease 过期接管：更新的 ticket 取代旧 ticket。
     final fresh = await store.beginAttempt(
       AuthRecoveryDomain.cas,
       account: 'A',
+      now: stale!.expiresAt,
     );
-    expect(stale, isNotNull);
     expect(fresh, isNotNull);
-    expect(fresh!.id, isNot(stale!.id));
+    expect(fresh!.id, isNot(stale.id));
 
     await store.completeAttempt(
       AuthRecoveryDomain.cas,

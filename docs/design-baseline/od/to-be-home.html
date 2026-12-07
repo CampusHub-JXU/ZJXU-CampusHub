@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / To-Be — Home</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  /* To-Be Home：用 to-be-system 的阶梯重排同一批内容 */
+  .phone.tb{
+    background:linear-gradient(180deg,#f7f5f5 0%,#f6f3f3 40%,#f5f3f3 100%);
+  }
+  .phone.tb::before{
+    content:"";position:absolute;inset:0 0 auto 0;height:410px;z-index:0;
+    background:linear-gradient(180deg,#5a343a 0%,#6f444b 26%,#8a5b62 52%,#a97c83 74%,#c6a3a8 90%,rgba(199,166,171,0.55) 100%);
+    pointer-events:none;
+  }
+  .tb .kicker-row{display:flex;align-items:center;justify-content:space-between;padding:6px var(--page-margin) 0;font-size:13px;font-weight:600;color:rgba(255,255,255,.86);position:relative}
+  .tb .kicker-row .glyph{stroke:#fff}
+
+  .tb .hero{position:relative;z-index:1;padding:20px var(--page-margin) 0}
+  .tb .hero .emblem{position:absolute;right:-14px;top:0;width:172px;height:172px;opacity:.12}
+  .tb .hero .hk{font-size:13px;font-weight:600;letter-spacing:.2px;color:rgba(255,255,255,.9)}
+  .tb .hero h2{margin:5px 0 0;font-size:36px;font-weight:800;letter-spacing:-1.2px;color:#fff;line-height:1.1}
+  .tb .hero .when{margin:6px 0 0;font-size:16px;font-weight:600;color:#fff}
+  .tb .hero .mr{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:15px;color:rgba(255,255,255,.88)}
+  .tb .hero .mr .glyph{stroke:rgba(255,255,255,.9)}
+  .tb .hero .link{display:inline-flex;align-items:center;gap:2px;margin-top:12px;font-size:16px;font-weight:600;color:#fff}
+  .tb .hero .link .glyph{stroke:#fff}
+
+  /* 资产：label 13 / value 24 / asOf 13，两列对齐 */
+  .tb .assets{position:relative;z-index:1;display:flex;gap:12px;margin:18px var(--page-margin) 0}
+  .tb .assets .a{flex:1;padding:12px;border-radius:var(--r-card);background:rgba(255,255,255,.93);box-shadow:0 1px 2px rgba(60,30,35,.10),0 8px 20px -14px rgba(60,30,35,.45)}
+  .tb .assets .k{font-size:13px;font-weight:600;color:var(--ink-2)}
+  .tb .assets .v{display:flex;align-items:baseline;gap:4px;margin-top:4px;font-size:24px;font-weight:700;letter-spacing:-.4px}
+  .tb .assets .v .u{font-size:15px;font-weight:600;color:var(--ink-2);letter-spacing:0}
+  .tb .assets .v.none{font-size:16px;font-weight:600;color:var(--ink-2);letter-spacing:0}
+  .tb .assets .as{margin-top:4px;font-size:13px;color:var(--ink-3)}
+
+  .tb .l1{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:20px var(--page-margin) 0}
+  .tb .l1 .t{font-size:20px;font-weight:700}
+  .tb .l1 .act{font-size:13px;font-weight:600;color:var(--wine)}
+
+  .tb .search{position:relative;z-index:1;margin:12px var(--page-margin) 0;height:48px;border-radius:999px;background:rgba(255,255,255,.78);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.8);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:15px;color:#5f6368}
+
+  .tb .l2{position:relative;z-index:1;padding:14px var(--page-margin) 8px;font-size:13px;font-weight:600;letter-spacing:.2px;color:var(--ink-2)}
+
+  .tb .tiles{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 var(--page-margin)}
+  .tb .tile{display:flex;align-items:center;gap:11px;padding:12px;border-radius:var(--r-card);background:rgba(255,255,255,.82);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.7),0 4px 14px -12px rgba(90,50,56,.35)}
+  .tb .tile .bd{width:38px;height:38px;flex:0 0 38px;border-radius:var(--r-badge);background:var(--tint);display:grid;place-items:center;color:var(--wine)}
+  .tb .tile .n{display:block;font-size:15px;font-weight:600}
+  .tb .tile .s{display:block;font-size:13px;color:var(--ink-2);margin-top:1px}
+
+  /* 公告空态：结论 + 原因 + 一个动作 */
+  .tb .emptyblock{position:relative;z-index:1;margin:6px var(--page-margin) 84px;padding:14px 16px;border-radius:var(--r-card);background:rgba(255,255,255,.78);text-align:center}
+  .tb .emptyblock .g{width:32px;height:32px;margin:0 auto;border-radius:50%;background:#eceef1;display:grid;place-items:center;color:#8e9298}
+  .tb .emptyblock .t{margin-top:7px;font-size:15px;font-weight:600}
+  .tb .emptyblock .d{margin-top:4px;font-size:13px;line-height:1.6;color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Home · To-Be</h1>
+    <p class="sub">
+      同一批内容，只换表达方式：片头从"三层文字 + 两行元信息"压成一条可扫的路径；
+      资产行统一精度与单位；功能区去重；<b>公告区在没有数据时也有话说</b>。
+    </p>
+    <span class="route">/ · branch 0 · 应用 to-be-system v0</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone tb">
+        <div class="statusbar"><span>22:04</span><span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span></div>
+
+        <div class="kicker-row">
+          <span>第 11 周 · 11月9日 周一</span>
+          <svg class="glyph" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3l-1.6 3.2A1 1 0 0 0 6.3 16h11.4a1 1 0 0 0 .9-1.8L17 11V8a5 5 0 0 0-5-5Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
+        </div>
+
+        <div class="hero">
+          <svg class="emblem" viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="92" fill="none" stroke="#fff" stroke-width="2"/>
+            <circle cx="100" cy="100" r="80" fill="none" stroke="#fff" stroke-width="1"/>
+            <path d="M100 58c-14 0-24 8-24 8s10 6 24 6 24-6 24-6-10-8-24-8Z" fill="#fff"/>
+            <path d="M62 110c12-6 26-6 38 0 12-6 26-6 38 0v18c-12-6-26-6-38 0-12-6-26-6-38 0v-18Z" fill="#fff"/>
+          </svg>
+          <div class="hk">今天没课 · 下一节</div>
+          <h2>篮球3</h2>
+          <p class="when">明天 09:45</p>
+          <div class="mr">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+            <span>梁林校区 西区篮球场2 · 第 3-4 节</span>
+          </div>
+          <span class="link">查看课表
+            <svg class="glyph" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </span>
+        </div>
+
+        <div class="assets">
+          <div class="a">
+            <div class="k">校园卡</div>
+            <div class="v">¥10.90</div>
+            <div class="as">22:04 更新</div>
+          </div>
+          <div class="a">
+            <div class="k">宿舍电费</div>
+            <div class="v none">未设置</div>
+            <div class="as">点按绑定寝室</div>
+          </div>
+        </div>
+
+        <div class="l1">
+          <span class="t">功能</span>
+          <span class="act">编辑</span>
+        </div>
+
+        <div class="search">
+          <svg class="glyph" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+          <span>搜索功能</span>
+        </div>
+
+        <div class="l2">常用</div>
+        <div class="tiles">
+          <div class="tile">
+            <span class="bd"><svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg></span>
+            <span><span class="n">课表</span><span class="s">本周 6 节</span></span>
+          </div>
+          <div class="tile">
+            <span class="bd"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 4 9 4.5-9 4.5-9-4.5L12 4Z"/><path d="M7 10.5V15c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-4.5"/></svg></span>
+            <span><span class="n">成绩</span><span class="s">绩点 2.60</span></span>
+          </div>
+        </div>
+
+        <div class="l2">校园公告</div>
+        <div class="emptyblock">
+          <span class="g"><svg class="glyph" viewBox="0 0 24 24"><path d="M4 6h16v13H4z"/><path d="M4 10h16"/></svg></span>
+          <div class="t">今天没有新公告</div>
+          <div class="d">学校通常在工作日发布，最近一次是 11月7日。</div>
+        </div>
+
+        <nav class="dock">
+          <div class="item on">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+            <span>主页</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>功能</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>
+            <span>我的</span>
+          </div>
+        </nav>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>To-Be</b> · 385×837 dp</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/00-launch-state.png" alt="As-Is 首页"></div>
+      <p class="cap"><b>As-Is</b> · light/00-launch-state.png</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag fix">改动 1</span>片头只留一条路径</h3>
+      <p>
+        As-Is 用「今天没课 · 下一节 / 篮球3 / 明天 09:45 / 地点 / 节次」五层文字说三件事，
+        其中地点与节次是并列的元信息却各占一行。To-Be 合并成一行
+        <code>梁林校区 西区篮球场2 · 第 3-4 节</code>，把省下的高度留给资产与功能。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag fix">改动 2</span>资产行：精度、单位、时间戳三处统一</h3>
+      <p>
+        <code>¥10.9</code> → <code>¥10.90</code>；<code>未设置</code> 保留但降为 <code>neutral</code> 并给出下一步
+        （点按绑定寝室）；把"什么时候的数据"从卡片底部工程说明挪到数值正下方，13sp。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag fix">改动 3</span>磁贴从 22 个降到 17 个不重复项</h3>
+      <p>
+        As-Is「常用」的 5 项在下面分类里各重复一次。To-Be 里常用即"置顶"，分类列表<b>排除已置顶项</b>；
+        右上角 <code>编辑</code> 取代无法发现的「长按置顶」——长按仍可用，但不再是唯一入口。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag fix">改动 4</span>公告区从"消失"变成"有话说"</h3>
+      <p>
+        As-Is 在 <code>_noticeHead.isEmpty</code> 时整段 <code>SizedBox.shrink()</code>，用户无从判断是没有公告还是坏了。
+        To-Be 用统一 EmptyState：一句结论 + 一句为什么（含最近一次更新时间），不放刷新按钮——下拉本来就能刷新。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">仍是问题</span>dock 的三个槽位还没改</h3>
+      <p>
+        「功能」依旧是首页的滚动位置（导航模型那条主线你没选），所以这一版<b>暂时保留三项 dock</b>。
+        等导航定了，这里是唯一还需要再动一次的区域。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

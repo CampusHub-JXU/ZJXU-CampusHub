@@ -8,13 +8,11 @@ import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/credential_store.dart';
+import '../../core/auth/protected_web_entry_preparer.dart';
 import '../../core/auth/unified_auth.dart';
-import '../../core/auth/zhengfang_auth.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/network/dio_client.dart';
-import '../../core/network/webvpn_compat.dart';
 import '../../core/system_surface/campus_data_change_bus.dart';
 import 'campus_card_bill_gateway.dart';
 import 'campus_card_consumption.dart';
@@ -755,35 +753,12 @@ class CampusCardService {
   }
 
   /// 交互页面（账单）经移动大厅网关：目标 CAS 会话及 URL 选择。
-  Future<String> prepareStatusPage() async {
-    await DioClient.instance.ensureInitialized();
-    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
-    if (!UnifiedAuthService.instance.isLoggedIn) {
-      throw const CasAuthExpiredException();
-    }
-    final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
-      syncWebViewCookies: true,
-      targetUrl: statusPageUrl,
-    );
-    if (gateway.ready == false) throw const CasAuthExpiredException();
-    if (gateway.ready == null) throw TimeoutException('校园卡网关暂时无法连接');
-
-    final sessionStatus = await CasSession.ensure(
-      CasService.campusCardStatus.serviceUrl,
-      syncWebViewCookies: false,
-    );
-    if (sessionStatus == CasSessionStatus.inactive) {
-      throw const CasAuthExpiredException();
-    }
-    if (sessionStatus == CasSessionStatus.unknown) {
-      throw TimeoutException('校园卡认证暂时无法连接');
-    }
-    final resolvedUrl = gateway.selectedMode == ZhengfangMode.webVpn
-        ? WebVpnCompat.instance.buildProxyUrl(statusPageUrl)
-        : statusPageUrl;
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(resolvedUrl);
-    return resolvedUrl;
-  }
+  Future<String> prepareStatusPage() => ProtectedWebEntryPreparer.prepare(
+    targetUrl: statusPageUrl,
+    serviceUrl: CasService.campusCardStatus.serviceUrl,
+    gatewayTimeoutMessage: '校园卡网关暂时无法连接',
+    authTimeoutMessage: '校园卡认证暂时无法连接',
+  );
 
   String formatBalance(double? balance) {
     if (balance == null) return '--';
@@ -873,8 +848,13 @@ class CampusCardService {
     final fetchId = ++_latestConsumptionFetch;
 
     try {
-      final summary =
-          await (debugConsumptionFetcher ?? fetchConsumptionRemote)();
+      final summary = await (debugConsumptionFetcher != null
+          ? debugConsumptionFetcher!()
+          : fetchConsumptionRemote(
+              expectedAccount: owner,
+              expectedRevision: revisionAtRead,
+              expectedDurableEpoch: durable.epoch,
+            ));
       if (summary == null) return null;
       if (_latestConsumptionFetch != fetchId) return null;
       if (_currentAccount != owner) return null;
@@ -897,9 +877,18 @@ class CampusCardService {
 
   /// 网关抓取 + 解析：`CampusCardBillGateway` 负责页面上下文取数，
   /// [CampusCardConsumptionSummary.parse] 做纯函数解析。
-  Future<CampusCardConsumptionSummary> fetchConsumptionRemote() async {
-    final raw =
-        await (debugBillRawFetcher ?? CampusCardBillGateway.instance.fetch)();
+  Future<CampusCardConsumptionSummary> fetchConsumptionRemote({
+    String? expectedAccount,
+    int? expectedRevision,
+    int? expectedDurableEpoch,
+  }) async {
+    final raw = await (debugBillRawFetcher != null
+        ? debugBillRawFetcher!()
+        : CampusCardBillGateway.instance.fetch(
+            expectedAccount: expectedAccount,
+            expectedRevision: expectedRevision,
+            expectedDurableEpoch: expectedDurableEpoch,
+          ));
     try {
       return CampusCardConsumptionSummary.parse(raw);
     } on CampusCardBillException {

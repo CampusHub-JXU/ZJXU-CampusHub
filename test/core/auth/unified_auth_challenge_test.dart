@@ -896,4 +896,34 @@ void main() {
       epochBefore,
     );
   });
+
+  test('manual re-login does not skip CAS POST when local session is already logged in', () async {
+    final adapter = _ChallengeCasAdapter();
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+    // 1. 先完成首次登录，使本地处于 isLoggedIn == true 状态
+    final first = await auth.prepareCaptchaChallenge();
+    final firstResult = await auth.submitCaptchaChallenge(
+      challengeId: first.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1234',
+      syncWebViewCookies: false,
+    );
+    expect(firstResult, isA<UnifiedAuthLoginSuccess>());
+    expect(auth.isLoggedIn, isTrue);
+    expect(adapter.loginPosts, 1);
+
+    // 2. 模拟服务端 TGC 过期后的手动重登：绝不能因本地 isLoggedIn == true 跳过登录
+    final second = await auth.prepareCaptchaChallenge();
+    final secondResult = await auth.submitCaptchaChallenge(
+      challengeId: second.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1234',
+      syncWebViewCookies: false,
+    );
+    expect(secondResult, isA<UnifiedAuthLoginSuccess>());
+    expect(adapter.loginPosts, 2);
+  });
 }

@@ -70,6 +70,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   String? _error;
   PhysicalTestSnapshot? _snapshot;
   String? _currentAccount;
+  int _currentSessionRevision = 0;
 
   /// 当前在读数与明细区展示的记录下标。默认指向服务返回顺序里的最新学年，
   /// 快照（认证 / 记录）变化时重置，避免残留上一份数据的选中项。
@@ -117,6 +118,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     super.initState();
     _mode = widget.initialMode;
     _currentAccount = UnifiedAuthService.instance.currentAccount;
+    _currentSessionRevision = UnifiedAuthService.instance.sessionRevision;
     UnifiedAuthService.instance.addListener(_onAuthChanged);
     unawaited(_load());
   }
@@ -136,13 +138,15 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   }
 
   void _onAuthChanged() {
-    _authEpoch++;
     final auth = UnifiedAuthService.instance;
     final isLoggedIn = auth.isLoggedIn;
     final newAccount = auth.currentAccount;
+    final newRevision = auth.sessionRevision;
 
     if (!isLoggedIn || newAccount == null || newAccount.isEmpty) {
+      _authEpoch++;
       _currentAccount = null;
+      _currentSessionRevision = newRevision;
       if (mounted) {
         setState(() {
           _snapshot = null;
@@ -155,8 +159,11 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       return;
     }
 
-    if (newAccount != _currentAccount) {
+    if (newAccount != _currentAccount ||
+        newRevision != _currentSessionRevision) {
+      _authEpoch++;
       _currentAccount = newAccount;
+      _currentSessionRevision = newRevision;
       if (mounted) {
         setState(() {
           _snapshot = null;

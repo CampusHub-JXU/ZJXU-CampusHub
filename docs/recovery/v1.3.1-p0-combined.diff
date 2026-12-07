@@ -1,0 +1,2313 @@
+diff --git a/android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt b/android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt
+index ea899ae2..0d1e821d 100644
+--- a/android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt
++++ b/android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt
+@@ -8,6 +8,7 @@ import android.view.Display
+ import edu.zjxu.jxucampushub.platform.app_icon.AppIconChannelHandler
+ import edu.zjxu.jxucampushub.platform.calendar.CalendarSyncChannelHandler
+ import edu.zjxu.jxucampushub.platform.deeplink.DeepLinkChannelHandler
++import edu.zjxu.jxucampushub.platform.diagnostics.AppExitInfoChannelHandler
+ import edu.zjxu.jxucampushub.platform.network.CampusDirectTransportChannelHandler
+ import edu.zjxu.jxucampushub.platform.reminder.CourseReminderChannelHandler
+ import edu.zjxu.jxucampushub.platform.shortcut.ShortcutChannelHandler
+@@ -69,6 +70,7 @@ class MainActivity : FlutterActivity() {
+         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
+         CampusDirectTransportChannelHandler.get(applicationContext).register(messenger)
+         WebViewCookieChannelHandler().register(messenger)
++        AppExitInfoChannelHandler(applicationContext).register(messenger)
+         ForegroundMonitorService.register(this, flutterEngine)
+     }
+ 
+diff --git a/lib/core/auth/academic_auth_guard.dart b/lib/core/auth/academic_auth_guard.dart
+index c26ddccf..e743cd8f 100644
+--- a/lib/core/auth/academic_auth_guard.dart
++++ b/lib/core/auth/academic_auth_guard.dart
+@@ -10,6 +10,7 @@ import 'auth_failure.dart';
+ import 'auth_recovery_state_store.dart';
+ import 'auth_session_persistence.dart';
+ import 'automatic_login.dart';
++import 'cas_auth_broker.dart';
+ import 'credential_store.dart';
+ import 'login_page_detection.dart';
+ import 'unified_auth.dart';
+@@ -89,6 +90,39 @@ class AcademicAuthGuard {
+   const AcademicAuthGuard._();
+ 
+   static final _recoveries = <(String?, int, int?), Future<_RecoveryLease>>{};
++  static const Duration _directToWebVpnStickyTtl = Duration(minutes: 3);
++  static ({Object networkKey, DateTime expiresAt})? _directToWebVpnSticky;
++
++  @visibleForTesting
++  static DateTime Function() debugNow = DateTime.now;
++
++  static Object _stickyNetworkKey() => (
++    AcademicCasSsoAdapter.instance.networkGenerationProvider(),
++    CasAuthBroker.networkGeneration,
++  );
++
++  static bool _isDirectToWebVpnSticky() {
++    final sticky = _directToWebVpnSticky;
++    if (sticky == null) return false;
++    if (sticky.networkKey != _stickyNetworkKey() ||
++        !debugNow().isBefore(sticky.expiresAt)) {
++      _directToWebVpnSticky = null;
++      return false;
++    }
++    return true;
++  }
++
++  static void _markDirectToWebVpnSticky() {
++    _directToWebVpnSticky = (
++      networkKey: _stickyNetworkKey(),
++      expiresAt: debugNow().add(_directToWebVpnStickyTtl),
++    );
++  }
++
++  /// 清除直连改道 WebVPN 的路由粘性缓存（如网络切换或测试重置）。
++  static void clearRouteStickiness() {
++    _directToWebVpnSticky = null;
++  }
+ 
+   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
+   @visibleForTesting
+@@ -202,7 +236,9 @@ class AcademicAuthGuard {
+     );
+   }
+ 
+-  /// 仅用于可重放的只读查询。每次调用从直连开始。
++  /// 仅用于可重放的只读查询。未命中直连改道 WebVPN 粘性缓存时从直连开始；
++  /// 一旦在同一网络代次与 TTL 内观察到 `jwzx` 302/307 改道到 WebVPN，
++  /// 后续查询直接走 WebVPN，避免连续请求反复触发直连 302 风暴。
+   static Future<Response<T>> queryDirectFirst<T>(
+     Future<Response<T>> Function(ZhengfangMode) request,
+     Object expired,
+@@ -210,24 +246,36 @@ class AcademicAuthGuard {
+     final identity = currentAcademicIdentity;
+     final unified = UnifiedAuthService.instance;
+     final revision = unified.sessionRevision;
+-    final first = await _safeRequest(() => request(ZhengfangMode.direct));
+-    if (!WebVpnCompat.requiresAcademicProxy(
+-      first.requestOptions.uri,
+-      first.statusCode,
+-      first.headers.value('location'),
+-    )) {
+-      return first;
+-    }
+     bool current() =>
+         unified.isLoggedIn &&
+         revision == unified.sessionRevision &&
+         identity == currentAcademicIdentity;
++
++    if (!_isDirectToWebVpnSticky()) {
++      final first = await _safeRequest(() => request(ZhengfangMode.direct));
++      if (!WebVpnCompat.requiresAcademicProxy(
++        first.requestOptions.uri,
++        first.statusCode,
++        first.headers.value('location'),
++      )) {
++        return first;
++      }
++      _markDirectToWebVpnSticky();
++    }
++
+     if (!current()) throw expired;
+     final adapter = AcademicCasSsoAdapter.instance;
+     if (adapter.hasVerifiedProxySession) {
+-      final response = await _safeRequest(() => request(ZhengfangMode.webVpn));
+-      if (!current()) throw expired;
+-      if (!isAuthExpiredResponse(response)) return response;
++      try {
++        final response = await _safeRequest(
++          () => request(ZhengfangMode.webVpn),
++        );
++        if (!current()) throw expired;
++        if (!isAuthExpiredResponse(response)) return response;
++      } on DioException {
++        clearRouteStickiness();
++        rethrow;
++      }
+     }
+     final session = await captureAcademicSession(identity);
+     if (session == null || !current()) throw expired;
+@@ -239,14 +287,21 @@ class AcademicAuthGuard {
+     );
+     if (!current()) throw expired;
+     if (result is! AcademicCasSsoSuccess) {
++      clearRouteStickiness();
+       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+     }
+-    final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
+-    if (!current()) throw expired;
+-    if (isAuthExpiredResponse(retry)) {
+-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
++    try {
++      final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
++      if (!current()) throw expired;
++      if (isAuthExpiredResponse(retry)) {
++        clearRouteStickiness();
++        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
++      }
++      return retry;
++    } on DioException {
++      clearRouteStickiness();
++      rethrow;
+     }
+-    return retry;
+   }
+ 
+   /// 只读业务的有界再查询，同时返回可用于私有缓存条件提交的身份版本。
+diff --git a/lib/core/auth/auth_operation_coordinator.dart b/lib/core/auth/auth_operation_coordinator.dart
+index 73b64943..78febe08 100644
+--- a/lib/core/auth/auth_operation_coordinator.dart
++++ b/lib/core/auth/auth_operation_coordinator.dart
+@@ -119,11 +119,10 @@ class AuthOperationCoordinator {
+       try {
+         await priorRecovery;
+         await limiterRecovery;
+-        await _store.clearNetworkCooldowns();
+       } catch (error) {
+         AppLogger.instance.auth(
+           LogLevel.warn,
+-          '清理认证网络冷却失败: ${error.runtimeType}',
++          '处理认证网络变化失败: ${error.runtimeType}',
+         );
+       }
+     }();
+diff --git a/lib/core/auth/cas_auth_broker.dart b/lib/core/auth/cas_auth_broker.dart
+index c423a9ff..7927ea1b 100644
+--- a/lib/core/auth/cas_auth_broker.dart
++++ b/lib/core/auth/cas_auth_broker.dart
+@@ -10,6 +10,7 @@ import '../network/cancel_token_x.dart';
+ import '../network/dio_client.dart';
+ import '../network/proxy_fallback.dart';
+ import '../network/webvpn_compat.dart';
++import '../network/webvpn_routes.dart';
+ import 'auth_session_persistence.dart';
+ import 'connect_mode_resolver.dart';
+ import 'credential_store.dart';
+@@ -82,6 +83,37 @@ enum CasSessionStatus {
+   unknown,
+ }
+ 
++/// 统一认证会话确保的结构化结果：保留状态的同时保留原始异常、堆栈与失败阶段。
++@immutable
++class CasSessionResult {
++  const CasSessionResult({
++    required this.status,
++    this.error,
++    this.stackTrace,
++    this.stage,
++  });
++
++  const CasSessionResult.active({this.stage})
++    : status = CasSessionStatus.active,
++      error = null,
++      stackTrace = null;
++
++  const CasSessionResult.inactive({this.error, this.stackTrace, this.stage})
++    : status = CasSessionStatus.inactive;
++
++  const CasSessionResult.unknown({this.error, this.stackTrace, this.stage})
++    : status = CasSessionStatus.unknown;
++
++  final CasSessionStatus status;
++  final Object? error;
++  final StackTrace? stackTrace;
++  final String? stage;
++
++  bool get isActive => status == CasSessionStatus.active;
++  bool get isInactive => status == CasSessionStatus.inactive;
++  bool get isUnknown => status == CasSessionStatus.unknown;
++}
++
+ /// 统一认证会话确保入口。
+ ///
+ /// 收敛各业务重复的
+@@ -98,6 +130,21 @@ class CasSession {
+     bool syncWebViewCookies = true,
+     CancelToken? cancelToken,
+     DateTime? deadline,
++  }) async => (await ensureDetailed(
++    serviceUrl,
++    restoreFromStore: restoreFromStore,
++    syncWebViewCookies: syncWebViewCookies,
++    cancelToken: cancelToken,
++    deadline: deadline,
++  )).status;
++
++  /// 与 [ensure] 相同的单飞交换与语义，但以 [CasSessionResult] 保留失败阶段与原始异常原因。
++  static Future<CasSessionResult> ensureDetailed(
++    String serviceUrl, {
++    bool restoreFromStore = true,
++    bool syncWebViewCookies = true,
++    CancelToken? cancelToken,
++    DateTime? deadline,
+   }) async {
+     final auth = UnifiedAuthService.instance;
+     try {
+@@ -105,28 +152,42 @@ class CasSession {
+         await auth.restoreSession(syncWebViewCookies: false);
+       }
+       cancelToken.throwIfCancelled();
+-      if (!auth.isLoggedIn) return CasSessionStatus.inactive;
++      if (!auth.isLoggedIn) {
++        return const CasSessionResult.inactive(stage: 'session_check');
++      }
+       // 教务交换需要隔离 jar、验证学号和条件提交，由 AcademicCasSsoAdapter 持有。
+       if (serviceUrl == CasService.academic.serviceUrl) {
+-        return CasSessionStatus.unknown;
++        return const CasSessionResult.unknown(stage: 'academic_guard_required');
+       }
+ 
+-      final status = await CasAuthBroker._completeExchange(
++      final result = await CasAuthBroker._completeExchangeDetailed(
+         serviceUrl,
+         cancelToken: cancelToken,
+         deadline: deadline,
+       );
+-      if (status == CasSessionStatus.active && syncWebViewCookies) {
++      if (result.isActive && syncWebViewCookies) {
+         unawaited(auth.syncCookiesToWebView().catchError((Object _) {}));
+       }
+-      return status;
+-    } on DioException {
++      return result;
++    } on DioException catch (error, stackTrace) {
+       if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
+-      return CasSessionStatus.unknown;
+-    } on CasAuthExpiredException {
+-      return CasSessionStatus.inactive;
+-    } catch (_) {
+-      return CasSessionStatus.unknown;
++      return CasSessionResult.unknown(
++        error: error,
++        stackTrace: stackTrace,
++        stage: 'ensure_dio',
++      );
++    } on CasAuthExpiredException catch (error, stackTrace) {
++      return CasSessionResult.inactive(
++        error: error,
++        stackTrace: stackTrace,
++        stage: 'ensure_expired',
++      );
++    } catch (error, stackTrace) {
++      return CasSessionResult.unknown(
++        error: error,
++        stackTrace: stackTrace,
++        stage: 'ensure_unexpected',
++      );
+     }
+   }
+ }
+@@ -136,7 +197,7 @@ typedef _ExchangeKey = (String, _CasIdentity, int);
+ 
+ class _ExchangeFlight {
+   final token = CancelToken();
+-  late final Future<CasSessionStatus> future;
++  late final Future<CasSessionResult> future;
+   int waiters = 0;
+ }
+ 
+@@ -164,33 +225,59 @@ class CasAuthBroker {
+     CancelToken? cancelToken,
+     DateTime? deadline,
+   }) async {
+-    final result = await _completeExchange(
++    final result = await _completeExchangeDetailed(
+       CasService.webVpnGateway.serviceUrl,
+       cancelToken: cancelToken,
+       deadline: deadline,
+     );
+-    if (result == CasSessionStatus.inactive) {
++    if (result.isInactive) {
++      final error = result.error;
++      if (error is CasAuthExpiredException) {
++        Error.throwWithStackTrace(
++          error,
++          result.stackTrace ?? StackTrace.current,
++        );
++      }
+       throw const CasAuthExpiredException();
+     }
+-    if (result == CasSessionStatus.unknown) {
++    if (result.isUnknown) {
++      final error = result.error;
++      if (error != null) {
++        Error.throwWithStackTrace(
++          error,
++          result.stackTrace ?? StackTrace.current,
++        );
++      }
+       throw TimeoutException('无法确认 WebVPN 网关会话');
+     }
+   }
+ 
+-  static Future<CasSessionStatus> _completeExchange(
++  static Future<CasSessionResult> _completeExchangeDetailed(
+     String serviceUrl, {
+     CancelToken? cancelToken,
+     DateTime? deadline,
+   }) async {
+     cancelToken.throwIfCancelled();
+     final identity = _identity();
+-    if (identity.$1 == null) return CasSessionStatus.inactive;
++    if (identity.$1 == null) {
++      return const CasSessionResult.inactive(stage: 'identity_missing');
++    }
+     final persistence = AuthSessionPersistence.instance;
+     final epoch = await persistence.readEpoch(CredentialSessionDomain.unified);
+     cancelToken.throwIfCancelled();
+-    if (_identity() != identity) return CasSessionStatus.unknown;
++    if (_identity() != identity) {
++      return CasSessionResult.unknown(
++        error: TimeoutException('认证交换期间会话或网络已变化'),
++        stackTrace: StackTrace.current,
++        stage: 'identity_changed',
++      );
++    }
+     if (deadline != null && !DateTime.now().isBefore(deadline)) {
+-      throw TimeoutException('认证交换已超时');
++      return CasSessionResult.unknown(
++        error: TimeoutException('认证交换已超时'),
++        stackTrace: StackTrace.current,
++        stage: 'deadline',
++      );
+     }
+ 
+     final key = (serviceUrl, identity, epoch);
+@@ -217,7 +304,7 @@ class CasAuthBroker {
+       }
+ 
+       created.future =
+-          _exchange(
++          _exchangeDetailed(
+             serviceUrl,
+             token: created.token,
+             checkCurrent: checkCurrent,
+@@ -232,7 +319,7 @@ class CasAuthBroker {
+     flight.waiters++;
+     Timer? timer;
+     try {
+-      final timeout = deadline == null ? null : Completer<CasSessionStatus>();
++      final timeout = deadline == null ? null : Completer<CasSessionResult>();
+       if (deadline != null) {
+         timer = Timer(deadline.difference(DateTime.now()), () {
+           timeout!.completeError(TimeoutException('认证交换已超时'));
+@@ -241,11 +328,24 @@ class CasAuthBroker {
+       final result = await Future.any([
+         flight.future,
+         if (cancelToken != null)
+-          cancelToken.whenCancel.then<CasSessionStatus>((error) => throw error),
++          cancelToken.whenCancel.then<CasSessionResult>((error) => throw error),
+         if (timeout != null) timeout.future,
+       ]);
+       cancelToken.throwIfCancelled();
+-      return _identity() == identity ? result : CasSessionStatus.unknown;
++      return _identity() == identity
++          ? result
++          : CasSessionResult.unknown(
++              error: TimeoutException('认证交换期间会话或网络已变化'),
++              stackTrace: StackTrace.current,
++              stage: 'identity_changed',
++            );
++    } on TimeoutException catch (error, stackTrace) {
++      if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
++      return CasSessionResult.unknown(
++        error: error,
++        stackTrace: stackTrace,
++        stage: 'deadline',
++      );
+     } finally {
+       timer?.cancel();
+       if (--flight.waiters == 0 && identical(_exchanges[key], flight)) {
+@@ -255,11 +355,12 @@ class CasAuthBroker {
+     }
+   }
+ 
+-  static Future<CasSessionStatus> _exchange(
++  static Future<CasSessionResult> _exchangeDetailed(
+     String serviceUrl, {
+     required CancelToken token,
+     required Future<void> Function() checkCurrent,
+   }) async {
++    var stage = 'precheck';
+     try {
+       await checkCurrent();
+       final auth = UnifiedAuthService.instance;
+@@ -268,22 +369,25 @@ class CasAuthBroker {
+       // ignore: invalid_use_of_visible_for_testing_member
+       final validator = auth.debugSessionValidator;
+       if (validator != null && !gateway) {
++        stage = 'validate_session';
+         final validated = await validator(serviceUrl);
+         await checkCurrent();
+         return switch (validated) {
+-          true => CasSessionStatus.active,
+-          false => CasSessionStatus.inactive,
+-          null => CasSessionStatus.unknown,
++          true => CasSessionResult.active(stage: stage),
++          false => CasSessionResult.inactive(stage: stage),
++          null => CasSessionResult.unknown(stage: stage),
+         };
+       }
+ 
+       if (gateway && debugGetResourceOverride != null) {
++        stage = 'gateway_exchange';
+         await getResource(
+           serviceUrl,
+           needsLogin: webVpnGatewayResponseNeedsLogin,
+           cancelToken: token,
+         );
+       } else {
++        stage = gateway ? 'gateway_exchange' : 'service_validation';
+         final service = Uri.parse(serviceUrl);
+         final legacyHttp =
+             service.scheme == 'http' &&
+@@ -297,6 +401,7 @@ class CasAuthBroker {
+             service.queryParametersAll.containsKey('ticket')) {
+           throw StateError('CAS 服务地址无效');
+         }
++        stage = gateway ? 'gateway_exchange' : 'service_exchange';
+         await _getResource(
+           gateway
+               ? serviceUrl
+@@ -310,11 +415,30 @@ class CasAuthBroker {
+           gatewayExchange: gateway,
+         );
+       }
++      stage = 'postcheck';
+       await checkCurrent();
+-      return CasSessionStatus.active;
+-    } on CasAuthExpiredException {
+-      await checkCurrent();
+-      return CasSessionStatus.inactive;
++      return CasSessionResult.active(stage: stage);
++    } on CasAuthExpiredException catch (error, stackTrace) {
++      try {
++        await checkCurrent();
++        return CasSessionResult.inactive(
++          error: error,
++          stackTrace: stackTrace,
++          stage: stage,
++        );
++      } catch (staleError, staleStack) {
++        return CasSessionResult.unknown(
++          error: staleError,
++          stackTrace: staleStack,
++          stage: 'stale_check',
++        );
++      }
++    } catch (error, stackTrace) {
++      return CasSessionResult.unknown(
++        error: error,
++        stackTrace: stackTrace,
++        stage: stage,
++      );
+     }
+   }
+ 
+@@ -398,8 +522,12 @@ class CasAuthBroker {
+         : gatewayExchange
+         ? resource
+         : null;
++    final isYddExchange =
++        expectedService?.toString() == CasService.ydd.serviceUrl;
+     var current = resource;
+     var completedCasExchange = false;
++    var completedYddCallback = false;
++    var landedOnMobileHallSso = false;
+     var retriedResource = false;
+     var retainedServiceCookie = false;
+     final sentTickets = <String>{};
+@@ -468,6 +596,9 @@ class CasAuthBroker {
+             validateStatus: (status) =>
+                 status != null &&
+                 ((status >= 200 && status < 400) ||
++                    (serviceExchange &&
++                        _isMobileHallRoot(current) &&
++                        status == 403) ||
+                     (serviceExchange &&
+                         hop == 0 &&
+                         (status == 401 || status == 901))),
+@@ -489,6 +620,11 @@ class CasAuthBroker {
+         if (checkCurrent != null) await checkCurrent();
+         final status = response.statusCode ?? 0;
+         final location = response.headers.value('location');
++        if (isYddExchange &&
++            !issuing &&
++            _isServiceCallback(current, expectedService!)) {
++          completedYddCallback = true;
++        }
+         if (expectedService != null &&
+             !retainedServiceCookie &&
+             !issuing &&
+@@ -521,8 +657,17 @@ class CasAuthBroker {
+                   next.path.startsWith('/https/'))) {
+             return response;
+           }
++          final isAllowedMobileHallSsoHandoff =
++              isYddExchange &&
++              !issuing &&
++              _isServiceCallback(current, expectedService!) &&
++              _isMobileHallSsoLanding(next) &&
++              tickets != null &&
++              tickets.length == 1 &&
++              !sentTickets.contains(tickets.single);
+           if (expectedService != null &&
+               tickets != null &&
++              !isAllowedMobileHallSsoHandoff &&
+               (!issuing ||
+                   tickets.length != 1 ||
+                   !urlHasCasTicket(next.toString()) ||
+@@ -547,6 +692,12 @@ class CasAuthBroker {
+           // 重定向里）：命中即原样返回该 3xx 响应，不再请求下一跳，避免
+           // 额外消费 ticket / 一次性参数。
+           if (stopAtRedirect?.call(next) ?? false) return response;
++          if (isYddExchange &&
++              completedCasExchange &&
++              completedYddCallback &&
++              _isMobileHallSsoLanding(current)) {
++            landedOnMobileHallSso = true;
++          }
+           current = next;
+           continue;
+         }
+@@ -560,7 +711,15 @@ class CasAuthBroker {
+           }
+           throw StateError('CAS 未返回已认证回调');
+         }
+-        if (expectedService != null && status != 200 && status != 204) {
++        final allowMobileHallRoot403 =
++            serviceExchange &&
++            status == 403 &&
++            _isMobileHallRoot(current) &&
++            (retainedServiceCookie || landedOnMobileHallSso);
++        if (expectedService != null &&
++            status != 200 &&
++            status != 204 &&
++            !allowMobileHallRoot403) {
+           throw StateError('认证回调未返回成功响应');
+         }
+         final loginRequired =
+@@ -590,8 +749,20 @@ class CasAuthBroker {
+             requiredPrefix: 'wengine_vpn_ticket',
+           );
+         }
++        if (isYddExchange &&
++            completedCasExchange &&
++            completedYddCallback &&
++            _isMobileHallSsoLanding(current)) {
++          landedOnMobileHallSso = true;
++        }
++        final hasSessionEvidence =
++            retainedServiceCookie ||
++            (isYddExchange &&
++                completedCasExchange &&
++                completedYddCallback &&
++                landedOnMobileHallSso);
+         if (expectedService != null &&
+-            (!retainedServiceCookie ||
++            (!hasSessionEvidence ||
+                 !_isServiceLanding(current, expectedService))) {
+           throw StateError('认证回调未确认业务会话');
+         }
+@@ -632,11 +803,59 @@ class CasAuthBroker {
+     return false;
+   }
+ 
++  static final Uri _mobileHallHttpsRoot = Uri.https(
++    'mobilehall.zjxu.edu.cn',
++    '/',
++  );
++  static final Uri _mobileHallHttpRoot = Uri.http(
++    'mobilehall.zjxu.edu.cn',
++    '/',
++  );
++
++  static String? _mobileHallInnerPath(Uri uri) {
++    if (uri.userInfo.isNotEmpty) return null;
++    final host = uri.host.toLowerCase();
++    final scheme = uri.scheme.toLowerCase();
++    if (host == 'mobilehall.zjxu.edu.cn' &&
++        (scheme == 'https' || scheme == 'http')) {
++      return uri.path.isEmpty ? '/' : uri.path.toLowerCase();
++    }
++    for (final root in [_mobileHallHttpsRoot, _mobileHallHttpRoot]) {
++      if (!WebVpnRoutes.isProxyUrlForOrigin(root, uri.toString())) continue;
++      final prefixPath = Uri.parse(
++        WebVpnCompat.instance.buildProxyUrl(root.origin),
++      ).path.toLowerCase();
++      var rest = uri.path.substring(prefixPath.length).toLowerCase();
++      while (rest.startsWith('//')) {
++        rest = rest.substring(1);
++      }
++      return rest.isEmpty ? '/' : rest;
++    }
++    return null;
++  }
++
++  static bool _isMobileHallUri(Uri uri) => _mobileHallInnerPath(uri) != null;
++
++  static bool _isMobileHallSsoLanding(Uri uri) {
++    final inner = _mobileHallInnerPath(uri);
++    if (inner == null) return false;
++    final clean = inner.split(';').first;
++    return clean == '/mportal/start/ssologin.html' ||
++        clean.endsWith('/ssologin.html');
++  }
++
++  static bool _isMobileHallRoot(Uri uri) {
++    final inner = _mobileHallInnerPath(uri);
++    if (inner == null) return false;
++    final clean = inner.split(';').first;
++    return clean == '/' || clean.isEmpty;
++  }
++
+   static bool _isServiceLanding(Uri current, Uri expected) {
+     if (current.userInfo.isNotEmpty) return false;
+     if (current.origin == expected.origin) return true;
+     if (expected.toString() == CasService.ydd.serviceUrl &&
+-        current.origin == 'https://mobilehall.zjxu.edu.cn') {
++        _isMobileHallUri(current)) {
+       return true;
+     }
+     final root = expected.replace(path: '/');
+diff --git a/lib/core/auth/cas_routed_access.dart b/lib/core/auth/cas_routed_access.dart
+index 98049e06..07801d50 100644
+--- a/lib/core/auth/cas_routed_access.dart
++++ b/lib/core/auth/cas_routed_access.dart
+@@ -40,8 +40,8 @@ class CasRoute {
+ /// 3. 命中登录 bounce 时调 [recover] 重验（调用方负责「至多重试一次」）。
+ ///
+ /// 不变量：不写全局 `ZhengfangAuth.mode`、不 `markLoggedOut`、不清统一认证
+-/// CookieJar；明确失效抛 [CasAuthExpiredException]，网络不确定抛
+-/// [TimeoutException]（调用方不得据此判定登录过期）。
++/// CookieJar；明确失效抛 [CasAuthExpiredException]，具体协议/限流/传输异常
++/// 保留原始类型与原因上抛，无具体异常的未知状态抛 [TimeoutException]。
+ class CasRoutedAccess {
+   CasRoutedAccess._();
+ 
+@@ -133,25 +133,33 @@ class CasRoutedAccess {
+     CancelToken? cancelToken,
+     DateTime? deadline,
+   }) async {
+-    // 体测和畅行各自沿选定路由访问业务入口。预检使用主会话 service，
+-    // 以免在选路前走直连业务回调，或提前消费畅行的一次性业务参数。
+-    final sessionService = switch (service) {
+-      CasService.physicalTest || CasService.changxing => CasService.ydd,
+-      _ => service,
+-    };
+-    final status = await CasSession.ensure(
+-      sessionService.serviceUrl,
++    final result = await CasSession.ensureDetailed(
++      service.serviceUrl,
+       restoreFromStore: restoreFromStore,
+       syncWebViewCookies: false,
+       cancelToken: cancelToken,
+       deadline: deadline,
+     );
+-    switch (status) {
++    switch (result.status) {
+       case CasSessionStatus.active:
+         return;
+       case CasSessionStatus.inactive:
++        final error = result.error;
++        if (error is CasAuthExpiredException) {
++          Error.throwWithStackTrace(
++            error,
++            result.stackTrace ?? StackTrace.current,
++          );
++        }
+         throw const CasAuthExpiredException();
+       case CasSessionStatus.unknown:
++        final error = result.error;
++        if (error != null) {
++          Error.throwWithStackTrace(
++            error,
++            result.stackTrace ?? StackTrace.current,
++          );
++        }
+         throw TimeoutException('统一认证暂时无法连接，请稍后重试');
+     }
+   }
+diff --git a/lib/core/epay100/epay100_gateway.dart b/lib/core/epay100/epay100_gateway.dart
+index ceda62b1..e9d1acb8 100644
+--- a/lib/core/epay100/epay100_gateway.dart
++++ b/lib/core/epay100/epay100_gateway.dart
+@@ -123,11 +123,14 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
+   /// 当前 WebView 会话绑定的统一认证账号（会话启动成功后写入）。
+   String? _boundAccount;
+ 
+-  /// 统一认证身份纪元：每次收到统一认证 notifier 通知（登录/登出/会话恢复
+-  /// /切换账号）递增。同一账号 logout→login 后凭据组（token、指纹、CAS
+-  /// 会话）也已换新，仅比对账号相等不足以拦截旧会话的迟到结果。
++  /// 统一认证身份纪元：仅当实质身份快照 `(isLoggedIn, currentAccount,
++  /// sessionRevision)` 发生真实变化时递增。同一账号 logout→login 后凭据组
++  /// （token、指纹、CAS 会话）也已换新，仅比对账号相等不足以拦截旧会话的
++  /// 迟到结果；而无实质变化的 `notifyListeners()` 不应推进纪元或作废在途调用。
+   int _authEpoch = 0;
+ 
++  late (bool, String?, int) _lastAuthSnapshot;
++
+   /// 启动完成身份绑定后发生了外部登录态变化：本次 startup 不得继续。
+   bool _startupAuthChanged = false;
+ 
+@@ -142,15 +145,24 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
+   }
+ 
+   HeadlessEpay100Gateway() {
++    _lastAuthSnapshot = _readAuthSnapshot();
+     // 账号绑定：统一认证登出 / 切换账号即刻作废本会话，下次启动连同
+     // epay token 与 client_uuid 一起定向清理（不动全局 Cookie），
+     // 确保 A 账号的凭据不会被下一账号复用。
+     UnifiedAuthService.instance.addListener(_onUnifiedAuthChanged);
+   }
+ 
++  static (bool, String?, int) _readAuthSnapshot() {
++    final auth = UnifiedAuthService.instance;
++    return (auth.isLoggedIn, auth.currentAccount, auth.sessionRevision);
++  }
++
+   void _onUnifiedAuthChanged() {
++    final nextSnapshot = _readAuthSnapshot();
++    if (nextSnapshot == _lastAuthSnapshot) return;
++    _lastAuthSnapshot = nextSnapshot;
+     _authEpoch++;
+-    _handleAccountChange(UnifiedAuthService.instance.currentAccount);
++    _handleAccountChange(nextSnapshot.$2);
+   }
+ 
+   void _handleAccountChange(String? currentAccount) {
+@@ -246,6 +258,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
+     _needsFullReset = false;
+     _boundAccount = null;
+     _startupAuthChanged = false;
++    _lastAuthSnapshot = _readAuthSnapshot();
+     debugRpcSendCount = 0;
+     debugStartupGate = null;
+     final webview = _webview;
+diff --git a/lib/core/logging/app_logger.dart b/lib/core/logging/app_logger.dart
+index 431f6048..cdb4e9cf 100644
+--- a/lib/core/logging/app_logger.dart
++++ b/lib/core/logging/app_logger.dart
+@@ -1,7 +1,11 @@
++import 'dart:async';
+ import 'dart:collection';
++import 'dart:convert';
+ import 'dart:io';
++import 'dart:typed_data' show BytesBuilder;
+ 
+ import 'package:flutter/foundation.dart';
++import 'package:flutter/services.dart';
+ import 'package:path_provider/path_provider.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+@@ -95,6 +99,77 @@ class LogEntry {
+   String toString() => formatted;
+ }
+ 
++/// Android 11+ (API 30+) 上次进程退出诊断信息（来自 `ApplicationExitInfo`）。
++class AndroidExitInfo {
++  const AndroidExitInfo({
++    required this.reasonCode,
++    required this.reason,
++    required this.status,
++    required this.importanceCode,
++    required this.importance,
++    required this.processName,
++    required this.pid,
++    required this.timestampMs,
++    this.description,
++    this.pssKb = 0,
++    this.rssKb = 0,
++  });
++
++  factory AndroidExitInfo.fromMap(Map<Object?, Object?> map) {
++    return AndroidExitInfo(
++      reasonCode: (map['reasonCode'] as num?)?.toInt() ?? 0,
++      reason: map['reason']?.toString() ?? 'UNKNOWN',
++      status: (map['status'] as num?)?.toInt() ?? 0,
++      importanceCode: (map['importanceCode'] as num?)?.toInt() ?? 0,
++      importance: map['importance']?.toString() ?? 'UNKNOWN',
++      description: map['description']?.toString(),
++      processName: map['processName']?.toString() ?? '',
++      pid: (map['pid'] as num?)?.toInt() ?? 0,
++      timestampMs: (map['timestampMs'] as num?)?.toInt() ?? 0,
++      pssKb: (map['pssKb'] as num?)?.toInt() ?? 0,
++      rssKb: (map['rssKb'] as num?)?.toInt() ?? 0,
++    );
++  }
++
++  final int reasonCode;
++  final String reason;
++  final int status;
++  final int importanceCode;
++  final String importance;
++  final String? description;
++  final String processName;
++  final int pid;
++  final int timestampMs;
++  final int pssKb;
++  final int rssKb;
++
++  static const Set<String> _abnormalReasons = {
++    'CRASH',
++    'CRASH_NATIVE',
++    'ANR',
++    'LOW_MEMORY',
++    'SIGNALED',
++    'INITIALIZATION_FAILURE',
++    'EXCESSIVE_RESOURCE_USAGE',
++  };
++
++  bool get isAbnormal => _abnormalReasons.contains(reason);
++
++  String get dedupeKey => '$pid:$timestampMs:$reasonCode';
++
++  String get summary {
++    final ts = timestampMs > 0
++        ? DateTime.fromMillisecondsSinceEpoch(timestampMs).toIso8601String()
++        : 'unknown';
++    final descPart = (description == null || description!.trim().isEmpty)
++        ? ''
++        : ' desc=${description!.trim()}';
++    return 'reason=$reason($reasonCode) status=$status '
++        'importance=$importance($importanceCode) pid=$pid '
++        'proc=$processName pssKb=$pssKb rssKb=$rssKb ts=$ts$descPart';
++  }
++}
++
+ class AppLogger {
+   AppLogger._();
+ 
+@@ -114,8 +189,28 @@ class AppLogger {
+   /// Release 构建的完整诊断日志开关（默认关闭）。Debug 构建始终记录。
+   static const String _prefsDiagnosticCaptureKey =
+       'app_logger_diagnostic_capture';
++  static const String _prefsLaunchGenerationKey =
++      'app_logger_launch_generation';
++  static const String _prefsLastStartupStageKey =
++      'app_logger_last_startup_stage';
++  static const String _prefsLastRecordedExitKey =
++      'app_logger_last_recorded_exit';
++
++  /// Release 默认启用的最小持久化诊断轨迹上限：2 个 64KB 轮转文件（共 128KB）。
++  static const int minimalDiagMaxFileBytes = 64 * 1024;
++  static const int _minimalLineMaxChars = 1024;
++  static const int _maxPendingMinimalLines = 300;
++  static const Duration _minimalBatchInterval = Duration(milliseconds: 200);
++  static const String _minimalCurrentFileName = 'minimal_diag.log';
++  static const String _minimalPreviousFileName = 'minimal_diag.prev.log';
++  static const MethodChannel _exitInfoChannel = MethodChannel(
++    'edu.zjxu.jxucampushub/app_exit_info',
++  );
+ 
+   static final RegExp _studentIdPattern = RegExp(r'\d{10,12}');
++  static final RegExp _paymentCodeDigitsPattern = RegExp(
++    r'(?<!\d)\d{16,24}(?!\d)',
++  );
+   static final RegExp _mmPattern = RegExp(r'mm=[^\s&;]+');
+   static final RegExp _passwordPattern = RegExp(r'password=[^\s&;]+');
+   static final RegExp _sessionIdPattern = RegExp(
+@@ -130,6 +225,25 @@ class AppLogger {
+   static final RegExp _usernamePattern = RegExp(r'username=[^\s&;]+');
+   static final RegExp _sysDatePattern = RegExp(r'sysDate=[^\s&;]+');
+   static final RegExp _verifyPattern = RegExp(r'verify=[^\s&;]+');
++  static final RegExp _cookieHeaderPattern = RegExp(
++    r'\b((?:set-)?cookie)\s*:\s*[^\r\n|]+|\b(authorization)\s*:\s*(?:Bearer\s+)?[^\s\r\n|]+',
++    caseSensitive: false,
++  );
++  static final RegExp _bearerPattern = RegExp(
++    r'\bBearer\s+[A-Za-z0-9._~+/=-]+',
++    caseSensitive: false,
++  );
++  static final RegExp _extraSecretKvPattern = RegExp(
++    r'\b(passwd|secret|tgc|castgc|mod_auth_cas|wengine_vpn_ticket[^\s=;,&]*|session|access_token|refresh_token|pay(?:ment)?[_-]?code|qr[_-]?code|bar[_-]?code|auth[_-]?code|cookie|set-cookie)\s*=\s*[^\s&;,"\}\]|]+',
++    caseSensitive: false,
++  );
++  static final RegExp _jsonSecretPattern = RegExp(
++    r'"(password|passwd|mm|ticket|tgc|castgc|cookie|set-cookie|token|tokenId|access_token|refresh_token|pay(?:ment)?[_-]?code|qr[_-]?code|bar[_-]?code|auth[_-]?code|secret)"\s*:\s*"[^"]*"',
++    caseSensitive: false,
++  );
++  static final RegExp _casTicketValuePattern = RegExp(
++    r'\b(?:ST|TGT|TGC)-[A-Za-z0-9._-]+\b',
++  );
+   static final RegExp _queryParameterPattern = RegExp(
+     r'([?&][^=\s&#]+)=([^&#\s]*)',
+   );
+@@ -161,9 +275,35 @@ class AppLogger {
+   );
+ 
+   Directory? _logDir;
++  Directory? _minimalLogDir;
+   SharedPreferences? _prefs;
+   bool _initialized = false;
+ 
++  int _launchGeneration = 0;
++  int? _previousLaunchGeneration;
++  String? _lastStartupStage;
++  String? _previousStartupStage;
++  AndroidExitInfo? _latestExitInfo;
++
++  final List<String> _pendingMinimalLines = <String>[];
++  Timer? _minimalFlushTimer;
++  Future<void> _minimalWriteChain = Future<void>.value();
++
++  @visibleForTesting
++  Future<Directory> Function()? debugDirectoryProvider;
++
++  @visibleForTesting
++  Future<Map<Object?, Object?>?> Function()? debugExitInfoFetcher;
++
++  @visibleForTesting
++  bool? debugIsAndroidOverride;
++
++  int get launchGeneration => _launchGeneration;
++  int? get previousLaunchGeneration => _previousLaunchGeneration;
++  String? get lastStartupStage => _lastStartupStage;
++  String? get previousStartupStage => _previousStartupStage;
++  AndroidExitInfo? get latestExitInfo => _latestExitInfo;
++
+   Future<void> init() async {
+     if (_initialized) return;
+     _initialized = true;
+@@ -193,16 +333,40 @@ class AppLogger {
+     diagnosticCapture.value =
+         prefs.getBool(_prefsDiagnosticCaptureKey) ?? false;
+ 
++    _previousLaunchGeneration = prefs.getInt(_prefsLaunchGenerationKey);
++    _previousStartupStage = prefs.getString(_prefsLastStartupStageKey);
++    _launchGeneration = (_previousLaunchGeneration ?? 0) + 1;
++    _lastStartupStage = 'logger_init';
++    await prefs.setInt(_prefsLaunchGenerationKey, _launchGeneration);
++    await prefs.setString(_prefsLastStartupStageKey, _lastStartupStage!);
++
++    await _prepareMinimalLogDir();
+     if (diagnosticCaptureActive) {
+       await _prepareLogDir();
+     }
++
++    final buildMode = kReleaseMode
++        ? 'release'
++        : kProfileMode
++        ? 'profile'
++        : 'debug';
++    recordMinimalEvent(
++      'launch_start',
++      stage: _lastStartupStage,
++      detail:
++          'build=$buildMode prevGen=${_previousLaunchGeneration ?? 0} '
++          'prevStage=${_previousStartupStage ?? 'none'}',
++    );
++    await flushMinimalDiagnostics();
+   }
+ 
+   /// 按需准备按日日志目录（Debug 或 Release 开启完整诊断日志时）。
+   Future<void> _prepareLogDir() async {
+     if (_logDir != null) return;
+     try {
+-      final appDir = await getApplicationDocumentsDirectory();
++      final appDir =
++          await (debugDirectoryProvider?.call() ??
++              getApplicationDocumentsDirectory());
+       _logDir = Directory('${appDir.path}/logs');
+       if (!_logDir!.existsSync()) {
+         _logDir!.createSync(recursive: true);
+@@ -213,6 +377,23 @@ class AppLogger {
+     }
+   }
+ 
++  /// 准备最小持久化诊断目录（Release 关闭完整采集时也始终启用）。
++  Future<void> _prepareMinimalLogDir() async {
++    if (_minimalLogDir != null) return;
++    try {
++      final appDir =
++          await (debugDirectoryProvider?.call() ??
++              getApplicationDocumentsDirectory());
++      final dir = Directory('${appDir.path}/logs');
++      if (!await dir.exists()) {
++        await dir.create(recursive: true);
++      }
++      _minimalLogDir = dir;
++    } catch (_) {
++      // File system unavailable (e.g. tests) - silently degrade.
++    }
++  }
++
+   /// 开启/关闭 Release 完整诊断日志。Debug 构建始终记录，此开关无害。
+   Future<void> setDiagnosticCapture(bool value) async {
+     if (diagnosticCapture.value == value) return;
+@@ -277,10 +458,19 @@ class AppLogger {
+   /// 内存报告。报告只在本机生成，不联网、不上传。
+   Future<String> buildDiagnosticReport({String appVersion = 'unknown'}) async {
+     final report = formatDiagnosticReport(appVersion: appVersion);
+-    if (!diagnosticCaptureActive) return report;
++    final buffer = StringBuffer(report);
++    final minimalTrail = await readMinimalDiagnosticTrail();
++    if (minimalTrail.isNotEmpty) {
++      buffer
++        ..writeln()
++        ..writeln('## 持久化最小诊断轨迹（跨重启，本地上限 128KB）')
++        ..writeln();
++      _writeLogBlock(buffer, minimalTrail);
++    }
++    if (!diagnosticCaptureActive) return buffer.toString();
+     final tail = await _readTodayPersistedLogTail();
+-    if (tail == null || tail.isEmpty) return report;
+-    final buffer = StringBuffer(report)
++    if (tail == null || tail.isEmpty) return buffer.toString();
++    buffer
+       ..writeln()
+       ..writeln('## 持久化日志（今日最后 200 行）')
+       ..writeln()
+@@ -354,6 +544,15 @@ class AppLogger {
+         'console=${config.value.webviewConsoleEnabled}',
+       )
+       ..writeln('- 网络详细日志：${config.value.networkVerboseEnabled}')
++      ..writeln(
++        '- 启动代际：gen=$_launchGeneration'
++        '（上次=${_previousLaunchGeneration ?? 0}, '
++        '上次阶段=${_previousStartupStage ?? 'none'}, '
++        '当前阶段=${_lastStartupStage ?? 'none'}）',
++      )
++      ..writeln(
++        '- 上次进程退出：${_latestExitInfo == null ? '未记录/不支持' : _scrub(_latestExitInfo!.summary)}',
++      )
+       ..writeln('- 条数：认证 ${_authTrail.length} 条 / 其他 ${nonAuth.length} 条')
+       ..writeln()
+       ..writeln('## 认证轨迹（${_authTrail.length} 条）');
+@@ -402,10 +601,58 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+-    if (category == LogCategory.auth && level.index >= LogLevel.info.index) {
++    final isAuthTrailEntry =
++        category == LogCategory.auth && level.index >= LogLevel.info.index;
++    if (isAuthTrailEntry) {
+       _recordAuthTrail(level, message, error);
+     }
++
++    if (isAuthTrailEntry || force || level == LogLevel.error) {
++      final resolvedExceptionType =
++          exceptionType ?? error?.runtimeType.toString();
++      final detailBuffer = StringBuffer(message);
++      if (error != null) {
++        detailBuffer.write(' | err=$error');
++      }
++      if ((force || level == LogLevel.error) && stackTrace != null) {
++        final topFrames = stackTrace
++            .toString()
++            .split('\n')
++            .map((line) => line.trim())
++            .where((line) => line.isNotEmpty)
++            .take(2)
++            .join(' <- ');
++        if (topFrames.isNotEmpty) {
++          detailBuffer.write(' | at=$topFrames');
++        }
++      }
++      recordMinimalEvent(
++        isAuthTrailEntry
++            ? 'auth_log'
++            : (category == LogCategory.ui && force
++                  ? 'uncaught_or_ui_error'
++                  : 'critical_log'),
++        level: level,
++        triggerSource: triggerSource,
++        domain: domain ?? (isAuthTrailEntry ? 'auth' : category.name),
++        correlationId: correlationId,
++        networkGeneration: networkGeneration,
++        retryCount: retryCount,
++        failureStage: failureStage,
++        exceptionType: resolvedExceptionType,
++        detail: detailBuffer.toString(),
++        flushImmediately: force || level == LogLevel.error,
++      );
++    }
++
+     // Debug 构建始终记录；Release / Profile 仅在用户开启完整诊断日志时记录。
+     // force（未捕获异常等）在任何构建都保留。
+     if (!diagnosticCaptureActive && !force) return;
+@@ -434,6 +681,194 @@ class AppLogger {
+     _appendToFile(entry);
+   }
+ 
++  /// 记录启动关键阶段（同步写入内存队列，异步持久化阶段名与最小轨迹）。
++  Future<void> recordStartupStage(String stage) async {
++    final cleanStage = _scrub(_singleLine(stage)).trim();
++    if (cleanStage.isEmpty) return;
++    _lastStartupStage = cleanStage;
++    recordMinimalEvent('startup_stage', stage: cleanStage);
++    final prefs = _prefs;
++    if (prefs != null) {
++      try {
++        await prefs.setString(_prefsLastStartupStageKey, cleanStage);
++      } catch (_) {
++        // Best-effort persistence.
++      }
++    }
++  }
++
++  /// 记录认证状态转移（即使 Release 关闭完整采集也进入本地最小诊断轨迹）。
++  void recordAuthTransition({
++    required String domain,
++    required String state,
++    int? revision,
++    String? triggerSource,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
++    String? detail,
++    LogLevel level = LogLevel.info,
++  }) {
++    final detailText = [
++      'state=$state',
++      if (revision != null) 'rev=$revision',
++      if (detail != null && detail.isNotEmpty) detail,
++    ].join(' ');
++    recordMinimalEvent(
++      'auth_transition',
++      level: level,
++      domain: domain,
++      triggerSource: triggerSource,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
++      detail: detailText,
++      flushImmediately: level == LogLevel.error || failureStage != null,
++    );
++  }
++
++  /// 记录结构化最小诊断事件（严格脱敏、异步批量写盘、轮转上限 2x64KB）。
++  void recordMinimalEvent(
++    String event, {
++    LogLevel level = LogLevel.info,
++    String? stage,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
++    String? detail,
++    bool flushImmediately = false,
++  }) {
++    final line = _formatMinimalLine(
++      timestamp: DateTime.now(),
++      level: level,
++      event: event,
++      stage: stage,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
++      detail: detail,
++    );
++    if (_pendingMinimalLines.length >= _maxPendingMinimalLines) {
++      _pendingMinimalLines.removeAt(0);
++    }
++    _pendingMinimalLines.add(line);
++
++    if (flushImmediately) {
++      unawaited(flushMinimalDiagnostics());
++    } else {
++      _minimalFlushTimer ??= Timer(_minimalBatchInterval, () {
++        _minimalFlushTimer = null;
++        unawaited(flushMinimalDiagnostics());
++      });
++    }
++  }
++
++  /// 读取并记录 Android 11+ 最近一次进程退出信息（`ApplicationExitInfo`）。
++  Future<AndroidExitInfo?> collectAndRecordExitInfo() async {
++    final isAndroid = debugIsAndroidOverride ?? Platform.isAndroid;
++    if (!isAndroid) return null;
++
++    try {
++      final raw =
++          await (debugExitInfoFetcher?.call() ??
++              _exitInfoChannel.invokeMapMethod<Object?, Object?>(
++                'getLatestExitInfo',
++              ));
++      if (raw == null) return null;
++
++      final info = AndroidExitInfo.fromMap(raw);
++      _latestExitInfo = info;
++
++      final prefs = _prefs ?? await SharedPreferences.getInstance();
++      _prefs = prefs;
++      final lastRecordedKey = prefs.getString(_prefsLastRecordedExitKey);
++      if (lastRecordedKey != info.dedupeKey) {
++        await prefs.setString(_prefsLastRecordedExitKey, info.dedupeKey);
++        recordMinimalEvent(
++          'exit_info',
++          level: info.isAbnormal ? LogLevel.warn : LogLevel.info,
++          failureStage: info.isAbnormal ? 'previous_process_exit' : null,
++          exceptionType: info.reason,
++          detail: info.summary,
++          flushImmediately: info.isAbnormal,
++        );
++      }
++      return info;
++    } on MissingPluginException {
++      return null;
++    } on PlatformException catch (error) {
++      recordMinimalEvent(
++        'exit_info_unavailable',
++        level: LogLevel.warn,
++        failureStage: 'collect_exit_info',
++        exceptionType: error.code,
++        detail: error.message,
++      );
++      return null;
++    } catch (error) {
++      recordMinimalEvent(
++        'exit_info_error',
++        level: LogLevel.warn,
++        failureStage: 'collect_exit_info',
++        exceptionType: error.runtimeType.toString(),
++        detail: '$error',
++      );
++      return null;
++    }
++  }
++
++  /// 将挂起的最小诊断缓冲异步刷盘（用于关键错误或退到后台时）。
++  Future<void> flushMinimalDiagnostics() {
++    _minimalFlushTimer?.cancel();
++    _minimalFlushTimer = null;
++    final dir = _minimalLogDir;
++    if (dir == null || _pendingMinimalLines.isEmpty) {
++      return _minimalWriteChain;
++    }
++    final batch = List<String>.from(_pendingMinimalLines);
++    _pendingMinimalLines.clear();
++    _minimalWriteChain = _minimalWriteChain.then(
++      (_) => _writeMinimalBatchToDir(dir, batch),
++    );
++    return _minimalWriteChain;
++  }
++
++  /// 读取本地轮转的最小诊断轨迹（按时间先后合并 prev + current）。
++  Future<String> readMinimalDiagnosticTrail() async {
++    await flushMinimalDiagnostics();
++    final dir = _minimalLogDir;
++    if (dir == null) return '';
++
++    try {
++      final parts = <String>[];
++      final prevFile = File('${dir.path}/$_minimalPreviousFileName');
++      if (await prevFile.exists()) {
++        final prevText = (await prevFile.readAsString()).trimRight();
++        if (prevText.isNotEmpty) parts.add(prevText);
++      }
++      final currentFile = File('${dir.path}/$_minimalCurrentFileName');
++      if (await currentFile.exists()) {
++        final currentText = (await currentFile.readAsString()).trimRight();
++        if (currentText.isNotEmpty) parts.add(currentText);
++      }
++      return parts.join('\n');
++    } catch (_) {
++      return '';
++    }
++  }
++
+   void _recordAuthTrail(LogLevel level, String message, Object? error) {
+     if (_authTrail.length >= authTrailCapacity) {
+       _authTrail.removeFirst();
+@@ -455,6 +890,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -463,6 +905,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -472,6 +921,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -480,6 +936,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -489,6 +952,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -497,6 +967,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -506,6 +983,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -514,6 +998,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -523,6 +1014,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -531,6 +1029,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -540,6 +1045,13 @@ class AppLogger {
+     Object? error,
+     StackTrace? stackTrace,
+     bool force = false,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
+   }) {
+     log(
+       level,
+@@ -548,6 +1060,13 @@ class AppLogger {
+       error: error,
+       stackTrace: stackTrace,
+       force: force,
++      triggerSource: triggerSource,
++      domain: domain,
++      correlationId: correlationId,
++      networkGeneration: networkGeneration,
++      retryCount: retryCount,
++      failureStage: failureStage,
++      exceptionType: exceptionType,
+     );
+   }
+ 
+@@ -576,6 +1095,21 @@ class AppLogger {
+     result = result.replaceAll(_verifyPattern, 'verify=[REDACTED]');
+     result = result.replaceAll(_passwordPattern, 'password=[REDACTED]');
+     result = result.replaceAll(_mmPattern, 'mm=[REDACTED]');
++    result = result.replaceAllMapped(
++      _cookieHeaderPattern,
++      (match) => '${match.group(1) ?? match.group(2)}: [REDACTED]',
++    );
++    result = result.replaceAll(_bearerPattern, 'Bearer [REDACTED]');
++    result = result.replaceAllMapped(
++      _extraSecretKvPattern,
++      (match) => '${match.group(1)}=[REDACTED]',
++    );
++    result = result.replaceAllMapped(
++      _jsonSecretPattern,
++      (match) => '"${match.group(1)}":"[REDACTED]"',
++    );
++    result = result.replaceAll(_casTicketValuePattern, '[REDACTED]');
++    result = result.replaceAll(_paymentCodeDigitsPattern, '[REDACTED]');
+     result = result.replaceAll(_phonePattern, '[REDACTED]');
+     result = result.replaceAll(_studentIdPattern, '[REDACTED]');
+     // Vendor-specific query keys can carry one-time CAS/WebVPN credentials.
+@@ -587,6 +1121,110 @@ class AppLogger {
+     return result;
+   }
+ 
++  String _formatMinimalLine({
++    required DateTime timestamp,
++    required LogLevel level,
++    required String event,
++    String? stage,
++    String? triggerSource,
++    String? domain,
++    String? correlationId,
++    int? networkGeneration,
++    int? retryCount,
++    String? failureStage,
++    String? exceptionType,
++    String? detail,
++  }) {
++    final parts = <String>[
++      '[${timestamp.toIso8601String()}]',
++      '[${level.name.toUpperCase()}]',
++      'gen=$_launchGeneration',
++      'event=${_cleanField(event)}',
++    ];
++    if (stage != null && stage.isNotEmpty) {
++      parts.add('stage=${_cleanField(stage)}');
++    }
++    if (domain != null && domain.isNotEmpty) {
++      parts.add('domain=${_cleanField(domain)}');
++    }
++    if (triggerSource != null && triggerSource.isNotEmpty) {
++      parts.add('trigger=${_cleanField(triggerSource)}');
++    }
++    if (correlationId != null && correlationId.isNotEmpty) {
++      parts.add('cid=${_cleanField(correlationId)}');
++    }
++    if (networkGeneration != null) {
++      parts.add('netGen=$networkGeneration');
++    }
++    if (retryCount != null) {
++      parts.add('retry=$retryCount');
++    }
++    if (failureStage != null && failureStage.isNotEmpty) {
++      parts.add('failStage=${_cleanField(failureStage)}');
++    }
++    if (exceptionType != null && exceptionType.isNotEmpty) {
++      parts.add('errType=${_cleanField(exceptionType)}');
++    }
++    if (detail != null && detail.trim().isNotEmpty) {
++      parts.add('detail=${_scrub(_singleLine(detail.trim()))}');
++    }
++    final line = parts.join(' ');
++    if (line.length <= _minimalLineMaxChars) return line;
++    return '${line.substring(0, _minimalLineMaxChars - 3)}...';
++  }
++
++  String _cleanField(String value) =>
++      _scrub(_singleLine(value)).trim().replaceAll(RegExp(r'\s+'), '_');
++
++  Future<void> _writeMinimalBatchToDir(
++    Directory dir,
++    List<String> lines,
++  ) async {
++    try {
++      if (!await dir.exists()) {
++        await dir.create(recursive: true);
++      }
++      var currentFile = File('${dir.path}/$_minimalCurrentFileName');
++      final prevFile = File('${dir.path}/$_minimalPreviousFileName');
++      var currentLength = await currentFile.exists()
++          ? await currentFile.length()
++          : 0;
++
++      final chunkBuilder = BytesBuilder(copy: false);
++      for (final line in lines) {
++        final encoded = utf8.encode('$line\n');
++        if (currentLength + chunkBuilder.length + encoded.length >
++            minimalDiagMaxFileBytes) {
++          if (chunkBuilder.isNotEmpty) {
++            await currentFile.writeAsBytes(
++              chunkBuilder.takeBytes(),
++              mode: FileMode.append,
++              flush: true,
++            );
++          }
++          if (await currentFile.exists()) {
++            if (await prevFile.exists()) {
++              await prevFile.delete();
++            }
++            await currentFile.rename(prevFile.path);
++          }
++          currentFile = File('${dir.path}/$_minimalCurrentFileName');
++          currentLength = 0;
++        }
++        chunkBuilder.add(encoded);
++      }
++      if (chunkBuilder.isNotEmpty) {
++        await currentFile.writeAsBytes(
++          chunkBuilder.takeBytes(),
++          mode: FileMode.append,
++          flush: true,
++        );
++      }
++    } catch (_) {
++      // Non-blocking - swallow file write failures.
++    }
++  }
++
+   LogLevel _parseLevel(String? name, {required LogLevel fallback}) {
+     for (final level in LogLevel.values) {
+       if (level.name == name) {
+@@ -669,13 +1307,26 @@ class AppLogger {
+ 
+   @visibleForTesting
+   void debugReset() {
++    _minimalFlushTimer?.cancel();
++    _minimalFlushTimer = null;
++    _pendingMinimalLines.clear();
++    _minimalWriteChain = Future<void>.value();
+     _buffer.clear();
+     _authTrail.clear();
+     loggingEnabled.value = true;
+     diagnosticCapture.value = false;
+     config.value = const LogConfig.defaults();
+     _logDir = null;
++    _minimalLogDir = null;
+     _prefs = null;
+     _initialized = false;
++    _launchGeneration = 0;
++    _previousLaunchGeneration = null;
++    _lastStartupStage = null;
++    _previousStartupStage = null;
++    _latestExitInfo = null;
++    debugDirectoryProvider = null;
++    debugExitInfoFetcher = null;
++    debugIsAndroidOverride = null;
+   }
+ }
+diff --git a/lib/features/campus_card/campus_card_bill_gateway.dart b/lib/features/campus_card/campus_card_bill_gateway.dart
+index 817d9d72..0121ee6f 100644
+--- a/lib/features/campus_card/campus_card_bill_gateway.dart
++++ b/lib/features/campus_card/campus_card_bill_gateway.dart
+@@ -5,10 +5,14 @@ import 'package:flutter/foundation.dart';
+ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+ 
+ import '../../core/auth/cas_auth_broker.dart';
++import '../../core/auth/login_page_detection.dart';
+ import '../../core/auth/unified_auth.dart';
+ import '../../core/logging/app_logger.dart';
++import '../../core/network/webvpn_routes.dart';
+ import 'campus_card_service.dart';
+ 
++enum CampusCardBillLoadOutcome { ready, intermediate, authFailure, errorPage }
++
+ /// 移动大厅「校园卡账单」（FineReport 决策报表）取数网关。
+ ///
+ /// 页面是 `mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=
+@@ -179,6 +183,76 @@ class CampusCardBillGateway {
+     return controller;
+   }
+ 
++  static final _webVpnFormPathPattern = RegExp(
++    '^/https?(?:-\\d+)?/${WebVpnRoutes.hostPrefixes['mobilehall.zjxu.edu.cn']!}/{1,2}webroot/decision/view/form(?:/|\$)',
++    caseSensitive: false,
++  );
++
++  @visibleForTesting
++  static CampusCardBillLoadOutcome classifyLoadedUrl(String? rawUrl) {
++    final trimmed = rawUrl?.trim() ?? '';
++    if (trimmed.isEmpty || trimmed == 'about:blank') {
++      return CampusCardBillLoadOutcome.intermediate;
++    }
++    final uri = Uri.tryParse(trimmed);
++    if (uri == null) return CampusCardBillLoadOutcome.errorPage;
++
++    final scheme = uri.scheme.toLowerCase();
++    final host = uri.host.toLowerCase();
++    final path = uri.path.toLowerCase();
++
++    if ((scheme == 'https' || scheme == 'http') &&
++        host == 'mobilehall.zjxu.edu.cn' &&
++        (path == '/webroot/decision/view/form' ||
++            path.startsWith('/webroot/decision/view/form/'))) {
++      return CampusCardBillLoadOutcome.ready;
++    }
++    if (scheme == 'https' &&
++        host == WebVpnRoutes.host &&
++        !uri.hasPort &&
++        uri.userInfo.isEmpty &&
++        _webVpnFormPathPattern.hasMatch(uri.path)) {
++      return CampusCardBillLoadOutcome.ready;
++    }
++
++    if (isCasLoginUrl(trimmed) ||
++        isWebVpnGatewayLoginUrl(trimmed) ||
++        isWebVpnPortalUrl(trimmed) ||
++        path.contains('/webroot/decision/login')) {
++      return CampusCardBillLoadOutcome.authFailure;
++    }
++
++    final ticket = uri.queryParameters['ticket'] ?? '';
++    if (ticket.startsWith('ST-')) {
++      return CampusCardBillLoadOutcome.intermediate;
++    }
++    if (host == 'newca.zjxu.edu.cn' &&
++        (path.startsWith('/casclient/') ||
++            path.startsWith('/cas/') ||
++            path.startsWith('/oauth/') ||
++            path.startsWith('/oauth2/'))) {
++      return CampusCardBillLoadOutcome.intermediate;
++    }
++    if (host == 'mobilehall.zjxu.edu.cn' &&
++        (path.contains('/casclient/') ||
++            path.endsWith('/ssologin.html') ||
++            path.contains('/ssologin') ||
++            path.contains('/oauth/'))) {
++      return CampusCardBillLoadOutcome.intermediate;
++    }
++    if (host == WebVpnRoutes.host &&
++        (path.contains('/casclient/') ||
++            path.contains('/ssologin') ||
++            path.contains('/wengine-vpn/') ||
++            path.contains('/cas/') ||
++            path.contains('/oauth/') ||
++            path.contains('/oauth2/'))) {
++      return CampusCardBillLoadOutcome.intermediate;
++    }
++
++    return CampusCardBillLoadOutcome.errorPage;
++  }
++
+   Future<void> _start() async {
+     final generation = _generation;
+     final String url;
+@@ -215,9 +289,56 @@ class CampusCardBillGateway {
+         if (generation != _generation) return;
+         _controller = controller;
+       },
+-      onLoadStop: (controller, uri) {
+-        if (generation != _generation) return;
+-        if (!ready.isCompleted) ready.complete();
++      onLoadStop: (controller, uri) async {
++        if (generation != _generation || ready.isCompleted) return;
++        final reported = uri?.toString().trim() ?? '';
++        var loadedUrl = reported;
++        if (loadedUrl.isEmpty) {
++          try {
++            loadedUrl = (await controller.getUrl())?.toString().trim() ?? '';
++          } catch (_) {}
++        }
++        if (generation != _generation || ready.isCompleted) return;
++        final outcome = classifyLoadedUrl(loadedUrl);
++        switch (outcome) {
++          case CampusCardBillLoadOutcome.ready:
++            final formIdx = loadedUrl.indexOf('/webroot/decision');
++            if (formIdx > 0) {
++              _proxyBase = loadedUrl.substring(0, formIdx);
++            }
++            if (!ready.isCompleted) ready.complete();
++          case CampusCardBillLoadOutcome.intermediate:
++            AppLogger.instance.network(LogLevel.debug, '校园卡账单：等待中间跳转完成');
++          case CampusCardBillLoadOutcome.authFailure:
++            AppLogger.instance.network(LogLevel.warn, '校园卡账单：页面落入登录页，认证会话未就绪');
++            if (!ready.isCompleted) {
++              ready.completeError(const CampusCardBillAuthException());
++            }
++          case CampusCardBillLoadOutcome.errorPage:
++            AppLogger.instance.network(LogLevel.warn, '校园卡账单：页面未到达目标账单地址');
++            if (!ready.isCompleted) {
++              ready.completeError(
++                const CampusCardBillException('账单页面未正常打开，请稍后重试'),
++              );
++            }
++        }
++      },
++      onReceivedError: (controller, request, error) {
++        if (generation != _generation || ready.isCompleted) return;
++        if (request.isForMainFrame != true) return;
++        ready.completeError(const CampusCardBillException('账单页面加载失败，请稍后重试'));
++      },
++      onReceivedHttpError: (controller, request, errorResponse) {
++        if (generation != _generation || ready.isCompleted) return;
++        if (request.isForMainFrame != true) return;
++        final status = errorResponse.statusCode ?? 0;
++        if (status == 401 || status == 403) {
++          ready.completeError(const CampusCardBillAuthException());
++        } else if (status >= 400) {
++          ready.completeError(
++            CampusCardBillException('账单页面加载失败（HTTP $status）'),
++          );
++        }
+       },
+     );
+     if (generation != _generation) {
+@@ -241,6 +362,9 @@ class CampusCardBillGateway {
+     } on TimeoutException {
+       await _disposeOwned(generation);
+       throw const CampusCardBillException('账单页面加载超时，请稍后重试');
++    } catch (_) {
++      await _disposeOwned(generation);
++      rethrow;
+     }
+     if (generation != _generation) {
+       throw const CampusCardBillException('账单页面会话已被新会话取代，请重试');
+diff --git a/lib/features/campus_card/campus_card_payment_page.dart b/lib/features/campus_card/campus_card_payment_page.dart
+index cb541725..9e281c41 100644
+--- a/lib/features/campus_card/campus_card_payment_page.dart
++++ b/lib/features/campus_card/campus_card_payment_page.dart
+@@ -46,6 +46,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
+   String? _boundAccount;
+   int _requestGeneration = 0;
+   int _authEpoch = 0;
++  late (bool, String?, int) _lastAuthSnapshot;
+   Timer? _refreshTimer;
+ 
+   AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
+@@ -56,8 +57,14 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
+   void initState() {
+     super.initState();
+     _service = widget.service ?? EpayPaymentCodeService();
++    final auth = UnifiedAuthService.instance;
++    _lastAuthSnapshot = (
++      auth.isLoggedIn,
++      auth.currentAccount,
++      auth.sessionRevision,
++    );
+     WidgetsBinding.instance.addObserver(this);
+-    UnifiedAuthService.instance.addListener(_onAuthChanged);
++    auth.addListener(_onAuthChanged);
+     _fetchCode();
+   }
+ 
+@@ -125,10 +132,15 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
+   }
+ 
+   void _onAuthChanged() {
+-    _authEpoch++;
+     final auth = UnifiedAuthService.instance;
+     final currentAccount = auth.currentAccount;
+     final isLoggedIn = auth.isLoggedIn;
++    final nextSnapshot = (isLoggedIn, currentAccount, auth.sessionRevision);
++    if (nextSnapshot == _lastAuthSnapshot) {
++      return;
++    }
++    _lastAuthSnapshot = nextSnapshot;
++    _authEpoch++;
+ 
+     _cancelTimerAndClearCode();
+ 
+@@ -146,8 +158,9 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
+     }
+ 
+     if (currentAccount != _boundAccount) {
+-      // 账号真正变化：清除旧账户的待绑定状态，按既有流程为新账号重新拉取
++      // 账号真正变化：清除旧账户的待绑定/待认证状态，按既有流程为新账号重新拉取
+       _bindingRequired = false;
++      _needsAuth = false;
+       _boundAccount = currentAccount;
+       if (mounted) {
+         _fetchCode();
+@@ -155,7 +168,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
+       return;
+     }
+ 
+-    // 同账号通知：若处于待认证/待绑定状态，无意义 notify 不恢复自动取码
++    // 同账号通知：若处于待绑定状态，无意义 notify 不恢复自动取码
+     if (_bindingRequired) {
+       return;
+     }
+diff --git a/lib/features/grades/progress/academic_progress_view.dart b/lib/features/grades/progress/academic_progress_view.dart
+index 2e04bef2..9f82c876 100644
+--- a/lib/features/grades/progress/academic_progress_view.dart
++++ b/lib/features/grades/progress/academic_progress_view.dart
+@@ -102,14 +102,13 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+     super.dispose();
+   }
+ 
+-  bool _acceptFetchResult(int generation, String owner, int revision) {
++  bool _acceptFetchResult(int generation, String owner) {
+     if (!mounted || generation != _fetchGeneration) return false;
+     final auth = ZhengfangAuth.instance;
+     return _loggedIn &&
+         _identityOwner == owner &&
+-        _identityRevision == revision &&
++        _identityRevision == auth.sessionRevision &&
+         auth.isLoggedIn &&
+-        auth.sessionRevision == revision &&
+         auth.verifiedStudentId == owner;
+   }
+ 
+@@ -123,12 +122,13 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+         nextRevision == _identityRevision) {
+       return;
+     }
+-    if (nextOwner == null) {
++    if (!auth.isLoggedIn || nextOwner == null) {
+       // 登出 / 会话失效：不得继续持有上一个账号的学业数据。
+       setState(() {
+         _loggedIn = false;
+         _identityOwner = null;
+         _identityRevision = nextRevision;
++        _fetchGeneration++;
+         _report = null;
+         _updatedAt = null;
+         _loading = false;
+@@ -144,6 +144,19 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+       return;
+     }
+     final ownerChanged = nextOwner != _identityOwner;
++    final revisionChanged = nextRevision != _identityRevision;
++    if (!ownerChanged && (!revisionChanged || _loading || _refreshing)) {
++      // 同一账号下 sessionRevision 未实质变化，或抓取仍在进行中（例如
++      // guard 内部静默续期触发的通知）：同步修订号即可，不得打断在途请求
++      // 或追加冗余的 forceRefresh: true。
++      setState(() {
++        _loggedIn = true;
++        _identityRevision = nextRevision;
++        _error = null;
++        _automaticLoginPaused = false;
++      });
++      return;
++    }
+     setState(() {
+       _loggedIn = true;
+       _identityOwner = nextOwner;
+@@ -156,7 +169,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+         _updatedAt = null;
+       }
+     });
+-    unawaited(_fetch(forceRefresh: !ownerChanged));
++    unawaited(_fetch(forceRefresh: !ownerChanged && revisionChanged));
+   }
+ 
+   /// 冷启动后内存缓存为空：先从磁盘恢复（owner / epoch 由服务校验），
+@@ -188,7 +201,6 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+     final auth = ZhengfangAuth.instance;
+     final owner = auth.verifiedStudentId;
+     if (!auth.isLoggedIn || owner == null || owner != _identityOwner) return;
+-    final revision = auth.sessionRevision;
+     final generation = ++_fetchGeneration;
+     final hasExistingData = _report != null;
+ 
+@@ -204,7 +216,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+               AcademicProgressService.instance.fetchReport(
+                 forceRefresh: forceRefresh,
+               ));
+-      if (!_acceptFetchResult(generation, owner, revision)) return;
++      if (!_acceptFetchResult(generation, owner)) return;
+       setState(() {
+         _report = report;
+         _updatedAt = widget.fetchReport == null
+@@ -230,7 +242,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
+       });
+     } catch (e) {
+       if (!mounted) return;
+-      if (!_acceptFetchResult(generation, owner, revision)) return;
++      if (!_acceptFetchResult(generation, owner)) return;
+       if (hasExistingData) {
+         setState(() => _refreshFailed = true);
+       } else {
+diff --git a/lib/features/second_classroom/second_classroom_enroll_gateway.dart b/lib/features/second_classroom/second_classroom_enroll_gateway.dart
+index 7e2372b4..05ef906b 100644
+--- a/lib/features/second_classroom/second_classroom_enroll_gateway.dart
++++ b/lib/features/second_classroom/second_classroom_enroll_gateway.dart
+@@ -189,7 +189,7 @@ class SecondClassroomEnrollGateway {
+           detail.requiresRegistrationForm == null) {
+         return SecondClassroomEnrollResult.unavailable;
+       }
+-      if (detail.requiresRegistrationForm!) {
++      if (detail.requiresRegistrationForm == true) {
+         return SecondClassroomEnrollResult.needsForm;
+       }
+       if (_dio == null) await DioClient.instance.ensureInitialized();
+diff --git a/lib/features/second_classroom/second_classroom_model.dart b/lib/features/second_classroom/second_classroom_model.dart
+index aa076763..ec8372af 100644
+--- a/lib/features/second_classroom/second_classroom_model.dart
++++ b/lib/features/second_classroom/second_classroom_model.dart
+@@ -44,8 +44,8 @@ class SecondClassroomFilterOption {
+ 
+   factory SecondClassroomFilterOption.fromJson(Map<String, dynamic> json) {
+     return SecondClassroomFilterOption(
+-      value: json['value']?.toString() ?? json['id']?.toString() ?? '',
+-      text: json['text'] as String? ?? json['mc'] as String? ?? '',
++      value: asString(json['value'] ?? json['id']),
++      text: asString(json['text'] ?? json['mc']),
+     );
+   }
+ 
+diff --git a/lib/features/second_classroom/second_classroom_service.dart b/lib/features/second_classroom/second_classroom_service.dart
+index d7c6fc21..2a7982b6 100644
+--- a/lib/features/second_classroom/second_classroom_service.dart
++++ b/lib/features/second_classroom/second_classroom_service.dart
+@@ -282,9 +282,16 @@ class SecondClassroomService {
+         authenticated && (_debugDio == null || _injectedAuth != null);
+     final revision = UnifiedAuthService.instance.sessionRevision;
+     if (verifyIdentity) {
+-      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
++      void checkCancelled() {
++        if (cancelToken?.isCancelled != true) return;
++        final cancelError = cancelToken?.cancelError;
++        if (cancelError != null) throw cancelError;
++        throw const SecondClassroomServiceException('第二课堂请求已取消');
++      }
++
++      checkCancelled();
+       final state = await _auth.ensureSession();
+-      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
++      checkCancelled();
+       if (state != SecondClassroomAuthState.authenticated ||
+           UnifiedAuthService.instance.sessionRevision != revision) {
+         throw const SecondClassroomServiceException('暂时无法确认第二课堂会话，请稍后重试');
+diff --git a/lib/main.dart b/lib/main.dart
+index 670745b1..65bdf4ce 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -146,6 +146,7 @@ Future<void> _startNormalAppServices() async {
+       callbackDispatcher: appBackgroundTaskDispatcher,
+     ),
+   );
++  unawaited(AppLogger.instance.recordStartupStage('normal_services_ready'));
+ }
+ 
+ Future<void> _suspendBackgroundTasksForMandatoryUpdate() async {
+@@ -228,6 +229,72 @@ Future<void> _onAppResumed(int generation) async {
+   );
+ }
+ 
++bool _diagnosticObserversInstalled = false;
++
++void _installDiagnosticObservers() {
++  if (_diagnosticObserversInstalled) return;
++  _diagnosticObserversInstalled = true;
++
++  var lastPhase = AppBootstrapController.instance.phase.value;
++  AppBootstrapController.instance.phase.addListener(() {
++    final nextPhase = AppBootstrapController.instance.phase.value;
++    if (nextPhase == lastPhase) return;
++    lastPhase = nextPhase;
++    unawaited(
++      AppLogger.instance.recordStartupStage('warmup_${nextPhase.name}'),
++    );
++  });
++
++  final casAuth = UnifiedAuthService.instance;
++  var lastCasLoggedIn = casAuth.isLoggedIn;
++  var lastCasRevision = casAuth.sessionRevision;
++  casAuth.addListener(() {
++    final loggedIn = casAuth.isLoggedIn;
++    final revision = casAuth.sessionRevision;
++    if (loggedIn == lastCasLoggedIn && revision == lastCasRevision) return;
++    lastCasLoggedIn = loggedIn;
++    lastCasRevision = revision;
++    AppLogger.instance.recordAuthTransition(
++      domain: 'cas',
++      state: loggedIn ? 'logged_in' : 'logged_out',
++      revision: revision,
++      triggerSource: 'unified_auth',
++      networkGeneration: CampusNetworkController.instance.generation,
++    );
++  });
++
++  final zfAuth = ZhengfangAuth.instance;
++  var lastZfLoggedIn = zfAuth.isLoggedIn;
++  var lastZfRevision = zfAuth.sessionRevision;
++  zfAuth.addListener(() {
++    final loggedIn = zfAuth.isLoggedIn;
++    final revision = zfAuth.sessionRevision;
++    if (loggedIn == lastZfLoggedIn && revision == lastZfRevision) return;
++    lastZfLoggedIn = loggedIn;
++    lastZfRevision = revision;
++    AppLogger.instance.recordAuthTransition(
++      domain: 'academic',
++      state: loggedIn ? 'logged_in' : 'logged_out',
++      revision: revision,
++      triggerSource: 'zhengfang_auth',
++      networkGeneration: CampusNetworkController.instance.generation,
++    );
++  });
++
++  var lastNetGeneration = CampusNetworkController.instance.generation;
++  CampusNetworkController.instance.snapshot.addListener(() {
++    final snap = CampusNetworkController.instance.snapshot.value;
++    if (snap == null || snap.generation == lastNetGeneration) return;
++    lastNetGeneration = snap.generation;
++    AppLogger.instance.recordMinimalEvent(
++      'network_change',
++      networkGeneration: snap.generation,
++      detail:
++          'transport=${snap.transportType} vpn=${snap.vpnActive} validated=${snap.validated}',
++    );
++  });
++}
++
+ Future<void> main() async {
+   runZonedGuarded(
+     () async {
+@@ -242,9 +309,13 @@ Future<void> main() async {
+       // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
+       unawaited(LiquidGlass.preload());
+       await AppLogger.instance.init();
++      _installDiagnosticObservers();
++      unawaited(AppLogger.instance.recordStartupStage('logger_ready'));
++      unawaited(AppLogger.instance.collectAndRecordExitInfo());
+       // 冷启动：先建立前台心跳与变更基线，后台会话恢复见此即让位；冷启动的
+       // CookieJar 本来就从磁盘读取，不需要对账历史变更。
+       await BackgroundSessionGate.instance.enterForeground(coldStart: true);
++      unawaited(AppLogger.instance.recordStartupStage('session_gate_ready'));
+ 
+       FlutterError.onError = (details) {
+         AppLogger.instance.ui(
+@@ -259,6 +330,9 @@ Future<void> main() async {
+           error: details.exception,
+           stackTrace: details.stack,
+           force: true,
++          triggerSource: 'uncaught_flutter_error',
++          failureStage: 'flutter_framework',
++          exceptionType: details.exception.runtimeType.toString(),
+         );
+         FlutterError.presentError(details);
+       };
+@@ -271,17 +345,25 @@ Future<void> main() async {
+           error: error,
+           stackTrace: stackTrace,
+           force: true,
++          triggerSource: 'uncaught_platform_error',
++          failureStage: 'platform_dispatcher',
++          exceptionType: error.runtimeType.toString(),
+         );
+         return true;
+       };
+ 
+       await AppBootstrapController.instance.prepareForFirstFrame();
++      unawaited(AppLogger.instance.recordStartupStage('first_frame_prepared'));
+       final mandatoryBlocked = await MandatoryUpdateController.instance
+           .ensureEvaluatedBeforeNetwork();
++      unawaited(
++        AppLogger.instance.recordStartupStage('mandatory_update_checked'),
++      );
+       if (!mandatoryBlocked) {
+         _ensurePreUiNetworkStarted();
+       }
+       runApp(JXUCampusHubApp());
++      unawaited(AppLogger.instance.recordStartupStage('run_app_started'));
+       unawaited(ApkUpdateController.instance.bootstrap());
+ 
+       // 前台生命周期监听与强更状态监听始终安装：即使冷启动命中强更，
+@@ -297,22 +379,32 @@ Future<void> main() async {
+           }
+           final generation = ++_lifecycleGeneration;
+           if (state == AppLifecycleState.resumed) {
++            AppLogger.instance.recordMinimalEvent('lifecycle_resumed');
+             unawaited(_onAppResumed(generation));
+           } else if (state == AppLifecycleState.inactive ||
+               state == AppLifecycleState.paused ||
+-              state == AppLifecycleState.hidden) {
+-            // 退到后台/失焦：禁止启动新的日历写入（在途轮次在下一个 await
+-            // 边界失效）。
+-            CalendarSyncCoordinator.instance.onAppInactive();
+-            if (state != AppLifecycleState.inactive) {
+-              CampusRefreshCoordinator.instance.setForeground(false);
++              state == AppLifecycleState.hidden ||
++              state == AppLifecycleState.detached) {
++            if (state != AppLifecycleState.detached) {
++              // 退到后台/失焦：禁止启动新的日历写入（在途轮次在下一个 await
++              // 边界失效）。
++              CalendarSyncCoordinator.instance.onAppInactive();
++              if (state != AppLifecycleState.inactive) {
++                CampusRefreshCoordinator.instance.setForeground(false);
++              }
++              // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
++              // 弹窗）期间应用仍可见，心跳继续。
++              if (state != AppLifecycleState.inactive &&
++                  !rapid.running &&
++                  !rapid.starting) {
++                unawaited(BackgroundSessionGate.instance.leaveForeground());
++              }
+             }
+-            // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
+-            // 弹窗）期间应用仍可见，心跳继续。
+-            if (state != AppLifecycleState.inactive &&
+-                !rapid.running &&
+-                !rapid.starting) {
+-              unawaited(BackgroundSessionGate.instance.leaveForeground());
++            if (state != AppLifecycleState.inactive) {
++              AppLogger.instance.recordMinimalEvent(
++                'lifecycle_${state.name}',
++                flushImmediately: true,
++              );
+             }
+           }
+         },
+@@ -322,6 +414,9 @@ Future<void> main() async {
+       lifecycleListener;
+ 
+       await _mandatoryUpdateGate.startNormalServicesIfAllowed();
++      unawaited(
++        AppLogger.instance.recordStartupStage('normal_services_started'),
++      );
+     },
+     (error, stackTrace) {
+       AppLogger.instance.log(
+@@ -331,6 +426,9 @@ Future<void> main() async {
+         error: error,
+         stackTrace: stackTrace,
+         force: true,
++        triggerSource: 'uncaught_zone_error',
++        failureStage: 'run_zoned_guarded',
++        exceptionType: error.runtimeType.toString(),
+       );
+     },
+   );
+diff --git a/packages/campus_captcha_ocr/android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/DdddocrEngine.kt b/packages/campus_captcha_ocr/android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/DdddocrEngine.kt
+index 4b3d2ce9..0b99e832 100644
+--- a/packages/campus_captcha_ocr/android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/DdddocrEngine.kt
++++ b/packages/campus_captcha_ocr/android/src/main/kotlin/edu/zjxu/campus_captcha_ocr/DdddocrEngine.kt
+@@ -52,20 +52,28 @@ internal class DdddocrEngine(private val context: Context) {
+         private const val MAX_FRAMES_PER_INPUT_COLUMN = 4L
+     }
+ 
+-    private val environment = OrtEnvironment.getEnvironment()
++    private data class InitializedRuntime(
++        val environment: OrtEnvironment,
++        val session: OrtSession,
++        val charset: CharArray,
++    )
++
++    private var environment: OrtEnvironment? = null
+     private var session: OrtSession? = null
+     private var charset: CharArray? = null
+ 
+     @Synchronized
+-    private fun ensureInitialized(): Pair<OrtSession, CharArray> {
++    private fun ensureInitialized(): InitializedRuntime {
++        val existingEnv = environment
+         val existingSession = session
+         val existingCharset = charset
+-        if (existingSession != null && existingCharset != null) {
+-            return existingSession to existingCharset
++        if (existingEnv != null && existingSession != null && existingCharset != null) {
++            return InitializedRuntime(existingEnv, existingSession, existingCharset)
+         }
+ 
+         val loadedCharset = loadCharset()
+         val modelBytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
++        val activeEnv = existingEnv ?: OrtEnvironment.getEnvironment()
+         val options = OrtSession.SessionOptions()
+         try {
+             options.setIntraOpNumThreads(1)
+@@ -74,10 +82,11 @@ internal class DdddocrEngine(private val context: Context) {
+             // `.ort` 已在转换时按 ALL 级离线优化（Fixed 风格）；minimal build 不含
+             // 图优化器，这里设置不会再改图，保留只为与转换参数一致。
+             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+-            val created = environment.createSession(modelBytes, options)
++            val created = activeEnv.createSession(modelBytes, options)
++            environment = activeEnv
+             session = created
+             charset = loadedCharset
+-            return created to loadedCharset
++            return InitializedRuntime(activeEnv, created, loadedCharset)
+         } finally {
+             runCatching { options.close() }
+         }
+@@ -101,7 +110,10 @@ internal class DdddocrEngine(private val context: Context) {
+     /** 同步识别（调用方负责放在工作线程上）。 */
+     @Synchronized
+     fun recognize(bitmap: Bitmap): Output {
+-        val (activeSession, activeCharset) = ensureInitialized()
++        val runtime = ensureInitialized()
++        val activeEnv = runtime.environment
++        val activeSession = runtime.session
++        val activeCharset = runtime.charset
+         val tensor = DdddocrPreprocessor.toInputTensor(bitmap)
+         val inputName = activeSession.inputNames.first()
+         val shape =
+@@ -112,7 +124,7 @@ internal class DdddocrEngine(private val context: Context) {
+                 tensor.width.toLong(),
+             )
+ 
+-        OnnxTensor.createTensor(environment, tensor.buffer, shape).use { input ->
++        OnnxTensor.createTensor(activeEnv, tensor.buffer, shape).use { input ->
+             activeSession.run(mapOf(inputName to input)).use { result ->
+                 val output = result.get(0) as OnnxTensor
+                 output.use { value ->
+@@ -159,5 +171,6 @@ internal class DdddocrEngine(private val context: Context) {
+         runCatching { session?.close() }
+         session = null
+         charset = null
++        environment = null
+     }
+ }

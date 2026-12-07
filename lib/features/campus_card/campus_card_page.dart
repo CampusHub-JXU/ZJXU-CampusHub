@@ -164,23 +164,49 @@ class _CampusCardPageState extends State<CampusCardPage> {
       return;
     }
     _consumptionRequestSeq++;
-    if (!UnifiedAuthService.instance.isLoggedIn) {
-      _consumptionRequestInFlight = false;
-      _consumptionRequestIdentity = null;
-      _consumptionEntries = const [];
-      _consumptionStatus = _ConsumptionPreviewStatus.loading;
-      return;
+    // 未登录 / 登出后的终态统一交给 [_ensureConsumptionPreview] 判定，
+    // 避免这里再留一份会停在 loading 的分支。
+    if (UnifiedAuthService.instance.isLoggedIn) {
+      _seedConsumptionStateFromCache();
     }
-    _seedConsumptionStateFromCache();
     _ensureConsumptionPreview();
+  }
+
+  /// 把消费区块落成一个非 loading 的终态。
+  ///
+  /// 骨架只是过渡：任何路径（未登录、迟到结果作废）都不能让「最近消费」停在
+  /// loading 上。按当前身份重新取缓存；无缓存落 [failure]（保留「重试 + H5
+  /// 兜底」），绝不静默悬空。未登录时整页登录门会接管本区块。
+  void _settleConsumptionToTerminalState() {
+    final cached = CampusCardService.instance.cachedConsumptionPreview;
+    if (cached == null) {
+      _consumptionEntries = const [];
+      _consumptionStatus = _ConsumptionPreviewStatus.failure;
+    } else if (cached.isEmpty) {
+      _consumptionEntries = const [];
+      _consumptionStatus = _ConsumptionPreviewStatus.empty;
+    } else {
+      _consumptionEntries = cached;
+      _consumptionStatus = _ConsumptionPreviewStatus.data;
+    }
   }
 
   /// 拉起一次消费预览抓取（无 force 时缓存未过期直接命中）；同身份在途
   /// 自动去重，失败保留已有缓存态或切失败态（不伪装为登录失效）。
+  ///
+  /// 未登录 / 身份不完整时不能静默 return：否则「最近消费」会停在 loading
+  /// 骨架上永不收敛（骨架不是可停留的终态）。
   void _ensureConsumptionPreview({bool force = false}) {
-    if (!UnifiedAuthService.instance.isLoggedIn) return;
     final requestIdentity = _currentIdentity();
-    if (requestIdentity.account == null) return;
+    if (!UnifiedAuthService.instance.isLoggedIn ||
+        requestIdentity.account == null) {
+      if (_consumptionStatus != _ConsumptionPreviewStatus.loading) return;
+      _consumptionRequestSeq++;
+      _consumptionRequestInFlight = false;
+      _consumptionRequestIdentity = null;
+      _settleConsumptionToTerminalState();
+      return;
+    }
     if (!force &&
         _consumptionRequestInFlight &&
         _consumptionRequestIdentity == requestIdentity) {
@@ -195,8 +221,15 @@ class _CampusCardPageState extends State<CampusCardPage> {
       );
       if (!mounted) return;
       _consumptionRequestInFlight = false;
-      if (_consumptionRequestSeq != seq) return;
-      if (_currentIdentity() != requestIdentity) return;
+      // 迟到结果一律作废（序号已推进 / 身份已变化），但骨架不是可停留的终态：
+      // 作废后必须落一个终态，否则「最近消费」会永久停在 loading 骨架上。
+      final stale =
+          _consumptionRequestSeq != seq ||
+          _currentIdentity() != requestIdentity;
+      if (stale) {
+        setState(_settleConsumptionToTerminalState);
+        return;
+      }
       _consumptionRequestIdentity = null;
       setState(() {
         if (summary == null) {

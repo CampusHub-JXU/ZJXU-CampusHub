@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Grades</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.gr { background: var(--bg); }
+
+  .seg-wrap { padding: 16px var(--page-margin) 0; }
+  .seg {
+    display: flex; height: 52px; border-radius: 12px; background: #e6e8eb; padding: 4px;
+  }
+  .seg .s {
+    flex: 1; display: grid; place-items: center;
+    font-size: 17px; color: #3c4045; border-radius: 9px;
+  }
+  .seg .s.on { background: #fff; font-weight: 600; color: #16181b; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+  .chips { display: flex; gap: 10px; padding: 20px var(--page-margin) 0; }
+  .chip { height: 40px; padding: 0 20px; border-radius: 20px; display: flex; align-items: center; font-size: 16px; background: #e6e8eb; color: #3c4045; }
+  .chip.on { background: #f9dcd8; color: #5c1013; }
+
+  .gpa { padding: 26px var(--page-margin) 0; }
+  .gpa .k { font-size: 13px; color: #6f7378; }
+  .gpa .line { display: flex; align-items: flex-end; gap: 10px; margin-top: 2px; }
+  .gpa .n { font-size: 48px; font-weight: 600; letter-spacing: -1.5px; color: var(--wine); line-height: 1; }
+  .gpa .cols { display: flex; gap: 26px; margin-left: auto; padding-bottom: 6px; }
+  .gpa .c { text-align: left; }
+  .gpa .c .l { font-size: 13px; color: #6f7378; }
+  .gpa .c .v { margin-top: 2px; font-size: 24px; font-weight: 700; color: #16181b; }
+
+  .dist { display: flex; height: 12px; margin: 22px var(--page-margin) 0; border-radius: 6px; overflow: hidden; }
+  .dist i { display: block; height: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px var(--page-margin) 0; font-size: 13px; color: #3c4045; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend .d { width: 8px; height: 8px; border-radius: 50%; }
+  .upd { padding: 12px var(--page-margin) 0; font-size: 13px; color: #6f7378; }
+
+  .listhd { display: flex; align-items: baseline; justify-content: space-between; padding: 30px var(--page-margin) 12px; }
+  .listhd .t { font-size: 15px; font-weight: 600; }
+  .listhd .s { font-size: 14px; font-weight: 600; color: var(--wine); }
+
+  .course {
+    display: flex; align-items: center; gap: 12px;
+    margin: 0 var(--page-margin) 12px; padding: 16px;
+    background: var(--card); border-radius: var(--r-card);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+  .course .txt { flex: 1; min-width: 0; }
+  .course .tt { font-size: 17px; font-weight: 700; line-height: 1.35; }
+  .course .sub { margin-top: 3px; font-size: 13px; color: #6f7378; }
+  .course .g { font-size: 26px; font-weight: 700; color: var(--wine); letter-spacing: -0.5px; }
+  .course .g.cn { color: #16181b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Grades</h1>
+    <p class="sub">
+      一页里有两套成绩语言：<b>拉丁字母等级</b>（A / A- / B+）和<b>中文等第</b>（良好）。
+      它们并排在同一条右缘线上，字号差 2sp，颜色完全不同。
+    </p>
+    <span class="route">/grades · 深 1 · jxucampushub://action/grades.open</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone gr">
+        <div class="statusbar">
+          <span>22:06</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="appbar">
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 12H4"/><path d="m10 6-6 6 6 6"/></svg></span>
+          <span class="title">成绩</span>
+          <span class="spacer"></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg></span>
+          <span class="ic"><svg class="glyph" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></span>
+        </div>
+
+        <div class="seg-wrap">
+          <div class="seg">
+            <div class="s on">课程成绩</div>
+            <div class="s">学业进度</div>
+          </div>
+        </div>
+
+        <div class="chips">
+          <span class="chip on">2025-26 春</span>
+          <span class="chip">2025-26 秋</span>
+          <span class="chip">全部</span>
+        </div>
+
+        <div class="gpa">
+          <div class="k">学期绩点</div>
+          <div class="line">
+            <span class="n">2.60</span>
+            <span class="cols">
+              <span class="c"><span class="l">学分</span><span class="v">27.0</span></span>
+              <span class="c"><span class="l">均分</span><span class="v">77.4</span></span>
+              <span class="c"><span class="l">课程</span><span class="v">14</span></span>
+            </span>
+          </div>
+        </div>
+
+        <div class="dist">
+          <i style="flex:2;background:#8b1a2d"></i>
+          <i style="flex:5;background:#b85c6e"></i>
+          <i style="flex:2;background:#d9a8ae"></i>
+          <i style="flex:4;background:#7a7d82"></i>
+          <i style="flex:1;background:#c62828"></i>
+        </div>
+        <div class="legend">
+          <span><i class="d" style="background:#8b1a2d"></i>优 2</span>
+          <span><i class="d" style="background:#b85c6e"></i>良 5</span>
+          <span><i class="d" style="background:#d9a8ae"></i>中 2</span>
+          <span><i class="d" style="background:#7a7d82"></i>及格 4</span>
+          <span><i class="d" style="background:#c62828"></i>不及格 1</span>
+        </div>
+        <div class="upd">22:04 更新</div>
+
+        <div class="listhd">
+          <span class="t">课程</span>
+          <span class="s">按成绩 ↓</span>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">大学生职业规划与就业指导1</div>
+            <div class="sub">1 学分 · 考查 · 绩点 4</div>
+          </div>
+          <div class="g">A</div>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">大学生心理健康教育</div>
+            <div class="sub">2 学分 · 考查 · 绩点 4</div>
+          </div>
+          <div class="g">A</div>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">AI+创新创业基础</div>
+            <div class="sub">2 学分 · 考查 · 绩点 3.7</div>
+          </div>
+          <div class="g">A-</div>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">跨境电商导师制综合实践</div>
+            <div class="sub">2 学分 · 考查 · 绩点 3.7</div>
+          </div>
+          <div class="g cn">良好</div>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">军事训练</div>
+            <div class="sub">1 学分 · 正常考试 · 绩点 3.7</div>
+          </div>
+          <div class="g cn">良好</div>
+        </div>
+
+        <div class="course">
+          <div class="txt">
+            <div class="tt">人工智能应用B</div>
+            <div class="sub">1 学分 · 考查 · 绩点 3.3</div>
+          </div>
+          <div class="g">B+</div>
+        </div>
+
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 385×837 dp（列表可继续滚动）</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/10-grades.png" alt="真机：成绩"></div>
+      <p class="cap"><b>真机</b> · light/10-grades.png · 22:06</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>同一个字段，两种语言、两种颜色、两种字号</h3>
+      <p>
+        <code>A</code> / <code>A-</code> / <code>B+</code> 用品牌 maroon 26sp/w700；
+        <code>良好</code> 用近黑 26sp/w700。原因是教务返回两种字段：五级制给中文等第，百分制给换算后的字母等级。
+        代码把它们直接并排渲染，于是<b>同一列里"良好"看起来像另一类数据</b>，而它在绩点上等价于 A-（3.7）。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>分布条没有刻度，图例与条无法对应</h3>
+      <p>
+        五段宽度 = 2/5/2/4/1，但没有任何数字直接标在段上。图例 5 项挤在一行，13sp，
+        「不及格」的红点与「优」的深红点在 8dp 直径上几乎无法区分。
+        这张图要回答的问题（我这学期哪门最差）它一个都没回答。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>学业绩点与学业进度页的 GPA 不一致</h3>
+      <p>
+        这里 <code>2.60</code>，学业进度页 <code>2.544</code>。两个数字来自不同口径（是否含重修/是否加权），
+        但<b>两页都没有说明口径</b>，也没有互相引用。用户无法判断哪个是"我的 GPA"。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p2">P2</span>排序控件只有一种排序</h3>
+      <p>
+        「按成绩 ↓」是文字按钮，点一下只会在降序/升序之间切换。课程卡片右侧没有 chevron，
+        但整张卡可点——点进去是课程详情还是分数构成，界面上没有暗示。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

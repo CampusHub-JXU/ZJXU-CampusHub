@@ -457,6 +457,33 @@ void main() {
     expect(summary.categories.last.earned, 3.0);
     expect(summary.categories.last.requiredHours, 15);
   });
+
+  test('SecondClassroomFilterOption.fromJson handles null and non-string fields safely', () {
+    final numeric = SecondClassroomFilterOption.fromJson({
+      'id': 42,
+      'mc': 1001,
+    });
+    expect(numeric.value, '42');
+    expect(numeric.text, '1001');
+
+    final missing = SecondClassroomFilterOption.fromJson({
+      'value': null,
+      'text': null,
+      'mc': null,
+    });
+    expect(missing.value, '');
+    expect(missing.text, '');
+  });
+
+  test('SecondClassroomActivityDetail.fromExtend preserves null requiresRegistrationForm safely', () {
+    final detail = SecondClassroomActivityDetail.fromExtend({
+      'hd': {'id': 2485, 'mc': '测试活动'},
+      'sfbm': false,
+      'inTime': true,
+      'sfthdmb': null,
+    }, authenticated: true);
+    expect(detail.requiresRegistrationForm, isNull);
+  });
 }
 
 /// 记录 `wdhd` 的 form 请求体并按回调返回 JSON 响应，用于分页测试。

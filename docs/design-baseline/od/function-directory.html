@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JXUC / As-Is — Function Directory</title>
+<link rel="stylesheet" href="as-is.css">
+<style>
+  .phone.fz {
+    background: linear-gradient(180deg,
+      #6d454c 0%, #8a5b62 6%, #b08b91 13%, #d4bcc0 21%,
+      #ece0e1 30%, #f7f0f0 40%, #f8f5f5 55%, #f7f5f5 100%);
+  }
+  .fz-top {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 10px var(--page-margin) 0;
+  }
+  .fz-top .t { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  .fz-top .hint { font-size: 13px; color: #6a5d5f; }
+
+  .search {
+    margin: 16px var(--page-margin) 0; height: 52px;
+    border-radius: var(--r-floating);
+    background: rgba(255, 255, 255, 0.74);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.8), 0 1px 3px rgba(120, 80, 86, 0.08);
+    display: flex; align-items: center; gap: 12px; padding: 0 18px;
+    color: #57585c; font-size: 16px;
+  }
+  .grp-hd { padding: 24px var(--page-margin) 8px; font-size: 13px; font-weight: 600; color: #5c4f51; }
+
+  .tile {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    border-radius: var(--r-tile);
+    box-shadow: 0 1px 2px rgba(90, 50, 56, 0.06), 0 6px 16px -12px rgba(90, 50, 56, 0.35),
+                inset 0 0 0 0.5px rgba(255, 255, 255, 0.65);
+  }
+  .tile-row { display: flex; align-items: center; gap: 14px; margin: 0 var(--page-margin); padding: 14px; }
+  .tile-row .txt { flex: 1; }
+  .tile-row .tt { font-size: 17px; font-weight: 700; }
+  .tile-row .ts { margin-top: 2px; font-size: 13px; color: #5d5153; }
+  .tile-row .chev { stroke: #8d7f81; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--grid-gap); padding: 0 var(--page-margin); margin-top: var(--grid-gap); }
+  .grid2 .tile { display: flex; align-items: center; gap: 12px; padding: 14px; }
+  .grid2 .tt { font-size: 16px; font-weight: 700; }
+  .grid2 .tile { height: 84px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>Function Directory</h1>
+    <p class="sub">
+      <b>它不是一个页面。</b>它是首页滚动视图里的一个 section。dock 的第三个槽位点它时，执行的是
+      <code>scrollToFunction()</code> 而不是切换分支；选中态由滚动位置决定。
+    </p>
+    <span class="route">无路由 · 深链不可达 · 锚点在 / 的 ScrollView 内</span>
+  </header>
+
+  <div class="cols">
+    <section class="col">
+      <div class="phone fz">
+        <div class="statusbar">
+          <span>22:11</span>
+          <span class="right"><span>4G</span><span>5G</span><span class="batt"></span></span>
+        </div>
+
+        <div class="fz-top">
+          <span class="t">功能</span>
+          <span class="hint">长按置顶</span>
+        </div>
+
+        <div class="search">
+          <svg class="glyph" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+          <span>搜索功能，如 成绩、电费、请假</span>
+        </div>
+
+        <div class="grp-hd">常用</div>
+
+        <div class="tile-row tile">
+          <span class="badge">
+            <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+          </span>
+          <span class="txt">
+            <div class="tt">课表</div>
+            <div class="ts">查看本学期课程、周次与调课提醒</div>
+          </span>
+          <svg class="glyph chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        </div>
+
+        <div class="grid2">
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 4 9 4.5-9 4.5-9-4.5L12 4Z"/><path d="M7 10.5V15c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-4.5"/></svg></span><span class="tt">成绩</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15.5" rx="2.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span><span class="tt">考试</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M3 11h18"/></svg></span><span class="tt">一卡通</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/></svg></span><span class="tt">宿舍电费</span></div>
+        </div>
+
+        <div class="grp-hd">学习教务</div>
+        <div class="grid2" style="margin-top:0">
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg></span><span class="tt">课表</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="m12 4 9 4.5-9 4.5-9-4.5L12 4Z"/><path d="M7 10.5V15c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-4.5"/></svg></span><span class="tt">成绩</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15.5" rx="2.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span><span class="tt">考试</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5"/></svg></span><span class="tt">教务系统</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15.5" rx="2.5"/><path d="M8 9h3M8 13h3M14.5 11.5a2.5 2.5 0 1 0 0 5"/></svg></span><span class="tt">刷题</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="9.5" r="5"/><path d="m9 14-1.5 7L12 19l4.5 2L15 14"/></svg></span><span class="tt">第二课堂</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 4.5 5v13C7 17.5 10 18 12 19.5c2-1.5 5-2 7.5-1.5V5C17 4.5 14 5 12 6.5Z"/><path d="M12 6.5v13"/></svg></span><span class="tt">图书馆</span></div>
+          <div class="tile"><span class="badge"><svg class="glyph" viewBox="0 0 24 24"><path d="M3 15h4l3-6 4 9 3-5h4"/></svg></span><span class="tt">体测成绩</span></div>
+        </div>
+
+        <div class="grp-hd">校园生活</div>
+
+        <nav class="dock">
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+            <span>主页</span>
+          </div>
+          <div class="item on">
+            <svg class="glyph" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>功能</span>
+          </div>
+          <div class="item">
+            <svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>
+            <span>我的</span>
+          </div>
+        </nav>
+        <div class="homebar"></div>
+      </div>
+      <p class="cap"><b>重建</b> · 滚动到锚点的同一屏</p>
+    </section>
+
+    <section class="col">
+      <div class="ref"><img src="shots/light/03-home-scroll-1.png" alt="真机：功能区"></div>
+      <p class="cap"><b>真机</b> · light/03-home-scroll-1.png · 22:11</p>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="tag p0">P0</span>它是滚动位置，不是导航位置</h3>
+      <ul>
+        <li><code>_highlightIndex</code> 读 <code>HomeZoneController.instance.zoneIndex</code>；<code>_onScrollChanged</code> 在功能区顶部越过视口 45% 时把它置 1。</li>
+        <li>于是<b>用户不看、不点，只滚一下，dock 的选中项就变了</b>。惯性滚动同样触发。</li>
+        <li>它没有 URL。深链表里没有 <code>function.open</code>，通知、快捷方式、引导都无法把用户送到这里。</li>
+        <li>它不在返回栈里。从这里按返回会直接退出 App，而不是回到首页顶部。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>22 个磁贴，17 个不同目的地</h3>
+      <p>
+        「常用」的课表 / 成绩 / 考试 / 一卡通 / 宿舍电费，在下面「学习教务」「校园生活」里各出现一次。
+        页面上共有 22 个可点磁贴，只有 17 个不同目标——<b>23% 的点击面积是重复的</b>，而且重复项会随置顶变化而移动。
+      </p>
+    </div>
+    <div class="note">
+      <h3><span class="tag p1">P1</span>分类没有视觉，且分类依据不明</h3>
+      <p>
+        <code>FeatureEntryDefinition.accentColor</code> 为 16 个入口各配了色，但渲染路径从不读取它——
+        <b>17 个磁贴的图标全是同一个 maroon</b>。分类只剩三行 13sp 的文字。
+        而「体测成绩」在「学习教务」、「畅行嘉大」在「校园生活」，判定标准在任何文档里都不存在。
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -83,3 +83,21 @@ CampusHub 将网络传输显式拆分为两类域，不共享进程级代理切�
 | Kotlin JVM 单元测试（`MockWebServer`）与原生测试套件 | **已通过** | `:app:testDebugUnitTest` + `update` / `calendar` / `widget` 原生测试脚本；覆盖选网、`Proxy.NO_PROXY`、Fake-IP 检测、切网清池与取消 |
 | Debug APK 构建与 CI 静态校验 | **已通过** | `flutter build apk --debug`、`check_release_workflow.py`、`test_diagnostics.py` |
 | 真机物理网络 / 运营商 / mihomo TUN / 蜂窝与切网 / WebView 一致性实测 | **未验证（待设备验收）** | 必须在无真机特权改造前提下由维护者在校园网、国内运营商、mihomo（排除与分流对照）及 lockdown VPN 环境下实机验证，不得在离线测试通过后宣称已真机验收 |
+
+---
+
+## 七、明文 HTTP 回调白名单（v1.3.0 回归修复）
+
+Android `targetSdk 36` 默认禁止明文 HTTP。学校仍有两条 CAS 回调只能走 HTTP：
+
+| 业务 | 明文回调 URL | 处理 |
+|---|---|---|
+| 教务处公告 | `http://jwc.zjxu.edu.cn/system/resource/code/auth/clogin.jsp?owner=…&ticket=…` | main/debug 两个 `network_security_config` 放行 `jwc.zjxu.edu.cn`；原生层仅允许 `/system/resource/code/auth/` 前缀 |
+| 畅行嘉大 | `http://zhx.zjxu.edu.cn:8443/api/wap/cas_login_back?ticket=…` | 放行 `zhx.zjxu.edu.cn`；原生层仅允许 `/api/wap/cas_login_back` |
+
+- 不修改 CAS `service` 参数，票据签发与校验保持同一 service URL；
+- 其他 `*.zjxu.edu.cn` 的明文请求在原生层直接拒绝（`cleartext_blocked`），不会退化为全局 `usesCleartextTraffic`；
+- 该错误属于永久策略错误，映射为 `AuthFailureKind.transportPolicyBlocked`，不触发网络重试、不撤销登录态；
+- `debug` 变体有独立的 `network_security_config.xml`，修改 main 时必须同步 debug，否则调试包与发布包行为不一致（v1.3.0 回归即由此放大）；
+- 诊断面板新增 `jwc` / `mobilehall` 探针并输出最多 4 跳的脱敏重定向链（`hop1 …`），可直接区分“策略拒绝 / DNS / TLS / 连接失败 / HTTP 状态”。
+

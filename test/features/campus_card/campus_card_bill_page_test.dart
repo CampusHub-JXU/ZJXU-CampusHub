@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,14 +8,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_routes.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/theme/app_colors.dart';
+import 'package:jxu_campus_hub/features/campus_card/campus_card_bill_gateway.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_bill_page.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_consumption.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_service.dart';
 import 'package:jxu_campus_hub/shared/widgets/skeleton_box.dart';
 
 import '../../helpers/credential_store_test_ext.dart';
+import '../../helpers/fake_inappwebview.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -174,4 +178,286 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('梅园餐厅二楼'), findsOneWidget);
   });
+
+  group('CampusCardBillGateway URL validation', () {
+    test('classifyLoadedUrl distinguishes ready, intermediate, auth, and error URLs', () {
+      expect(
+        CampusCardBillGateway.classifyLoadedUrl(
+          'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+        ),
+        CampusCardBillLoadOutcome.ready,
+      );
+      expect(
+        CampusCardBillGateway.classifyLoadedUrl(
+          WebVpnRoutes.buildProxyUrl(
+            'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+          ),
+        ),
+        CampusCardBillLoadOutcome.ready,
+      );
+
+      for (final intermediate in [
+        null,
+        '',
+        'about:blank',
+        'https://newca.zjxu.edu.cn/casClient/login/ydd',
+        'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html',
+        'https://webvpn.zjxu.edu.cn/https/${WebVpnRoutes.hostPrefixes['mobilehall.zjxu.edu.cn']}/mportal/start/ssoLogin.html',
+        'https://mobilehall.zjxu.edu.cn/casClient/login?ticket=ST-12345',
+      ]) {
+        expect(
+          CampusCardBillGateway.classifyLoadedUrl(intermediate),
+          CampusCardBillLoadOutcome.intermediate,
+          reason: 'Expected intermediate for $intermediate',
+        );
+      }
+
+      for (final authUrl in [
+        'https://newca.zjxu.edu.cn/cas/login?service=https%3A%2F%2Fmobilehall.zjxu.edu.cn',
+        'https://webvpn.zjxu.edu.cn/login',
+        'https://webvpn.zjxu.edu.cn/m/portal',
+        'https://webvpn.zjxu.edu.cn/https/${WebVpnRoutes.hostPrefixes['newca.zjxu.edu.cn'] ?? '777264'}/cas/login',
+        'https://mobilehall.zjxu.edu.cn/webroot/decision/login',
+      ]) {
+        expect(
+          CampusCardBillGateway.classifyLoadedUrl(authUrl),
+          CampusCardBillLoadOutcome.authFailure,
+          reason: 'Expected authFailure for $authUrl',
+        );
+      }
+
+      expect(
+        CampusCardBillGateway.classifyLoadedUrl(
+          'https://mobilehall.zjxu.edu.cn/error.html',
+        ),
+        CampusCardBillLoadOutcome.errorPage,
+      );
+    });
+
+    test(
+      'ignores intermediate onLoadStop and only readies on FineReport URL',
+      () async {
+        final previousPlatform = InAppWebViewPlatform.instance;
+        final fakePlatform = _HeadlessBillFakePlatform(
+          loadSequence: const [
+            'https://newca.zjxu.edu.cn/casClient/login/ydd',
+            'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html',
+            'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+          ],
+        );
+        InAppWebViewPlatform.instance = fakePlatform;
+        CampusCardBillGateway.instance.debugReset();
+        addTearDown(() {
+          CampusCardBillGateway.instance.debugReset();
+          InAppWebViewPlatform.instance =
+              previousPlatform ?? FakeInAppWebViewPlatform();
+        });
+
+        CampusCardBillGateway.instance.debugUrlPreparer = () async => 'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form';
+
+        final controller = await CampusCardBillGateway.instance
+            .debugReadyController();
+        expect(controller, isNotNull);
+        expect(fakePlatform.lastHeadless?.loadedUrls, [
+          'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+        ]);
+        expect(fakePlatform.lastHeadless?.disposed, isFalse);
+      },
+    );
+
+    test('readies cleanly on WebVPN-proxied FineReport URL', () async {
+      final previousPlatform = InAppWebViewPlatform.instance;
+      final proxied = WebVpnRoutes.buildProxyUrl(
+        'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+      );
+      final fakePlatform = _HeadlessBillFakePlatform(
+        loadSequence: [
+          'https://webvpn.zjxu.edu.cn/https/${WebVpnRoutes.hostPrefixes['mobilehall.zjxu.edu.cn']}/mportal/start/ssoLogin.html',
+          proxied,
+        ],
+      );
+      InAppWebViewPlatform.instance = fakePlatform;
+      CampusCardBillGateway.instance.debugReset();
+      addTearDown(() {
+        CampusCardBillGateway.instance.debugReset();
+        InAppWebViewPlatform.instance =
+            previousPlatform ?? FakeInAppWebViewPlatform();
+      });
+
+      CampusCardBillGateway.instance.debugUrlPreparer = () async => proxied;
+
+      final controller = await CampusCardBillGateway.instance
+          .debugReadyController();
+      expect(controller, isNotNull);
+      expect(fakePlatform.lastHeadless?.disposed, isFalse);
+    });
+
+    test('fails cleanly with auth error and disposes WebView when landing on login page', () async {
+      final previousPlatform = InAppWebViewPlatform.instance;
+      final fakePlatform = _HeadlessBillFakePlatform(
+        loadSequence: const [
+          'https://newca.zjxu.edu.cn/cas/login?service=https%3A%2F%2Fmobilehall.zjxu.edu.cn',
+        ],
+      );
+      InAppWebViewPlatform.instance = fakePlatform;
+      CampusCardBillGateway.instance.debugReset();
+      addTearDown(() {
+        CampusCardBillGateway.instance.debugReset();
+        InAppWebViewPlatform.instance =
+            previousPlatform ?? FakeInAppWebViewPlatform();
+      });
+
+      CampusCardBillGateway.instance.debugUrlPreparer = () async => 'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form';
+
+      await expectLater(
+        CampusCardBillGateway.instance.debugReadyController(),
+        throwsA(isA<CampusCardBillAuthException>()),
+      );
+      expect(fakePlatform.lastHeadless?.disposed, isTrue);
+    });
+
+    test('fails cleanly with gateway error and disposes WebView when landing on error page', () async {
+      final previousPlatform = InAppWebViewPlatform.instance;
+      final fakePlatform = _HeadlessBillFakePlatform(
+        loadSequence: const ['https://mobilehall.zjxu.edu.cn/error.html'],
+      );
+      InAppWebViewPlatform.instance = fakePlatform;
+      CampusCardBillGateway.instance.debugReset();
+      addTearDown(() {
+        CampusCardBillGateway.instance.debugReset();
+        InAppWebViewPlatform.instance =
+            previousPlatform ?? FakeInAppWebViewPlatform();
+      });
+
+      CampusCardBillGateway.instance.debugUrlPreparer = () async => 'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form';
+
+      await expectLater(
+        CampusCardBillGateway.instance.debugReadyController(),
+        throwsA(isA<CampusCardBillException>()),
+      );
+      expect(fakePlatform.lastHeadless?.disposed, isTrue);
+    });
+
+    test('account switch invalidates previous FineReport WebView and never reuses A controller for B', () async {
+      final fakePlatform = _HeadlessBillFakePlatform(
+        loadSequence: const [
+          'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form?op=h5&viewlet=xxkj%2Fmobile%2Fykt.frm#/form',
+        ],
+      );
+      InAppWebViewPlatform.instance = fakePlatform;
+      CampusCardBillGateway.instance.debugReset();
+      CampusCardBillGateway.instance.debugUrlPreparer = () async =>
+          'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html';
+
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025000001',
+      );
+      await CampusCardBillGateway.instance.fetch(
+        expectedAccount: '2025000001',
+        expectedRevision: UnifiedAuthService.instance.sessionRevision,
+        expectedDurableEpoch: 0,
+      );
+      final firstHeadless = fakePlatform.lastHeadless;
+      expect(firstHeadless, isNotNull);
+      expect(firstHeadless!.disposed, isFalse);
+
+      // Account B's first request must invalidate A's controller and create a new one
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '2025000002',
+      );
+      await CampusCardBillGateway.instance.fetch(
+        expectedAccount: '2025000002',
+        expectedRevision: UnifiedAuthService.instance.sessionRevision,
+        expectedDurableEpoch: 0,
+      );
+      expect(firstHeadless.disposed, isTrue);
+      expect(fakePlatform.lastHeadless, isNot(same(firstHeadless)));
+    });
+  });
+}
+
+class _HeadlessBillFakePlatform extends FakeInAppWebViewPlatform {
+  _HeadlessBillFakePlatform({required this.loadSequence})
+    : super(cookieMode: FakeCookieManagerMode.inMemory, withController: true);
+
+  final List<String> loadSequence;
+  _FakePlatformHeadlessWebView? lastHeadless;
+
+  @override
+  PlatformHeadlessInAppWebView createPlatformHeadlessInAppWebView(
+    PlatformHeadlessInAppWebViewCreationParams params,
+  ) {
+    final headless = _FakePlatformHeadlessWebView(params, loadSequence);
+    lastHeadless = headless;
+    return headless;
+  }
+}
+
+class _FakePlatformHeadlessWebView extends PlatformHeadlessInAppWebView {
+  _FakePlatformHeadlessWebView(super.params, this._loadSequence)
+    : super.implementation();
+
+  final List<String> _loadSequence;
+  final List<String> loadedUrls = <String>[];
+  bool disposed = false;
+  late final _FakeBillWebViewController _controller =
+      _FakeBillWebViewController(
+        PlatformInAppWebViewControllerCreationParams(id: id),
+        onLoadUrl: (url) {
+          loadedUrls.add(url);
+          scheduleMicrotask(() async {
+            final wrapped =
+                params.controllerFromPlatform?.call(_controller) ?? _controller;
+            for (final step in _loadSequence) {
+              if (disposed) return;
+              params.onLoadStop?.call(wrapped, WebUri(step));
+              await Future<void>.delayed(Duration.zero);
+            }
+          });
+        },
+      );
+
+  @override
+  String get id => 'fake_bill_headless';
+
+  @override
+  PlatformInAppWebViewController? get webViewController => _controller;
+
+  @override
+  Future<void> run() async {
+    final wrapped =
+        params.controllerFromPlatform?.call(_controller) ?? _controller;
+    params.onWebViewCreated?.call(wrapped);
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+}
+
+class _FakeBillWebViewController extends FakePlatformInAppWebViewController {
+  _FakeBillWebViewController(super.params, {required this.onLoadUrl});
+
+  final void Function(String url) onLoadUrl;
+
+  @override
+  Future<void> loadUrl({
+    required URLRequest urlRequest,
+    @Deprecated('Use allowingReadAccessTo instead')
+    Uri? iosAllowingReadAccessTo,
+    WebUri? allowingReadAccessTo,
+  }) async {
+    onLoadUrl(urlRequest.url?.toString() ?? '');
+  }
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) async {
+    return '{"ok":true,"widgets":{"REPORT0":"{}"}}';
+  }
 }

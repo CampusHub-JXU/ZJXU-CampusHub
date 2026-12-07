@@ -44,8 +44,8 @@ class SecondClassroomFilterOption {
 
   factory SecondClassroomFilterOption.fromJson(Map<String, dynamic> json) {
     return SecondClassroomFilterOption(
-      value: json['value']?.toString() ?? json['id']?.toString() ?? '',
-      text: json['text'] as String? ?? json['mc'] as String? ?? '',
+      value: asString(json['value'] ?? json['id']),
+      text: asString(json['text'] ?? json['mc']),
     );
   }
 

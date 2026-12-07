@@ -177,4 +177,21 @@ void main() {
       throwsA(isA<TimeoutException>()),
     );
   });
+
+  test('prepareEntry 同步网关和实际读者落地地址并返回该地址', () async {
+    final landing = '${proxiedRoot}reader/index';
+    final synced = <String>[];
+    UnifiedAuthService.instance.debugSyncCookiesToWebViewForUrlOverride = (
+      url,
+    ) async => synced.add(url);
+    LibraryPage.debugPreparerOverride = () async => proxiedRoot;
+    LibraryPage.debugLandingFetcher = (_) async => Response<List<int>>(
+      requestOptions: RequestOptions(path: landing),
+      statusCode: 200,
+      data: utf8.encode('<html><title>嘉兴大学图书馆</title></html>'),
+    );
+
+    expect(await LibraryPage.prepareEntry(), landing);
+    expect(synced, ['${WebVpnCompat.webVpnBase}/', landing]);
+  });
 }

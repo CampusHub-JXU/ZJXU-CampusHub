@@ -196,10 +196,15 @@ class UnifiedAuthService extends ChangeNotifier {
 
   /// 身份修订号：login/logout 时递增，供 restore/validate 丢弃过期结果。
   int _sessionRevision = 0;
+  int _durableEpoch = 0;
 
   /// 对外只读身份修订号，供其他模块（如私人缓存、自动恢复）判定账号/epoch
   /// 是否变化；只增不减，不改变 [notifyListeners] 契约。
   int get sessionRevision => _sessionRevision;
+
+  int get durableEpoch => _durableEpoch;
+
+  bool get hasCustomSessionValidator => debugSessionValidator != null;
 
   final CaptchaChallengeStore<_UnifiedAuthChallengeContext> _captchaChallenges =
       CaptchaChallengeStore<_UnifiedAuthChallengeContext>();
@@ -426,6 +431,7 @@ class UnifiedAuthService extends ChangeNotifier {
     createFallback: () => createSystemProxyFallbackDio(
       template: _dio,
       jar: _cookieJar,
+      responseOriginOnly: true,
       adapterOverride: debugProxyFallbackAdapter,
     ),
     label: label,
@@ -652,17 +658,36 @@ class UnifiedAuthService extends ChangeNotifier {
     final trustedAccount = account?.trim();
     if (trustedAccount == null || trustedAccount.isEmpty) {
       if (clearIfInactive && isLoggedIn) {
+        _durableEpoch = 0;
         _applySessionIdentity(active: false, account: null);
         notifyListeners();
       }
       return;
     }
+    final durableState = await AuthSessionPersistence.instance.read(
+      CredentialSessionDomain.unified,
+    );
+    if (revisionAtRead != _sessionRevision) {
+      AppLogger.instance.auth(LogLevel.debug, '统一认证冷恢复放弃：存储读取期间登录态已变化');
+      return;
+    }
+    final adoptedEpoch = durableState.account == trustedAccount
+        ? durableState.epoch
+        : _durableEpoch;
+    final durableEpochChanged =
+        adoptedEpoch > 0 && adoptedEpoch != _durableEpoch;
     final identityChanged = currentAccount != trustedAccount || !isLoggedIn;
+    if (durableEpochChanged) {
+      _durableEpoch = adoptedEpoch;
+      if (!identityChanged) {
+        _touchSessionRevision();
+      }
+    }
     _applySessionIdentity(active: true, account: trustedAccount);
     if (syncWebViewCookies) {
       unawaited(_syncCookiesToWebViewSafely());
     }
-    if (identityChanged) {
+    if (identityChanged || durableEpochChanged) {
       notifyListeners();
     }
   }

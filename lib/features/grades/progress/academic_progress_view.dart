@@ -102,14 +102,13 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     super.dispose();
   }
 
-  bool _acceptFetchResult(int generation, String owner, int revision) {
+  bool _acceptFetchResult(int generation, String owner) {
     if (!mounted || generation != _fetchGeneration) return false;
     final auth = ZhengfangAuth.instance;
     return _loggedIn &&
         _identityOwner == owner &&
-        _identityRevision == revision &&
+        _identityRevision == auth.sessionRevision &&
         auth.isLoggedIn &&
-        auth.sessionRevision == revision &&
         auth.verifiedStudentId == owner;
   }
 
@@ -123,12 +122,13 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         nextRevision == _identityRevision) {
       return;
     }
-    if (nextOwner == null) {
+    if (!auth.isLoggedIn || nextOwner == null) {
       // 登出 / 会话失效：不得继续持有上一个账号的学业数据。
       setState(() {
         _loggedIn = false;
         _identityOwner = null;
         _identityRevision = nextRevision;
+        _fetchGeneration++;
         _report = null;
         _updatedAt = null;
         _loading = false;
@@ -144,6 +144,19 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
       return;
     }
     final ownerChanged = nextOwner != _identityOwner;
+    final revisionChanged = nextRevision != _identityRevision;
+    if (!ownerChanged && (!revisionChanged || _loading || _refreshing)) {
+      // 同一账号下 sessionRevision 未实质变化，或抓取仍在进行中（例如
+      // guard 内部静默续期触发的通知）：同步修订号即可，不得打断在途请求
+      // 或追加冗余的 forceRefresh: true。
+      setState(() {
+        _loggedIn = true;
+        _identityRevision = nextRevision;
+        _error = null;
+        _automaticLoginPaused = false;
+      });
+      return;
+    }
     setState(() {
       _loggedIn = true;
       _identityOwner = nextOwner;
@@ -156,7 +169,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         _updatedAt = null;
       }
     });
-    unawaited(_fetch(forceRefresh: !ownerChanged));
+    unawaited(_fetch(forceRefresh: !ownerChanged && revisionChanged));
   }
 
   /// 冷启动后内存缓存为空：先从磁盘恢复（owner / epoch 由服务校验），
@@ -188,7 +201,6 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     final auth = ZhengfangAuth.instance;
     final owner = auth.verifiedStudentId;
     if (!auth.isLoggedIn || owner == null || owner != _identityOwner) return;
-    final revision = auth.sessionRevision;
     final generation = ++_fetchGeneration;
     final hasExistingData = _report != null;
 
@@ -204,7 +216,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
               AcademicProgressService.instance.fetchReport(
                 forceRefresh: forceRefresh,
               ));
-      if (!_acceptFetchResult(generation, owner, revision)) return;
+      if (!_acceptFetchResult(generation, owner)) return;
       setState(() {
         _report = report;
         _updatedAt = widget.fetchReport == null
@@ -230,7 +242,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
       });
     } catch (e) {
       if (!mounted) return;
-      if (!_acceptFetchResult(generation, owner, revision)) return;
+      if (!_acceptFetchResult(generation, owner)) return;
       if (hasExistingData) {
         setState(() => _refreshFailed = true);
       } else {

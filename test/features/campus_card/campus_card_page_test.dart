@@ -1636,6 +1636,32 @@ void main() {
       expect(find.byType(SkeletonBox), findsNothing);
       expect(find.text('近七日暂无消费记录'), findsOneWidget);
     });
+
+    testWidgets(
+      'sign-out while the preview request is in flight never leaves a stuck skeleton',
+      (tester) async {
+        final pending = Completer<CampusCardConsumptionSummary?>();
+        CampusCardService.instance.debugConsumptionFetcher = () =>
+            pending.future;
+
+        await tester.pumpWidget(const MaterialApp(home: CampusCardPage()));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(SkeletonBox), findsWidgets);
+
+        // 请求在途时登出：旧请求的迟到结果作废，区块必须收敛到终态而不是停在骨架。
+        _enterLoggedOutWorld();
+        await tester.pumpAndSettle();
+        pending.complete(sampleSummary());
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SkeletonBox), findsNothing);
+        // 未登录整页登录门已接管，不谎报加载失败，也不展示上一账号的流水。
+        expect(find.byType(AuthRequiredView), findsOneWidget);
+        expect(find.text('消费明细加载失败'), findsNothing);
+        expect(find.text('梅园餐厅二楼'), findsNothing);
+      },
+    );
   });
 }
 

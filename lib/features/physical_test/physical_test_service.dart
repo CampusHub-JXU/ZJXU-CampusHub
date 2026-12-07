@@ -243,21 +243,7 @@ class PhysicalTestService {
     return CasRoutedAccess.withRecoverOnce(
       route: route,
       service: CasService.physicalTest,
-      attempt: () async {
-        _ensureGuard(guard);
-        try {
-          final response = await send();
-          _ensureGuard(guard);
-          _checkAuthResponse(response, _redirectLocation(response));
-          return response;
-        } on DioException catch (error) {
-          final response = error.response;
-          if (response != null) {
-            _checkAuthResponse(response, _redirectLocation(response));
-          }
-          rethrow;
-        }
-      },
+      attempt: () => _checkedResponse(guard, send),
       beforeRecover: () {
         _ensureGuard(guard);
         logFailure('会话校验', const CasAuthExpiredException());
@@ -266,17 +252,55 @@ class PhysicalTestService {
     );
   }
 
+  Future<Response<List<int>>> _checkedResponse(
+    _SessionGuard guard,
+    Future<Response<List<int>>> Function() send,
+  ) async {
+    _ensureGuard(guard);
+    try {
+      final response = await send();
+      _ensureGuard(guard);
+      _checkAuthResponse(response, _redirectLocation(response));
+      return response;
+    } on DioException catch (error) {
+      _ensureGuard(guard);
+      final response = error.response;
+      if (response != null) {
+        _checkAuthResponse(response, _redirectLocation(response));
+      }
+      rethrow;
+    }
+  }
+
   Future<PhysicalTestIdentity> _fetchIdentity(
     _SessionGuard guard,
     CasRoute route,
   ) async {
-    final response = await _getResource(guard, route, _menuPath);
-    final html = _decodeHtml(response);
-    try {
-      return parsePhysicalTestIdentity(html);
-    } on StateError {
-      throw _PhysicalTestFailure(_PhysicalTestFailureKind.identity);
-    }
+    var recovered = false;
+    return CasRoutedAccess.withRecoverOnce(
+      route: route,
+      service: CasService.physicalTest,
+      attempt: () async {
+        final response = await _checkedResponse(
+          guard,
+          () => _sendResource(route, _menuPath),
+        );
+        final html = _decodeHtml(response);
+        try {
+          return parsePhysicalTestIdentity(html);
+        } on StateError {
+          if (route.isWebVpn && !recovered && isPhysicalTestMenuPage(html)) {
+            throw const CasAuthExpiredException();
+          }
+          throw _PhysicalTestFailure(_PhysicalTestFailureKind.identity);
+        }
+      },
+      beforeRecover: () {
+        _ensureGuard(guard);
+        recovered = true;
+      },
+      afterRecover: () => _ensureGuard(guard),
+    );
   }
 
   /// 当前成绩；学校侧季节性「暂未开放查询」时返回 null（中性空 current），
@@ -493,19 +517,23 @@ class PhysicalTestService {
     CasRoute route,
     String pathAndQuery,
   ) {
-    final url = buildResourceUrl(pathAndQuery, route.mode);
     return _withBoundedAuthRetry(
       guard: guard,
       route: route,
-      send: () => CasAuthBroker.getResource(
-        url,
-        dio: _debugDio,
-        stopAtRedirect: (next) =>
-            isWebVpnPortalUrl(next.toString()) ||
-            (_isSiteLogin(next) && !next.queryParameters.containsKey('ticket')),
-      ),
+      send: () => _sendResource(route, pathAndQuery),
     );
   }
+
+  Future<Response<List<int>>> _sendResource(
+    CasRoute route,
+    String pathAndQuery,
+  ) => CasAuthBroker.getResource(
+    buildResourceUrl(pathAndQuery, route.mode),
+    dio: _debugDio,
+    stopAtRedirect: (next) =>
+        isWebVpnPortalUrl(next.toString()) ||
+        (_isSiteLogin(next) && !next.queryParameters.containsKey('ticket')),
+  );
 
   Future<Response<List<int>>> _postQuery({
     required _SessionGuard guard,
@@ -673,9 +701,13 @@ class PhysicalTestService {
         return true;
       }
     }
-    final html = _responseHtml(response).toLowerCase();
-    return html.contains('/wengine-vpn/') ||
-        html.contains('wengine-vpn-token-login');
+    final html = _responseHtml(response);
+    final redirect = physicalTestPageRedirect(html);
+    if (redirect == null) return false;
+    final target = response.realUri.resolve(redirect);
+    return (target.host == 'webvpn.zjxu.edu.cn' ||
+            target.host == Uri.parse(siteOrigin).host) &&
+        target.path.toLowerCase().startsWith('/wengine-vpn/');
   }
 
   /// 最终响应地址是否仍是体测站点：直连源站，或本 App 为 `jkjy` 登记的

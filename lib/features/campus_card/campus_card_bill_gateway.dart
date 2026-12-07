@@ -4,10 +4,16 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
+import '../../core/auth/credential_store.dart';
+import '../../core/auth/login_page_detection.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/network/webvpn_routes.dart';
 import 'campus_card_service.dart';
+
+enum CampusCardBillLoadOutcome { ready, intermediate, authFailure, errorPage }
 
 /// 移动大厅「校园卡账单」（FineReport 决策报表）取数网关。
 ///
@@ -41,6 +47,25 @@ class CampusCardBillGateway {
   Future<void>? _starting;
   int _generation = 0;
   String? _proxyBase;
+  (String?, int, int)? _boundSessionKey;
+
+  Future<(String?, int, int)> _captureSessionKey({
+    String? expectedAccount,
+    int? expectedRevision,
+    int? expectedDurableEpoch,
+  }) async {
+    final auth = UnifiedAuthService.instance;
+    final account = expectedAccount ?? auth.currentAccount;
+    final revision = expectedRevision ?? auth.sessionRevision;
+    final durableEpoch =
+        expectedDurableEpoch ??
+        (account == null
+            ? 0
+            : await AuthSessionPersistence.instance.readEpoch(
+                CredentialSessionDomain.unified,
+              ));
+    return (account, revision, durableEpoch);
+  }
 
   @visibleForTesting
   Future<String> Function()? debugUrlPreparer;
@@ -55,6 +80,7 @@ class CampusCardBillGateway {
     _controller = null;
     _starting = null;
     _proxyBase = null;
+    _boundSessionKey = null;
     final webview = _webview;
     _webview = null;
     webview?.dispose();
@@ -63,11 +89,32 @@ class CampusCardBillGateway {
 
   /// 抓一次账单：返回原始 widget 响应（解析在
   /// `CampusCardConsumptionSummary.parseRaw` 里，纯函数、可单测）。
-  Future<CampusCardBillRawPayload> fetch() async {
-    final controller = await _ensureReady();
+  Future<CampusCardBillRawPayload> fetch({
+    String? expectedAccount,
+    int? expectedRevision,
+    int? expectedDurableEpoch,
+  }) async {
+    final sessionKey = await _captureSessionKey(
+      expectedAccount: expectedAccount,
+      expectedRevision: expectedRevision,
+      expectedDurableEpoch: expectedDurableEpoch,
+    );
+    final controller = await _ensureReady(expectedKey: sessionKey);
+    if (_boundSessionKey != sessionKey ||
+        UnifiedAuthService.instance.currentAccount != sessionKey.$1 ||
+        UnifiedAuthService.instance.sessionRevision != sessionKey.$2) {
+      await invalidate();
+      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
+    }
     final base = _proxyBase;
     if (base == null) throw const CampusCardBillException('账单页面地址不可用');
     final rawPayload = await _evaluateBillFetch(controller, base);
+    if (_boundSessionKey != sessionKey ||
+        UnifiedAuthService.instance.currentAccount != sessionKey.$1 ||
+        UnifiedAuthService.instance.sessionRevision != sessionKey.$2) {
+      await invalidate();
+      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
+    }
     final firstBody = rawPayload.widgets.values.isEmpty
         ? ''
         : rawPayload.widgets.values.first;
@@ -156,21 +203,39 @@ class CampusCardBillGateway {
     return text;
   }
 
-  Future<InAppWebViewController> _ensureReady() async {
+  Future<InAppWebViewController> _ensureReady({
+    (String?, int, int)? expectedKey,
+  }) async {
+    final key = expectedKey ?? await _captureSessionKey();
+    if (_boundSessionKey != null && _boundSessionKey != key) {
+      await invalidate();
+    }
     final active = _starting;
     if (active != null) {
       await active;
-      final controller = _controller;
-      if (controller != null) return controller;
+      if (_boundSessionKey == key) {
+        final controller = _controller;
+        if (controller != null) return controller;
+      } else {
+        await invalidate();
+      }
     }
-    final existing = _controller;
-    if (existing != null) return existing;
-    final starting = _start();
+    if (_boundSessionKey == key) {
+      final existing = _controller;
+      if (existing != null) return existing;
+    } else if (_controller != null || _webview != null) {
+      await invalidate();
+    }
+    final starting = _start(key);
     _starting = starting;
     try {
       await starting;
     } finally {
       if (identical(_starting, starting)) _starting = null;
+    }
+    if (_boundSessionKey != key) {
+      await invalidate();
+      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
     }
     final controller = _controller;
     if (controller == null) {
@@ -179,7 +244,78 @@ class CampusCardBillGateway {
     return controller;
   }
 
-  Future<void> _start() async {
+  static final _webVpnFormPathPattern = RegExp(
+    '^/https?(?:-\\d+)?/${WebVpnRoutes.hostPrefixes['mobilehall.zjxu.edu.cn']!}/{1,2}webroot/decision/view/form(?:/|\$)',
+    caseSensitive: false,
+  );
+
+  @visibleForTesting
+  static CampusCardBillLoadOutcome classifyLoadedUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim() ?? '';
+    if (trimmed.isEmpty || trimmed == 'about:blank') {
+      return CampusCardBillLoadOutcome.intermediate;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return CampusCardBillLoadOutcome.errorPage;
+
+    final scheme = uri.scheme.toLowerCase();
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+
+    if ((scheme == 'https' || scheme == 'http') &&
+        host == 'mobilehall.zjxu.edu.cn' &&
+        (path == '/webroot/decision/view/form' ||
+            path.startsWith('/webroot/decision/view/form/'))) {
+      return CampusCardBillLoadOutcome.ready;
+    }
+    if (scheme == 'https' &&
+        host == WebVpnRoutes.host &&
+        !uri.hasPort &&
+        uri.userInfo.isEmpty &&
+        _webVpnFormPathPattern.hasMatch(uri.path)) {
+      return CampusCardBillLoadOutcome.ready;
+    }
+
+    if (isCasLoginUrl(trimmed) ||
+        isWebVpnGatewayLoginUrl(trimmed) ||
+        isWebVpnPortalUrl(trimmed) ||
+        path.contains('/webroot/decision/login')) {
+      return CampusCardBillLoadOutcome.authFailure;
+    }
+
+    final ticket = uri.queryParameters['ticket'] ?? '';
+    if (ticket.startsWith('ST-')) {
+      return CampusCardBillLoadOutcome.intermediate;
+    }
+    if (host == 'newca.zjxu.edu.cn' &&
+        (path.startsWith('/casclient/') ||
+            path.startsWith('/cas/') ||
+            path.startsWith('/oauth/') ||
+            path.startsWith('/oauth2/'))) {
+      return CampusCardBillLoadOutcome.intermediate;
+    }
+    if (host == 'mobilehall.zjxu.edu.cn' &&
+        (path.contains('/casclient/') ||
+            path.endsWith('/ssologin.html') ||
+            path.contains('/ssologin') ||
+            path.contains('/oauth/'))) {
+      return CampusCardBillLoadOutcome.intermediate;
+    }
+    if (host == WebVpnRoutes.host &&
+        (path.contains('/casclient/') ||
+            path.contains('/ssologin') ||
+            path.contains('/wengine-vpn/') ||
+            path.contains('/cas/') ||
+            path.contains('/oauth/') ||
+            path.contains('/oauth2/'))) {
+      return CampusCardBillLoadOutcome.intermediate;
+    }
+
+    return CampusCardBillLoadOutcome.errorPage;
+  }
+
+  Future<void> _start((String?, int, int) sessionKey) async {
+    _boundSessionKey = sessionKey;
     final generation = _generation;
     final String url;
     try {
@@ -193,12 +329,6 @@ class CampusCardBillGateway {
     }
     final index = url.indexOf('/webroot/decision');
     _proxyBase = index <= 0 ? null : url.substring(0, index);
-    // prepareStatusPage(..., syncWebViewCookies: false) 只把 CAS/mobilehall
-    // 会话写进了 dio CookieJar；HeadlessWebView 加载前必须把 cookie 同步进
-    // Android CookieManager，否则请求被打回登录页。
-    try {
-      await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(url);
-    } catch (_) {}
     AppLogger.instance.network(LogLevel.info, '校园卡账单：加载移动大厅页面');
 
     final ready = Completer<void>();
@@ -215,9 +345,56 @@ class CampusCardBillGateway {
         if (generation != _generation) return;
         _controller = controller;
       },
-      onLoadStop: (controller, uri) {
-        if (generation != _generation) return;
-        if (!ready.isCompleted) ready.complete();
+      onLoadStop: (controller, uri) async {
+        if (generation != _generation || ready.isCompleted) return;
+        final reported = uri?.toString().trim() ?? '';
+        var loadedUrl = reported;
+        if (loadedUrl.isEmpty) {
+          try {
+            loadedUrl = (await controller.getUrl())?.toString().trim() ?? '';
+          } catch (_) {}
+        }
+        if (generation != _generation || ready.isCompleted) return;
+        final outcome = classifyLoadedUrl(loadedUrl);
+        switch (outcome) {
+          case CampusCardBillLoadOutcome.ready:
+            final formIdx = loadedUrl.indexOf('/webroot/decision');
+            if (formIdx > 0) {
+              _proxyBase = loadedUrl.substring(0, formIdx);
+            }
+            if (!ready.isCompleted) ready.complete();
+          case CampusCardBillLoadOutcome.intermediate:
+            AppLogger.instance.network(LogLevel.debug, '校园卡账单：等待中间跳转完成');
+          case CampusCardBillLoadOutcome.authFailure:
+            AppLogger.instance.network(LogLevel.warn, '校园卡账单：页面落入登录页，认证会话未就绪');
+            if (!ready.isCompleted) {
+              ready.completeError(const CampusCardBillAuthException());
+            }
+          case CampusCardBillLoadOutcome.errorPage:
+            AppLogger.instance.network(LogLevel.warn, '校园卡账单：页面未到达目标账单地址');
+            if (!ready.isCompleted) {
+              ready.completeError(
+                const CampusCardBillException('账单页面未正常打开，请稍后重试'),
+              );
+            }
+        }
+      },
+      onReceivedError: (controller, request, error) {
+        if (generation != _generation || ready.isCompleted) return;
+        if (request.isForMainFrame != true) return;
+        ready.completeError(const CampusCardBillException('账单页面加载失败，请稍后重试'));
+      },
+      onReceivedHttpError: (controller, request, errorResponse) {
+        if (generation != _generation || ready.isCompleted) return;
+        if (request.isForMainFrame != true) return;
+        final status = errorResponse.statusCode ?? 0;
+        if (status == 401 || status == 403) {
+          ready.completeError(const CampusCardBillAuthException());
+        } else if (status >= 400) {
+          ready.completeError(
+            CampusCardBillException('账单页面加载失败（HTTP $status）'),
+          );
+        }
       },
     );
     if (generation != _generation) {
@@ -241,6 +418,9 @@ class CampusCardBillGateway {
     } on TimeoutException {
       await _disposeOwned(generation);
       throw const CampusCardBillException('账单页面加载超时，请稍后重试');
+    } catch (_) {
+      await _disposeOwned(generation);
+      rethrow;
     }
     if (generation != _generation) {
       throw const CampusCardBillException('账单页面会话已被新会话取代，请重试');
@@ -257,7 +437,9 @@ class CampusCardBillGateway {
   Future<void> invalidate() async {
     _generation++;
     _controller = null;
+    _starting = null;
     _proxyBase = null;
+    _boundSessionKey = null;
     final webview = _webview;
     _webview = null;
     try {
