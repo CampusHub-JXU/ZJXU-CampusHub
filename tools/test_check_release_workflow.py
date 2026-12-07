@@ -49,6 +49,20 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "continue-on-error",
         )
 
+    def test_update_policy_order_gate_is_required(self) -> None:
+        self.assertRejected(
+            REAL.replace("policy_floor", "policy_removed"),
+            "update-policy order gate",
+        )
+        self.assertRejected(
+            REAL.replace("minSupportedVersionCodeByAbi", "abiBlockRemoved"),
+            "update-policy order gate",
+        )
+        self.assertRejected(
+            REAL.replace("abi_floor", "abiFloorRemoved"),
+            "update-policy order gate",
+        )
+
     def test_audit_commit_and_delta_guards(self) -> None:
         self.assertRejected(
             _mutate("          repository: CampusHub-JXU/ZJXU-CampusHub", "          repository: someone/fork"),

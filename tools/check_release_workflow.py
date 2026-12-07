@@ -38,6 +38,10 @@ REQUIRED = [
     (r"generate_deltas\.py", "Release workflow does not generate verified APK delta patches"),
     (r"HDIFFPATCH_SHA256:", "Release workflow does not pin the HDiffPatch download SHA-256"),
     (r"sha256sum -c -", "Release workflow does not verify the HDiffPatch zip with sha256sum -c"),
+    (
+        r"Policy floor \$\{policy_floor\} is not ahead of build",
+        "Release workflow does not gate the mandatory-update policy against the build it publishes",
+    ),
 ]
 
 # (pattern, failure message) - none of these may match the workflow.
@@ -290,6 +294,35 @@ def check_delta_pipeline(content: str) -> list[str]:
     return errors
 
 
+POLICY_ORDER_MARKERS = (
+    "minSupportedVersionCode",
+    "minSupportedVersionCodeByAbi",
+    "policy_floor",
+    "abi_floor",
+)
+
+
+def check_release_order(content: str) -> list[str]:
+    """Guards the mandatory-update policy against pointing at a future build.
+
+    ``update-policy.json`` ships in the repository, so it goes live before the
+    APKs finish uploading. If its floor is higher than the build being
+    published, older clients are locked out while the APK they must install
+    does not exist yet. The workflow must compare the two numbers and refuse to
+    build.
+    """
+
+    missing = [marker for marker in POLICY_ORDER_MARKERS if marker not in content]
+    if not missing:
+        return []
+    return [
+        "Release workflow lost the update-policy order gate "
+        f"(missing {marker!r}): a policy floor above the published build would "
+        "lock clients out before the APK exists"
+        for marker in missing
+    ]
+
+
 def check(content: str) -> list[str]:
     """Return every guard failure for the given workflow text."""
     errors: list[str] = []
@@ -301,6 +334,7 @@ def check(content: str) -> list[str]:
             errors.append(message)
     errors.extend(check_r2_mirror(content))
     errors.extend(check_delta_pipeline(content))
+    errors.extend(check_release_order(content))
     return errors
 
 
