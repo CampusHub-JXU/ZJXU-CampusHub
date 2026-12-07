@@ -350,7 +350,7 @@ void main() {
               headers: {
                 'location': [
                   'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html'
-                      '?ticket=ST-mh-1',
+                      '?username=fixture&sysDate=20261207&verify=fixture-proof&services=ydd',
                 ],
               },
             )
@@ -381,7 +381,7 @@ void main() {
         () async {
           await DioClient.instance.ensureInitialized();
           final wrappedSso = WebVpnCompat.instance.buildProxyUrl(
-            'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?token=tok-1',
+            'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?username=fixture&sysDate=20261207&verify=fixture-proof&services=ydd&device=android',
           );
           final wrappedRoot = WebVpnCompat.instance.buildProxyUrl(
             'https://mobilehall.zjxu.edu.cn/',
@@ -475,6 +475,52 @@ void main() {
               403,
             ),
           );
+        },
+      );
+
+      test(
+        'MobileHall static index 200 and cookies do not imply an API session',
+        () async {
+          await DioClient.instance.ensureInitialized();
+          final adapter = MockHttpClientAdapter()
+            ..registerText(
+              'GET',
+              '/cas/login',
+              '',
+              statusCode: 302,
+              headers: {
+                'location': ['${CasService.ydd.serviceUrl}?ticket=ST-static'],
+              },
+            )
+            ..registerText(
+              'GET',
+              '/casClient/login/ydd',
+              '',
+              statusCode: 302,
+              headers: {
+                'location': [
+                  'https://mobilehall.zjxu.edu.cn/mportal/start/index.html',
+                ],
+              },
+            )
+            ..registerText(
+              'GET',
+              '/mportal/start/index.html',
+              '<html>SPA shell</html>',
+              headers: {
+                'set-cookie': ['portalPreference=fixture; Path=/; Secure'],
+              },
+            );
+          DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+
+          final result = await CasSession.ensureDetailed(
+            CasService.ydd.serviceUrl,
+            restoreFromStore: false,
+            syncWebViewCookies: false,
+          );
+          expect(result.status, CasSessionStatus.unknown);
+          expect(result.error, isA<StateError>());
+          expect(adapter.requestLog.last, 'GET /mportal/start/index.html');
         },
       );
 
@@ -637,6 +683,10 @@ void main() {
         'https://mobilehall.zjxu.edu.cn:8443/mportal/start/ssoLogin.html?ticket=T1',
         'https://mobilehall.zjxu.edu.cn/other/ssologin.html?ticket=T1',
         'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?ticket=',
+        'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?token=fixture',
+        'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?verify=fixture',
+        'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html'
+            '?username=fixture&sysDate=20261207&services=ydd&verify=a&verify=b',
       ];
 
       for (var i = 0; i < badTargets.length; i++) {
@@ -680,11 +730,12 @@ void main() {
           restoreFromStore: false,
           syncWebViewCookies: false,
         );
-        expect(
-          result.status,
-          isNot(CasSessionStatus.active),
-          reason: 'Expected $target to be rejected',
-        );
+        expect(result.status, CasSessionStatus.unknown);
+        expect(result.error, isA<StateError>(), reason: target);
+        expect(adapter.requestLog, [
+          'GET /cas/login',
+          'GET /casClient/login/ydd',
+        ]);
       }
 
       // M2: 403 on mobilehall root without earlier Set-Cookie or validated handoff
@@ -866,7 +917,7 @@ void main() {
           statusCode: 302,
           headers: {
             'location': [
-              'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?username=2025000001&sysDate=20261207&verify=verify-hmac-123&services=ydd',
+              'https://mobilehall.zjxu.edu.cn/mportal/start/ssoLogin.html?username=2025000001&sysDate=20261207&verify=verify-hmac-123&services=ydd&device=android&key=fixture-key',
             ],
           },
         )
@@ -883,6 +934,10 @@ void main() {
       );
       expect(result.status, CasSessionStatus.unknown);
       expect(result.error, isA<MobileHallWebViewSsoRequiredException>());
+      final handoff =
+          (result.error as MobileHallWebViewSsoRequiredException).handoff;
+      expect(handoff.queryParameters['device'], 'android');
+      expect(handoff.queryParameters['key'], 'fixture-key');
     });
   });
 }

@@ -13,7 +13,8 @@ import 'zhengfang_auth.dart';
 
 /// 受保护 Web 入口的统一准备流程（PRD 0.7.0 §27 / §32）。
 ///
-/// 先确认 CAS 身份并准备选定路由。服务大厅的 SSO 中间页交由 WebView 执行。
+/// 先确认 CAS 身份并准备选定路由。服务大厅返回的 SSO URL 仅表示可交接
+/// 给 WebView。业务就绪需等待 SPA 兑换 token 后取得受保护的 API 响应。
 ///
 /// 与校园卡账单页 `CampusCardService.prepareStatusPage` 同一套顺序；
 /// 目标 URL 绝不能再当作 CAS service 传给 [CasSession.ensure]。

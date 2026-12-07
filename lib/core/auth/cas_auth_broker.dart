@@ -725,29 +725,27 @@ class CasAuthBroker {
               )) {
             return response;
           }
-          final tokens = next.queryParametersAll['token'];
-          final verifies = next.queryParametersAll['verify'];
-          final handoffTicket = tickets != null && tickets.length == 1
-              ? tickets.single.trim()
-              : (tickets == null &&
-                    tokens != null &&
-                    tokens.length == 1 &&
-                    _isMobileHallSsoLanding(next))
-              ? tokens.single.trim()
-              : (tickets == null &&
-                    tokens == null &&
-                    verifies != null &&
-                    verifies.length == 1 &&
-                    _isMobileHallSsoLanding(next))
-              ? verifies.single.trim()
-              : '';
-          final isAllowedMobileHallSsoHandoff =
+          final isMobileHallSsoHandoff =
               isYddExchange &&
               !issuing &&
               _isServiceCallback(current, expectedService!) &&
-              _isMobileHallSsoLanding(next) &&
-              handoffTicket.isNotEmpty &&
-              !sentTickets.contains(handoffTicket);
+              _isMobileHallSsoLanding(next);
+          if (isMobileHallSsoHandoff) {
+            final parameters = next.queryParametersAll;
+            // The browser forwards device and key as supplied by the server.
+            if (next.hasFragment ||
+                tickets != null ||
+                !const ['username', 'sysDate', 'verify', 'services'].every(
+                  (name) => switch (parameters[name]) {
+                    [final value] => value.trim().isNotEmpty,
+                    _ => false,
+                  },
+                ) ||
+                (parameters['device']?.length ?? 0) > 1 ||
+                (parameters['key']?.length ?? 0) > 1) {
+              throw StateError('服务大厅 SSO 跳转参数不完整或有歧义');
+            }
+          }
           if (issuing && expectedService != null && tickets == null) {
             if (login_detection.isCasLoginUrl(next.toString())) {
               throw StateError('CAS 登录跳转未确认主会话状态');
@@ -783,14 +781,13 @@ class CasAuthBroker {
           }
           if (expectedService != null &&
               tickets != null &&
-              !isAllowedMobileHallSsoHandoff &&
               (!issuing ||
                   tickets.length != 1 ||
                   !urlHasCasTicket(next.toString()) ||
                   !_isServiceCallback(next, expectedService))) {
             throw StateError('CAS 票据回调与请求的服务不匹配');
           }
-          if (isAllowedMobileHallSsoHandoff) {
+          if (isMobileHallSsoHandoff) {
             throw MobileHallWebViewSsoRequiredException(next);
           }
           // 调用方只需要某一跳的 Location（如业务回调把一次性 tokenId 放在
@@ -1019,6 +1016,10 @@ class CasAuthBroker {
   );
 }
 
+/// `ssoLogin.html` only forwards to the SPA. The SPA POSTs `sys/openSsoLogin`
+/// under `/mportalng`, stores the returned `access_token` via layui sessionData, and
+/// adds it to subsequent API requests. Business readiness requires an API
+/// response that confirms the server accepts that session.
 class MobileHallWebViewSsoRequiredException implements Exception {
   const MobileHallWebViewSsoRequiredException(this.handoff);
 
