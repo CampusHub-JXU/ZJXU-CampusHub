@@ -13,11 +13,15 @@ import 'android_direct_http_adapter.dart';
 /// [HttpClient.findProxyFromEnvironment] (HTTP_PROXY / HTTPS_PROXY / NO_PROXY).
 /// This is not a phone-VPN bypass and does not read Android Wi-Fi proxy.
 void applyProxyModeToDio(Dio dio, {required bool ignoreSystemProxy}) {
-  dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-    final blocked = AndroidDirectHttpAdapter.mandatoryUpdateError(options);
-    if (blocked != null) return handler.reject(blocked);
-    handler.next(options);
-  }));
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        final blocked = AndroidDirectHttpAdapter.mandatoryUpdateError(options);
+        if (blocked != null) return handler.reject(blocked);
+        handler.next(options);
+      },
+    ),
+  );
   dio.httpClientAdapter = IOHttpClientAdapter(
     createHttpClient: () {
       final client = HttpClient();
