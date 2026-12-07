@@ -760,7 +760,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
           appBarActions: [
             if (_networkHandoverPending)
               WebViewNetworkAction(onReconnect: _onManualRetry)
-            else if (netSnap?.vpnActive == true || netSnap?.isBypassBlocked == true)
+            else if (netSnap?.vpnActive == true ||
+                netSnap?.isBypassBlocked == true)
               const WebViewNetworkAction(),
           ],
         );
@@ -828,6 +829,39 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
   @visibleForTesting
   int get debugRecoveryAttempts => _recoveryAttempts;
+}
+
+/// 教务 WebView 顶栏的网络状态动作。
+///
+/// 网络切换后提供显式重连；系统 VPN/代理在位时只展示可解释的状态提示，
+/// 不阻断页面，也不把 WebView 路由问题伪装成认证失败。
+class WebViewNetworkAction extends StatelessWidget {
+  const WebViewNetworkAction({super.key, this.onReconnect});
+
+  final VoidCallback? onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final reconnect = onReconnect;
+    if (reconnect != null) {
+      return IconButton(
+        tooltip: '检测到网络切换，重新连接',
+        onPressed: reconnect,
+        icon: const Icon(Icons.refresh),
+      );
+    }
+    return IconButton(
+      tooltip: '检测到系统 VPN/代理',
+      onPressed: () {
+        AppFeedback.toast(
+          context,
+          '原生请求走物理直连；WebView 网页流量仍可能经由系统 VPN/TUN',
+          dedupeKey: 'academic-webview-vpn-hint',
+        );
+      },
+      icon: const Icon(Icons.info_outline),
+    );
+  }
 }
 
 class _AcademicDomProbe {
