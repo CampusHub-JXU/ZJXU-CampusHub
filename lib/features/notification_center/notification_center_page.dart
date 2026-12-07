@@ -213,6 +213,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   Set<String> _unreadIds = const {};
   bool _loading = true;
   bool _authRequired = false;
+  bool _refreshUnavailable = false;
 
   /// 收件箱之外的更早通知：在线分页拉取，只在内存里展示——不写收件箱，
   /// 否则会污染未读与待播报队列。收件箱通常覆盖前两页，分页从第 2 页起，
@@ -283,6 +284,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
         _authRequired =
             !outcome.skipped &&
             outcome.fetchStatus == NoticeFetchStatus.authRequired;
+        _refreshUnavailable =
+            !outcome.skipped &&
+            outcome.fetchStatus == NoticeFetchStatus.unavailable;
       });
     } finally {
       await NoticeSyncStore.instance.reload();
@@ -362,6 +366,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       _authRequired =
           !outcome.skipped &&
           outcome.fetchStatus == NoticeFetchStatus.authRequired;
+      _refreshUnavailable =
+          !outcome.skipped &&
+          outcome.fetchStatus == NoticeFetchStatus.unavailable;
     });
     await NoticeSyncStore.instance.reload();
   }
@@ -402,6 +409,25 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     onLongPress: () => copyTextWithFeedback(context, notice.url),
   );
 
+  Widget? _buildSyncBanner() {
+    if (!_authRequired && !_refreshUnavailable) return null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.pageMargin,
+        4,
+        AppSpacing.pageMargin,
+        4,
+      ),
+      child: AppBanner(
+        icon: _authRequired ? Icons.lock_outline : Icons.error_outline,
+        tone: AppBannerTone.error,
+        message: _authRequired ? '统一认证已失效，请登录后恢复同步' : '教务处通知同步失败，请稍后重试',
+        actionLabel: _authRequired ? '登录' : '重试',
+        onAction: _authRequired ? _presentLoginPrompt : _refresh,
+      ),
+    );
+  }
+
   /// 搜索态：先列本地收件箱命中（最近同步的一批，零延迟），再接教务处
   /// 站内全文检索补齐更早的通知（去重）。
   Widget _buildSearchResults(String query) {
@@ -438,16 +464,22 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     if (_loading) return const Center(child: CircularProgressIndicator());
     final query = widget.query.trim().toLowerCase();
     if (query.isNotEmpty) return _buildSearchResults(query);
+    final syncBanner = _buildSyncBanner();
     if (_notices.isEmpty) {
       return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          children: const [
-            SizedBox(height: 120),
-            AppEmptyView(
-              title: '暂无教务处公告\n下拉刷新拉取',
-              icon: Icons.article_outlined,
-            ),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            if (syncBanner != null)
+              syncBanner
+            else ...const [
+              SizedBox(height: 120),
+              AppEmptyView(
+                title: '暂无教务处公告\n下拉刷新拉取',
+                icon: Icons.article_outlined,
+              ),
+            ],
           ],
         ),
       );
@@ -468,24 +500,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       child: CustomScrollView(
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 4)),
-          if (_authRequired)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.pageMargin,
-                  4,
-                  AppSpacing.pageMargin,
-                  4,
-                ),
-                child: AppBanner(
-                  icon: Icons.lock_outline,
-                  tone: AppBannerTone.error,
-                  message: '统一认证已失效，以下为缓存内容，登录后恢复同步',
-                  actionLabel: '登录',
-                  onAction: _presentLoginPrompt,
-                ),
-              ),
-            ),
+          if (syncBanner != null) SliverToBoxAdapter(child: syncBanner),
           if (unread.isNotEmpty)
             ..._buildNoticeGroupSlivers(
               title: '未读',

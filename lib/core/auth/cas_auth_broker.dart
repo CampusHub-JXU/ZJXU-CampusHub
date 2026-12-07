@@ -232,6 +232,13 @@ class CasAuthBroker {
 
   static final _casLogin = Uri.https('newca.zjxu.edu.cn', '/cas/login');
 
+  static bool isJwcCmsCallback(Uri uri) =>
+      uri.host == 'jwc.zjxu.edu.cn' &&
+      uri.userInfo.isEmpty &&
+      (uri.scheme == 'https' && uri.port == 443 ||
+          uri.scheme == 'http' && uri.port == 80) &&
+      uri.path.split(';').first == '/system/resource/code/auth/clogin.jsp';
+
   /// 完成网关票据兑换，供 API 与 WebView 共用同一业务会话。
   static Future<void> completeGatewayExchange({
     CancelToken? cancelToken,
@@ -578,6 +585,10 @@ class CasAuthBroker {
         : null;
     final isYddExchange =
         expectedService?.toString() == CasService.ydd.serviceUrl;
+    final isJwcResource =
+        expectedService == null &&
+        resource.host == 'jwc.zjxu.edu.cn' &&
+        !isJwcCmsCallback(resource);
     var current = resource;
     var completedCasExchange = false;
     var retriedResource = false;
@@ -624,6 +635,18 @@ class CasAuthBroker {
           visited.remove(current.removeFragment());
         }
         if (!visited.add(current.removeFragment())) {
+          // CMS can return to a ticketless callback after updating cookies.
+          // Check the original resource once without resending the callback.
+          if (isJwcResource &&
+              completedCasExchange &&
+              !retriedResource &&
+              isJwcCmsCallback(current) &&
+              !current.queryParametersAll.containsKey('ticket')) {
+            retriedResource = true;
+            visited.remove(resource.removeFragment());
+            current = resource;
+            continue;
+          }
           throw StateError('认证重定向成环');
         }
         final issuing = isUnifiedAuthLoginEntryUrl(current.toString());
@@ -875,7 +898,8 @@ class CasAuthBroker {
         // Cookie 已落盘后重取原资源，业务解析器不会收到回调占位页面。
         if (!serviceExchange &&
             !gatewayExchange &&
-            completedCasExchange &&
+            (completedCasExchange ||
+                (isJwcResource && isJwcCmsCallback(current))) &&
             current != resource &&
             !retriedResource) {
           retriedResource = true;

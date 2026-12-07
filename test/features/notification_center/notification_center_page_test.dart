@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +91,43 @@ void main() {
     tearDown(() {
       NoticeService.instance.debugReset();
       NoticeSyncStore.instance.debugReset();
+    });
+
+    testWidgets('failed refresh shows an error on an empty inbox', (
+      tester,
+    ) async {
+      final dir = Directory.systemTemp.createTempSync('notice-refresh-test');
+      addTearDown(() => dir.delete(recursive: true));
+      NoticeSyncStore.instance.debugDirectoryProvider = () async => dir;
+      NoticeSyncStore.instance.debugInjectState(
+        NoticeSyncSnapshot(
+          snapshotIds: const {},
+          inbox: const [],
+          unreadIds: const {},
+          pendingNotifyIds: const {},
+          notifiedIds: const {},
+          pendingBackfillPage: null,
+          baselineBuilt: false,
+        ),
+      );
+      adapter.registerText(
+        'GET',
+        '/list.jsp',
+        '<title>Insert title here</title>',
+      );
+      await tester.pumpWidget(
+        const MaterialApp(home: NotificationCenterPage()),
+      );
+      await tester.pumpAndSettle();
+
+      final refresh = tester.widget<RefreshIndicator>(
+        find.byType(RefreshIndicator).first,
+      );
+      await tester.runAsync(refresh.onRefresh);
+      await tester.pumpAndSettle();
+
+      expect(find.text('教务处通知同步失败，请稍后重试'), findsOneWidget);
+      expect(find.textContaining('暂无教务处公告'), findsNothing);
     });
 
     testWidgets(

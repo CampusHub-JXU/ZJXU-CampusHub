@@ -29,7 +29,7 @@ class _LibraryPortalPageState extends State<LibraryPortalPage> {
   bool _needsReaderGateway = false;
 
   bool _handleAuthBounce(String url) {
-    if (!isWebViewAuthBounceUrl(url)) return false;
+    if (!isWebViewAuthBounceUrl(url) && !isWebVpnPortalUrl(url)) return false;
     if (mounted && !_needsReaderGateway) {
       setState(() => _needsReaderGateway = true);
     }
@@ -176,6 +176,7 @@ class LibraryPage extends StatelessWidget {
       // 命中登录页 / SSO 中间页就停下，不再继续消费 ticket 或重放回跳。
       stopAtRedirect: (next) =>
           classifyLoginUrl(next.toString()) != null ||
+          isWebVpnPortalUrl(next.toString()) ||
           isSsoIntermediateLandingUrl(next.toString()),
     );
   }
@@ -236,7 +237,7 @@ class LibraryPage extends StatelessWidget {
         lower.contains('wengine-vpn/denied') ||
         lower.contains('wengine-vpn-token-login') ||
         lower.contains('<title>webvpn');
-    if (ssoLoop) {
+    if (ssoLoop || isWebVpnPortalUrl(target)) {
       throw TimeoutException('图书馆入口仍在认证跳转，请稍后重试');
     }
     if (!isLibraryLandingUrl(target)) {

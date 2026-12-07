@@ -120,22 +120,27 @@ void main() {
     expect(find.byTooltip('我的借阅'), findsOneWidget);
   });
 
-  testWidgets('官网夜间跳到代理 CAS 时交给受保护读者入口', (tester) async {
-    UnifiedAuthService.instance.debugSetSession(active: true, account: 'test');
-    LibraryPage.debugPrepareEntryOverride = () async => _proxiedSiteRoot;
-    await tester.pumpWidget(const MaterialApp(home: LibraryPortalPage()));
-    final policy = await _invokeShouldOverrideUrlLoading(
-      tester,
-      'https://webvpn.zjxu.edu.cn/http/example/cas/login',
-    );
-    expect(policy, NavigationActionPolicy.CANCEL);
-    await tester.pumpAndSettle();
-    expect(find.byType(UnifiedAuthProtectedWebViewPage), findsOneWidget);
-    expect(
-      tester.widget<WebViewPage>(find.byType(WebViewPage)).url,
-      _proxiedSiteRoot,
-    );
-  });
+  for (final path in ['/http/example/cas/login', '/', '/m/portal']) {
+    testWidgets('官网跳到 WebVPN $path 时交给受保护读者入口', (tester) async {
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'test',
+      );
+      LibraryPage.debugPrepareEntryOverride = () async => _proxiedSiteRoot;
+      await tester.pumpWidget(const MaterialApp(home: LibraryPortalPage()));
+      final policy = await _invokeShouldOverrideUrlLoading(
+        tester,
+        'https://webvpn.zjxu.edu.cn$path',
+      );
+      expect(policy, NavigationActionPolicy.CANCEL);
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedAuthProtectedWebViewPage), findsOneWidget);
+      expect(
+        tester.widget<WebViewPage>(find.byType(WebViewPage)).url,
+        _proxiedSiteRoot,
+      );
+    });
+  }
 
   testWidgets('读者服务不可用时保留会话并提示官网仍可浏览', (tester) async {
     UnifiedAuthService.instance.debugSetSession(active: true, account: 'test');

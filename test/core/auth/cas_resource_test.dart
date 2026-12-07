@@ -22,6 +22,69 @@ void main() {
   });
   tearDown(AuthRateLimiter.instance.debugReset);
 
+  for (final loops in [false, true]) {
+    test(
+      'JWC refetches the resource once after CMS callback, loop=$loops',
+      () async {
+        const resource = 'https://jwc.zjxu.edu.cn/list.jsp';
+        final callback = Uri.parse(_cmsCallback);
+        final entry = callback.replace(scheme: 'https');
+        var listHits = 0;
+        final cas = Uri.https('newca.zjxu.edu.cn', '/cas/login', {
+          'service': _cmsCallback,
+        });
+        final adapter = MockHttpClientAdapter()
+          ..register('GET', '/list.jsp', (_) async {
+            if (++listHits == 2) {
+              return ResponseBody.fromString('<ul id="ul1"></ul>', 200);
+            }
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': ['$entry'],
+              },
+            );
+          })
+          ..registerText(
+            'GET',
+            '/cas/login',
+            '',
+            statusCode: 302,
+            headers: {
+              'location': ['$_cmsCallback&ticket=ST-fixture'],
+            },
+          )
+          ..register('GET', callback.path, (request) async {
+            if (!loops) {
+              return ResponseBody.fromString(
+                '<title>Insert title here</title>',
+                200,
+              );
+            }
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': [request.uri == entry ? '$cas' : '$entry'],
+              },
+            );
+          });
+        final response = await CasAuthBroker.getResource(
+          resource,
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        expect(response.realUri.toString(), resource);
+        expect(utf8.decode(response.data!), contains('ul1'));
+        expect(listHits, 2);
+        expect(
+          adapter.requestLog.where((entry) => entry == 'GET ${callback.path}'),
+          hasLength(loops ? 2 : 1),
+        );
+      },
+    );
+  }
+
   for (final callback in [
     Uri.parse(_cmsCallback),
     Uri.https(

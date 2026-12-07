@@ -51,6 +51,10 @@ Future<JwcHtmlResult> fetchJwcHtml(
       deadline: deadline,
     );
     final data = resp.data;
+    if (CasAuthBroker.isJwcCmsCallback(resp.realUri)) {
+      AppLogger.instance.network(LogLevel.warn, '$failureLabel（CMS 回调未返回资源）');
+      return const JwcHtmlUnavailable();
+    }
     if (data == null || data.isEmpty) return const JwcHtmlUnavailable();
     return JwcHtmlOk(utf8.decode(data, allowMalformed: true));
   } on CasAuthExpiredException {
