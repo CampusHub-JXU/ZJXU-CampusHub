@@ -584,6 +584,7 @@ class CasAuthBroker {
     final serviceCookies = <(String, String)>{};
     final visited = <Uri>{};
     final sentTickets = <String>{};
+    Uri? pendingTicketUpgrade;
     final localDeadline = DateTime.now().add(timeout);
     final budgetEnds = deadline != null && deadline.isBefore(localDeadline)
         ? deadline
@@ -643,9 +644,12 @@ class CasAuthBroker {
           throw StateError('CAS 签票入口与请求的服务不匹配');
         }
         final currentTicket = current.queryParameters['ticket'];
+        final followsTicketUpgrade = current == pendingTicketUpgrade;
+        pendingTicketUpgrade = null;
         if (currentTicket != null &&
             currentTicket.isNotEmpty &&
-            !sentTickets.add(currentTicket)) {
+            !sentTickets.add(currentTicket) &&
+            !followsTicketUpgrade) {
           throw StateError('认证回调票据重复');
         }
         Future<Response<List<int>>> getHop(
@@ -718,6 +722,14 @@ class CasAuthBroker {
             throw StateError('认证重定向协议不受支持');
           }
           final tickets = next.queryParametersAll['ticket'];
+          if (!followsTicketUpgrade &&
+              currentTicket != null &&
+              currentTicket.startsWith('ST-') &&
+              current.queryParametersAll['ticket']?.length == 1 &&
+              (response.headers['set-cookie']?.isEmpty ?? true) &&
+              _isTicketTransportUpgrade(current, next)) {
+            pendingTicketUpgrade = next;
+          }
           // 网关可能记住携带旧业务票据的地址。网关已放行时不请求该地址。
           if (gatewayExchange &&
               current.origin == expectedService!.origin &&
@@ -791,7 +803,8 @@ class CasAuthBroker {
               (!issuing ||
                   tickets.length != 1 ||
                   !urlHasCasTicket(next.toString()) ||
-                  !_isServiceCallback(next, expectedService))) {
+                  !_isServiceCallback(next, expectedService)) &&
+              next != pendingTicketUpgrade) {
             throw StateError('CAS 票据回调与请求的服务不匹配');
           }
           if (isMobileHallSsoHandoff) {
@@ -876,6 +889,30 @@ class CasAuthBroker {
     } finally {
       budgetTimer?.cancel();
     }
+  }
+
+  static bool _isTicketTransportUpgrade(Uri from, Uri to) {
+    if (from.host != to.host ||
+        from.query != to.query ||
+        from.userInfo.isNotEmpty ||
+        to.userInfo.isNotEmpty ||
+        from.hasFragment ||
+        to.hasFragment) {
+      return false;
+    }
+    if (from.scheme == 'http' && to.scheme == 'https') {
+      return from.path == to.path &&
+          (from.port == to.port || (from.port == 80 && to.port == 443));
+    }
+    if (from.host != WebVpnRoutes.host ||
+        from.scheme != 'https' ||
+        to.scheme != 'https' ||
+        from.port != 443 ||
+        to.port != 443) {
+      return false;
+    }
+    return RegExp(r'^/http(?:-\d+)?/[^/]+/').hasMatch(from.path) &&
+        to.path == from.path.replaceFirst('/http', '/https');
   }
 
   static bool _isServiceCallback(Uri next, Uri expected) {

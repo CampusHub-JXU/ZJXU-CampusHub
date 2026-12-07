@@ -22,6 +22,84 @@ void main() {
   });
   tearDown(AuthRateLimiter.instance.debugReset);
 
+  for (final callback in [
+    Uri.parse(_cmsCallback),
+    Uri.https(
+      'webvpn.zjxu.edu.cn',
+      '/http-8443/fixture-origin/api/wap/cas_login_back',
+    ),
+  ]) {
+    test('one ticket transport upgrade for ${callback.host}', () async {
+      final first = callback.replace(
+        queryParameters: {...callback.queryParameters, 'ticket': 'ST-fixture'},
+      );
+      final upgraded = first.scheme == 'http'
+          ? first.replace(scheme: 'https')
+          : first.replace(path: first.path.replaceFirst('/http-', '/https-'));
+      for (final scenario in ['upgrade', 'cookie', 'replay']) {
+        final adapter = MockHttpClientAdapter()
+          ..register('GET', first.path, (request) async {
+            if (request.uri == first) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'location': ['$upgraded'],
+                  if (scenario == 'cookie')
+                    'set-cookie': ['fixture_session=ready; Path=/'],
+                },
+              );
+            }
+            expect(request.uri, upgraded);
+            return scenario == 'replay'
+                ? ResponseBody.fromString(
+                    '',
+                    302,
+                    headers: {
+                      'location': ['${upgraded.replace(path: '/other')}'],
+                    },
+                  )
+                : ResponseBody.fromString('<p>callback fixture</p>', 200);
+          });
+        if (upgraded.path != first.path) {
+          adapter.register('GET', upgraded.path, (_) async {
+            return scenario == 'replay'
+                ? ResponseBody.fromString(
+                    '',
+                    302,
+                    headers: {
+                      'location': ['${upgraded.replace(path: '/other')}'],
+                    },
+                  )
+                : ResponseBody.fromString('<p>callback fixture</p>', 200);
+          });
+        }
+        final result = CasAuthBroker.getResource(
+          '$first',
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        if (scenario == 'upgrade') {
+          expect((await result).statusCode, 200);
+        } else {
+          await expectLater(
+            result,
+            throwsA(
+              isA<StateError>().having(
+                (error) => error.message,
+                'message',
+                '认证回调票据重复',
+              ),
+            ),
+          );
+        }
+        expect(adapter.requestLog, [
+          'GET ${first.path}',
+          if (scenario != 'cookie') 'GET ${upgraded.path}',
+        ]);
+      }
+    });
+  }
+
   for (final repeatsTicket in [false, true]) {
     test('JWC same-path continuation repeats ticket: $repeatsTicket', () async {
       const resource = 'https://jwc.zjxu.edu.cn/list.jsp';

@@ -18,29 +18,53 @@ import 'library_service.dart';
 import 'library_session.dart';
 
 /// 官网按校方当前路由打开，不预先请求移动读者服务的 CAS 回调。
-class LibraryPortalPage extends StatelessWidget {
+class LibraryPortalPage extends StatefulWidget {
   const LibraryPortalPage({super.key});
 
   @override
-  Widget build(BuildContext context) => WebViewPage(
-    title: '图书馆',
-    url: 'https://lib.zjxu.edu.cn/',
-    emulateDingTalkEnvironment: false,
-    showWebViewBottomBackButton: true,
-    onHomePressed: () => context.goNamed('home'),
-    appBarActions: [
-      IconButton(
-        tooltip: '读者服务（WebVPN）',
-        icon: const Icon(Icons.badge_outlined),
-        onPressed: () => context.pushNamed('library-reader'),
-      ),
-      IconButton(
-        tooltip: '我的借阅',
-        icon: const Icon(Icons.menu_book_outlined),
-        onPressed: () => context.pushNamed('library-borrows'),
-      ),
-    ],
-  );
+  State<LibraryPortalPage> createState() => _LibraryPortalPageState();
+}
+
+class _LibraryPortalPageState extends State<LibraryPortalPage> {
+  bool _needsReaderGateway = false;
+
+  bool _handleAuthBounce(String url) {
+    if (!isWebViewAuthBounceUrl(url)) return false;
+    if (mounted && !_needsReaderGateway) {
+      setState(() => _needsReaderGateway = true);
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_needsReaderGateway) return const LibraryPage();
+    return WebViewPage(
+      title: '图书馆',
+      url: 'https://lib.zjxu.edu.cn/',
+      emulateDingTalkEnvironment: false,
+      showWebViewBottomBackButton: true,
+      onHomePressed: () => context.goNamed('home'),
+      onNavigationRequest: (_, uri) async => _handleAuthBounce(uri.toString())
+          ? NavigationActionPolicy.CANCEL
+          : null,
+      onLoadStop: (_, url) async {
+        _handleAuthBounce(url);
+      },
+      appBarActions: [
+        IconButton(
+          tooltip: '读者服务（WebVPN）',
+          icon: const Icon(Icons.badge_outlined),
+          onPressed: () => context.pushNamed('library-reader'),
+        ),
+        IconButton(
+          tooltip: '我的借阅',
+          icon: const Icon(Icons.menu_book_outlined),
+          onPressed: () => context.pushNamed('library-borrows'),
+        ),
+      ],
+    );
+  }
 }
 
 class LibraryPage extends StatelessWidget {
@@ -100,10 +124,17 @@ class LibraryPage extends StatelessWidget {
             gatewayTimeoutMessage: '图书馆网关暂时无法连接',
             authTimeoutMessage: '图书馆认证暂时无法连接',
           );
-    await verifyPreparedLanding(prepared);
+    final landing = await verifyPreparedLanding(prepared);
     // 校验请求可能刷新 / 落下网关 Cookie，进入 WebView 前再同步一次。
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(prepared);
-    return prepared;
+    final auth = UnifiedAuthService.instance;
+    if (isWebVpnHostUrl(landing)) {
+      await auth.syncCookiesToWebViewForUrl(
+        '${WebVpnCompat.webVpnBase}/',
+        verify: true,
+      );
+    }
+    await auth.syncCookiesToWebViewForUrl(landing, verify: true);
+    return landing;
   }
 
   /// 校验准备后的入口是否真的落在图书馆业务页，而不是登录页 / SSO 中间页。
@@ -113,7 +144,7 @@ class LibraryPage extends StatelessWidget {
   /// `ssoFromDingDing` → CAS `oauth/forward` 无限回跳。现在先在原生层取一次
   /// 真实响应，失败就按认证 / 网络问题返回，不让 WebView 进入回跳链路。
   @visibleForTesting
-  static Future<void> verifyPreparedLanding(String url) async {
+  static Future<String> verifyPreparedLanding(String url) async {
     final fetcher = debugLandingFetcher ?? _fetchLanding;
     final response = await fetcher(url);
     if ((response.statusCode ?? 0) >= 400 || response.statusCode == 204) {
@@ -129,6 +160,13 @@ class LibraryPage extends StatelessWidget {
       realUrl: finalUrl,
       html: _responseHtml(response),
     );
+    if (response.statusCode != 200 || _responseHtml(response).trim().isEmpty) {
+      throw StateError('图书馆读者服务未返回页面');
+    }
+    if (isWebVpnHostUrl(url) && !isWebVpnHostUrl(finalUrl)) {
+      throw StateError('图书馆读者服务已离开 WebVPN');
+    }
+    return finalUrl;
   }
 
   static Future<Response<List<int>>> _fetchLanding(String url) {
@@ -154,7 +192,12 @@ class LibraryPage extends StatelessWidget {
   /// 站点登记的 WebVPN 代理前缀。
   static bool isLibraryLandingUrl(String url) {
     final uri = Uri.tryParse(url.trim());
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.port != 443 ||
+        uri.userInfo.isNotEmpty) {
+      return false;
+    }
     if (uri.host.toLowerCase() == Uri.parse(libraryUrl).host) return true;
     if (uri.host.toLowerCase() != 'webvpn.zjxu.edu.cn') return false;
     final proxyPath = Uri.parse(WebVpnCompat.instance.buildProxyUrl(libraryUrl))
