@@ -131,6 +131,11 @@ jobs:
           expected_tag="v${app_version}"
           if [ "${release_tag}" != "${expected_tag}" ]; then
             echo "Release tag ${release_tag} does not match pubspec version ${expected_tag}" >&2
+            echo "" >&2
+            echo "原因：本次构建取自公有仓 ${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}@${PUBLIC_TARGET_BRANCH}。" >&2
+            echo "  审计提交 PUBLIC_COMMIT_SHA=${PUBLIC_COMMIT_SHA} 的 pubspec.yaml 是 ${app_version}，与标签 ${release_tag} 不一致。" >&2
+            echo "  处理：先把发布树同步到 ${PUBLIC_TARGET_BRANCH} 再打标签；或用 workflow_dispatch 指定已同步的 public_commit_sha。" >&2
+            echo "  详见 D:/_agent/lessons/jxuc-release.md" >&2
             exit 1
           fi
           echo "RELEASE_TAG=${release_tag}" >> "${GITHUB_ENV}"
