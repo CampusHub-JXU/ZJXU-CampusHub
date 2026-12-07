@@ -110,7 +110,6 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   bool? _directLeaseApplied;
   bool _directRouteHintPending = false;
   bool _directRouteHintShown = false;
-  bool _vpnBannerDismissed = false;
   int _activeNetworkGeneration = 0;
   int _preparingNetworkGeneration = 0;
   bool _networkHandoverPending = false;
@@ -750,12 +749,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
         return _scaffold(const Center(child: CircularProgressIndicator()));
       case AcademicEntryPageStatus.ready:
         final netSnap = CampusNetworkController.instance.snapshot.value;
-        final showVpnNotice =
-            !_vpnBannerDismissed &&
-            (netSnap?.vpnActive == true ||
-                netSnap?.isBypassBlocked == true ||
-                _networkHandoverPending);
-        final webView = WebViewPage(
+        return WebViewPage(
           key: _webViewKey,
           title: widget.title,
           url: _readyUrl!,
@@ -763,62 +757,11 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
           onNavigationRequest: _handleWebViewNavigationRequest,
           confirmInitialLoad: _confirmWebViewLoad,
           onHomePressed: widget.onHomePressed,
-        );
-        if (!showVpnNotice) return webView;
-        final noticeText = _networkHandoverPending
-            ? '检测到网络切换，如网页加载异常请点右侧重连'
-            : '当前检测到系统 VPN/代理，原生通道已直连物理网络；WebView 网页流量仍可能受系统 VPN/TUN 路由影响';
-        return Column(
-          children: [
-            Material(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 18,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSecondaryContainer,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          noticeText,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSecondaryContainer,
-                              ),
-                        ),
-                      ),
-                      if (_networkHandoverPending)
-                        TextButton(
-                          onPressed: _onManualRetry,
-                          child: const Text('重连'),
-                        )
-                      else
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: '关闭提示',
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () =>
-                              setState(() => _vpnBannerDismissed = true),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Expanded(child: webView),
+          appBarActions: [
+            if (_networkHandoverPending)
+              WebViewNetworkAction(onReconnect: _onManualRetry)
+            else if (netSnap?.vpnActive == true || netSnap?.isBypassBlocked == true)
+              const WebViewNetworkAction(),
           ],
         );
       case AcademicEntryPageStatus.needsUnifiedLogin:

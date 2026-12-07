@@ -296,6 +296,13 @@ class ChangxingApiClient {
       throw ChangxingAuthExpiredException();
     } on TimeoutException catch (e) {
       throw ChangxingCasLoginException(e.message ?? '服务暂时无法连接，请稍后重试');
+    } on StateError catch (e) {
+      throw ChangxingCasLoginException(e.message);
+    } on FormatException catch (e) {
+      throw ChangxingCasLoginException(e.message);
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) rethrow;
+      throw ChangxingCasLoginException('服务暂时无法连接，请稍后重试');
     }
   }
 

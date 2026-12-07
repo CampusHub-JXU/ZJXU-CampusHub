@@ -146,6 +146,7 @@ Future<void> _startNormalAppServices() async {
       callbackDispatcher: appBackgroundTaskDispatcher,
     ),
   );
+  unawaited(AppLogger.instance.recordStartupStage('normal_services_ready'));
 }
 
 Future<void> _suspendBackgroundTasksForMandatoryUpdate() async {
@@ -228,6 +229,71 @@ Future<void> _onAppResumed(int generation) async {
   );
 }
 
+bool _diagnosticObserversInstalled = false;
+
+void _installDiagnosticObservers() {
+  if (_diagnosticObserversInstalled) return;
+  _diagnosticObserversInstalled = true;
+
+  var lastPhase = AppBootstrapController.instance.phase.value;
+  AppBootstrapController.instance.phase.addListener(() {
+    final nextPhase = AppBootstrapController.instance.phase.value;
+    if (nextPhase == lastPhase) return;
+    lastPhase = nextPhase;
+    unawaited(
+      AppLogger.instance.recordStartupStage('warmup_${nextPhase.name}'),
+    );
+  });
+
+  final casAuth = UnifiedAuthService.instance;
+  var lastCasLoggedIn = casAuth.isLoggedIn;
+  var lastCasRevision = casAuth.sessionRevision;
+  casAuth.addListener(() {
+    final loggedIn = casAuth.isLoggedIn;
+    final revision = casAuth.sessionRevision;
+    if (loggedIn == lastCasLoggedIn && revision == lastCasRevision) return;
+    lastCasLoggedIn = loggedIn;
+    lastCasRevision = revision;
+    AppLogger.instance.recordAuthTransition(
+      domain: 'cas',
+      state: loggedIn ? 'logged_in' : 'logged_out',
+      revision: revision,
+      triggerSource: 'unified_auth',
+      networkGeneration: CampusNetworkController.instance.generation,
+    );
+  });
+
+  final zfAuth = ZhengfangAuth.instance;
+  var lastZfLoggedIn = zfAuth.isLoggedIn;
+  var lastZfRevision = zfAuth.sessionRevision;
+  zfAuth.addListener(() {
+    final loggedIn = zfAuth.isLoggedIn;
+    final revision = zfAuth.sessionRevision;
+    if (loggedIn == lastZfLoggedIn && revision == lastZfRevision) return;
+    lastZfLoggedIn = loggedIn;
+    lastZfRevision = revision;
+    AppLogger.instance.recordAuthTransition(
+      domain: 'academic',
+      state: loggedIn ? 'logged_in' : 'logged_out',
+      revision: revision,
+      triggerSource: 'zhengfang_auth',
+      networkGeneration: CampusNetworkController.instance.generation,
+    );
+  });
+
+  var lastNetGeneration = CampusNetworkController.instance.generation;
+  CampusNetworkController.instance.snapshot.addListener(() {
+    final snap = CampusNetworkController.instance.snapshot.value;
+    if (snap == null || snap.generation == lastNetGeneration) return;
+    lastNetGeneration = snap.generation;
+    AppLogger.instance.recordMinimalEvent(
+      'network_change',
+      networkGeneration: snap.generation,
+      status: snap.validated ? 'validated' : 'unvalidated',
+    );
+  });
+}
+
 Future<void> main() async {
   runZonedGuarded(
     () async {
@@ -242,9 +308,13 @@ Future<void> main() async {
       // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
       unawaited(LiquidGlass.preload());
       await AppLogger.instance.init();
+      _installDiagnosticObservers();
+      unawaited(AppLogger.instance.recordStartupStage('logger_ready'));
+      unawaited(AppLogger.instance.collectAndRecordExitInfo());
       // 冷启动：先建立前台心跳与变更基线，后台会话恢复见此即让位；冷启动的
       // CookieJar 本来就从磁盘读取，不需要对账历史变更。
       await BackgroundSessionGate.instance.enterForeground(coldStart: true);
+      unawaited(AppLogger.instance.recordStartupStage('session_gate_ready'));
 
       FlutterError.onError = (details) {
         AppLogger.instance.ui(
@@ -259,6 +329,9 @@ Future<void> main() async {
           error: details.exception,
           stackTrace: details.stack,
           force: true,
+          triggerSource: 'uncaught_flutter_error',
+          failureStage: 'flutter_framework',
+          exceptionType: details.exception.runtimeType.toString(),
         );
         FlutterError.presentError(details);
       };
@@ -271,17 +344,25 @@ Future<void> main() async {
           error: error,
           stackTrace: stackTrace,
           force: true,
+          triggerSource: 'uncaught_platform_error',
+          failureStage: 'platform_dispatcher',
+          exceptionType: error.runtimeType.toString(),
         );
         return true;
       };
 
       await AppBootstrapController.instance.prepareForFirstFrame();
+      unawaited(AppLogger.instance.recordStartupStage('first_frame_prepared'));
       final mandatoryBlocked = await MandatoryUpdateController.instance
           .ensureEvaluatedBeforeNetwork();
+      unawaited(
+        AppLogger.instance.recordStartupStage('mandatory_update_checked'),
+      );
       if (!mandatoryBlocked) {
         _ensurePreUiNetworkStarted();
       }
       runApp(JXUCampusHubApp());
+      unawaited(AppLogger.instance.recordStartupStage('run_app_started'));
       unawaited(ApkUpdateController.instance.bootstrap());
 
       // 前台生命周期监听与强更状态监听始终安装：即使冷启动命中强更，
@@ -297,22 +378,32 @@ Future<void> main() async {
           }
           final generation = ++_lifecycleGeneration;
           if (state == AppLifecycleState.resumed) {
+            AppLogger.instance.recordMinimalEvent('lifecycle_resumed');
             unawaited(_onAppResumed(generation));
           } else if (state == AppLifecycleState.inactive ||
               state == AppLifecycleState.paused ||
-              state == AppLifecycleState.hidden) {
-            // 退到后台/失焦：禁止启动新的日历写入（在途轮次在下一个 await
-            // 边界失效）。
-            CalendarSyncCoordinator.instance.onAppInactive();
-            if (state != AppLifecycleState.inactive) {
-              CampusRefreshCoordinator.instance.setForeground(false);
+              state == AppLifecycleState.hidden ||
+              state == AppLifecycleState.detached) {
+            if (state != AppLifecycleState.detached) {
+              // 退到后台/失焦：禁止启动新的日历写入（在途轮次在下一个 await
+              // 边界失效）。
+              CalendarSyncCoordinator.instance.onAppInactive();
+              if (state != AppLifecycleState.inactive) {
+                CampusRefreshCoordinator.instance.setForeground(false);
+              }
+              // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
+              // 弹窗）期间应用仍可见，心跳继续。
+              if (state != AppLifecycleState.inactive &&
+                  !rapid.running &&
+                  !rapid.starting) {
+                unawaited(BackgroundSessionGate.instance.leaveForeground());
+              }
             }
-            // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
-            // 弹窗）期间应用仍可见，心跳继续。
-            if (state != AppLifecycleState.inactive &&
-                !rapid.running &&
-                !rapid.starting) {
-              unawaited(BackgroundSessionGate.instance.leaveForeground());
+            if (state != AppLifecycleState.inactive) {
+              AppLogger.instance.recordMinimalEvent(
+                'lifecycle_${state.name}',
+                flushImmediately: true,
+              );
             }
           }
         },
@@ -322,6 +413,9 @@ Future<void> main() async {
       lifecycleListener;
 
       await _mandatoryUpdateGate.startNormalServicesIfAllowed();
+      unawaited(
+        AppLogger.instance.recordStartupStage('normal_services_started'),
+      );
     },
     (error, stackTrace) {
       AppLogger.instance.log(
@@ -331,6 +425,9 @@ Future<void> main() async {
         error: error,
         stackTrace: stackTrace,
         force: true,
+        triggerSource: 'uncaught_zone_error',
+        failureStage: 'run_zoned_guarded',
+        exceptionType: error.runtimeType.toString(),
       );
     },
   );

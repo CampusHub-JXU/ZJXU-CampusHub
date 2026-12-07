@@ -946,5 +946,92 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
       expect(qrCalls, 2);
     });
+
+    testWidgets(
+      '20. EpaySessionUnavailableException 置 _needsAuth 后，no-op notifyListeners() 不回退 loading 也不闪烁',
+      (tester) async {
+        final service = _FakePaymentCodeService(
+          onFetch: () async => throw const EpaySessionUnavailableException(),
+        );
+
+        await tester.pumpWidget(buildSubject(service: service));
+        await tester.pumpAndSettle();
+
+        expect(service.fetchCount, 1);
+        expect(find.byType(AuthRequiredView), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+
+        // 连续触发无实质身份变化的 notifyListeners()
+        UnifiedAuthService.instance.notifyListeners();
+        await tester.pump();
+        expect(service.fetchCount, 1);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(AuthRequiredView), findsOneWidget);
+
+        UnifiedAuthService.instance.debugSetSession(
+          active: true,
+          account: '20260001',
+        );
+        UnifiedAuthService.instance.notifyListeners();
+        await tester.pumpAndSettle();
+
+        expect(service.fetchCount, 1);
+        expect(find.byType(AuthRequiredView), findsOneWidget);
+      },
+    );
+
+    testWidgets('21. _needsAuth 状态下发生实质账号切换后，自动清除 _needsAuth 并重新取码', (
+      tester,
+    ) async {
+      var currentAccount = '20260001';
+      final service = _FakePaymentCodeService(
+        onFetch: () async {
+          if (currentAccount == '20260001') {
+            throw const EpaySessionUnavailableException();
+          }
+          return const EpayPaymentCode(
+            qrcode: 'switched_account_qr',
+            refreshAfter: Duration(seconds: 30),
+          );
+        },
+      );
+
+      await tester.pumpWidget(buildSubject(service: service));
+      await tester.pumpAndSettle();
+
+      expect(service.fetchCount, 1);
+      expect(find.byType(AuthRequiredView), findsOneWidget);
+
+      currentAccount = '20260002';
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: '20260002',
+      );
+      UnifiedAuthService.instance.notifyListeners();
+      await tester.pumpAndSettle();
+
+      expect(service.fetchCount, 2);
+      expect(find.byType(AuthRequiredView), findsNothing);
+      expect(
+        find.byKey(const ValueKey('epay_qr_switched_account_qr')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('22. 二维码展示期间 no-op notifyListeners() 不清码也不重拉', (tester) async {
+      final service = _FakePaymentCodeService();
+
+      await tester.pumpWidget(buildSubject(service: service));
+      await tester.pumpAndSettle();
+
+      expect(service.fetchCount, 1);
+      expect(find.byType(QrImageView), findsOneWidget);
+
+      UnifiedAuthService.instance.notifyListeners();
+      await tester.pumpAndSettle();
+
+      expect(service.fetchCount, 1);
+      expect(find.byType(QrImageView), findsOneWidget);
+    });
   });
 }

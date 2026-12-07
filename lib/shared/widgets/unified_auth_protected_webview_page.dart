@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
+import '../../core/auth/cas_routed_access.dart';
+import '../../core/auth/connect_mode_resolver.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
@@ -565,6 +567,8 @@ class UnifiedAuthProtectedWebViewPageState
     );
     if (!_resyncing) {
       _resyncing = true;
+      ConnectModeResolver.instance.markWebVpnRedirected(Uri.parse(_webViewUrl));
+      CasRoutedAccess.invalidateRoute(widget.url);
       await _resolveInitialAuthentication();
       return;
     }

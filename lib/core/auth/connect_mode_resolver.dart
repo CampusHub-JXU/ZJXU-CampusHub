@@ -274,8 +274,9 @@ class ConnectModeResolver {
     );
 
     try {
-      final response = await dio
-          .get<String>(requestUri.toString(), cancelToken: token)
+      var activeUri = requestUri;
+      var response = await dio
+          .get<String>(activeUri.toString(), cancelToken: token)
           .timeout(
             _probeTimeout,
             onTimeout: () {
@@ -285,13 +286,36 @@ class ConnectModeResolver {
               throw TimeoutException('connect-mode probe timeout');
             },
           );
-      final location = response.headers.value('location') ?? '';
+      var location = response.headers.value('location') ?? '';
+      final status = response.statusCode ?? 0;
+      if (status >= 300 && status < 400 && location.isNotEmpty) {
+        final parsed = Uri.tryParse(location.trim());
+        final resolved = parsed == null ? null : activeUri.resolveUri(parsed);
+        if (resolved != null &&
+            activeUri.scheme == 'http' &&
+            resolved.scheme == 'https' &&
+            activeUri.host.toLowerCase() == resolved.host.toLowerCase()) {
+          activeUri = resolved;
+          response = await dio
+              .get<String>(activeUri.toString(), cancelToken: token)
+              .timeout(
+                _probeTimeout,
+                onTimeout: () {
+                  if (!token.isCancelled) {
+                    token.cancel('connect-mode probe timeout');
+                  }
+                  throw TimeoutException('connect-mode probe timeout');
+                },
+              );
+          location = response.headers.value('location') ?? '';
+        }
+      }
       final verdict = classifyDirectReachable(
         statusCode: response.statusCode ?? 0,
         location: location,
-        requestUri: requestUri,
+        requestUri: activeUri,
       );
-      final redirectHost = _redirectHostForLog(requestUri, location);
+      final redirectHost = _redirectHostForLog(activeUri, location);
       AppLogger.instance.auth(
         LogLevel.info,
         '目标直连探测 ${requestUri.origin}: '
@@ -344,7 +368,10 @@ class ConnectModeResolver {
     final resolved = requestUri.resolveUri(parsed);
     if (resolved.host == _webVpnHost) return RouteVerdict.webVpnRedirected;
     if (isUnifiedAuthLoginEntryUrl(resolved.toString()) ||
-        _isSameOrigin(requestUri, resolved)) {
+        _isSameOrigin(requestUri, resolved) ||
+        (requestUri.scheme == 'http' &&
+            resolved.scheme == 'https' &&
+            requestUri.host.toLowerCase() == resolved.host.toLowerCase())) {
       return RouteVerdict.direct;
     }
     return RouteVerdict.unknownRedirect;

@@ -52,20 +52,28 @@ internal class DdddocrEngine(private val context: Context) {
         private const val MAX_FRAMES_PER_INPUT_COLUMN = 4L
     }
 
-    private val environment = OrtEnvironment.getEnvironment()
+    private data class InitializedRuntime(
+        val environment: OrtEnvironment,
+        val session: OrtSession,
+        val charset: CharArray,
+    )
+
+    private var environment: OrtEnvironment? = null
     private var session: OrtSession? = null
     private var charset: CharArray? = null
 
     @Synchronized
-    private fun ensureInitialized(): Pair<OrtSession, CharArray> {
+    private fun ensureInitialized(): InitializedRuntime {
+        val existingEnv = environment
         val existingSession = session
         val existingCharset = charset
-        if (existingSession != null && existingCharset != null) {
-            return existingSession to existingCharset
+        if (existingEnv != null && existingSession != null && existingCharset != null) {
+            return InitializedRuntime(existingEnv, existingSession, existingCharset)
         }
 
         val loadedCharset = loadCharset()
         val modelBytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+        val activeEnv = existingEnv ?: OrtEnvironment.getEnvironment()
         val options = OrtSession.SessionOptions()
         try {
             options.setIntraOpNumThreads(1)
@@ -74,10 +82,11 @@ internal class DdddocrEngine(private val context: Context) {
             // `.ort` 已在转换时按 ALL 级离线优化（Fixed 风格）；minimal build 不含
             // 图优化器，这里设置不会再改图，保留只为与转换参数一致。
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            val created = environment.createSession(modelBytes, options)
+            val created = activeEnv.createSession(modelBytes, options)
+            environment = activeEnv
             session = created
             charset = loadedCharset
-            return created to loadedCharset
+            return InitializedRuntime(activeEnv, created, loadedCharset)
         } finally {
             runCatching { options.close() }
         }
@@ -101,7 +110,10 @@ internal class DdddocrEngine(private val context: Context) {
     /** 同步识别（调用方负责放在工作线程上）。 */
     @Synchronized
     fun recognize(bitmap: Bitmap): Output {
-        val (activeSession, activeCharset) = ensureInitialized()
+        val runtime = ensureInitialized()
+        val activeEnv = runtime.environment
+        val activeSession = runtime.session
+        val activeCharset = runtime.charset
         val tensor = DdddocrPreprocessor.toInputTensor(bitmap)
         val inputName = activeSession.inputNames.first()
         val shape =
@@ -112,7 +124,7 @@ internal class DdddocrEngine(private val context: Context) {
                 tensor.width.toLong(),
             )
 
-        OnnxTensor.createTensor(environment, tensor.buffer, shape).use { input ->
+        OnnxTensor.createTensor(activeEnv, tensor.buffer, shape).use { input ->
             activeSession.run(mapOf(inputName to input)).use { result ->
                 val output = result.get(0) as OnnxTensor
                 output.use { value ->
@@ -159,5 +171,6 @@ internal class DdddocrEngine(private val context: Context) {
         runCatching { session?.close() }
         session = null
         charset = null
+        environment = null
     }
 }

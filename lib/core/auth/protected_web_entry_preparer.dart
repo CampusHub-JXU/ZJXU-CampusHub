@@ -2,8 +2,10 @@ import 'dart:async';
 
 import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
+import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'cas_auth_broker.dart';
+import 'cas_routed_access.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -26,17 +28,17 @@ class ProtectedWebEntryPreparer {
     String authTimeoutMessage = '统一认证暂时无法连接',
   }) async {
     await DioClient.instance.ensureInitialized();
-    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
-    if (!UnifiedAuthService.instance.isLoggedIn) {
+    final auth = UnifiedAuthService.instance;
+    await auth.restoreSession(syncWebViewCookies: false);
+    if (!auth.isLoggedIn) {
       throw const CasAuthExpiredException();
     }
 
-    final authRevision = UnifiedAuthService.instance.sessionRevision;
+    final authRevision = auth.sessionRevision;
     final netGeneration = CampusNetworkController.instance.generation;
 
     void checkStillCurrent() {
-      if (UnifiedAuthService.instance.sessionRevision != authRevision ||
-          !UnifiedAuthService.instance.isLoggedIn) {
+      if (auth.sessionRevision != authRevision || !auth.isLoggedIn) {
         throw const CasAuthExpiredException();
       }
       if (CampusNetworkController.instance.generation != netGeneration) {
@@ -44,44 +46,69 @@ class ProtectedWebEntryPreparer {
       }
     }
 
-    final gateway = await WebVpnCompat.instance.ensureGatewaySessionResult(
-      syncWebViewCookies: false,
-      targetUrl: targetUrl,
-      forceWebVpn: forceWebVpn,
-    );
-    if (gateway.ready == false) throw const CasAuthExpiredException();
-    if (gateway.ready == null) throw TimeoutException(gatewayTimeoutMessage);
-    checkStillCurrent();
-
-    final sessionStatus = await CasSession.ensure(
-      serviceUrl,
-      syncWebViewCookies: false,
-    );
-    if (sessionStatus == CasSessionStatus.inactive) {
-      throw const CasAuthExpiredException();
+    Future<CasRoute> prepareRoute({required bool requireWebVpn}) async {
+      final CasRoute route;
+      try {
+        route = await CasRoutedAccess.prepare(
+          targetUrl: targetUrl,
+          preferredMode: requireWebVpn ? ZhengfangMode.webVpn : null,
+          allowReverseFallback: !requireWebVpn,
+          rethrowGatewayAuthExpired: true,
+        );
+      } on RouteFailure catch (error) {
+        if (error.reason != RouteFailureReason.webVpnGatewayFailed) rethrow;
+        throw TimeoutException(gatewayTimeoutMessage);
+      }
+      checkStillCurrent();
+      if (route.isWebVpn) WebVpnCompat.instance.markGatewayLoggedIn();
+      return route;
     }
-    if (sessionStatus == CasSessionStatus.unknown) {
+
+    Future<void> ensureService(CasRoute route) async {
+      if (route.isWebVpn && serviceUrl == CasService.webVpnGateway.serviceUrl) {
+        return; // RouteGate 已换取网关票据。
+      }
+      final result = await CasSession.ensureDetailed(
+        serviceUrl,
+        syncWebViewCookies: false,
+      );
+      if (result.isActive) return;
+      final error = result.error;
+      if (error != null) {
+        Error.throwWithStackTrace(
+          error,
+          result.stackTrace ?? StackTrace.current,
+        );
+      }
+      if (result.isInactive) throw const CasAuthExpiredException();
       throw TimeoutException(authTimeoutMessage);
     }
+
+    var route = await prepareRoute(requireWebVpn: forceWebVpn);
+    try {
+      await ensureService(route);
+    } on CasAuthExpiredException {
+      rethrow;
+    } on AuthRateLimitException {
+      rethrow;
+    } catch (_) {
+      if (forceWebVpn || route.isWebVpn) rethrow;
+      checkStillCurrent();
+      CasRoutedAccess.invalidateRoute(targetUrl);
+      route = await prepareRoute(requireWebVpn: true);
+      await ensureService(route);
+    }
     checkStillCurrent();
 
-    final url = gateway.selectedMode == ZhengfangMode.webVpn
-        ? WebVpnCompat.instance.buildProxyUrl(targetUrl)
-        : targetUrl;
-    if (gateway.selectedMode == ZhengfangMode.webVpn) {
+    final url = route.url(targetUrl);
+    if (route.isWebVpn) {
       final webVpnRoot = '${WebVpnCompat.webVpnBase}/';
       if (url != webVpnRoot) {
-        await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
-          webVpnRoot,
-          verify: true,
-        );
+        await auth.syncCookiesToWebViewForUrl(webVpnRoot, verify: true);
       }
     }
     checkStillCurrent();
-    await UnifiedAuthService.instance.syncCookiesToWebViewForUrl(
-      url,
-      verify: true,
-    );
+    await auth.syncCookiesToWebViewForUrl(url, verify: true);
     checkStillCurrent();
     return url;
   }

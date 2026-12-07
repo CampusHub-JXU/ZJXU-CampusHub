@@ -45,7 +45,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     final session = await IsolatedAuthSession.create(
       sourceJar: _cookieJar,
       seedUris: [
-        if (isLoggedIn) ...[
+        if (automatic && isLoggedIn) ...[
           Uri.parse('${UnifiedAuthService._newcaOrigin}/cas/login'),
           Uri.parse('${UnifiedAuthService._newcaOrigin}/'),
         ],
@@ -194,17 +194,6 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
     required String? account,
     CancelToken? cancelToken,
   }) async {
-    if (isLoggedIn) {
-      return _UnifiedAuthChallengeContext(
-        serviceUrl: serviceUrl,
-        lt: '',
-        execution: '',
-        actionUri: _buildLoginUri(serviceUrl),
-        session: session,
-        expectedEpoch: expectedEpoch,
-      );
-    }
-
     final loginUri = _buildLoginUri(serviceUrl);
     var response = await session.send<String>(
       label: '统一认证登录上下文',
@@ -230,6 +219,22 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
       final redirect = reference == null
           ? null
           : loginUri.resolveUri(reference);
+      if (redirect != null &&
+          redirect.scheme == 'https' &&
+          urlHasCasTicket(redirect.toString()) &&
+          origin == AuthRequestOrigin.automatic &&
+          isLoggedIn &&
+          account != null &&
+          currentAccount == account) {
+        return _UnifiedAuthChallengeContext(
+          serviceUrl: serviceUrl,
+          lt: '',
+          execution: '',
+          actionUri: loginUri,
+          session: session,
+          expectedEpoch: expectedEpoch,
+        );
+      }
       if (redirect == null ||
           redirect.scheme != 'https' ||
           redirect.port != 443 ||

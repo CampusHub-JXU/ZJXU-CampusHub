@@ -198,7 +198,7 @@ void main() {
   );
 
   testWidgets(
-    'skips network call and captcha when isLoggedIn is already true',
+    'isLoggedIn alone never short-circuits manual login without sessionPreflight',
     (tester) async {
       var loginSucceeded = false;
       var captchaRequested = false;
@@ -216,20 +216,22 @@ void main() {
               loadSavedCredentials: () async => ('', ''),
               captchaLoader: () async {
                 captchaRequested = true;
-                return Uint8List(0);
+                return tinyPng();
               },
+              loginHandler: (_, _, _) async => null,
             ),
           ),
         ),
       );
 
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        if (loginSucceeded) break;
-      }
+      await tester.pumpAndSettle();
 
-      expect(loginSucceeded, isTrue);
-      expect(captchaRequested, isFalse);
+      // 未传 sessionPreflight 时，即使 service 已有会话也必须真实拉码，
+      // 绝不在未拉验证码时直接触发 onLoginSuccess。
+      expect(loginSucceeded, isFalse);
+      expect(captchaRequested, isTrue);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('登录'), findsOneWidget);
     },
   );
 

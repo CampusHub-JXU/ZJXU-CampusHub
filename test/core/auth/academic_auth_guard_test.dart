@@ -99,6 +99,8 @@ void main() {
     AuthSessionPersistence.instance.debugReset();
     AcademicAuthGuard.debugAutomaticLoginOverride = null;
     AcademicAuthGuard.debugAutomaticLoginReceiptOverride = null;
+    AcademicAuthGuard.clearRouteStickiness();
+    AcademicAuthGuard.debugNow = DateTime.now;
     ConnectModeResolver.instance.debugReset();
   });
 

@@ -873,8 +873,13 @@ class CampusCardService {
     final fetchId = ++_latestConsumptionFetch;
 
     try {
-      final summary =
-          await (debugConsumptionFetcher ?? fetchConsumptionRemote)();
+      final summary = await (debugConsumptionFetcher != null
+          ? debugConsumptionFetcher!()
+          : fetchConsumptionRemote(
+              expectedAccount: owner,
+              expectedRevision: revisionAtRead,
+              expectedDurableEpoch: durable.epoch,
+            ));
       if (summary == null) return null;
       if (_latestConsumptionFetch != fetchId) return null;
       if (_currentAccount != owner) return null;
@@ -897,9 +902,18 @@ class CampusCardService {
 
   /// 网关抓取 + 解析：`CampusCardBillGateway` 负责页面上下文取数，
   /// [CampusCardConsumptionSummary.parse] 做纯函数解析。
-  Future<CampusCardConsumptionSummary> fetchConsumptionRemote() async {
-    final raw =
-        await (debugBillRawFetcher ?? CampusCardBillGateway.instance.fetch)();
+  Future<CampusCardConsumptionSummary> fetchConsumptionRemote({
+    String? expectedAccount,
+    int? expectedRevision,
+    int? expectedDurableEpoch,
+  }) async {
+    final raw = await (debugBillRawFetcher != null
+        ? debugBillRawFetcher!()
+        : CampusCardBillGateway.instance.fetch(
+            expectedAccount: expectedAccount,
+            expectedRevision: expectedRevision,
+            expectedDurableEpoch: expectedDurableEpoch,
+          ));
     try {
       return CampusCardConsumptionSummary.parse(raw);
     } on CampusCardBillException {

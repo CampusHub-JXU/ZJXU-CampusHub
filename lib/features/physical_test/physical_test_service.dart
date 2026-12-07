@@ -673,9 +673,13 @@ class PhysicalTestService {
         return true;
       }
     }
-    final html = _responseHtml(response).toLowerCase();
-    return html.contains('/wengine-vpn/') ||
-        html.contains('wengine-vpn-token-login');
+    final html = _responseHtml(response);
+    final redirect = physicalTestPageRedirect(html);
+    if (redirect == null) return false;
+    final target = response.realUri.resolve(redirect);
+    return (target.host == 'webvpn.zjxu.edu.cn' ||
+            target.host == Uri.parse(siteOrigin).host) &&
+        target.path.toLowerCase().startsWith('/wengine-vpn/');
   }
 
   /// 最终响应地址是否仍是体测站点：直连源站，或本 App 为 `jkjy` 登记的

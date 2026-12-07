@@ -282,9 +282,16 @@ class SecondClassroomService {
         authenticated && (_debugDio == null || _injectedAuth != null);
     final revision = UnifiedAuthService.instance.sessionRevision;
     if (verifyIdentity) {
-      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      void checkCancelled() {
+        if (cancelToken?.isCancelled != true) return;
+        final cancelError = cancelToken?.cancelError;
+        if (cancelError != null) throw cancelError;
+        throw const SecondClassroomServiceException('第二课堂请求已取消');
+      }
+
+      checkCancelled();
       final state = await _auth.ensureSession();
-      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      checkCancelled();
       if (state != SecondClassroomAuthState.authenticated ||
           UnifiedAuthService.instance.sessionRevision != revision) {
         throw const SecondClassroomServiceException('暂时无法确认第二课堂会话，请稍后重试');

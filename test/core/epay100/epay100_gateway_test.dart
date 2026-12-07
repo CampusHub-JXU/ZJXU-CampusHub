@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/epay100/epay100_gateway.dart';
@@ -30,6 +31,7 @@ void main() {
     });
 
     test('登出（账号变 null）：同样作废并标记清理，A 的凭据不可复用', () {
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
       _gateway.debugReset();
       _gateway.debugBindAccount('A');
       UnifiedAuthService.instance.debugSetSession(active: false);
@@ -74,6 +76,7 @@ void main() {
 
   group('会话 epoch（同账号 logout→login 凭据组已换新）', () {
     test('同一账号登出再登录：epoch 逐次递增，不依赖账号相等判定', () {
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
       _gateway.debugReset();
       _gateway.debugBindAccount('A');
       final epoch0 = _gateway.debugAuthEpoch;
@@ -91,6 +94,21 @@ void main() {
       expect(_gateway.debugAuthEpoch, epoch0 + 2);
       // 会话尚未重新启动，不自动重绑；下次 _start 重新绑定。
       expect(_gateway.debugBoundAccount, isNull);
+    });
+
+    test('no-op UnifiedAuthService.notifyListeners() 不递增 epoch 也不作废会话', () {
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+      _gateway.debugReset();
+      _gateway.debugBindAccount('A');
+      final epoch0 = _gateway.debugAuthEpoch;
+
+      // 无实质变化（isLoggedIn/currentAccount/sessionRevision 均未变）的 notify
+      UnifiedAuthService.instance.notifyListeners();
+      _gateway.debugHandleAuthChanged();
+
+      expect(_gateway.debugAuthEpoch, epoch0);
+      expect(_gateway.debugBoundAccount, 'A');
+      expect(_gateway.debugNeedsFullReset, isFalse);
     });
 
     test('ensureSameSession：epoch 不一致即拒绝，仅账号相等不足', () {
@@ -131,6 +149,28 @@ void main() {
   });
 
   group('入队身份固定与启动生命周期（gated transport）', () {
+    test('已登录入队后 no-op notifyListeners() 不递增 epoch 也不误判失效', () async {
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+      _gateway.debugReset();
+      final epochAtEnqueue = _gateway.debugAuthEpoch;
+      final gate = Completer<void>();
+      _gateway.debugStartupGate = gate;
+
+      final op = _gateway.call('app.electric.getRoomBalance', const {});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // 在途启动等待中触发两次无实质变化的 notifyListeners()
+      UnifiedAuthService.instance.notifyListeners();
+      UnifiedAuthService.instance.notifyListeners();
+      expect(_gateway.debugAuthEpoch, epochAtEnqueue);
+
+      _gateway.debugStartupGate = null;
+      gate.complete();
+      await expectLater(op, throwsA(isA<EpaySessionUnavailableException>()));
+      expect(_gateway.debugAuthEpoch, epochAtEnqueue);
+      expect(_gateway.debugBoundAccount, 'A');
+    });
+
     test('已登录入队 + startup 跳过 restore：epoch 稳定，首次 RPC 守卫不误判', () async {
       _gateway.debugReset();
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
@@ -398,5 +438,45 @@ void main() {
     test('默认实例为 Headless 实现', () {
       expect(Epay100Gateway.instance, isA<HeadlessEpay100Gateway>());
     });
+  });
+
+  group('M3: 同账号后台重登接管新 durable epoch', () {
+    test(
+      'restoreSession 发现同账号 durable epoch 递增时同步递增 sessionRevision 并通知',
+      () async {
+        final auth = UnifiedAuthService.instance;
+        auth.debugSetSession(active: true, account: '2025000001');
+        auth.debugSessionMetadataLoader = () async => '2025000001';
+        final revBefore = auth.sessionRevision;
+
+        var notified = 0;
+        void listener() => notified++;
+        auth.addListener(listener);
+        addTearDown(() {
+          auth.removeListener(listener);
+          auth.debugSessionMetadataLoader = null;
+        });
+
+        final epoch0 = await AuthSessionPersistence.instance.readEpoch(
+          CredentialSessionDomain.unified,
+        );
+        await AuthSessionPersistence.instance.commit(
+          CredentialSessionDomain.unified,
+          account: '2025000001',
+          expectedEpoch: epoch0,
+        );
+
+        await auth.restoreSession(syncWebViewCookies: false);
+        expect(auth.sessionRevision, greaterThan(revBefore));
+        expect(notified, greaterThanOrEqualTo(1));
+
+        // Repeating restoreSession with no new epoch is a no-op
+        final revAfterFirst = auth.sessionRevision;
+        final notifiedBeforeNoOp = notified;
+        await auth.restoreSession(syncWebViewCookies: false);
+        expect(auth.sessionRevision, revAfterFirst);
+        expect(notified, notifiedBeforeNoOp);
+      },
+    );
   });
 }

@@ -189,7 +189,7 @@ class SecondClassroomEnrollGateway {
           detail.requiresRegistrationForm == null) {
         return SecondClassroomEnrollResult.unavailable;
       }
-      if (detail.requiresRegistrationForm!) {
+      if (detail.requiresRegistrationForm == true) {
         return SecondClassroomEnrollResult.needsForm;
       }
       if (_dio == null) await DioClient.instance.ensureInitialized();

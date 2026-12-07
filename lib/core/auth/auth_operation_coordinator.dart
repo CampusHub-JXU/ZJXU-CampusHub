@@ -119,11 +119,10 @@ class AuthOperationCoordinator {
       try {
         await priorRecovery;
         await limiterRecovery;
-        await _store.clearNetworkCooldowns();
       } catch (error) {
         AppLogger.instance.auth(
           LogLevel.warn,
-          '清理认证网络冷却失败: ${error.runtimeType}',
+          '处理认证网络变化失败: ${error.runtimeType}',
         );
       }
     }();

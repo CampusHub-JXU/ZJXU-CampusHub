@@ -77,6 +77,8 @@ void main() {
         '${tempDir.path}/$folder/';
     UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
+    AcademicAuthGuard.clearRouteStickiness();
+    AcademicAuthGuard.debugNow = DateTime.now;
     AcademicCasSsoAdapter.instance.debugReset();
     AuthOperationCoordinator.instance.debugReset();
     AuthRecoveryStateStore.instance
@@ -143,7 +145,7 @@ void main() {
     expect(casAdapter.requestLog, isEmpty);
   });
 
-  test('直连回调 302 后重新换票，原生查询按需复用代理并可立即恢复直连', () async {
+  test('直连回调 302 后重新换票，原生查询同代次粘性复用代理并在切网或清除粘性后恢复直连', () async {
     await seedActiveCas();
     final client = DioClient.instance;
     const callback = 'https://jwzx.zjxu.edu.cn/jwglxt/zfssologin';
@@ -222,16 +224,28 @@ void main() {
     expect(modes, [
       ZhengfangMode.direct,
       ZhengfangMode.webVpn,
-      ZhengfangMode.direct,
+      ZhengfangMode.webVpn,
     ]);
     expect(gateways, 1);
-    // 新网络代次丢弃旧代理会话，原生查询独立重建，但保留现有教务身份版本。
+    // 新网络代次丢弃旧代理会话并清除直连改道粘性，原生查询独立重建，但保留现有教务身份版本。
     AcademicCasSsoAdapter.instance.networkGenerationProvider = () => 1;
     policy = true;
     final revision = ZhengfangAuth.instance.sessionRevision;
     await run();
     expect(gateways, 2);
     expect(tickets, 3);
+    expect(modes, [
+      ZhengfangMode.direct,
+      ZhengfangMode.webVpn,
+      ZhengfangMode.webVpn,
+      ZhengfangMode.direct,
+      ZhengfangMode.webVpn,
+    ]);
+    // 手动清除粘性后，若直连恢复可达则可立即切回直连。
+    AcademicAuthGuard.clearRouteStickiness();
+    policy = false;
+    await run();
+    expect(modes.last, ZhengfangMode.direct);
     expect(ZhengfangAuth.instance.sessionRevision, revision);
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });
