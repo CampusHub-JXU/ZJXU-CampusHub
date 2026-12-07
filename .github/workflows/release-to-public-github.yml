@@ -1,4 +1,4 @@
-﻿name: Release To Public GitHub
+name: Release To Public GitHub
 
 on:
   push:
