@@ -150,7 +150,7 @@ jobs:
             exit 1
           fi
 
-          # flutter build apk --split-per-abi 的编码约定：v7a = base+1000，arm64 = base+2000。
+          # split-per-abi 的版本号编码约定：v7a = base+1000，arm64 = base+2000。
           declare -A abi_offset=( [armeabi-v7a]=1000 [arm64-v8a]=2000 )
           failed=0
           if [ "${policy_floor}" -gt "${app_code}" ]; then
