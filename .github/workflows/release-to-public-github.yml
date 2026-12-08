@@ -837,6 +837,38 @@ jobs:
           echo "R2_PRUNED=${pruned}" >> "${GITHUB_ENV}"
           echo "Pruned ${pruned} old R2 object(s)."
 
+      # The client reads the mandatory-update policy from the R2 bucket ROOT
+      # first, so shipping update-policy.json in the repo (or under <tag>/) never
+      # takes effect. Publish it only after the APKs it points at are verified
+      # downloadable, so no client can be locked out ahead of a usable build.
+      - name: Publish update policy to R2 root (best effort)
+        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
+        continue-on-error: true
+        shell: bash
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_PAGER: ''
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          DRY_RUN: ${{ env.DRY_RUN }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          if ! bash "_pipeline/tools/sync_update_policy.sh"; then
+            echo "POLICY_STATUS=failed" >> "${GITHUB_ENV}"
+            echo "::warning::update-policy.json was NOT published to the R2 root; clients will keep the previous floor."
+            exit 0
+          fi
+          echo "POLICY_STATUS=published" >> "${GITHUB_ENV}"
+
       - name: Summarize release distribution
         shell: bash
         run: |
@@ -864,6 +896,11 @@ jobs:
               if [ "${R2_STATUS:-}" = "uploaded" ]; then
                 echo "- R2 retention: pruned ${R2_PRUNED:-0} old object(s), keeping the newest ${R2_KEEP_VERSIONS:-5} versions"
               fi
+              case "${POLICY_STATUS:-}" in
+                published) echo "- Mandatory update policy: published to the R2 root for ${RELEASE_TAG}" ;;
+                failed) echo "- Mandatory update policy: NOT published (clients keep the previous floor)" ;;
+                *) echo "- Mandatory update policy: not run" ;;
+              esac
               case "${R2_MARKER:-}" in
                 published) echo "- R2 marker r2-mirror.json: published" ;;
                 removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;

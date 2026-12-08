@@ -63,6 +63,38 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "update-policy order gate",
         )
 
+    def test_policy_publish_step_is_required(self) -> None:
+        self.assertRejected(
+            REAL.replace(
+                "      - name: Publish update policy to R2 root (best effort)\n",
+                "      - name: Publish update policy\n",
+            ),
+            "lost the step: Publish update policy to R2 root",
+        )
+
+    def test_policy_publish_must_wait_for_r2_upload(self) -> None:
+        self.assertRejected(
+            REAL.replace(
+                "        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'\n"
+                "        continue-on-error: true\n"
+                "        shell: bash\n"
+                "        env:\n"
+                "          TAG: ${{ env.RELEASE_TAG }}",
+                "        if: env.DRY_RUN != 'true'\n"
+                "        continue-on-error: true\n"
+                "        shell: bash\n"
+                "        env:\n"
+                "          TAG: ${{ env.RELEASE_TAG }}",
+            ),
+            "verified R2 upload",
+        )
+
+    def test_policy_publish_must_call_the_script(self) -> None:
+        self.assertRejected(
+            REAL.replace('bash "_pipeline/tools/sync_update_policy.sh"', "true"),
+            "sync_update_policy.sh",
+        )
+
     def test_audit_commit_and_delta_guards(self) -> None:
         self.assertRejected(
             _mutate("          repository: CampusHub-JXU/ZJXU-CampusHub", "          repository: someone/fork"),
