@@ -300,6 +300,65 @@ POLICY_ORDER_MARKERS = (
     "policy_floor",
     "abi_floor",
 )
+POLICY_PUBLISH_STEP = "Publish update policy to R2 root (best effort)"
+POLICY_PUBLISH_SCRIPT = "tools/sync_update_policy.sh"
+
+
+def check_policy_publish(content: str) -> list[str]:
+    """Guards the step that actually makes the policy take effect.
+
+    The client resolves ``update-policy.json`` from the R2 bucket root first, so
+    a policy that only ships in the repository (or under ``<tag>/``) is silently
+    ignored and a forced update never happens. The workflow must push it, and
+    only once the mirrored APKs are verified downloadable.
+    """
+
+    errors: list[str] = []
+    steps = split_steps(content)
+    names = [name for name, _ in steps]
+    bodies = dict(steps)
+
+    if POLICY_PUBLISH_STEP not in bodies:
+        return [f"Release workflow lost the step: {POLICY_PUBLISH_STEP}"]
+
+    if names.index(POLICY_PUBLISH_STEP) < names.index(R2_UPLOAD_STEP):
+        errors.append("The update policy must be published only after the R2 APK upload is verified")
+    if names.index(POLICY_PUBLISH_STEP) > names.index(SUMMARY_STEP):
+        errors.append("The update policy step must run before the release summary")
+
+    publish = bodies[POLICY_PUBLISH_STEP]
+    if not re.search(
+        r"^        if: env\.DRY_RUN != 'true' && env\.R2_STATUS == 'uploaded'\s*$",
+        publish,
+        re.MULTILINE,
+    ):
+        errors.append("The update policy step may only run after a verified R2 upload and never in a dry run")
+    if not re.search(r"^        continue-on-error: true\s*$", publish, re.MULTILINE):
+        errors.append("The update policy step must be continue-on-error so it can never block the release")
+    if POLICY_PUBLISH_SCRIPT not in publish:
+        errors.append(f"The update policy step must invoke {POLICY_PUBLISH_SCRIPT}")
+    if "set +x" not in publish:
+        errors.append("The update policy step must run with `set +x`")
+    for env_key, secret in R2_SECRET_ENV:
+        expected = "${{ secrets." + secret + " }}"
+        match = re.search(rf"^          {env_key}:[ \t]*(.*?)\s*$", publish, re.MULTILINE)
+        if not match or match.group(1) != expected:
+            errors.append(f"The update policy step must set {env_key} from {expected} (no literals)")
+    script = ROOT / POLICY_PUBLISH_SCRIPT
+    if not script.is_file():
+        errors.append(f"Missing policy publisher script: {POLICY_PUBLISH_SCRIPT}")
+        return errors
+
+    publisher = script.read_text(encoding="utf-8")
+    if "s3://${R2_BUCKET}/update-policy.json" not in publisher:
+        errors.append("The policy must be uploaded to the bucket root as update-policy.json")
+    if "--cache-control" not in publisher:
+        errors.append("The published policy must not be cached immutably (clients would miss the new floor)")
+    if "JXU-CampusHub-${tag}-${abi}.apk" not in publisher:
+        errors.append("The policy must not go live before the APKs it points at are downloadable")
+    if "-gt \"${expected}\"" not in publisher:
+        errors.append("The policy publisher must refuse a floor above the build it names")
+    return errors
 
 
 def check_release_order(content: str) -> list[str]:
@@ -334,6 +393,7 @@ def check(content: str) -> list[str]:
             errors.append(message)
     errors.extend(check_r2_mirror(content))
     errors.extend(check_delta_pipeline(content))
+    errors.extend(check_policy_publish(content))
     errors.extend(check_release_order(content))
     return errors
 
