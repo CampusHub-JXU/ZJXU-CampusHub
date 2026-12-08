@@ -37,6 +37,23 @@ bool isWebViewAuthBounceUrl(String currentUrl) {
   return classifyLoginUrl(currentUrl, kinds: casAndGatewayLoginKinds) != null;
 }
 
+bool isCampusCasServiceHandoff(Uri uri) {
+  if (uri.scheme != 'https' ||
+      uri.host != 'newca.zjxu.edu.cn' ||
+      uri.port != 443 ||
+      uri.userInfo.isNotEmpty ||
+      uri.path != '/cas/login') {
+    return false;
+  }
+  final services = uri.queryParametersAll['service'];
+  if (services == null || services.length != 1) return false;
+  final service = Uri.tryParse(services.single);
+  return service != null &&
+      (service.scheme == 'https' || service.scheme == 'http') &&
+      service.userInfo.isEmpty &&
+      service.host.endsWith('.zjxu.edu.cn');
+}
+
 /// WebView 侧的教务（正方）登录页 / 验证码页判定。
 bool isWebViewAcademicLoginBounceUrl(String currentUrl) {
   if (isZhengfangQuickFillTarget(currentUrl)) return true;
@@ -233,16 +250,19 @@ bool isWebViewAuthRedirectHistoryUrl(String currentUrl) {
     return true;
   }
   final fragment = uri.fragment.trim();
-  final isEmptyOrRootHash = fragment.isEmpty || fragment == '/';
+  final isLoginFragment =
+      fragment.isEmpty ||
+      fragment == '/' ||
+      RegExp(r'^/+system/openSsoLogin(?:[/?]|$)').hasMatch(fragment);
   if (host == _serviceHallHost &&
       path == _serviceHallPath.toLowerCase() &&
-      isEmptyOrRootHash) {
+      isLoginFragment) {
     return true;
   }
   if (host == 'webvpn.zjxu.edu.cn' &&
       (path.contains('/casclient/') ||
           path.contains('/mportal/start/ssologin.html') ||
-          (path.contains('/mportal/start/index.html') && isEmptyOrRootHash))) {
+          (path.contains('/mportal/start/index.html') && isLoginFragment))) {
     return true;
   }
   return false;

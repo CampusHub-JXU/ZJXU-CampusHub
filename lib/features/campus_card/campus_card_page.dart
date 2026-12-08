@@ -83,6 +83,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   /// 消费预览请求在途标记：同一身份重复触发共享同一请求（在途去重）。
   bool _consumptionRequestInFlight = false;
+  bool _consumptionRefreshFailed = false;
 
   /// 在途请求捕获的身份：完成时据此判定迟到结果是否过期。
   ({String? account, int revision})? _consumptionRequestIdentity;
@@ -143,6 +144,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   /// 入场 / 从原生账单页返回时同步服务端内存缓存的最近消费预览。
   void _seedConsumptionStateFromCache() {
+    _consumptionRefreshFailed = false;
     final cached = CampusCardService.instance.cachedConsumptionPreview;
     if (cached == null) {
       _consumptionEntries = const [];
@@ -214,40 +216,26 @@ class _CampusCardPageState extends State<CampusCardPage> {
     }
     final seq = ++_consumptionRequestSeq;
     _consumptionRequestInFlight = true;
+    _consumptionRefreshFailed = false;
     _consumptionRequestIdentity = requestIdentity;
     unawaited(() async {
       final summary = await CampusCardService.instance.fetchConsumption(
         forceRefresh: force,
+        onCached: (_) {
+          if (mounted &&
+              seq == _consumptionRequestSeq &&
+              _currentIdentity() == requestIdentity) {
+            setState(_seedConsumptionStateFromCache);
+          }
+        },
       );
-      if (!mounted) return;
+      if (!mounted || seq != _consumptionRequestSeq) return;
       _consumptionRequestInFlight = false;
-      // 迟到结果一律作废（序号已推进 / 身份已变化），但骨架不是可停留的终态：
-      // 作废后必须落一个终态，否则「最近消费」会永久停在 loading 骨架上。
-      final stale =
-          _consumptionRequestSeq != seq ||
-          _currentIdentity() != requestIdentity;
-      if (stale) {
-        setState(_settleConsumptionToTerminalState);
-        return;
-      }
       _consumptionRequestIdentity = null;
       setState(() {
-        if (summary == null) {
-          if (_consumptionEntries.isEmpty) {
-            _consumptionStatus = _ConsumptionPreviewStatus.failure;
-          }
-        } else {
-          final preview = summary.recent
-              .take(CampusCardService.consumptionPreviewLimit)
-              .toList(growable: false);
-          if (preview.isEmpty) {
-            _consumptionEntries = const [];
-            _consumptionStatus = _ConsumptionPreviewStatus.empty;
-          } else {
-            _consumptionEntries = preview;
-            _consumptionStatus = _ConsumptionPreviewStatus.data;
-          }
-        }
+        _settleConsumptionToTerminalState();
+        _consumptionRefreshFailed =
+            summary == null && _currentIdentity() == requestIdentity;
       });
     }());
   }
@@ -578,7 +566,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   // ── Consumption Preview ─────────────────────────────────────────────────
 
-  /// 「最近消费」内嵌区块：分组小标题 + 「完整账单 ›」跳转原生账单页，
+  /// 「最近消费」内嵌区块：分组小标题 + 「查看账单 ›」跳转原生账单页，
   /// 卡片体复用 [PlainListGroup] 与 [PlainListRow]。
   Widget _buildConsumptionSection(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -613,7 +601,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '完整账单',
+                        '查看账单',
                         style: text.meta.copyWith(color: cs.primary),
                       ),
                       Icon(Icons.chevron_right, size: 16, color: cs.primary),
@@ -625,6 +613,12 @@ class _CampusCardPageState extends State<CampusCardPage> {
           ),
         ),
         PlainListGroup(children: _consumptionCardChildren(context)),
+        if (CampusCardService.instance.cachedConsumption case final snapshot?)
+          RefreshStatusLine(
+            updatedAt: snapshot.fetchedAt,
+            refreshing: _consumptionRequestInFlight,
+            failed: _consumptionRefreshFailed,
+          ),
       ],
     );
   }
@@ -700,14 +694,19 @@ class _CampusCardPageState extends State<CampusCardPage> {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Row(
+                Wrap(
+                  spacing: AppSpacing.lg,
                   children: [
+                    _consumptionTextLink(
+                      context,
+                      '打开校园卡账单',
+                      onTap: _openBillPage,
+                    ),
                     _consumptionTextLink(
                       context,
                       '重试',
                       onTap: () => _ensureConsumptionPreview(force: true),
                     ),
-                    const SizedBox(width: AppSpacing.lg),
                     _consumptionTextLink(
                       context,
                       '去 H5 查看',

@@ -8,6 +8,7 @@ enum AppNotificationChannel {
   secondClassroom,
   dormElectricity,
   notice,
+  gradeRelease,
   low,
 }
 
@@ -32,6 +33,7 @@ class AppNotificationService {
   @Deprecated('已由 noticeUpdateChannelId 取代；旧渠道不可降级')
   static const legacyNoticeUpdateChannelId = 'jwc_notice';
   static const noticeUpdateChannelId = 'jwc_notice_v2';
+  static const gradeReleaseChannelId = 'academic_grade_release';
   static const _noticeUpdateChannelName = '教务处通知';
   static const _noticeUpdateChannelDescription = '教务处通知公告有新增时提醒';
   static const authChannelId = 'auth_alert';
@@ -266,6 +268,14 @@ class AppNotificationService {
         Priority.defaultPriority,
         AppNotificationPriority.normal,
       ),
+      AppNotificationChannel.gradeRelease => (
+        gradeReleaseChannelId,
+        '考试出分',
+        '发现新的考试成绩时提醒',
+        Importance.defaultImportance,
+        Priority.defaultPriority,
+        AppNotificationPriority.normal,
+      ),
       AppNotificationChannel.low => (
         lowChannelId,
         '后台提示',
@@ -324,6 +334,14 @@ class AppNotificationService {
         noticeUpdateChannelId,
         _noticeUpdateChannelName,
         description: _noticeUpdateChannelDescription,
+        importance: Importance.defaultImportance,
+      ),
+    );
+    await android.createNotificationChannel(
+      const AndroidNotificationChannel(
+        gradeReleaseChannelId,
+        '考试出分',
+        description: '发现新的考试成绩时提醒',
         importance: Importance.defaultImportance,
       ),
     );

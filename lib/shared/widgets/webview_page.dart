@@ -100,8 +100,10 @@ class WebViewPage extends StatefulWidget {
     this.emulateWeChatEnvironment = false,
     this.preferDesktopContent = false,
     this.showWebViewBottomBackButton = false,
+    this.showHomeButton = false,
     this.onHomePressed,
     this.appBarActions = const [],
+    this.topNotice,
   });
 
   final String title;
@@ -121,8 +123,10 @@ class WebViewPage extends StatefulWidget {
   final bool emulateWeChatEnvironment;
   final bool preferDesktopContent;
   final bool showWebViewBottomBackButton;
+  final bool showHomeButton;
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
+  final Widget? topNotice;
 
   @override
   State<WebViewPage> createState() => _WebViewPageState();
@@ -134,7 +138,6 @@ class _WebViewPageState extends State<WebViewPage> {
   bool _initialLoadCompleted = false;
   bool _hasShownEnvHint = false;
   bool _hasFallbackToHome = false;
-  bool _allowRoutePop = false;
   bool _canGoBackInWebView = false;
   late String _currentUrl;
   InAppWebViewController? _controller;
@@ -494,35 +497,49 @@ class _WebViewPageState extends State<WebViewPage> {
   Future<void> _handleAppBackPressed() async {
     if (!mounted) return;
 
-    // PRD 0.7.0 §37/§38：双击返回（450ms 窗口）直接回首页，取代独立 Home 按钮。
     final now = DateTime.now();
     final isDoubleTap =
         _lastBackPressedAt != null &&
         now.difference(_lastBackPressedAt!) < _doubleBackWindow;
     _lastBackPressedAt = now;
     if (isDoubleTap) {
-      _lastBackPressedAt = null;
       _returnToCampusHome();
       return;
     }
 
     final didGoBack = await _goBackInWebViewIfPossible();
-    if (didGoBack) return;
-    if (!mounted) return;
-    await _popRoute();
+    if (didGoBack || !mounted || _lastBackPressedAt != now) return;
+    if (widget.showHomeButton) {
+      await Future<void>.delayed(
+        _doubleBackWindow - DateTime.now().difference(now),
+      );
+    }
+    if (!mounted ||
+        _lastBackPressedAt != now ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    _popRoute();
+  }
+
+  void _popRoute() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      widget.onHomePressed?.call();
+    }
   }
 
   void _returnToCampusHome() {
-    // PRD §37/§38：双击返回等效旧 Home 按钮。优先路由出栈，保留 shell 与首页
-    // 现有元素树；`goNamed('home')` 会重建 shell 分支，把首页子树搬到新的父
-    // 节点下，实测触发 InheritedNotifier 断言（framework.dart notifyClients）
-    // 与 RawTooltipState 多 ticker 异常。
+    _lastBackPressedAt = null;
+    final onHome = widget.onHomePressed;
     final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
+    if (onHome != null && (widget.showHomeButton || !navigator.canPop())) {
+      onHome();
+    } else {
       navigator.popUntil((route) => route.isFirst);
-      return;
     }
-    widget.onHomePressed?.call();
   }
 
   Future<void> _refreshWebViewBackState([
@@ -553,19 +570,6 @@ class _WebViewPageState extends State<WebViewPage> {
       } else {
         _canGoBackInWebView = false;
       }
-    }
-  }
-
-  Future<void> _popRoute() async {
-    if (!mounted) return;
-
-    setState(() => _allowRoutePop = true);
-    final didPop = await Navigator.of(context).maybePop();
-    if (!mounted) return;
-
-    if (!didPop) {
-      setState(() => _allowRoutePop = false);
-      widget.onHomePressed?.call();
     }
   }
 
@@ -902,26 +906,21 @@ class _WebViewPageState extends State<WebViewPage> {
   @override
   Widget build(BuildContext context) {
     final canPopRoute = Navigator.of(context).canPop();
-    final showHistoryBackButton = _canGoBackInWebView;
-    final showRouteBackButton = canPopRoute;
-    final showBackButton = showRouteBackButton || showHistoryBackButton;
-    final showCloseButton = _canGoBackInWebView && canPopRoute;
-    final hasCustomLeading = showBackButton || showCloseButton;
-    final leadingButtonCount = [
-      if (showBackButton) true,
-      if (showCloseButton) true,
-    ].length;
+    final showBackButton = canPopRoute || _canGoBackInWebView;
+    final showHomeButton =
+        widget.showHomeButton || (_canGoBackInWebView && canPopRoute);
+    final hasCustomLeading = showBackButton || showHomeButton;
 
     return PopScope<void>(
-      canPop: _allowRoutePop,
+      canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop || _allowRoutePop) return;
+        if (didPop) return;
         _handleAppBackPressed();
       },
       child: Scaffold(
         appBar: AppAppBar(
           automaticallyImplyLeading: !hasCustomLeading,
-          leadingWidth: hasCustomLeading ? leadingButtonCount * 48 : null,
+          leadingWidth: showBackButton && showHomeButton ? 96 : null,
           leading: hasCustomLeading
               ? Row(
                   mainAxisSize: MainAxisSize.min,
@@ -932,11 +931,13 @@ class _WebViewPageState extends State<WebViewPage> {
                         tooltip: _canGoBackInWebView ? '后退' : '返回',
                         onPressed: _handleAppBackPressed,
                       ),
-                    if (showCloseButton)
+                    if (showHomeButton)
                       IconButton(
                         icon: const Icon(Icons.home_outlined),
                         tooltip: '回到首页',
-                        onPressed: _popRoute,
+                        onPressed: widget.showHomeButton
+                            ? _returnToCampusHome
+                            : _popRoute,
                       ),
                   ],
                 )
@@ -961,6 +962,7 @@ class _WebViewPageState extends State<WebViewPage> {
           top: false,
           child: Column(
             children: [
+              widget.topNotice ?? const SizedBox.shrink(),
               Expanded(
                 child: Stack(
                   children: [
@@ -1073,6 +1075,10 @@ class _WebViewPageState extends State<WebViewPage> {
                           setState(() {
                             _hasError = false;
                             _progress = 0;
+                            if (widget.confirmInitialLoad != null &&
+                                isWebViewAuthBounceUrl(_currentUrl)) {
+                              _initialLoadCompleted = false;
+                            }
                           });
                           unawaited(_refreshWebViewBackState());
                         },

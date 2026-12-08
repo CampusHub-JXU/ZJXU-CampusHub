@@ -4,11 +4,13 @@ import 'dart:io';
 
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -177,9 +179,12 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
       NetworkSettings.instance.debugReset();
       DioClient.instance.debugReset();
       baseDir = await Directory.systemTemp.createTemp('dio_reload_');
+      AuthSessionPersistence.instance.debugDirectoryProvider = () async =>
+          baseDir;
       DioClient.instance.debugCookieDirectoryPathProvider = (
         folderName,
       ) async => dirFor(folderName);
@@ -187,6 +192,7 @@ void main() {
 
     tearDown(() async {
       DioClient.instance.debugReset();
+      AuthSessionPersistence.instance.debugReset();
       NetworkSettings.instance.debugReset();
       if (baseDir.existsSync()) await baseDir.delete(recursive: true);
     });
@@ -218,8 +224,8 @@ void main() {
           'NEW_UNI',
         );
 
-        // reload 前内存里仍是旧状态。
-        expect(await cookieNames(zhengfangJar, probeUri), isEmpty);
+        // 生产 jar 每次读都吸收外部已落盘的更新。
+        expect(await cookieNames(zhengfangJar, probeUri), contains('zf_token'));
 
         await DioClient.instance.reloadPersistedCookies();
 

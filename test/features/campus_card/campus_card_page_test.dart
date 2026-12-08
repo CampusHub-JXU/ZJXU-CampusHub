@@ -194,7 +194,7 @@ void main() {
             dailyTrend: const [
               CampusCardDaySpend(label: '11-16', amount: 11, count: 1),
             ],
-            fetchedAt: DateTime(2026, 11, 19, 10, 0),
+            fetchedAt: DateTime.now(),
           );
 
       await tester.pumpWidget(const MaterialApp(home: CampusCardPage()));
@@ -1546,7 +1546,7 @@ void main() {
         dailyTrend: const [
           CampusCardDaySpend(label: '11-18', amount: 11, count: 1),
         ],
-        fetchedAt: DateTime(2026, 11, 19, 10, 0),
+        fetchedAt: DateTime.now(),
       );
     }
 
@@ -1560,14 +1560,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('最近消费'), findsOneWidget);
-        expect(find.text('完整账单'), findsOneWidget);
+        expect(find.text('查看账单'), findsOneWidget);
         expect(find.text('梅园餐厅二楼'), findsOneWidget);
         expect(find.text('11.00'), findsOneWidget);
         expect(find.text('11-18'), findsOneWidget);
         expect(find.text('桃园餐厅'), findsOneWidget);
         expect(find.text('不会被预览截取'), findsNothing);
 
-        await tester.tap(find.text('完整账单'));
+        await tester.tap(find.text('查看账单'));
         await tester.pumpAndSettle();
         expect(find.byType(CampusCardBillPage), findsOneWidget);
       },
@@ -1608,6 +1608,7 @@ void main() {
       expect(find.text('消费明细加载失败'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
       expect(find.text('去 H5 查看'), findsOneWidget);
+      expect(find.text('打开校园卡账单'), findsOneWidget);
       // 失败不升格为登录问题，也不污染余额。
       expect(find.byType(AuthRequiredView), findsNothing);
       expect(find.text('23.50'), findsOneWidget);

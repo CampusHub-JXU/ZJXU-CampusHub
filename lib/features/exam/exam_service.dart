@@ -17,8 +17,9 @@ class ExamService {
 
   static final ExamService instance = ExamService._();
 
-  /// 考试缓存有效期：15 分钟（供 resume 协调）。
+  /// 考试安排的自动刷新间隔。
   static const refreshWindow = Duration(minutes: 15);
+  static const retentionWindow = Duration(days: 7);
 
   /// 单条原子 JSON envelope（owner + updatedAt + durable epoch + payload）。
   static const cacheKey = 'exam_private_cache_v1';
@@ -29,6 +30,7 @@ class ExamService {
       PrivateOwnerCache<List<ExamEntry>>(
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
+        retentionWindow: retentionWindow,
         encode: (exams) => exams.map((e) => e.toJson()).toList(),
         decode: _decodeEntries,
         currentScope: () => _currentTerm.key,
@@ -55,7 +57,7 @@ class ExamService {
 
   bool get isStale => _cache.isStale;
 
-  /// 只向当前已验证账号展示当前学期、TTL 内已提交的考试。
+  /// 只向当前已验证账号展示当前学期、保留期内已提交的考试。
   List<ExamEntry>? get cachedExams => _cache.cached;
 
   ExamEntry? get nextExam {

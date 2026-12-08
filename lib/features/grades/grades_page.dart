@@ -135,7 +135,6 @@ class _GradesPageState extends State<GradesPage>
   void _activateGrades() {
     _gradesActivated = true;
     if (_loggedIn) {
-      _seedFromCache();
       _fetchGrades();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -169,19 +168,6 @@ class _GradesPageState extends State<GradesPage>
     ZhengfangAuth.instance.removeListener(_handleAuthChanged);
     _staggerController.dispose();
     super.dispose();
-  }
-
-  /// 首帧同步读服务缓存（归属和 TTL 已由 [GradesService.cachedGrades] 校验），
-  /// 进页即见上次成绩，随后的 [_fetchGrades] 只在后台补齐。
-  void _seedFromCache() {
-    if (widget.fetchGrades != null || _identity.owner == null) return;
-    final service = GradesService.instance;
-    final cached = service.cachedGrades;
-    if (cached == null || cached.isEmpty) return;
-    _grades = cached;
-    _updatedAt = service.updatedAt;
-    _ensureSelectedTerm();
-    _staggerController.value = 1;
   }
 
   void _onSearchChanged() {
@@ -281,26 +267,41 @@ class _GradesPageState extends State<GradesPage>
       return;
     }
     final generation = ++_fetchGeneration;
-    final hasExistingData = _grades.isNotEmpty;
     setState(() {
       _loading = true;
       _error = null;
       _refreshFailed = false;
     });
     try {
-      final fetchGrades =
-          widget.fetchGrades ?? GradesService.instance.fetchGrades;
+      final service = GradesService.instance;
+      if (_updatedAt == null && widget.fetchGrades == null) {
+        if (service.cachedGrades == null) {
+          await service.restoreCache();
+          if (!_acceptFetchResult(generation, identity)) return;
+        }
+        final cached = service.cachedGrades;
+        if (cached != null) {
+          setState(() {
+            _grades = cached;
+            _updatedAt = service.updatedAt;
+            _ensureSelectedTerm();
+            _staggerController.value = 1;
+          });
+        }
+      }
+      final hadRows = _grades.isNotEmpty;
+      final fetchGrades = widget.fetchGrades ?? service.fetchGrades;
       final grades = await fetchGrades(owner, forceRefresh: forceRefresh);
       if (!_acceptFetchResult(generation, identity)) return;
       setState(() {
         _grades = grades;
         _updatedAt = widget.fetchGrades == null
-            ? (GradesService.instance.updatedAt ?? DateTime.now())
+            ? service.updatedAt
             : DateTime.now();
       });
       _ensureSelectedTerm();
       // 只有从空到有数据时播入场动画；刷新替换数据不重播，避免闪烁。
-      if (!hasExistingData) _staggerController.forward(from: 0);
+      if (!hadRows && grades.isNotEmpty) _staggerController.forward(from: 0);
     } on GradesAuthExpiredException catch (e) {
       // 过期结果只对「发起时的身份」有效；换号/重登后的迟到过期不得影响新会话。
       if (!mounted) return;
@@ -326,7 +327,7 @@ class _GradesPageState extends State<GradesPage>
     } catch (e) {
       if (!mounted) return;
       if (!_acceptFetchResult(generation, identity)) return;
-      if (hasExistingData) {
+      if (_updatedAt != null) {
         setState(() => _refreshFailed = true);
         NetworkErrorToast.show(context, e);
       } else {
@@ -553,7 +554,9 @@ class _GradesPageState extends State<GradesPage>
   Widget _buildGradesBody() {
     if (_error != null) return _buildErrorState();
     if (_grades.isEmpty) {
-      return _loading ? _buildSkeleton() : _buildEmptyState();
+      return _loading && _updatedAt == null
+          ? _buildSkeleton()
+          : _buildEmptyState();
     }
 
     final termGrades = _gradesForSelectedTerm;
@@ -593,12 +596,7 @@ class _GradesPageState extends State<GradesPage>
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: RefreshStatusLine(
-                  updatedAt: _updatedAt,
-                  refreshing: _loading,
-                  failed: _refreshFailed,
-                  loadingLabel: '正在获取成绩…',
-                ),
+                child: _buildRefreshStatus(),
               ),
             ),
           SliverToBoxAdapter(
@@ -794,12 +792,29 @@ class _GradesPageState extends State<GradesPage>
   }
 
   Widget _buildEmptyState() {
-    return const AppEmptyView(
-      title: '暂无成绩数据',
-      message: '暂未录入成绩',
-      icon: Icons.school_outlined,
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: _buildRefreshStatus(),
+        ),
+        const Expanded(
+          child: AppEmptyView(
+            title: '暂无成绩数据',
+            message: '暂未录入成绩',
+            icon: Icons.school_outlined,
+          ),
+        ),
+      ],
     );
   }
+
+  Widget _buildRefreshStatus() => RefreshStatusLine(
+    updatedAt: _updatedAt,
+    refreshing: _loading,
+    failed: _refreshFailed,
+    loadingLabel: '正在获取成绩…',
+  );
 }
 
 /// 概览右侧的小统计列：`meta` 标签 + `titleMedium` 等宽值。

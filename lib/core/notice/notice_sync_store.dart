@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../auth/academic_request_identity.dart';
 import '../auth/auth_file_lock.dart';
+import '../auth/zhengfang_auth.dart';
 import '../logging/app_logger.dart';
 import '../storage/atomic_json_file.dart';
 import 'notice_model.dart';
@@ -111,6 +115,7 @@ class NoticeSyncCommit {
     this.backfillCursor,
     this.clearBackfillCursor = false,
     this.markSuccess = false,
+    this.gradeBaselineId,
     required this.now,
   });
 
@@ -137,6 +142,7 @@ class NoticeSyncCommit {
 
   /// 抓取 ok 时推进 lastSuccessfulSyncAt。
   final bool markSuccess;
+  final String? gradeBaselineId;
 
   final DateTime now;
 }
@@ -177,7 +183,11 @@ enum NoticeSyncClaim { granted, blocked }
 /// 外层释放 → 死锁）。内部组合只调用 `*_locked` 私有实现。
 class NoticeSyncStore {
   NoticeSyncStore._({Future<Directory> Function()? directoryProvider})
-    : debugDirectoryProvider = directoryProvider;
+    : debugDirectoryProvider = directoryProvider {
+    if (directoryProvider == null) {
+      ZhengfangAuth.instance.addListener(() => _applyStateLocked(_state));
+    }
+  }
 
   static final NoticeSyncStore instance = NoticeSyncStore._();
 
@@ -211,6 +221,19 @@ class NoticeSyncStore {
       ValueNotifier<NoticeInboxHead>(NoticeInboxHead.empty);
 
   NoticeSyncSnapshot get state => _state;
+
+  static String gradeOwnerKey(String owner) =>
+      sha256.convert(utf8.encode('grade-release:$owner')).toString();
+
+  bool _visibleToOwner(Notice notice) {
+    if (!notice.isGradeRelease) return true;
+    final owner = currentAcademicIdentity.owner;
+    return owner != null &&
+        Uri.tryParse(notice.url)?.pathSegments.firstOrNull ==
+            gradeOwnerKey(owner);
+  }
+
+  Iterable<Notice> get visibleInbox => _state.inbox.where(_visibleToOwner);
 
   /// 测试替身：注入临时目录，避免碰真实应用支持目录。
   @visibleForTesting
@@ -311,13 +334,27 @@ class NoticeSyncStore {
         }
       }
 
-      absorb(commit.freshNotices, acceptedFresh);
+      final gradeBaselineId = commit.gradeBaselineId;
+      if (gradeBaselineId != null &&
+          !snapshotIds.containsKey(gradeBaselineId)) {
+        absorb(commit.freshNotices, acceptedHistoric);
+        snapshotIds[gradeBaselineId] = commit.now;
+      } else {
+        absorb(commit.freshNotices, acceptedFresh);
+      }
       absorb(commit.baselineNotices, acceptedBaseline);
       absorb(commit.historicNotices, acceptedHistoric);
 
-      // 快照裁最旧（插入序即收录序；LinkedHashMap 保持插入序）。
-      while (snapshotIds.length > _snapshotCap) {
-        snapshotIds.remove(snapshotIds.keys.first);
+      // 成绩接口每次返回历史成绩，公告裁剪不能把旧成绩变回新成绩。
+      final announcementIds = snapshotIds.keys
+          .where(
+            (id) =>
+                !id.startsWith('grade-baseline:') &&
+                !id.startsWith('campushub://grade-release/'),
+          )
+          .toList();
+      for (final id in announcementIds.reversed.skip(_snapshotCap)) {
+        snapshotIds.remove(id);
       }
 
       // 收件箱：新条目/基线条目插头部，按 id 去重，裁最旧（尾部）。
@@ -389,7 +426,10 @@ class NoticeSyncStore {
   /// 播报资格领取：锁内一次性取走全部待播报条目并写盘。并发同步中
   /// 只有拿到非空批次的一方播报，杜绝双弹窗。
   /// [canNotify] 为 false（静音 / 无权限 / 页面刷新）时不动队列。
-  Future<List<Notice>> claimNotifyBatch({required bool canNotify}) {
+  Future<List<Notice>> claimNotifyBatch({
+    required bool canNotify,
+    bool gradeReleases = false,
+  }) {
     return _withLock(() async {
       final file = await _stateFile();
       final state = await _readStateLocked(file);
@@ -397,10 +437,18 @@ class NoticeSyncStore {
 
       final pendingIds = state.pendingNotifyIds;
       final batch = state.inbox
-          .where((n) => pendingIds.contains(n.id))
+          .where(
+            (n) =>
+                pendingIds.contains(n.id) &&
+                n.isGradeRelease == gradeReleases &&
+                _visibleToOwner(n),
+          )
           .toList(growable: false);
       // 已被裁剪出收件箱的 pending id 属于脏余量，领取时一并清理。
-      final nextState = _copyWith(state, pendingNotifyIds: const <String>{});
+      final nextState = _copyWith(
+        state,
+        pendingNotifyIds: pendingIds.difference(batch.map((n) => n.id).toSet()),
+      );
       await _writeStateLocked(file, nextState);
       _applyStateLocked(nextState);
       return batch;
@@ -471,10 +519,14 @@ class NoticeSyncStore {
       final file = await _stateFile();
       final state = await _readStateLocked(file);
       if (state.unreadIds.isEmpty && state.pendingNotifyIds.isEmpty) return;
+      final visibleIds = state.inbox
+          .where(_visibleToOwner)
+          .map((n) => n.id)
+          .toSet();
       final nextState = _copyWith(
         state,
-        unreadIds: const <String>{},
-        pendingNotifyIds: const <String>{},
+        unreadIds: state.unreadIds.difference(visibleIds),
+        pendingNotifyIds: state.pendingNotifyIds.difference(visibleIds),
       );
       await _writeStateLocked(file, nextState);
       _applyStateLocked(nextState);
@@ -492,8 +544,11 @@ class NoticeSyncStore {
 
   void _applyStateLocked(NoticeSyncSnapshot state) {
     _state = state;
-    final unreadIds = state.unreadIds;
-    final latestUnread = state.inbox
+    final visible = visibleInbox.toList(growable: false);
+    final unreadIds = state.unreadIds.intersection(
+      visible.map((notice) => notice.id).toSet(),
+    );
+    final latestUnread = visible
         .where((n) => unreadIds.contains(n.id))
         .take(3)
         .toList(growable: false);
@@ -502,7 +557,7 @@ class NoticeSyncStore {
       latest: latestUnread,
     );
 
-    final latestAll = state.inbox.take(3).toList(growable: false);
+    final latestAll = visible.where((n) => !n.isGradeRelease).take(3).toList();
     inboxHead.value = NoticeInboxHead(
       latest: latestAll,
       unreadIds: latestAll

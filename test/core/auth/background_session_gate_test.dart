@@ -70,6 +70,17 @@ void main() {
     expect(await gate.tryClaim(), isNotNull);
   });
 
+  test('superseded claim cannot overwrite the current handoff', () async {
+    final first = (await gate.tryClaim())!;
+    advance(BackgroundSessionGate.claimTtl);
+    final second = (await gate.tryClaim())!;
+    await gate.release(second, change: BackgroundSessionChangeKind.refreshed);
+    advance(const Duration(seconds: 1));
+    await gate.release(first, change: BackgroundSessionChangeKind.revoked);
+    final change = await gate.enterForeground(waitForClaim: Duration.zero);
+    expect(change?.kind, BackgroundSessionChangeKind.refreshed);
+  });
+
   test('holder yields when foreground returns', () async {
     final claim = await gate.tryClaim();
     expect(await gate.shouldYield(claim!), isFalse);

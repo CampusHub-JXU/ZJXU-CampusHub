@@ -4,11 +4,14 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/cas_routed_access.dart';
+import '../../core/auth/credential_store.dart';
 import '../../core/auth/login_page_detection.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
+import '../../core/cache/private_cache_store.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/network/route_failure.dart';
@@ -42,9 +45,7 @@ class _PhysicalTestFailure extends StateError {
 /// 注册项）；菜单页与查询页都是资源 URL，经 [CasAuthBroker.getResource]
 /// 逐跳兑换 ticket，绝不把资源 URL 当 service 传给 [CasSession.ensure]。
 class PhysicalTestService {
-  PhysicalTestService._() {
-    UnifiedAuthService.instance.addListener(_onUnifiedAuthChanged);
-  }
+  PhysicalTestService._();
 
   static final PhysicalTestService instance = PhysicalTestService._();
 
@@ -62,12 +63,13 @@ class PhysicalTestService {
   static const _redirectStatuses = {301, 302, 303, 307, 308};
   static const _maxQueryRedirects = 5;
 
-  /// 身份纪元：统一认证登录 / 登出 / 换号 / 会话恢复都递增，异步期间
-  /// 发生变化的旧操作结果一律丢弃。
-  int _authEpoch = 0;
-
-  /// 内存缓存有效期；超过后按未命中处理并重新抓取。
   static const cacheTtl = Duration(minutes: 15);
+  static const retentionWindow = Duration(days: 7);
+  static const cacheKey = 'zjxu_physical_test_private_v1';
+  static final _store = SecureStoragePrivateCacheStore(cacheKey);
+  @visibleForTesting
+  PrivateCacheStore? debugCacheStore;
+  static const _domain = CredentialSessionDomain.unified;
 
   PhysicalTestSnapshot? _cachedSnapshot;
   _SessionGuard? _cachedGuard;
@@ -86,40 +88,94 @@ class PhysicalTestService {
   void debugSetDio(Dio? dio) => _debugDio = dio;
 
   @visibleForTesting
-  PhysicalTestSnapshot? get debugCachedSnapshot => _cachedSnapshot;
+  PhysicalTestSnapshot? get debugCachedSnapshot => peekCachedSnapshot();
 
-  void _onUnifiedAuthChanged() {
-    _authEpoch++;
-    _cachedSnapshot = null;
-    _cachedGuard = null;
-  }
-
-  /// 拉取当前及可用历年成绩；同一会话且未超过 [cacheTtl] 时命中内存缓存。
+  /// [onCached] 在网络请求开始前收到已验证账号的上次成绩与原更新时间。
   ///
   /// 认证失败（无本地会话 / 明确失效 / bounce 重试后仍登录页）抛
   /// [CasAuthExpiredException]；网络未知原样抛出且不清理全局会话；异步
   /// 期间账号切换 / 登出的迟到结果不会返回。
   Future<PhysicalTestSnapshot> fetchSnapshot({
     bool forceRefresh = false,
+    void Function(PhysicalTestSnapshot)? onCached,
   }) async {
-    final fetcher = debugSnapshotFetcher;
-    if (fetcher != null) return fetcher();
-
-    final entryGuard = _captureGuard();
-    if (!forceRefresh) {
-      final cached = _readCache(entryGuard);
-      if (cached != null) return cached;
+    final guard = await _captureGuard();
+    if (!forceRefresh || onCached != null) {
+      final cached = await _withSession(
+        guard,
+        () async => peekCachedSnapshot() ?? await _readStored(guard.account),
+      );
+      _ensureGuard(guard);
+      if (cached != null && canDisplay(cached)) {
+        _cachedSnapshot = cached;
+        _cachedGuard = guard;
+        final age = debugNow().difference(cached.updatedAt!);
+        if (!forceRefresh && age < cacheTtl) return cached;
+        onCached?.call(cached);
+      }
     }
-    return _fetchRemote();
+    final fetcher = debugSnapshotFetcher;
+    final List<PhysicalTestRecord> records;
+    try {
+      records = fetcher == null
+          ? await _fetchRemote(guard)
+          : (await fetcher()).records;
+    } catch (_) {
+      // 网络失败也要复核身份，避免跨 isolate 登出后页面继续展示旧快照。
+      await _withSession(guard, () async {});
+      rethrow;
+    }
+    final snapshot = PhysicalTestSnapshot(
+      records: records,
+      updatedAt: debugNow(),
+    );
+    await _withSession(guard, () async {
+      final entry = PrivateCacheEnvelope(
+        owner: guard.account,
+        epoch: guard.epoch,
+        updatedAt: snapshot.updatedAt!,
+        payload: records.map((r) => r.toJson()).toList(growable: false),
+      );
+      try {
+        await (debugCacheStore ?? _store).write(entry);
+      } catch (_) {
+        AppLogger.instance.network(LogLevel.warn, '体测快照保存失败');
+      }
+    });
+    _ensureGuard(guard);
+    _cachedSnapshot = snapshot;
+    _cachedGuard = guard;
+    return snapshot;
   }
 
-  Future<PhysicalTestSnapshot> _fetchRemote() async {
+  Duration? remainingRetention(PhysicalTestSnapshot snapshot) {
+    final time = snapshot.updatedAt;
+    if (time == null) return null;
+    final age = debugNow().difference(time);
+    return age.isNegative ? Duration.zero : retentionWindow - age;
+  }
+
+  bool canDisplay(PhysicalTestSnapshot snapshot) =>
+      (remainingRetention(snapshot) ?? Duration.zero) > Duration.zero;
+
+  Future<PhysicalTestSnapshot?> _readStored(String owner) async {
+    final PrivateCacheEnvelope? entry;
+    try {
+      entry = await (debugCacheStore ?? _store).read();
+    } catch (_) {
+      AppLogger.instance.network(LogLevel.warn, '体测快照读取失败');
+      return null;
+    }
+    if (entry == null || !entry.matchesSubject(owner)) return null;
+    return PhysicalTestSnapshot.fromCache(entry.payload, entry.updatedAt);
+  }
+
+  Future<List<PhysicalTestRecord>> _fetchRemote(_SessionGuard guard) async {
     // 先确认统一认证会话（未登录立即失败，不初始化网络层）。
     final route = await _prepareSession();
     if (_debugDio == null) {
       await DioClient.instance.ensureInitialized();
     }
-    final guard = _captureGuard();
     _ensureGuard(guard);
 
     final identity = await _fetchIdentity(guard, route);
@@ -158,17 +214,11 @@ class PhysicalTestService {
       }
       throw _PhysicalTestFailure(_PhysicalTestFailureKind.noScores);
     }
-    final snapshot = PhysicalTestSnapshot(
-      records: records,
-      updatedAt: debugNow(),
-    );
-    _cachedSnapshot = snapshot;
-    _cachedGuard = guard;
     AppLogger.instance.network(
       LogLevel.info,
       '体测成绩加载成功，共 ${records.length} 条学年记录',
     );
-    return snapshot;
+    return records;
   }
 
   Future<T?> _loadAvailable<T>(
@@ -718,32 +768,66 @@ class PhysicalTestService {
     return _sameOrigin(uri, proxyRoot) && uri.path.startsWith(proxyRoot.path);
   }
 
-  _SessionGuard _captureGuard() =>
-      _SessionGuard(UnifiedAuthService.instance.currentAccount, _authEpoch);
+  Future<_SessionGuard> _captureGuard() async {
+    final auth = UnifiedAuthService.instance;
+    final revision = auth.sessionRevision;
+    final session = await AuthSessionPersistence.instance.read(_domain);
+    final account = session.account;
+    if (auth.sessionRevision != revision) throw StateError('统一认证会话已变化，请重试');
+    if (!session.active ||
+        account == null ||
+        (auth.isLoggedIn && auth.currentAccount != account)) {
+      _cachedSnapshot = null;
+      throw const CasAuthExpiredException();
+    }
+    if (!auth.isLoggedIn || auth.durableEpoch != session.epoch) {
+      await auth.restoreSession(syncWebViewCookies: false);
+      if (auth.sessionRevision != revision + 1) {
+        throw const CasAuthExpiredException();
+      }
+    }
+    final guard = (
+      account: account,
+      revision: auth.sessionRevision,
+      epoch: session.epoch,
+    );
+    _ensureGuard(guard);
+    return guard;
+  }
 
   void _ensureGuard(_SessionGuard guard) {
     final auth = UnifiedAuthService.instance;
-    if (guard.epoch != _authEpoch ||
-        guard.account != auth.currentAccount ||
-        !auth.isLoggedIn) {
+    if (guard !=
+        (
+          account: auth.verifiedAccount,
+          revision: auth.sessionRevision,
+          epoch: auth.durableEpoch,
+        )) {
       throw StateError('统一认证会话已变化，请重试');
     }
   }
 
-  PhysicalTestSnapshot? _readCache(_SessionGuard guard) {
-    final cached = _cachedSnapshot;
-    final cachedGuard = _cachedGuard;
-    if (cached == null || cachedGuard == null) return null;
-    if (cachedGuard.account != guard.account ||
-        cachedGuard.epoch != guard.epoch) {
-      return null;
+  Future<T> _withSession<T>(
+    _SessionGuard guard,
+    Future<T> Function() action,
+  ) async {
+    late T result;
+    final current = await AuthSessionPersistence.instance.withCurrentSession(
+      _domain,
+      account: guard.account,
+      expectedEpoch: guard.epoch,
+      action: () async {
+        _ensureGuard(guard);
+        result = await action();
+        return true;
+      },
+    );
+    _ensureGuard(guard);
+    if (current != true) {
+      if (_cachedGuard == guard) _cachedSnapshot = null;
+      throw const CasAuthExpiredException();
     }
-    final updatedAt = cached.updatedAt;
-    if (updatedAt == null) return null;
-    // 时钟回拨时 age 为负，同样按过期处理，避免缓存一直命中。
-    final age = debugNow().difference(updatedAt);
-    if (age.isNegative || age >= cacheTtl) return null;
-    return cached;
+    return result;
   }
 
   /// 只读：当前统一认证会话下已缓存的体测快照（不论是否超过 [cacheTtl]），
@@ -751,10 +835,13 @@ class PhysicalTestService {
   PhysicalTestSnapshot? peekCachedSnapshot() {
     final cached = _cachedSnapshot;
     final cachedGuard = _cachedGuard;
-    if (cached == null || cachedGuard == null) return null;
-    final current = _captureGuard();
-    if (cachedGuard.account != current.account ||
-        cachedGuard.epoch != current.epoch) {
+    if (cached == null || cachedGuard == null || !canDisplay(cached)) {
+      return null;
+    }
+    final auth = UnifiedAuthService.instance;
+    if (cachedGuard.account != auth.verifiedAccount ||
+        cachedGuard.revision != auth.sessionRevision ||
+        cachedGuard.epoch != auth.durableEpoch) {
       return null;
     }
     return cached;
@@ -763,18 +850,13 @@ class PhysicalTestService {
   @visibleForTesting
   void debugReset() {
     debugSnapshotFetcher = null;
+    debugCacheStore = null;
     debugNow = DateTime.now;
     _debugDio = null;
     _cachedSnapshot = null;
     _cachedGuard = null;
-    _authEpoch = 0;
   }
 }
 
 /// 一次抓取操作开始时固定的身份与纪元。
-class _SessionGuard {
-  const _SessionGuard(this.account, this.epoch);
-
-  final String? account;
-  final int epoch;
-}
+typedef _SessionGuard = ({String account, int revision, int epoch});

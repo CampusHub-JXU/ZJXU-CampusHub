@@ -30,6 +30,7 @@ void main() {
       usage: () => action('usage'),
       electricity: () => action('electricity'),
       notice: () => action('notice'),
+      grades: () => action('grades'),
       widget: () => action('widget'),
     );
   });
@@ -38,19 +39,26 @@ void main() {
     'one wakeup preserves hourly, two-hour and three-hour deadlines',
     () async {
       expect(await maintenance.run(), isTrue);
-      expect(calls, ['second', 'usage', 'electricity', 'notice', 'widget']);
+      expect(calls, [
+        'second',
+        'usage',
+        'grades',
+        'electricity',
+        'notice',
+        'widget',
+      ]);
       calls.clear();
       now = now.add(const Duration(hours: 1));
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'electricity']);
+      expect(calls, ['second', 'usage', 'grades', 'electricity']);
       calls.clear();
       now = now.add(const Duration(hours: 1));
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'electricity', 'notice']);
+      expect(calls, ['second', 'usage', 'grades', 'electricity', 'notice']);
       calls.clear();
       now = now.add(const Duration(hours: 1));
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'electricity', 'widget']);
+      expect(calls, ['second', 'usage', 'grades', 'electricity', 'widget']);
     },
   );
 
@@ -63,7 +71,7 @@ void main() {
       calls.clear();
       online = true;
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'notice', 'widget']);
+      expect(calls, ['second', 'usage', 'grades', 'notice', 'widget']);
     },
   );
 
@@ -76,7 +84,7 @@ void main() {
       calls.clear();
       host = false;
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'notice', 'widget']);
+      expect(calls, ['second', 'usage', 'grades', 'notice', 'widget']);
     },
   );
 
@@ -103,6 +111,7 @@ void main() {
         calls.add('notice');
         return true;
       },
+      grades: () async => true,
       widget: () async {
         calls.add('widget');
         return true;
@@ -142,6 +151,7 @@ void main() {
         calls.add('notice');
         return true;
       },
+      grades: () async => true,
       widget: () async {
         calls.add('widget');
         return true;
@@ -169,6 +179,7 @@ void main() {
       usage: () async => true,
       electricity: () async => true,
       notice: () async => true,
+      grades: () async => true,
       widget: () async => true,
     );
     await maintenance.run();
@@ -186,6 +197,7 @@ void main() {
       usage: () async => true,
       electricity: () async => true,
       notice: () async => true,
+      grades: () async => true,
       widget: () async => true,
     );
     final first = maintenance.run();

@@ -35,6 +35,7 @@ class AcademicProgressService {
       PrivateOwnerCache<AcademicProgressReport>(
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
+        retentionWindow: const Duration(days: 7),
         encode: (report) => report.toJson(),
         decode: _decodeReport,
       );

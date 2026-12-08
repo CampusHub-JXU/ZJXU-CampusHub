@@ -23,7 +23,7 @@ import '../../helpers/fake_inappwebview.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  CampusCardConsumptionSummary buildSampleSummary() {
+  CampusCardConsumptionSummary buildSampleSummary({DateTime? fetchedAt}) {
     return CampusCardConsumptionSummary(
       todaySpend: 14.6,
       cardBalance: 48.2,
@@ -52,7 +52,7 @@ void main() {
         CampusCardDaySpend(label: '11-14', amount: 9.0, count: 1),
         CampusCardDaySpend(label: '11-16', amount: 14.6, count: 2),
       ],
-      fetchedAt: DateTime(2026, 11, 19, 10, 0),
+      fetchedAt: fetchedAt ?? DateTime.now(),
     );
   }
 
@@ -154,6 +154,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(h5Tapped, 1);
   });
+
+  testWidgets(
+    'restores stale disk bill before network and keeps its time on failure',
+    (tester) async {
+      final service = CampusCardService.instance;
+      final fetchedAt = DateTime.now().subtract(const Duration(hours: 1));
+      service.debugConsumptionFetcher = () async =>
+          buildSampleSummary(fetchedAt: fetchedAt);
+      await service.fetchConsumption();
+      service.debugReset();
+      final pending = Completer<CampusCardConsumptionSummary?>();
+      service.debugConsumptionFetcher = () => pending.future;
+      await tester.pumpWidget(const MaterialApp(home: CampusCardBillPage()));
+      await tester.pump();
+      expect(find.text('梅园餐厅二楼'), findsOneWidget);
+      expect(find.textContaining('正在刷新'), findsOneWidget);
+      pending.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('梅园餐厅二楼'), findsOneWidget);
+      expect(find.textContaining('· 刷新失败'), findsOneWidget);
+      expect(service.cachedConsumption?.fetchedAt, fetchedAt);
+    },
+  );
 
   testWidgets('360px narrow screen with 1.5x text scale does not overflow', (
     tester,

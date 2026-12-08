@@ -3,16 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
+import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
+import 'package:jxu_campus_hub/features/physical_test/physical_test_model.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -45,6 +50,18 @@ const _casLoginLocation =
 Dio _dioWith(MockHttpClientAdapter adapter) =>
     Dio(BaseOptions(responseType: ResponseType.bytes))
       ..httpClientAdapter = adapter;
+
+class _UnavailableStore implements PrivateCacheStore {
+  @override
+  Future<PrivateCacheEnvelope?> read() async => throw StateError('read failed');
+
+  @override
+  Future<void> write(PrivateCacheEnvelope envelope) async =>
+      throw StateError('write failed');
+
+  @override
+  Future<void> clear() async => throw UnsupportedError('clear');
+}
 
 MockHttpClientAdapter _happyPathAdapter({
   void Function(RequestOptions options)? onMenu,
@@ -83,13 +100,18 @@ MockHttpClientAdapter _happyPathAdapter({
 }
 
 void main() {
+  const domain = CredentialSessionDomain.unified;
+  const owner = 'TEST_STUDENT_0001';
+  final store = SecureStoragePrivateCacheStore(PhysicalTestService.cacheKey);
   setUp(() async {
     await resetTestEnvironment();
     PhysicalTestService.instance.debugReset();
-    UnifiedAuthService.instance.debugSetSession(
-      active: true,
-      account: 'TEST_STUDENT_0001',
+    await AuthSessionPersistence.instance.commit(
+      domain,
+      account: owner,
+      expectedEpoch: 0,
     );
+    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
     UnifiedAuthService.instance.debugSessionValidator = (_) async => true;
     ConnectModeResolver.instance.targetDirectReachabilityChecker = (_) async =>
         true;
@@ -111,6 +133,35 @@ void main() {
       ..debugSetDio(_dioWith(adapter));
 
     final snapshot = await service.fetchSnapshot();
+
+    final entry = (await store.read())!;
+    expect(entry.belongsTo(owner, 1), isTrue);
+    expect(entry.updatedAt, snapshot.updatedAt);
+    final payload = entry.payload as List;
+    expect(payload, snapshot.records.map((r) => r.toJson()).toList());
+    for (final record in payload.cast<Map>()) {
+      expect(
+        record.keys,
+        unorderedEquals(['academicYear', 'totalScore', 'grade', 'items']),
+      );
+      for (final item in (record['items'] as List).cast<Map>()) {
+        expect(
+          item.keys,
+          unorderedEquals(['name', 'result', 'score', 'level']),
+        );
+      }
+    }
+    for (final secret in [
+      _stuNo,
+      _schoolid,
+      'stuNo',
+      'schoolid',
+      'ticket=',
+      '/spQuery',
+      '<html',
+    ]) {
+      expect(jsonEncode(payload), isNot(contains(secret)));
+    }
 
     expect(snapshot.records, hasLength(2));
     expect(snapshot.updatedAt, isNotNull);
@@ -494,6 +545,86 @@ void main() {
     expect(adapter.requestLog.length, greaterThan(requestsAfterFirst));
   });
 
+  test('冷热缓存均拒绝未来和满七天的快照，到期前一秒仍可展示', () async {
+    final service = PhysicalTestService.instance;
+    final savedAt = DateTime(2026, 10);
+    service.debugNow = () => savedAt;
+    service.debugSetDio(_dioWith(_happyPathAdapter()));
+    final first = await service.fetchSnapshot();
+    for (final age in [
+      const Duration(microseconds: -1),
+      const Duration(days: 7),
+      const Duration(days: 6, hours: 23, minutes: 59, seconds: 59),
+    ]) {
+      final allowed = !age.isNegative && age < const Duration(days: 7);
+      for (final cold in [false, true]) {
+        if (cold) service.debugReset();
+        service.debugNow = () => savedAt.add(age);
+        service.debugSnapshotFetcher = () async =>
+            throw TimeoutException('offline');
+        PhysicalTestSnapshot? shown;
+        await expectLater(
+          service.fetchSnapshot(onCached: (cache) => shown = cache),
+          throwsA(isA<TimeoutException>()),
+        );
+        expect(shown?.updatedAt, allowed ? first.updatedAt : null);
+        expect(
+          service.peekCachedSnapshot()?.updatedAt,
+          allowed ? first.updatedAt : null,
+        );
+        if (cold) {
+          service.debugNow = () => savedAt;
+          await service.fetchSnapshot();
+        }
+      }
+    }
+  });
+
+  test('无法解析的 envelope 和损坏的成绩字段均走网络并修复快照', () async {
+    const storage = FlutterSecureStorage();
+    final service = PhysicalTestService.instance;
+    for (final raw in [
+      '{',
+      PrivateCacheEnvelope(
+        owner: owner,
+        epoch: 1,
+        updatedAt: DateTime.now(),
+        payload: [
+          {
+            'academicYear': '2026',
+            'grade': '',
+            'totalScore': '86',
+            'items': [
+              {'password': 'secret'},
+            ],
+          },
+        ],
+      ).encode(),
+    ]) {
+      service.debugReset();
+      await storage.write(key: PhysicalTestService.cacheKey, value: raw);
+      service.debugSetDio(_dioWith(_happyPathAdapter()));
+      final result = await service.fetchSnapshot(
+        onCached: (_) => fail('corrupt payload displayed'),
+      );
+      expect(result.records, hasLength(2));
+      expect((await store.read())!.updatedAt, result.updatedAt);
+    }
+  });
+
+  test('缓存读写异常时仍返回并在内存复用已验证的网络成绩', () async {
+    final adapter = _happyPathAdapter();
+    final service = PhysicalTestService.instance
+      ..debugCacheStore = _UnavailableStore()
+      ..debugSetDio(_dioWith(adapter));
+    final first = await service.fetchSnapshot();
+    expect(first.records, hasLength(2));
+    final requests = adapter.requestLog.length;
+    expect(await service.fetchSnapshot(), same(first));
+    expect(adapter.requestLog, hasLength(requests));
+    expect(await store.read(), isNull);
+  });
+
   test('身份空值 / null / base64 null 一律拒绝，不发起查询', () async {
     for (final badValue in ['', 'null', 'bnVsbA==']) {
       PhysicalTestService.instance.debugReset();
@@ -531,6 +662,7 @@ void main() {
   });
 
   test('无本地会话抛 CasAuthExpiredException，且不发起请求', () async {
+    await AuthSessionPersistence.instance.revoke(domain);
     UnifiedAuthService.instance.debugReset();
     final adapter = MockHttpClientAdapter();
     final service = PhysicalTestService.instance
@@ -541,6 +673,72 @@ void main() {
       throwsA(isA<CasAuthExpiredException>()),
     );
     expect(adapter.requestLog, isEmpty);
+  });
+
+  test('冷恢复仅向相同账号展示，跨登录保留原成功时间', () async {
+    final service = PhysicalTestService.instance
+      ..debugSetDio(_dioWith(_happyPathAdapter()));
+    final first = await service.fetchSnapshot();
+    service.debugReset();
+    await AuthSessionPersistence.instance.commit(
+      domain,
+      account: 'B',
+      expectedEpoch: 1,
+    );
+    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
+    service.debugSnapshotFetcher = () async =>
+        throw TimeoutException('offline');
+    await expectLater(
+      service.fetchSnapshot(onCached: (_) => fail('B saw A')),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(service.peekCachedSnapshot(), isNull);
+
+    await AuthSessionPersistence.instance.commit(
+      domain,
+      account: owner,
+      expectedEpoch: 2,
+    );
+    await UnifiedAuthService.instance.restoreSession(syncWebViewCookies: false);
+    final restored = await service.fetchSnapshot();
+    expect(restored.updatedAt, first.updatedAt);
+    expect(
+      restored.records.map((r) => r.toJson()),
+      first.records.map((r) => r.toJson()),
+    );
+  });
+
+  test('原账号请求在持久纪元推进后不可覆盖较新的成绩', () async {
+    final service = PhysicalTestService.instance;
+    final started = Completer<void>();
+    final pending = Completer<PhysicalTestSnapshot>();
+    service.debugSnapshotFetcher = () {
+      started.complete();
+      return pending.future;
+    };
+    final oldRequest = service.fetchSnapshot(forceRefresh: true);
+    await started.future;
+    await AuthSessionPersistence.instance.commit(
+      domain,
+      account: owner,
+      expectedEpoch: 1,
+    );
+    // 模拟另一 isolate 在新纪元提交，当前 isolate 仍持有旧 revision。
+    final newer = PrivateCacheEnvelope(
+      owner: owner,
+      epoch: 2,
+      updatedAt: DateTime(2026, 10),
+      payload: [const PhysicalTestRecord(academicYear: 'new').toJson()],
+    );
+    await store.write(newer);
+    pending.complete(
+      const PhysicalTestSnapshot(
+        records: [PhysicalTestRecord(academicYear: 'old')],
+      ),
+    );
+    await expectLater(oldRequest, throwsA(isA<CasAuthExpiredException>()));
+    expect((await store.read())!.encode(), newer.encode());
+    expect(service.peekCachedSnapshot(), isNull);
   });
 
   test('会话明确失效抛 CasAuthExpiredException', () async {
@@ -730,6 +928,7 @@ void main() {
 
     await expectLater(future, throwsA(isA<StateError>()));
     expect(service.debugCachedSnapshot, isNull);
+    expect(await store.read(), isNull);
   });
 
   group('历年链接白名单', () {

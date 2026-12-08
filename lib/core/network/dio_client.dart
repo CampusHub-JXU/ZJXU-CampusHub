@@ -10,6 +10,7 @@ import '../logging/app_logger.dart';
 import 'android_direct_http_adapter.dart';
 import 'cookie_interceptor.dart';
 import 'network_settings.dart';
+import 'shared_persist_cookie_jar.dart';
 
 class DioClient {
   DioClient._();
@@ -82,20 +83,11 @@ class DioClient {
     final unifiedAuthCookieDir = await _resolveCookieDirectoryPath(
       _unifiedAuthCookieFolderName,
     );
-    final Storage zhengfangCookieStorage = debugUseMemoryCookieStorage
-        ? _InMemoryCookieStorage()
-        : FileStorage(zhengfangCookieDir);
-    final Storage unifiedAuthCookieStorage = debugUseMemoryCookieStorage
-        ? _InMemoryCookieStorage()
-        : FileStorage(unifiedAuthCookieDir);
-    _zhengfangCookieJar = PersistCookieJar(
-      storage: zhengfangCookieStorage,
-      persistSession: true,
-    );
-    _unifiedAuthCookieJar = PersistCookieJar(
-      storage: unifiedAuthCookieStorage,
-      persistSession: true,
-    );
+    PersistCookieJar createJar(String directory) => debugUseMemoryCookieStorage
+        ? PersistCookieJar(storage: _InMemoryCookieStorage())
+        : SharedPersistCookieJar(directory);
+    _zhengfangCookieJar = createJar(zhengfangCookieDir);
+    _unifiedAuthCookieJar = createJar(unifiedAuthCookieDir);
     _zhengfangDio = _createDio(
       jar: _zhengfangCookieJar!,
       baseUrl: defaultZhengfangBaseUrl,
@@ -123,8 +115,6 @@ class DioClient {
   /// 可重试。异常一律向上抛出，调用方本轮应停止后续同步，不得保留旧身份继续
   /// 发请求。
   ///
-  /// **边界（不得夸大）**：这不是跨 isolate 原子事务，也不保证本轮开始前已经
-  /// 在途的响应不会写回 cookie；因此不能声称全局 cookie 竞争已消除。
   Future<void> reloadPersistedCookies() async {
     final existing = _reloadFuture;
     if (existing != null) return existing;
@@ -159,6 +149,13 @@ class DioClient {
   /// 因此必须在此显式清空，否则会保留已被外部合法删除的旧身份 cookie。
   @visibleForTesting
   static Future<void> reloadPersistedCookieJar(PersistCookieJar jar) async {
+    if (jar is SharedPersistCookieJar) {
+      await jar.withLock(() async {
+        await debugBeforeForceInit?.call(jar);
+        await jar.forceInit();
+      });
+      return;
+    }
     jar.hostCookies.clear();
     jar.domainCookies.clear();
     final beforeInit = debugBeforeForceInit;

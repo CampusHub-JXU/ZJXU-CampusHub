@@ -14,6 +14,7 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -46,7 +47,7 @@ void main() {
     DioClient.instance.debugReset();
   });
 
-  test('(a) 6 sequential guardRoutedQuery calls with jwzx 302 to WebVPN only hit direct ONCE', () async {
+  test('(a) concurrent academic queries share route and SSO but return their own data', () async {
     const owner = '2025000001';
     final client = DioClient.instance;
     await client.ensureInitialized();
@@ -132,14 +133,32 @@ void main() {
       );
     }
 
-    for (var i = 0; i < 6; i++) {
-      final result = await AcademicAuthGuard.guardRoutedQuery(
-        owner: owner,
-        request: query,
-        authExpiredException: StateError('expired'),
-      );
-      expect(result.response.statusCode, 200);
-    }
+    final directStarted = Completer<void>();
+    final allowRedirect = Completer<void>();
+    final batch = List.generate(
+      6,
+      (i) => AcademicAuthGuard.queryDirectFirst<String>((mode) async {
+        if (mode == ZhengfangMode.direct) {
+          if (!directStarted.isCompleted) directStarted.complete();
+          await allowRedirect.future;
+        }
+        final response = await query(mode);
+        if (mode == ZhengfangMode.webVpn) response.data = 'query-$i';
+        return response;
+      }, StateError('expired')),
+    );
+    await directStarted.future;
+    allowRedirect.complete();
+    expect(
+      (await Future.wait(batch)).map((r) => r.data),
+      List.generate(6, (i) => 'query-$i'),
+    );
+    expect(
+      (client.unifiedAuthDio.httpClientAdapter as MockHttpClientAdapter)
+          .requestLog
+          .where((r) => r == 'GET /cas/login'),
+      hasLength(1),
+    );
 
     expect(directHits, 1, reason: '同一网络代次和 TTL 内应跳过重复直连请求');
     expect(webVpnHits, 6);
@@ -175,6 +194,51 @@ void main() {
     expect(directHits, 4);
     expect(webVpnHits, 7);
   });
+
+  for (final status in [429, 503, null]) {
+    test(
+      'queued academic reads share the first route failure ($status)',
+      () async {
+        var sends = 0;
+        final release = Completer<void>();
+        Future<int?> query() async {
+          try {
+            final response = await AcademicAuthGuard.queryDirectFirst<String>((
+              _,
+            ) async {
+              sends++;
+              await release.future;
+              final options = RequestOptions(
+                path: 'https://jwzx.zjxu.edu.cn/jwglxt/',
+              );
+              if (status == null) {
+                throw DioException.connectionTimeout(
+                  timeout: Duration.zero,
+                  requestOptions: options,
+                );
+              }
+              return Response<String>(
+                requestOptions: options,
+                statusCode: status,
+              );
+            }, StateError('expired'));
+            return response.statusCode;
+          } on RouteFailure {
+            return -1;
+          } on DioException {
+            return null;
+          }
+        }
+
+        final reads = List.generate(12, (_) => query());
+        release.complete();
+        final results = await Future.wait(reads);
+        expect(sends, 1);
+        expect(results.first, status);
+        expect(results.skip(1), everyElement(-1));
+      },
+    );
+  }
 
   test(
     '(b) 100 concurrent CasSession.ensure requests share 1 CAS exchange',
@@ -878,7 +942,7 @@ void main() {
       await firstDirectStarted.future;
       generation = 1;
       allowFirstDirectToRedirect.complete();
-      await inFlight;
+      await expectLater(inFlight, throwsStateError);
 
       final hitsBeforeNext = directHits;
       await AcademicAuthGuard.guardRoutedQuery<String>(

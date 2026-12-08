@@ -475,10 +475,13 @@ ExportModuleSource _noticesSource(DateTime Function() clock) {
       final store = NoticeSyncStore.instance;
       final state = await store.reload();
       final syncedAt = state.lastSuccessfulSyncAt;
-      if (!state.baselineBuilt && state.inbox.isEmpty) return null;
+      final notices = store.visibleInbox.where(
+        (notice) => !notice.isGradeRelease,
+      );
+      if (!state.baselineBuilt && notices.isEmpty) return null;
       final now = clock();
       return NoticesModuleData.fromNotices(
-        state.inbox,
+        notices,
         exportedAt: now,
         status: _statusOf(
           stale:
