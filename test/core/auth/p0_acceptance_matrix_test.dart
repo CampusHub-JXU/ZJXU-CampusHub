@@ -436,98 +436,72 @@ Future<void> main() async {
   test(
     'same CAS domain shares one exchange; other domains stay independent',
     () async {
-      await enable(AuthRecoveryDomain.cas);
+      const cas = AuthRecoveryDomain.cas;
+      const academic = AuthRecoveryDomain.academic;
+      await enable(cas);
+      await enable(academic);
       final gate = Completer<void>();
-      final started = Completer<void>();
-      var exchangeCalls = 0;
-      var unrelatedStarts = 0;
-      final unrelatedGate = Completer<void>();
-      final unrelatedStarted = Completer<void>();
-
-      Future<AuthAutomaticOutcome<SessionCommitResult?>> recoverCas() {
-        return coordinator.runAutomatic<SessionCommitResult?>(
-          domain: AuthRecoveryDomain.cas,
-          account: 'CAS-owner',
+      final overlap = Completer<void>();
+      final tickets = <AuthRecoveryDomain, List<String>>{};
+      var inFlight = 0;
+      var peak = 0;
+      Future<AuthAutomaticOutcome<SessionCommitResult?>> recover(
+        AuthRecoveryDomain domain,
+        String account,
+      ) => coordinator.shareAutomatic(
+        domain: domain,
+        scope: coordinator,
+        compatibilityKey: account,
+        action: (token) => coordinator.runAutomatic<SessionCommitResult?>(
+          domain: domain,
+          account: account,
+          callerCancelToken: token,
           exchange: (ticket, _) async {
-            exchangeCalls++;
-            started.complete();
-            await gate.future;
-            return commit(AuthRecoveryDomain.cas, ticket);
+            tickets.putIfAbsent(domain, () => []).add(ticket.id);
+            inFlight++;
+            if (inFlight > peak) peak = inFlight;
+            if (tickets.length == 2 && !overlap.isCompleted) overlap.complete();
+            try {
+              await gate.future;
+              return await commit(domain, ticket);
+            } finally {
+              inFlight--;
+            }
           },
           receiptOf: (value) => value,
-        );
+        ),
+      );
+
+      final first = recover(cas, 'CAS-owner');
+      final second = recover(cas, 'CAS-owner');
+      final independent = recover(academic, _owner);
+      try {
+        await overlap.future.timeout(const Duration(seconds: 5));
+      } finally {
+        gate.complete();
       }
-
-      final first = recoverCas();
-      await started.future;
-      final second = recoverCas();
-      final unrelated = () async {
-        unrelatedStarts++;
-        unrelatedStarted.complete();
-        await unrelatedGate.future;
-        return 'independent';
-      }();
-      await unrelatedStarted.future;
-
+      final outcomes = await Future.wait([first, second, independent]);
       expect(
-        exchangeCalls,
-        1,
-        reason: 'same CAS domain must single-flight the automatic exchange',
+        outcomes.map((result) => result.decision),
+        everyElement(AuthRecoveryDecision.committed),
       );
-      expect(unrelatedStarts, 1);
-      expect(unrelatedGate.isCompleted, isFalse);
-
-      gate.complete();
-      unrelatedGate.complete();
-      final outcomes = await Future.wait([first, second]);
-      expect(outcomes.first.decision, AuthRecoveryDecision.committed);
-      expect(
-        outcomes.last.decision,
-        AuthRecoveryDecision.busy,
-        reason:
-            'a second same-domain transaction is rejected without another '
-            'ticket or exchange',
-      );
-      expect(await unrelated, 'independent');
-
-      var coalescedCalls = 0;
-      final coalescedGate = Completer<void>();
-      final coalescedAdapter = _LocalFaultAdapter((_, _) async {
-        await coalescedGate.future;
-        return ResponseBody.fromString('shared', 200);
-      });
-      DioClient.instance.dio.httpClientAdapter = coalescedAdapter;
-      Future<int> coalescedRequest() => limiter.runSingleflight<int>(
-        domain: AuthRecoveryDomain.cas,
-        account: 'CAS-owner',
-        flightKey: 'same-service-read',
-        action: () async {
-          coalescedCalls++;
-          final response = await DioClient.instance.dio.get<String>('/shared');
-          return response.statusCode!;
-        },
-      );
-      final coalescedFirst = coalescedRequest();
-      final coalescedSecond = coalescedRequest();
-      coalescedGate.complete();
-      expect(
-        await Future.wait(<Future<int>>[coalescedFirst, coalescedSecond]),
-        [200, 200],
-      );
-      expect(coalescedCalls, 1);
-      expect(coalescedAdapter.requests, hasLength(1));
+      expect(outcomes.first.receipt, isNotNull);
+      expect(outcomes[1].receipt, same(outcomes.first.receipt));
+      expect(tickets[cas], hasLength(1));
+      expect(tickets[academic], hasLength(1));
+      expect(peak, 2);
+      expect(inFlight, 0);
 
       final metrics = _ScenarioMetrics(
         name: 'same_domain_singleflight_independent_domain',
-        httpRequests: coalescedAdapter.requests.length,
-        ticketIssuances: exchangeCalls,
-        maxInFlight: 2,
+        httpRequests: 0,
+        ticketIssuances: tickets.values.expand((ids) => ids).length,
+        maxInFlight: peak,
         cooldownIntervals: const <Duration>[],
         finalState:
-            'one CAS exchange; request issued once; independent work completed',
+            'CAS waiters received one receipt; CAS and academic both committed',
       );
       metrics.printSummary();
-      expect(exchangeCalls, 1);
     },
   );
 

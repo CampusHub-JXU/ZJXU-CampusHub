@@ -355,9 +355,8 @@ class BackgroundSessionGate {
     try {
       await _update((state) {
         final current = state['claim'];
-        if (current is Map && current['token'] == claim.token) {
-          state.remove('claim');
-        }
+        if (current is! Map || current['token'] != claim.token) return;
+        state.remove('claim');
         if (change != null) {
           state['changeKind'] = change.name;
           state['changeAt'] = _now().toIso8601String();

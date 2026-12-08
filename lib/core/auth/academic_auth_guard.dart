@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -89,9 +91,10 @@ class _RecoveryLease {
 class AcademicAuthGuard {
   const AcademicAuthGuard._();
 
-  static final _recoveries = <(String?, int, int?), Future<_RecoveryLease>>{};
+  static final _recoveries = <Object, Future<_RecoveryLease>>{};
+  static final _routeDecisions = <Object, Future<RouteFailureReason?>>{};
   static const Duration _directToWebVpnStickyTtl = Duration(minutes: 3);
-  static ({Object networkKey, DateTime expiresAt})? _directToWebVpnSticky;
+  static ({Object key, ZhengfangMode mode, DateTime expiresAt})? _routeHint;
 
   @visibleForTesting
   static DateTime Function() debugNow = DateTime.now;
@@ -101,34 +104,13 @@ class AcademicAuthGuard {
     CasAuthBroker.networkGeneration,
   );
 
-  static bool _isDirectToWebVpnSticky() {
-    final sticky = _directToWebVpnSticky;
-    if (sticky == null) return false;
-    if (sticky.networkKey != _stickyNetworkKey() ||
-        !debugNow().isBefore(sticky.expiresAt)) {
-      _directToWebVpnSticky = null;
-      return false;
-    }
-    return true;
-  }
-
-  static void _markDirectToWebVpnSticky(Object networkKey) {
-    if (networkKey != _stickyNetworkKey()) return;
-    _directToWebVpnSticky = (
-      networkKey: networkKey,
-      expiresAt: debugNow().add(_directToWebVpnStickyTtl),
-    );
-  }
-
-  static void _clearRouteStickinessIfNetwork(Object networkKey) {
-    if (_directToWebVpnSticky?.networkKey == networkKey) {
-      _directToWebVpnSticky = null;
-    }
+  static void _clearRouteIfCurrent(Object key) {
+    if (_routeHint?.key == key) _routeHint = null;
   }
 
   /// 清除直连改道 WebVPN 的路由粘性缓存（如网络切换或测试重置）。
   static void clearRouteStickiness() {
-    _directToWebVpnSticky = null;
+    _routeHint = null;
   }
 
   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
@@ -254,27 +236,80 @@ class AcademicAuthGuard {
     final unified = UnifiedAuthService.instance;
     final revision = unified.sessionRevision;
     final dispatchedNetworkKey = _stickyNetworkKey();
-    bool current() =>
-        unified.isLoggedIn &&
+    final routeKey = (dispatchedNetworkKey, identity, revision);
+    bool dispatchStillCurrent() =>
+        dispatchedNetworkKey == _stickyNetworkKey() &&
         revision == unified.sessionRevision &&
         identity == currentAcademicIdentity;
+    bool current() => unified.isLoggedIn && dispatchStillCurrent();
 
-    if (!_isDirectToWebVpnSticky()) {
-      final first = await _safeRequest(() => request(ZhengfangMode.direct));
-      if (!WebVpnCompat.requiresAcademicProxy(
-        first.requestOptions.uri,
-        first.statusCode,
-        first.headers.value('location'),
-      )) {
-        return first;
-      }
-      if (current()) {
-        _markDirectToWebVpnSticky(dispatchedNetworkKey);
+    final pending = _routeDecisions[routeKey];
+    if (pending != null) {
+      final failure = await pending;
+      if (!dispatchStillCurrent()) throw expired;
+      if (failure != null) throw RouteFailure(failure);
+    }
+    final hint = _routeHint;
+    final mode =
+        hint != null &&
+            hint.key == routeKey &&
+            debugNow().isBefore(hint.expiresAt)
+        ? hint.mode
+        : null;
+    if (mode != ZhengfangMode.webVpn) {
+      // One read-only query observes the route. Waiters still fetch their own data.
+      final decision = mode == null && pending == null
+          ? Completer<RouteFailureReason?>()
+          : null;
+      RouteFailureReason? routeFailure;
+      if (decision != null) _routeDecisions[routeKey] = decision.future;
+      try {
+        final first = await _safeRequest(() => request(ZhengfangMode.direct));
+        if (!dispatchStillCurrent()) throw expired;
+        if (first.statusCode == 429 || first.statusCode == 503) {
+          routeFailure = RouteFailureReason.schoolBackendError;
+        }
+        if (!WebVpnCompat.requiresAcademicProxy(
+          first.requestOptions.uri,
+          first.statusCode,
+          first.headers.value('location'),
+        )) {
+          if (decision != null &&
+              first.statusCode == 200 &&
+              !isAuthExpiredResponse(first)) {
+            _routeHint = (
+              key: routeKey,
+              mode: ZhengfangMode.direct,
+              expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+            );
+          }
+          return first;
+        }
+        if (current()) {
+          _routeHint = (
+            key: routeKey,
+            mode: ZhengfangMode.webVpn,
+            expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+          );
+        }
+      } on DioException catch (error) {
+        if (isRouteConnectionFailure(error)) {
+          routeFailure = RouteFailureReason.connectionFailed;
+        } else if (error.response?.statusCode == 429 ||
+            error.response?.statusCode == 503) {
+          routeFailure = RouteFailureReason.schoolBackendError;
+        }
+        rethrow;
+      } finally {
+        if (routeFailure != null) _clearRouteIfCurrent(routeKey);
+        if (decision != null) {
+          _routeDecisions.remove(routeKey);
+          decision.complete(routeFailure);
+        }
       }
     }
 
     if (!current()) throw expired;
-    final webVpnNetworkKey = _stickyNetworkKey();
     final adapter = AcademicCasSsoAdapter.instance;
     if (adapter.hasVerifiedProxySession) {
       try {
@@ -285,7 +320,7 @@ class AcademicAuthGuard {
         if (!isAuthExpiredResponse(response)) return response;
       } on DioException catch (e) {
         if (!CancelToken.isCancel(e)) {
-          _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+          _clearRouteIfCurrent(routeKey);
         }
         rethrow;
       }
@@ -300,20 +335,20 @@ class AcademicAuthGuard {
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
-      _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+      _clearRouteIfCurrent(routeKey);
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     }
     try {
       final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
       if (!current()) throw expired;
       if (isAuthExpiredResponse(retry)) {
-        _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+        _clearRouteIfCurrent(routeKey);
         throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       }
       return retry;
     } on DioException catch (e) {
       if (!CancelToken.isCancel(e)) {
-        _clearRouteStickinessIfNetwork(webVpnNetworkKey);
+        _clearRouteIfCurrent(routeKey);
       }
       rethrow;
     }
@@ -354,7 +389,13 @@ class AcademicAuthGuard {
     final first = await _safeRequest(() => request(lease));
     if (!await _leaseIsCurrent(lease)) throw authExpiredException;
     if (isAuthExpiredResponse(first)) {
-      final key = (account, revision, epoch);
+      final key = (
+        account,
+        revision,
+        epoch,
+        UnifiedAuthService.instance.sessionRevision,
+        _stickyNetworkKey(),
+      );
       final pending = _recoveries.putIfAbsent(
         key,
         () => _recover(lease, const AcademicAuthExpiredException()),

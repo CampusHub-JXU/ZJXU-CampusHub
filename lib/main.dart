@@ -40,6 +40,8 @@ import 'features/schedule/schedule_service.dart';
 import 'features/second_classroom/second_classroom_subscription_service.dart';
 import 'features/second_classroom/second_classroom_rapid_service.dart';
 import 'features/home/widget/campus_widget_sync.dart';
+import 'features/update/mandatory_update_page.dart';
+import 'features/update/startup_recovery_page.dart';
 
 /// 二课堂课表冲突检查的课程来源（组合层接线）：从 ScheduleService 当前
 /// 快照读课表，前台与 WorkManager isolate 各自绑定一次。
@@ -52,6 +54,10 @@ Future<List<CourseEntry>> _loadSecondClassroomCourses() async {
 const bool _isProductBuild = bool.fromEnvironment('dart.vm.product');
 
 void _handleNotificationPayload(String payload) {
+  if (payload == 'grades') {
+    appRouter.goNamed('grades');
+    return;
+  }
   if (payload == 'dorm-electricity') {
     appRouter.goNamed('dorm-electricity');
     return;
@@ -294,28 +300,105 @@ void _installDiagnosticObservers() {
   });
 }
 
+Future<void> _initializeForegroundApp() async {
+  await AppLogger.instance.init();
+  unawaited(AppLogger.instance.recordStartupStage('mandatory_update_checked'));
+  _installDiagnosticObservers();
+  unawaited(AppLogger.instance.recordStartupStage('logger_ready'));
+  unawaited(AppLogger.instance.collectAndRecordExitInfo());
+  // 冷启动先建立前台心跳与变更基线，让后台会话恢复及时让位。
+  await BackgroundSessionGate.instance.enterForeground(coldStart: true);
+  unawaited(AppLogger.instance.recordStartupStage('session_gate_ready'));
+  await AppBootstrapController.instance.prepareForFirstFrame();
+  unawaited(AppLogger.instance.recordStartupStage('first_frame_prepared'));
+
+  SecondClassroomSubscriptionService.continuousMonitorActive = () =>
+      SecondClassroomRapidService.instance.running ||
+      SecondClassroomRapidService.instance.starting;
+  SecondClassroomRapidService.instance.maintenance = () async {
+    await DormUsageBackground.instance.run(onAuthenticatedHost: true);
+    await DormElectricityBackground.instance.executeBackgroundCheck();
+  };
+  unawaited(LiquidGlass.preload());
+}
+
+@visibleForTesting
+Future<bool> startForegroundApp({
+  required MandatoryUpdateController mandatory,
+  required Future<void> Function() initialize,
+  required VoidCallback onBlocked,
+  required VoidCallback showApp,
+  void Function(Widget) mountRecovery = runApp,
+}) async {
+  final failed = ValueNotifier(false);
+  mountRecovery(
+    MaterialApp(
+      home: ValueListenableBuilder<bool>(
+        valueListenable: failed,
+        builder: (context, failed, child) =>
+            failed ? const StartupRecoveryPage(failed: true) : child!,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: mandatory.blocked,
+          builder: (context, blocked, child) => blocked
+              ? MandatoryUpdatePage(mandatoryController: mandatory)
+              : const StartupRecoveryPage(failed: false),
+        ),
+      ),
+    ),
+  );
+
+  Completer<void>? unblocked;
+  void onPolicyChanged() {
+    if (mandatory.isBlocked) {
+      onBlocked();
+    } else {
+      unblocked?.complete();
+      unblocked = null;
+    }
+  }
+
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      if (mandatory.isBlocked) {
+        unawaited(mandatory.ensureEvaluatedBeforeNetwork());
+      }
+    },
+  );
+  mandatory.blocked.addListener(onPolicyChanged);
+  try {
+    if (mandatory.isBlocked) onPolicyChanged();
+    await mandatory.ensureEvaluatedBeforeNetwork();
+    while (mandatory.isBlocked) {
+      await (unblocked ??= Completer<void>()).future;
+    }
+    await initialize();
+    while (mandatory.isBlocked) {
+      await (unblocked ??= Completer<void>()).future;
+    }
+    showApp();
+    return true;
+  } catch (error, stackTrace) {
+    failed.value = true;
+    AppLogger.instance.log(
+      LogLevel.error,
+      LogCategory.general,
+      '主应用启动失败',
+      error: error,
+      stackTrace: stackTrace,
+      force: true,
+      failureStage: 'foreground_startup',
+    );
+    return false;
+  } finally {
+    mandatory.blocked.removeListener(onPolicyChanged);
+    lifecycle.dispose();
+  }
+}
+
 Future<void> main() async {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
-      SecondClassroomSubscriptionService.continuousMonitorActive = () =>
-          SecondClassroomRapidService.instance.running ||
-          SecondClassroomRapidService.instance.starting;
-      SecondClassroomRapidService.instance.maintenance = () async {
-        await DormUsageBackground.instance.run(onAuthenticatedHost: true);
-        await DormElectricityBackground.instance.executeBackgroundCheck();
-      };
-      // Dock 的液态玻璃折射 shader：预载失败会静默退回普通磨砂，不阻塞启动。
-      unawaited(LiquidGlass.preload());
-      await AppLogger.instance.init();
-      _installDiagnosticObservers();
-      unawaited(AppLogger.instance.recordStartupStage('logger_ready'));
-      unawaited(AppLogger.instance.collectAndRecordExitInfo());
-      // 冷启动：先建立前台心跳与变更基线，后台会话恢复见此即让位；冷启动的
-      // CookieJar 本来就从磁盘读取，不需要对账历史变更。
-      await BackgroundSessionGate.instance.enterForeground(coldStart: true);
-      unawaited(AppLogger.instance.recordStartupStage('session_gate_ready'));
-
       FlutterError.onError = (details) {
         AppLogger.instance.ui(
           LogLevel.error,
@@ -351,22 +434,21 @@ Future<void> main() async {
         return true;
       };
 
-      await AppBootstrapController.instance.prepareForFirstFrame();
-      unawaited(AppLogger.instance.recordStartupStage('first_frame_prepared'));
-      final mandatoryBlocked = await MandatoryUpdateController.instance
-          .ensureEvaluatedBeforeNetwork();
-      unawaited(
-        AppLogger.instance.recordStartupStage('mandatory_update_checked'),
-      );
-      if (!mandatoryBlocked) {
-        _ensurePreUiNetworkStarted();
-      }
-      runApp(JXUCampusHubApp());
-      unawaited(AppLogger.instance.recordStartupStage('run_app_started'));
       unawaited(ApkUpdateController.instance.bootstrap());
+      final started = await startForegroundApp(
+        mandatory: MandatoryUpdateController.instance,
+        initialize: _initializeForegroundApp,
+        onBlocked: () =>
+            unawaited(_mandatoryUpdateGate.startNormalServicesIfAllowed()),
+        showApp: () {
+          _ensurePreUiNetworkStarted();
+          runApp(JXUCampusHubApp());
+          unawaited(AppLogger.instance.recordStartupStage('run_app_started'));
+        },
+      );
+      if (!started) return;
 
-      // 前台生命周期监听与强更状态监听始终安装：即使冷启动命中强更，
-      // 策略回滚放行或回到前台复检后也能恢复正常业务服务，且严格幂等。
+      // 接管启动页的强更监听，处理主应用运行期间的拦截和放行。
       _mandatoryUpdateGate.attach();
       final lifecycleListener = AppLifecycleListener(
         onStateChange: (state) {

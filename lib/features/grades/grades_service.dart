@@ -13,14 +13,16 @@ import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
 import '../../core/network/dio_client.dart';
 import 'grades_model.dart';
+import 'grade_release_notifications.dart';
 
 class GradesService {
   GradesService._();
 
   static final GradesService instance = GradesService._();
 
-  /// 成绩缓存有效期：15 分钟（与考试一致，供 resume 协调）。
+  /// 成绩的自动刷新间隔。
   static const refreshWindow = Duration(minutes: 15);
+  static const retentionWindow = Duration(days: 7);
 
   /// 成绩接口每页条数（`queryModel.showCount`）。
   static const int pageSize = 100;
@@ -42,8 +44,10 @@ class GradesService {
       PrivateOwnerCache<List<GradeEntry>>(
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
+        retentionWindow: retentionWindow,
         encode: (grades) => grades.map((e) => e.toJson()).toList(),
         decode: _decodeEntries,
+        onPersist: recordGradeReleases,
         // 旧多 key 无法原子证明数据归属。
         legacyKeys: const [
           'grades_cached_data',
@@ -71,7 +75,7 @@ class GradesService {
 
   bool get isStale => _cache.isStale;
 
-  /// 只向当前已验证账号展示 TTL 内已提交的成绩。
+  /// 只向当前已验证账号展示保留期内已提交的成绩。
   List<GradeEntry>? get cachedGrades => _cache.cached;
 
   Future<bool> restoreCache() => _cache.restore();
@@ -88,7 +92,7 @@ class GradesService {
       throw const GradesRequestException('学号与当前登录身份不一致，请重新查询');
     }
 
-    return _cache.load(
+    final grades = await _cache.load(
       owner: owner,
       forceRefresh: forceRefresh,
       scheduled: scheduled,
@@ -96,6 +100,8 @@ class GradesService {
       identityChanged: () => const GradesRequestException('登录状态已变化，请重新查询'),
       fetch: (run) => _fetchGradesRemote(run),
     );
+    await notifyGradeReleases();
+    return grades;
   }
 
   Future<PrivateCacheFetched<List<GradeEntry>>> _fetchGradesRemote(

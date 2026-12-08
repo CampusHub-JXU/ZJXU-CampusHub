@@ -156,6 +156,9 @@ void main() {
       cookies = await Directory.systemTemp.createTemp('campus_card_access_');
       DioClient.instance.debugCookieDirectoryPathProvider = (folder) async =>
           '${cookies.path}/$folder/';
+      AuthSessionPersistence.instance.debugDirectoryProvider = () async =>
+          cookies;
+      addTearDown(AuthSessionPersistence.instance.debugReset);
       await DioClient.instance.ensureInitialized();
       UnifiedAuthService.instance.debugSetSession(
         active: true,

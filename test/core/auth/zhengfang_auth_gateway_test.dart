@@ -32,10 +32,14 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     NetworkSettings.instance.debugReset();
     DioClient.instance.debugReset();
-    DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async {
-      final dir = await Directory.systemTemp.createTemp('zf_webvpn_test_');
-      return '${dir.path}/$folderName/';
-    };
+    final dir = await Directory.systemTemp.createTemp('zf_webvpn_test_');
+    DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
+        '${dir.path}/$folderName/';
+    AuthSessionPersistence.instance.debugDirectoryProvider = () async => dir;
+    addTearDown(() async {
+      AuthSessionPersistence.instance.debugReset();
+      await dir.delete(recursive: true);
+    });
   });
 
   tearDown(() {

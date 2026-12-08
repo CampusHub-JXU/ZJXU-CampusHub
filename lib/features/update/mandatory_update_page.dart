@@ -11,6 +11,7 @@ import '../../core/update/update_model.dart';
 import '../../core/update/update_progress_text.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
+import 'startup_recovery_page.dart';
 
 /// 强制更新阻塞页。
 ///
@@ -54,6 +55,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
     _mandatory.isRefreshingRelease.addListener(_onChanged);
     _mandatory.releaseLoadError.addListener(_onChanged);
     _updater.state.addListener(_onChanged);
+    unawaited(_mandatory.loadLatestRelease());
     unawaited(_bootstrap());
   }
 
@@ -82,10 +84,6 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
         _supported = supported;
         _bootstrapped = true;
       });
-    }
-    if (_mandatory.availableRelease.value == null &&
-        !_mandatory.isRefreshingRelease.value) {
-      await _mandatory.loadLatestRelease();
     }
   }
 
@@ -221,6 +219,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                         icon: const Icon(Icons.open_in_new_rounded),
                         label: const Text('前往浏览器下载更新'),
                       ),
+                    if (release == null) const OfficialUpdateDownloadButton(),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: _busy

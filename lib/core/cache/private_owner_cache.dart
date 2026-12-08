@@ -20,26 +20,31 @@ class PrivateCacheRun {
 typedef PrivateCacheFetched<T> = ({T value, AcademicSession session});
 
 /// Each resource has its own storage key and optionally an additional scope.
-/// Only the verified owner may read a fresh entry. A live session authorizes
+/// Only the verified owner may read a retained entry. A live session authorizes
 /// reads and writes, while the entry's epoch records its origin.
 class PrivateOwnerCache<T extends Object> {
   PrivateOwnerCache({
     required this._store,
     required this.refreshWindow,
+    Duration? retentionWindow,
     required this._encode,
     required this._decode,
     this._currentScope,
     this._legacyKeys = const [],
-  }) {
+    this.onPersist,
+  }) : retentionWindow = retentionWindow ?? refreshWindow,
+       assert(retentionWindow == null || retentionWindow >= refreshWindow) {
     ZhengfangAuth.instance.addListener(_onAuthChanged);
   }
 
   final PrivateCacheStore _store;
   final Duration refreshWindow;
+  final Duration retentionWindow;
   final Object? Function(T value) _encode;
   final T? Function(Object? payload) _decode;
   final String? Function()? _currentScope;
   final List<String> _legacyKeys;
+  final Future<void> Function(AcademicSession session, T value)? onPersist;
 
   ({String owner, String? scope, DateTime savedAt, T value})? _memory;
   ({
@@ -70,9 +75,9 @@ class PrivateOwnerCache<T extends Object> {
     _inFlight = null;
   }
 
-  bool _isFresh(DateTime savedAt) {
+  bool _within(DateTime savedAt, Duration window) {
     final age = DateTime.now().difference(savedAt);
-    return !age.isNegative && age < refreshWindow;
+    return !age.isNegative && age < window;
   }
 
   ({String owner, String? scope, DateTime savedAt, T value})? get _visible {
@@ -80,14 +85,18 @@ class PrivateOwnerCache<T extends Object> {
     if (entry == null ||
         entry.owner != currentAcademicIdentity.owner ||
         entry.scope != _currentScope?.call() ||
-        !_isFresh(entry.savedAt)) {
+        !_within(entry.savedAt, retentionWindow)) {
       return null;
     }
     return entry;
   }
 
   DateTime? get updatedAt => _visible?.savedAt;
-  bool get isFresh => _visible != null;
+  bool get isFresh {
+    final entry = _visible;
+    return entry != null && _within(entry.savedAt, refreshWindow);
+  }
+
   bool get isStale => !isFresh;
   T? get cached => _visible?.value;
 
@@ -105,25 +114,27 @@ class PrivateOwnerCache<T extends Object> {
     await prepareScope?.call(session.owner);
     final scope = _currentScope?.call();
     await debugRestoreBarrier?.call();
-    return await _read(session, scope, generation, useMemory: false) != null;
+    return await _read(session, scope, generation, restoring: true) != null;
   }
 
   Future<T?> _read(
     AcademicSession session,
     String? scope,
     int generation, {
-    bool useMemory = true,
+    bool restoring = false,
   }) => withCurrentAcademicSession(session, () async {
     if (_generation != generation || scope != _currentScope?.call()) {
       return null;
     }
-    final memory = useMemory ? _visible : null;
-    if (memory != null) return memory.value;
+    final memory = restoring ? null : _visible;
+    if (memory != null && _within(memory.savedAt, refreshWindow)) {
+      return memory.value;
+    }
 
     final envelope = await _store.read();
     if (envelope == null ||
         !envelope.matchesSubject(session.owner, scope: scope) ||
-        !_isFresh(envelope.updatedAt) ||
+        !_within(envelope.updatedAt, retentionWindow) ||
         !isAcademicIdentityCurrent(session) ||
         _generation != generation ||
         scope != _currentScope?.call()) {
@@ -137,7 +148,9 @@ class PrivateOwnerCache<T extends Object> {
       savedAt: envelope.updatedAt,
       value: value,
     );
-    return value;
+    return restoring || _within(envelope.updatedAt, refreshWindow)
+        ? value
+        : null;
   });
 
   T? _decodeSafely(Object? payload) {
@@ -279,6 +292,7 @@ class PrivateOwnerCache<T extends Object> {
       if (_generation != generation || run.scope != _currentScope?.call()) {
         return false;
       }
+      await onPersist?.call(session, value);
       await _store.write(
         PrivateCacheEnvelope(
           owner: run.owner,

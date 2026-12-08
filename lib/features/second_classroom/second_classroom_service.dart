@@ -193,6 +193,7 @@ class SecondClassroomService {
         'bm',
         queryParameters: {'hdId': '$activityId'},
         authenticated: true,
+        allowRouteReplay: false,
       );
       return const SecondClassroomEnrollmentActionResult(
         success: true,
@@ -227,6 +228,7 @@ class SecondClassroomService {
         },
         data: _menuData(),
         authenticated: true,
+        allowRouteReplay: false,
       );
       return const SecondClassroomEnrollmentActionResult(
         success: true,
@@ -276,6 +278,7 @@ class SecondClassroomService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? queryParameters,
     bool authenticated = false,
+    bool allowRouteReplay = true,
     CancelToken? cancelToken,
   }) async {
     final verifyIdentity =
@@ -327,6 +330,11 @@ class SecondClassroomService {
           SecondClassroomRoute.forUri(redirect) ==
               SecondClassroomRoute.webVpn &&
           !SecondClassroomRoute.isLoginUrl(redirect)) {
+        if (!allowRouteReplay) {
+          throw const SecondClassroomServiceException(
+            '提交后网络路由已变化，请先在我的活动中核对报名记录',
+          );
+        }
         // 列表等读取可用已存 Cookie 改道，不触发后台登录。详情要先验证代理
         // SESSION 的身份，避免把代理侧的游客数据解释成「未报名」。
         if (authenticated) {

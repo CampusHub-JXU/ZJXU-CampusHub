@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -423,6 +424,9 @@ void main() {
       DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async {
         return '${cookieDirectory.path}/$folderName/';
       };
+      AuthSessionPersistence.instance.debugDirectoryProvider = () async =>
+          cookieDirectory;
+      addTearDown(AuthSessionPersistence.instance.debugReset);
       await DioClient.instance.ensureInitialized();
     });
 

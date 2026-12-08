@@ -21,6 +21,7 @@ import '../features/physical_test/physical_test_page.dart';
 import '../features/notice/notice_detail_page.dart';
 import '../features/sjjx_notice/sjjx_notice_list_page.dart';
 import '../features/service_hall/service_hall_page.dart';
+import '../features/service_hall/service_hall_card_records_page.dart';
 import '../features/notification_center/notification_center_page.dart';
 import '../features/exam/exam_page.dart';
 import '../features/ai_export/ai_export_page.dart';
@@ -60,6 +61,7 @@ import '../core/auth/unified_auth.dart';
 import '../shared/widgets/unified_auth_protected_webview_page.dart';
 import '../shared/widgets/webview_page.dart';
 import '../shared/widgets/academic_web_entry_page.dart';
+import '../features/grades/progress/elective_web_overlay.dart';
 
 int? _parseOptionalId(GoRouterState state) {
   final text = state.uri.queryParameters['id']?.trim() ?? '';
@@ -239,6 +241,15 @@ final GoRouter appRouter = GoRouter(
       path: '/service-hall',
       name: 'service-hall',
       builder: (context, state) => const ServiceHallPage(),
+    ),
+    _appRoute(
+      path: '/service-hall/card-records',
+      name: 'service-hall-card-records',
+      builder: (context, state) => ServiceHallCardRecordsPage(
+        url: state.extra is String
+            ? state.extra! as String
+            : ServiceHallCardRecordsPage.defaultUrl,
+      ),
     ),
     _appRoute(
       path: '/library',
@@ -449,6 +460,7 @@ Widget buildExternalWebViewPage(BuildContext context, GoRouterState state) {
     return AcademicWebEntryPage(
       title: extra['title'] as String? ?? '教务系统',
       onHomePressed: () => context.goNamed('home'),
+      onConfirmedLoad: updateElectiveWebOverlay,
     );
   }
   if (extra['requireUnifiedAuthProtection'] == true) {
