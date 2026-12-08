@@ -95,6 +95,24 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "sync_update_policy.sh",
         )
 
+    def test_repair_workflow_defaults_to_dry_run(self) -> None:
+        policy_workflow = guard.POLICY_WORKFLOW.read_text(encoding="utf-8")
+        mutated = policy_workflow.replace("        default: true\n", "        default: false\n", 1)
+        self.assertNotEqual(mutated, policy_workflow)
+        errors = guard.check_policy_workflow_text(mutated)
+        self.assertTrue(
+            any("default to a dry run" in message for message in errors),
+            errors,
+        )
+
+    def test_repair_workflow_must_not_build(self) -> None:
+        policy_workflow = guard.POLICY_WORKFLOW.read_text(encoding="utf-8")
+        errors = guard.check_policy_workflow_text(policy_workflow + "\n# flutter build apk --release\n")
+        self.assertTrue(
+            any("must not build anything" in message for message in errors),
+            errors,
+        )
+
     def test_audit_commit_and_delta_guards(self) -> None:
         self.assertRejected(
             _mutate("          repository: CampusHub-JXU/ZJXU-CampusHub", "          repository: someone/fork"),
