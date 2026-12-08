@@ -1,0 +1,108 @@
+name: Publish Update Policy
+
+# Repairs or re-publishes the mandatory-update policy for an already released
+# tag without rebuilding anything. The client reads update-policy.json from the
+# R2 bucket root first, so a policy that only exists in the repository never
+# takes effect. Use this when a release finished but the floor did not move.
+#
+# Always dry-run first (dry_run defaults to true): it resolves the tag, checks
+# the floors against that tag's versionCode and confirms both APKs are already
+# downloadable, then stops without writing to R2.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布的目标 tag（vX.Y.Z）
+        required: true
+        type: string
+      dry_run:
+        description: 只校验不写入 R2
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
+    env:
+      INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+      DRY_RUN: ${{ github.event.inputs.dry_run || 'true' }}
+      PUBLIC_GH_OWNER: CampusHub-JXU
+      PUBLIC_GH_REPO: ZJXU-CampusHub
+    steps:
+      - name: Validate tag input
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${INPUT_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag must look like vX.Y.Z, got: ${INPUT_TAG}" >&2
+            exit 1
+          fi
+
+      - name: Validate secrets
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+          missing=()
+          [ -n "${R2_ACCOUNT_ID}" ] || missing+=(R2_ACCOUNT_ID)
+          [ -n "${R2_BUCKET}" ] || missing+=(R2_BUCKET)
+          [ -n "${AWS_ACCESS_KEY_ID}" ] || missing+=(R2_ACCESS_KEY_ID)
+          [ -n "${AWS_SECRET_ACCESS_KEY}" ] || missing+=(R2_SECRET_ACCESS_KEY)
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "Missing required release secrets: ${missing[*]}" >&2
+            exit 1
+          fi
+
+      - name: Checkout the released public tree
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.PUBLIC_GH_OWNER }}/${{ env.PUBLIC_GH_REPO }}
+          ref: ${{ env.INPUT_TAG }}
+          fetch-depth: 1
+          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+
+      - name: Checkout policy tooling
+        uses: actions/checkout@v5
+        with:
+          path: _pipeline
+          ref: ${{ github.sha }}
+
+      - name: Publish update-policy.json to the R2 root
+        shell: bash
+        env:
+          TAG: ${{ env.INPUT_TAG }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_PAGER: ''
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          set +x
+          bash "_pipeline/tools/sync_update_policy.sh"
+
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Update policy"
+            echo
+            echo "- Tag: ${INPUT_TAG}"
+            echo "- Dry run: ${DRY_RUN}"
+          } >> "${GITHUB_STEP_SUMMARY}"

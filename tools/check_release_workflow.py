@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "release-to-public-github.yml"
+POLICY_WORKFLOW = ROOT / ".github" / "workflows" / "publish-update-policy.yml"
 APP_GRADLE = ROOT / "android" / "app" / "build.gradle.kts"
 
 # (pattern, failure message) - every pattern must match the workflow.
@@ -398,12 +399,48 @@ def check(content: str) -> list[str]:
     return errors
 
 
+def check_policy_workflow(path: Path | None = None) -> list[str]:
+    """The standalone repair workflow must stay a thin, safe wrapper.
+
+    It exists so a release that finished without moving the floor can be fixed
+    without rebuilding the APKs. It must default to a dry run, read the released
+    tag by name, and reuse the same publisher instead of re-implementing it.
+    """
+
+    target = path or POLICY_WORKFLOW
+    if not target.is_file():
+        return [f"Missing workflow: {target.name}"]
+    text = target.read_text(encoding="utf-8")
+    return check_policy_workflow_text(text)
+
+
+def check_policy_workflow_text(text: str) -> list[str]:
+    """Same checks as :func:`check_policy_workflow`, on already-read text."""
+
+    errors: list[str] = []
+    if "workflow_dispatch" not in text:
+        errors.append("The policy workflow must be manually dispatched only")
+    for trigger in ("\n  push:", "\n  pull_request:", "\n  schedule:"):
+        if trigger in text:
+            errors.append("The policy workflow must not run on push, pull_request or a schedule")
+    if not re.search(r"default:\s*true", text):
+        errors.append("The policy workflow must default to a dry run")
+    if 'ref: ${{ env.INPUT_TAG }}' not in text:
+        errors.append("The policy workflow must check out the released tag it is asked to publish")
+    if "sync_update_policy.sh" not in text:
+        errors.append("The policy workflow must reuse tools/sync_update_policy.sh")
+    if re.search(r"flutter\s+build|gradlew|apksigner", text):
+        errors.append("The policy workflow must not build anything")
+    return errors
+
+
 def main() -> int:
     if not WORKFLOW.is_file():
         print(f"Missing release workflow: {WORKFLOW}", file=sys.stderr)
         return 1
     content = WORKFLOW.read_text(encoding="utf-8")
     errors: list[str] = check(content)
+    errors.extend(check_policy_workflow())
     if not APP_GRADLE.is_file() or "Release signing is required" not in APP_GRADLE.read_text(encoding="utf-8"):
         errors.append("android/app/build.gradle.kts lost the release signing guard")
     if errors:
