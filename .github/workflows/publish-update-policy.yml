@@ -8,6 +8,10 @@ name: Publish Update Policy
 # Always dry-run first (dry_run defaults to true): it resolves the tag, checks
 # the floors against that tag's versionCode and confirms both APKs are already
 # downloadable, then stops without writing to R2.
+#
+# Private-repository only: the R2 credentials live in this repository's
+# secrets, not in the public one. Mirrors the same publisher script the release
+# workflow uses, so both paths stay in sync.
 
 on:
   workflow_dispatch:
@@ -27,6 +31,10 @@ permissions:
 
 jobs:
   publish:
+    # Only the repository that holds the R2 credentials may publish. The public
+    # mirror carries the same file for tree parity but has no secrets, so it
+    # stays disabled there and can never half-run.
+    if: vars.POLICY_PUBLISH_ENABLED == 'true'
     runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
     env:
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}

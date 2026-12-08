@@ -431,6 +431,8 @@ def check_policy_workflow_text(text: str) -> list[str]:
         errors.append("The policy workflow must reuse tools/sync_update_policy.sh")
     if re.search(r"flutter\s+build|gradlew|apksigner", text):
         errors.append("The policy workflow must not build anything")
+    if "vars.POLICY_PUBLISH_ENABLED == 'true'" not in text:
+        errors.append("The policy workflow must stay gated so a repo without R2 secrets never half-runs it")
     return errors
 
 
