@@ -56,6 +56,7 @@ class AcademicWebEntryPage extends StatefulWidget {
     this.unifiedLoginPrompt,
     this.academicLoginPrompt,
     this.webViewDirectRoute,
+    this.onConfirmedLoad,
   });
 
   final String title;
@@ -64,6 +65,7 @@ class AcademicWebEntryPage extends StatefulWidget {
   final String jsdm;
   final String loginDescription;
   final VoidCallback? onHomePressed;
+  final WebViewLoadStopCallback? onConfirmedLoad;
 
   /// 需要登录时是否自动弹出原生登录弹窗（只自动弹一次）。
   final bool autoPromptLogin;
@@ -755,7 +757,14 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
           url: _readyUrl!,
           initialHeaders: _readyHeaders,
           onNavigationRequest: _handleWebViewNavigationRequest,
-          confirmInitialLoad: _confirmWebViewLoad,
+          confirmInitialLoad: (controller, url) async {
+            final confirmed = await _confirmWebViewLoad(controller, url);
+            if (confirmed) {
+              final callback = widget.onConfirmedLoad;
+              if (callback != null) unawaited(callback(controller, url));
+            }
+            return confirmed;
+          },
           onHomePressed: widget.onHomePressed,
           appBarActions: [
             if (_networkHandoverPending)

@@ -186,7 +186,8 @@ class AuthRateLimiter {
   bool debugDisableFilePersistence;
 
   final Map<String, _RateLimitBucketState> _buckets = {};
-  final Map<String, Future<dynamic>> _inflight = {};
+  final _inflight =
+      <(String, AuthRequestOrigin, int?, String, Type), Future<dynamic>>{};
   Future<void> _ioChain = Future<void>.value();
   int? _networkGeneration;
   int? get networkGeneration => _networkGeneration;
@@ -611,13 +612,25 @@ class AuthRateLimiter {
     CancelToken? cancelToken,
   }) async {
     cancelToken.throwIfCancelled();
-    await check(domain, account: account, origin: origin);
-    cancelToken.throwIfCancelled();
-
-    final fullKey = '${bucketKey(domain, account: account)}#$flightKey';
+    final fullKey = (
+      bucketKey(domain, account: account),
+      origin,
+      _networkGeneration,
+      flightKey,
+      T,
+    );
     var future = _inflight[fullKey] as Future<T>?;
     if (future == null) {
-      future = action();
+      future = () async {
+        await check(domain, account: account, origin: origin);
+        if (fullKey.$3 != _networkGeneration) {
+          throw DioException.requestCancelled(
+            requestOptions: RequestOptions(),
+            reason: 'authentication network changed',
+          );
+        }
+        return action();
+      }();
       _inflight[fullKey] = future;
       // 清理必须同时监听成功与失败：whenComplete 返回的新 Future 会重新抛出
       // 原异常，若用 unawaited 包裹会在 action 失败时向全局 Zone 泄漏未捕获异常。

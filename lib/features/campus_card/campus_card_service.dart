@@ -10,6 +10,7 @@ import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/protected_web_entry_preparer.dart';
 import '../../core/auth/unified_auth.dart';
+import '../../core/cache/cache_policy.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/logging/app_logger.dart';
@@ -138,8 +139,15 @@ class CampusCardService {
   static const _balanceMethod = 'app.yktservice.getBalance';
 
   /// 账单快照（四格统计 + 近期消费 + 三餐 / 单日统计）的缓存有效期。
-  /// 与余额同档、只放内存，不做磁盘持久化（消费流水属于敏感账目）。
-  static const consumptionRefreshWindow = Duration(minutes: 5);
+  /// 通过安全存储恢复同一会话的账单，仅保留可展示的摘要。
+  static const consumptionPolicy = CachePolicy(
+    ttl: Duration(minutes: 5),
+    staleGrace: Duration(days: 6, hours: 23, minutes: 55),
+  );
+  static const consumptionCacheKey = 'campus_card_consumption_v1';
+  static final _consumptionStore = SecureStoragePrivateCacheStore(
+    consumptionCacheKey,
+  );
 
   /// 校园卡主页「最近消费」内嵌预览条数上限；完整账单在原生账单页 / H5。
   static const consumptionPreviewLimit = 4;
@@ -160,11 +168,9 @@ class CampusCardService {
   int? _cachedEpoch;
   BalanceFailureKind _lastBalanceFailure = BalanceFailureKind.none;
 
-  /// 账单快照进程内缓存（不落盘）：owner 归属校验 + 采纳侧 epoch 守卫。
   CampusCardConsumptionSummary? _cachedConsumption;
   String? _cachedConsumptionOwner;
-  DateTime? _consumptionUpdatedAt;
-  int _latestConsumptionFetch = 0;
+  Future<CampusCardConsumptionSummary?>? _consumptionFlight;
 
   /// 旧「充值流水」预览进程内缓存（遗留内嵌区块专用，见 [CampusCardBillEntry]）。
   List<CampusCardBillEntry>? _cachedBillEntries;
@@ -246,8 +252,7 @@ class CampusCardService {
     _cachedEpoch = null;
     _cachedConsumption = null;
     _cachedConsumptionOwner = null;
-    _consumptionUpdatedAt = null;
-    _latestConsumptionFetch++;
+    _consumptionFlight = null;
     _cachedBillEntries = null;
     _cachedBillOwner = null;
     _billUpdatedAt = null;
@@ -793,25 +798,64 @@ class CampusCardService {
   @visibleForTesting
   void debugHandleUnifiedAuthChanged() => _onUnifiedAuthChanged();
 
-  /// 当前可见的账单快照缓存：归属校验只看 owner（为 null 或与当前 CAS
-  /// 账号不一致即不可见，fail closed）。纯内存缓存不写盘，身份变化时
-  /// [_onUnifiedAuthChanged] 已整体清掉并作废在途请求，无需 durable
-  /// epoch 参与可见性；跨 isolate 纪元漂移风险由 [fetchConsumption] 采
-  /// 纳侧的 epoch 守卫覆盖。
+  /// 可展示至保留期结束，刷新期限独立判断。
   CampusCardConsumptionSummary? get cachedConsumption {
     final summary = _cachedConsumption;
     if (summary == null) return null;
     final owner = _cachedConsumptionOwner;
     if (owner == null || owner != _currentAccount) return null;
+    if (_consumptionFreshness(summary.fetchedAt) == CacheFreshness.expired) {
+      return null;
+    }
     return summary;
   }
 
-  /// 缓存是否已过 [consumptionRefreshWindow]；无缓存视为过期。
+  CacheFreshness _consumptionFreshness(DateTime updatedAt) {
+    final age = DateTime.now().difference(updatedAt);
+    return age.isNegative
+        ? CacheFreshness.expired
+        : consumptionPolicy.freshnessOf(age);
+  }
+
+  Future<void> _restoreConsumption(
+    String owner,
+    int epoch,
+    int generation,
+  ) async {
+    try {
+      await AuthSessionPersistence.instance.withCurrentSession<void>(
+        CredentialSessionDomain.unified,
+        account: owner,
+        expectedEpoch: epoch,
+        action: () async {
+          if (generation != _identityEpoch || cachedConsumption != null) return;
+          final entry = await _consumptionStore.read();
+          if (entry == null ||
+              !entry.belongsTo(owner, epoch) ||
+              generation != _identityEpoch) {
+            return;
+          }
+          if (_consumptionFreshness(entry.updatedAt) ==
+              CacheFreshness.expired) {
+            await _consumptionStore.clear();
+            return;
+          }
+          _cachedConsumption = CampusCardConsumptionSummary.fromCache(
+            entry.payload,
+            entry.updatedAt,
+          );
+          _cachedConsumptionOwner = owner;
+        },
+      );
+    } catch (_) {
+      // A damaged or unavailable local snapshot can be replaced by a live read.
+    }
+  }
+
   bool get consumptionCacheIsStale {
-    if (_cachedConsumption == null) return true;
-    final updatedAt = _consumptionUpdatedAt;
-    if (updatedAt == null) return true;
-    return DateTime.now().difference(updatedAt) >= consumptionRefreshWindow;
+    final summary = cachedConsumption;
+    return summary == null ||
+        _consumptionFreshness(summary.fetchedAt) != CacheFreshness.fresh;
   }
 
   /// 校园卡主页内嵌预览用的最近几条真实消费；没有快照时返回 null。
@@ -828,41 +872,112 @@ class CampusCardService {
   /// 失败不清已有缓存，也不升格为登录问题。
   ///
   /// [forceRefresh] 为 false 时命中未过期缓存直接返回，不触网。请求完成后校验
-  /// 捕获的 owner / revision / durable epoch / fetch 序号仍是当前身份上下文才
-  /// 采纳；登出 / 换号 / 新一次请求已发出时旧结果一律丢弃（页面再读缓存看到
-  /// 空态，而不是旧账号流水）。
+  /// 捕获的 owner / revision / durable epoch 仍是当前身份才采纳。
+  /// [onCached] 让各页面在共享的网络请求结束前先展示已验证的本地快照。
   Future<CampusCardConsumptionSummary?> fetchConsumption({
     bool forceRefresh = false,
+    ValueChanged<CampusCardConsumptionSummary>? onCached,
   }) async {
     final owner = _currentAccount;
     if (owner == null) return null;
-    if (!forceRefresh) {
-      final cached = cachedConsumption;
-      if (cached != null && !consumptionCacheIsStale) return cached;
-    }
-
     final revisionAtRead = _authRevision;
+    final identity = _identityEpoch;
+    final balanceGeneration = _latestGeneration;
     final durable = await _readDurableSession(owner);
-    if (durable == null) return null;
+    if (durable == null) {
+      _failClosedAuthRequired(
+        account: owner,
+        revision: revisionAtRead,
+        identityEpoch: identity,
+        generation: balanceGeneration,
+      );
+      return null;
+    }
+    if (!_canAdoptDurableRead(
+      account: owner,
+      revision: revisionAtRead,
+      identityEpoch: identity,
+      durableEpoch: durable.epoch,
+    )) {
+      return null;
+    }
     _observeDurableEpoch(durable.epoch);
-    final fetchId = ++_latestConsumptionFetch;
+    final generation = _identityEpoch;
+    if (cachedConsumption == null) {
+      await _restoreConsumption(owner, durable.epoch, generation);
+    }
+    if (generation != _identityEpoch) return null;
+    final cached = cachedConsumption;
+    if (cached != null) onCached?.call(cached);
+    final pending = _consumptionFlight;
+    if (pending != null) return pending;
+    if (!forceRefresh && cached != null && !consumptionCacheIsStale) {
+      return cached;
+    }
+    final flight = _loadConsumption(
+      owner,
+      revisionAtRead,
+      durable.epoch,
+      generation,
+    );
+    _consumptionFlight = flight;
+    try {
+      return await flight;
+    } finally {
+      if (identical(_consumptionFlight, flight)) _consumptionFlight = null;
+    }
+  }
 
+  Future<CampusCardConsumptionSummary?> _loadConsumption(
+    String owner,
+    int revisionAtRead,
+    int epoch,
+    int generation,
+  ) async {
     try {
       final summary = await (debugConsumptionFetcher != null
           ? debugConsumptionFetcher!()
           : fetchConsumptionRemote(
               expectedAccount: owner,
               expectedRevision: revisionAtRead,
-              expectedDurableEpoch: durable.epoch,
+              expectedDurableEpoch: epoch,
             ));
       if (summary == null) return null;
-      if (_latestConsumptionFetch != fetchId) return null;
-      if (_currentAccount != owner) return null;
-      if (_authRevision != revisionAtRead) return null;
-      if (_validEpoch != durable.epoch) return null;
+      if (_identityEpoch != generation) return null;
+      final saved = await AuthSessionPersistence.instance
+          .withCurrentSession<bool>(
+            CredentialSessionDomain.unified,
+            account: owner,
+            expectedEpoch: epoch,
+            action: () async {
+              if (_identityEpoch != generation) return false;
+              try {
+                await _consumptionStore.write(
+                  PrivateCacheEnvelope(
+                    owner: owner,
+                    epoch: epoch,
+                    updatedAt: summary.fetchedAt,
+                    payload: summary.toCache(),
+                  ),
+                );
+              } catch (_) {
+                AppLogger.instance.network(LogLevel.warn, '校园卡账单本地保存失败');
+              }
+              return true;
+            },
+          );
+      if (_identityEpoch != generation) return null;
+      if (saved != true) {
+        _failClosedAuthRequired(
+          account: owner,
+          revision: revisionAtRead,
+          identityEpoch: generation,
+          generation: _latestGeneration,
+        );
+        return null;
+      }
       _cachedConsumption = summary;
       _cachedConsumptionOwner = owner;
-      _consumptionUpdatedAt = DateTime.now();
       return summary;
     } catch (error, stackTrace) {
       AppLogger.instance.network(

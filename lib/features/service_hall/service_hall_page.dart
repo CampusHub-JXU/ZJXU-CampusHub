@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/protected_web_entry_preparer.dart';
+import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
+import '../../shared/widgets/webview_page.dart';
+import 'service_hall_card_records_page.dart';
 
 class ServiceHallPage extends StatefulWidget {
   const ServiceHallPage({super.key});
@@ -43,8 +50,65 @@ class ServiceHallPage extends StatefulWidget {
 }
 
 class _ServiceHallPageState extends State<ServiceHallPage> {
+  bool _cardRecordsUnavailable = false;
+
+  /// 校园卡消费记录（校内端口 8013）改道到独立受保护页面按选路打开。
+  Future<NavigationActionPolicy?> _handleNavigationRequest(
+    InAppWebViewController controller,
+    Uri uri,
+  ) async {
+    if (uri.scheme == 'http' &&
+        uri.host == 'xyk.zjxu.edu.cn' &&
+        uri.port == 80 &&
+        uri.userInfo.isEmpty &&
+        uri.path == '/api/cas_wap_login_back') {
+      await controller.loadUrl(
+        urlRequest: URLRequest(
+          url: WebUri.uri(uri.replace(scheme: 'https', port: 443)),
+        ),
+      );
+      return NavigationActionPolicy.CANCEL;
+    }
+    if (!ServiceHallCardRecordsPage.isCardRecordsUri(uri)) return null;
+    if (!mounted) return NavigationActionPolicy.CANCEL;
+    unawaited(
+      context.pushNamed('service-hall-card-records', extra: uri.toString()),
+    );
+    return NavigationActionPolicy.CANCEL;
+  }
+
+  Future<bool> _handleLoadFailure(WebViewMainFrameLoadFailure failure) async {
+    final uri = Uri.tryParse(failure.url);
+    if (uri == null ||
+        uri.origin != 'http://ecard.zjxu.edu.cn:8013' ||
+        uri.userInfo.isNotEmpty ||
+        uri.path.toLowerCase() != '/login.aspx' ||
+        (failure.type != WebResourceErrorType.CANNOT_CONNECT_TO_HOST &&
+            failure.type != WebResourceErrorType.TIMEOUT)) {
+      return false;
+    }
+    if (!mounted) return false;
+    setState(() => _cardRecordsUnavailable = true);
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_cardRecordsUnavailable) {
+      return Scaffold(
+        appBar: AppAppBar(title: const Text(ServiceHallPage.titleText)),
+        body: AppErrorView(
+          title: '校园卡消费记录暂时无法连接',
+          message: '校园卡账单可查看最近 5 笔消费。',
+          retryLabel: '打开校园卡账单',
+          onRetry: () => context.pushNamed('campus-card-bill'),
+          secondaryAction: TextButton(
+            onPressed: () => setState(() => _cardRecordsUnavailable = false),
+            child: const Text('重新进入服务大厅'),
+          ),
+        ),
+      );
+    }
     return UnifiedAuthProtectedWebViewPage(
       title: ServiceHallPage.titleText,
       url: ServiceHallPage.homeUrl,
@@ -52,6 +116,10 @@ class _ServiceHallPageState extends State<ServiceHallPage> {
       prepareAuthenticatedUrl: ServiceHallPage.prepareEntry,
       loginDescription: ServiceHallPage.authLoginDescription,
       showWebViewBottomBackButton: true,
+      showHomeButton: true,
+      allowCampusCasHandoff: true,
+      onNavigationRequest: _handleNavigationRequest,
+      onMainFrameLoadFailure: _handleLoadFailure,
       onHomePressed: () => context.goNamed('home'),
     );
   }

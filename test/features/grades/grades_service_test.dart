@@ -758,6 +758,13 @@ void main() {
       'force starts a newer request; stale non-force cannot overwrite',
       () async {
         await loginAcademic('A');
+        await AcademicAuthGuard.queryDirectFirst<void>(
+          (_) async => Response<void>(
+            requestOptions: RequestOptions(path: endpoint),
+            statusCode: 200,
+          ),
+          StateError('expired'),
+        );
 
         final slow = Completer<ResponseBody>();
         final fast = Completer<ResponseBody>();

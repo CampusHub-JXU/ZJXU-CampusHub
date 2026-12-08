@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -77,13 +75,6 @@ class AutomaticLoginAttemptResult {
   final SessionCommitResult? receipt;
 }
 
-class _AutomaticLoginFlight {
-  final token = CancelToken();
-  late final Future<AutomaticLoginAttemptResult> result;
-  int waiters = 0;
-  bool settled = false;
-}
-
 /// 静默自动登录服务（每引擎独立实例；后台入口须持有会话门申领）。
 ///
 /// 读已保存凭据 → prepare challenge → 本地 OCR → 把 ticket 交给真实 challenge
@@ -115,18 +106,14 @@ class AutomaticLoginService {
   final AuthOperationCoordinator _coordinator;
   final CaptchaRecognizer _recognizer;
 
-  final _pending =
-      <(AuthRecoveryDomain, String?, int, int, int?), _AutomaticLoginFlight>{};
-  final _tokens = <CancelToken>{};
   bool _foreground = true;
+  int _foregroundRevision = 0;
 
   void setForeground(bool foreground) {
     _foreground = foreground;
     if (!foreground) {
-      _generation++;
-      for (final token in _tokens.toList()) {
-        token.cancel('application left foreground');
-      }
+      _foregroundRevision++;
+      _coordinator.cancelAutomaticFlights(this);
     }
   }
 
@@ -134,8 +121,6 @@ class AutomaticLoginService {
   @visibleForTesting
   void debugReset() {
     setForeground(false);
-    _pending.clear();
-    _tokens.clear();
     _foreground = true;
   }
 
@@ -190,193 +175,114 @@ class AutomaticLoginService {
     }
     if (academicSession != null &&
         (domain != AuthRecoveryDomain.academic ||
-            academicSession.owner != expectedAccount ||
+            (expectedAccount != null &&
+                academicSession.owner != expectedAccount.trim()) ||
             !isAcademicIdentityCurrent(academicSession))) {
       return const AutomaticLoginAttemptResult(
         outcome: AutomaticLoginOutcome.notEligible,
       );
     }
+    const failed = AutomaticLoginAttemptResult(
+      outcome: AutomaticLoginOutcome.failed,
+    );
+    const notEligible = AutomaticLoginAttemptResult(
+      outcome: AutomaticLoginOutcome.notEligible,
+    );
     final background = BackgroundAuthContext.current;
-    if (background != null && !await background.allowed()) {
-      return const AutomaticLoginAttemptResult(
-        outcome: AutomaticLoginOutcome.failed,
-      );
-    }
-    if (background != null &&
-        background.expectedEpochs.containsKey(domain.wireName)) {
-      final sessionDomain = domain == AuthRecoveryDomain.cas
-          ? CredentialSessionDomain.unified
-          : CredentialSessionDomain.academic;
-      int? epoch;
-      try {
-        epoch = await AuthSessionPersistence.instance.readEpoch(sessionDomain);
-      } catch (_) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.failed,
-        );
-      }
-      final owner = background.expectedAccounts[domain.wireName];
-      if (epoch != background.expectedEpochs[domain.wireName] ||
-          owner == null ||
-          (expectedAccount != null && expectedAccount != owner)) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.notEligible,
-        );
-      }
-      expectedAccount = owner;
-      if (!await background.allowed()) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.failed,
-        );
-      }
-    }
-    if (!_foreground || (cancelToken?.isCancelled ?? false)) {
-      return Future.value(
-        const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.failed,
-        ),
-      );
-    }
-    // 在首个 await 之前占位；身份变化后的请求不能加入旧登录事务。
-    final key = (
-      domain,
-      expectedAccount,
-      domain == AuthRecoveryDomain.cas
-          ? UnifiedAuthService.instance.sessionRevision
-          : ZhengfangAuth.instance.sessionRevision,
-      _generation,
-      academicSession?.epoch,
-    );
-    final flight = _pending.putIfAbsent(key, () {
-      final flight = _AutomaticLoginFlight();
-      final cancelled = _pending.entries
-          .where(
-            (entry) => entry.key.$1 == domain && entry.value.token.isCancelled,
-          )
-          .map((entry) => entry.value.result)
-          .toList();
-      _tokens.add(flight.token);
-      if (background != null) {
-        unawaited(
-          background.cancelToken.whenCancel.then((_) {
-            if (!flight.settled) flight.token.cancel('background yielded');
-          }),
-        );
-      }
-      flight.result =
-          _attempt(
-            domain,
-            expectedAccount: expectedAccount,
-            academicSession: academicSession,
-            cancelToken: flight.token,
-            cancelled: cancelled,
-          ).whenComplete(() {
-            flight.settled = true;
-            if (identical(_pending[key], flight)) _pending.remove(key);
-            _tokens.remove(flight.token);
-          });
-      return flight;
-    });
-    flight.waiters++;
-    final waiter = Completer<AutomaticLoginAttemptResult>();
-    var released = false;
-    void releaseWaiter() {
-      if (released) return;
-      released = true;
-      flight.waiters--;
-      if (flight.waiters == 0 && !flight.settled) {
-        if (identical(_pending[key], flight)) _pending.remove(key);
-        flight.token.cancel('all automatic callers cancelled');
-      }
-    }
-
-    unawaited(
-      flight.result.then((result) {
-        if (!waiter.isCompleted) {
-          waiter.complete(result);
-          releaseWaiter();
-        }
-      }),
-    );
-    if (cancelToken != null) {
-      unawaited(
-        cancelToken.whenCancel.then((_) {
-          if (!waiter.isCompleted) {
-            waiter.complete(
-              const AutomaticLoginAttemptResult(
-                outcome: AutomaticLoginOutcome.failed,
-              ),
-            );
-            releaseWaiter();
-          }
-        }),
-      );
-    }
-    return waiter.future;
-  }
-
-  int _generation = 0;
-
-  Future<AutomaticLoginAttemptResult> _attempt(
-    AuthRecoveryDomain domain, {
-    String? expectedAccount,
-    AcademicSession? academicSession,
-    required CancelToken cancelToken,
-    required List<Future<AutomaticLoginAttemptResult>> cancelled,
-  }) async {
+    final foregroundRevision = _foregroundRevision;
+    final networkGeneration = _coordinator.networkGeneration;
+    final sessionDomain = domain == AuthRecoveryDomain.cas
+        ? CredentialSessionDomain.unified
+        : CredentialSessionDomain.academic;
+    int revision() => domain == AuthRecoveryDomain.cas
+        ? UnifiedAuthService.instance.sessionRevision
+        : ZhengfangAuth.instance.sessionRevision;
+    final initialRevision = revision();
     try {
-      if (cancelled.isNotEmpty) {
-        await Future.wait(cancelled);
-        cancelToken.throwIfCancelled();
-      }
+      if (!_foreground || (cancelToken?.isCancelled ?? false)) return failed;
+      if (background != null && !await background.allowed()) return failed;
+      final epoch = await AuthSessionPersistence.instance.readEpoch(
+        sessionDomain,
+      );
       final credentials = await _loadCredentials(domain);
-      cancelToken.throwIfCancelled();
-      if (credentials == null) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.notEligible,
-        );
+      bool identityCurrent() =>
+          _foreground &&
+          foregroundRevision == _foregroundRevision &&
+          initialRevision == revision() &&
+          networkGeneration == _coordinator.networkGeneration;
+      if (!identityCurrent() || (cancelToken?.isCancelled ?? false)) {
+        return failed;
       }
+      if (credentials == null) return notEligible;
       final account = credentials.$1.trim();
       final password = credentials.$2;
-      if (account.isEmpty || password.isEmpty) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.notEligible,
-        );
-      }
+      if (account.isEmpty || password.isEmpty) return notEligible;
       final expected = expectedAccount?.trim();
       if (expected != null && expected.isNotEmpty && expected != account) {
-        return const AutomaticLoginAttemptResult(
-          outcome: AutomaticLoginOutcome.notEligible,
-        );
+        return notEligible;
       }
-
-      final outcome = await _coordinator.runAutomatic<_AutomaticExchangeResult>(
+      if (academicSession != null &&
+          (academicSession.owner != account ||
+              academicSession.epoch != epoch)) {
+        return notEligible;
+      }
+      final pinnedEpoch = background?.expectedEpochs[domain.wireName];
+      if (pinnedEpoch != null &&
+          (pinnedEpoch != epoch ||
+              background?.expectedAccounts[domain.wireName] != account)) {
+        return notEligible;
+      }
+      return await _coordinator.shareAutomatic(
         domain: domain,
-        account: account,
-        exchange: (ticket, token) => _exchange(
-          domain,
-          account: account,
-          password: password,
-          ticket: ticket,
-          token: token,
-          academicSession: academicSession,
+        scope: this,
+        compatibilityKey: (
+          account,
+          initialRevision,
+          epoch,
+          networkGeneration,
+          background,
+          academicSession,
         ),
-        receiptOf: (value) => value.receipt,
-        failureOf: (value) => value.ocrUnrecognized
-            ? AuthFailureKind.captchaRejected
-            : value.failureKind,
         callerCancelToken: cancelToken,
-      );
-      if (outcome.decision == AuthRecoveryDecision.committed &&
-          outcome.receipt != null) {
-        BackgroundAuthContext.current?.expectedEpochs[domain.wireName] =
-            outcome.receipt!.epoch;
-      }
-      return AutomaticLoginAttemptResult(
-        outcome: _mapDecision(outcome.decision),
-        receipt: outcome.decision == AuthRecoveryDecision.committed
-            ? outcome.receipt
-            : null,
+        backgroundCancelToken: background?.cancelToken,
+        action: (token) async {
+          if ((background != null && !await background.allowed()) ||
+              await AuthSessionPersistence.instance.readEpoch(sessionDomain) !=
+                  epoch ||
+              !identityCurrent() ||
+              token.isCancelled) {
+            return failed;
+          }
+          final outcome = await _coordinator
+              .runAutomatic<_AutomaticExchangeResult>(
+                domain: domain,
+                account: account,
+                exchange: (ticket, token) => _exchange(
+                  domain,
+                  account: account,
+                  password: password,
+                  ticket: ticket,
+                  token: token,
+                  academicSession: academicSession,
+                ),
+                receiptOf: (value) => value.receipt,
+                failureOf: (value) => value.ocrUnrecognized
+                    ? AuthFailureKind.captchaRejected
+                    : value.failureKind,
+                callerCancelToken: token,
+              );
+          if (outcome.decision == AuthRecoveryDecision.committed &&
+              outcome.receipt != null) {
+            BackgroundAuthContext.current?.expectedEpochs[domain.wireName] =
+                outcome.receipt!.epoch;
+          }
+          return AutomaticLoginAttemptResult(
+            outcome: _mapDecision(outcome.decision),
+            receipt: outcome.decision == AuthRecoveryDecision.committed
+                ? outcome.receipt
+                : null,
+          );
+        },
       );
     } catch (error, stackTrace) {
       AppLogger.instance.auth(

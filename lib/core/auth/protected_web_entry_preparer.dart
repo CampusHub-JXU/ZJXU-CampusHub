@@ -25,6 +25,7 @@ class ProtectedWebEntryPreparer {
     required String targetUrl,
     required String serviceUrl,
     bool forceWebVpn = false,
+    bool ensureServiceSession = true,
     String gatewayTimeoutMessage = '网关暂时无法连接',
     String authTimeoutMessage = '统一认证暂时无法连接',
   }) async {
@@ -101,25 +102,33 @@ class ProtectedWebEntryPreparer {
 
     var route = await prepareRoute(requireWebVpn: forceWebVpn);
     String url;
-    try {
-      url = await ensureService(route);
-    } catch (error) {
-      final redirected = error is CasWebVpnRedirectException;
-      final connectionFailure =
-          error is DioException &&
-          error.requestOptions.uri.origin == target.origin &&
-          isRouteConnectionFailure(error);
-      if (forceWebVpn ||
-          route.isWebVpn ||
-          (!redirected && !connectionFailure) ||
-          const CasRoute(ZhengfangMode.webVpn).url(targetUrl) == targetUrl) {
-        rethrow;
+    if (!ensureServiceSession) {
+      // 目标站点没有注册的 CAS service：网关会话已由选路准备完成，直接按本次
+      // 路由给出地址（WebVPN 时即代理 URL）。
+      url = route.url(targetUrl);
+    } else {
+      try {
+        url = await ensureService(route);
+      } catch (error) {
+        final redirected = error is CasWebVpnRedirectException;
+        final connectionFailure =
+            error is DioException &&
+            error.requestOptions.uri.origin == target.origin &&
+            isRouteConnectionFailure(error);
+        if (forceWebVpn ||
+            route.isWebVpn ||
+            (!redirected && !connectionFailure) ||
+            const CasRoute(ZhengfangMode.webVpn).url(targetUrl) == targetUrl) {
+          rethrow;
+        }
+        checkStillCurrent();
+        if (redirected) {
+          ConnectModeResolver.instance.markWebVpnRedirected(target);
+        }
+        CasRoutedAccess.invalidateRoute(targetUrl);
+        route = await prepareRoute(requireWebVpn: true);
+        url = await ensureService(route);
       }
-      checkStillCurrent();
-      if (redirected) ConnectModeResolver.instance.markWebVpnRedirected(target);
-      CasRoutedAccess.invalidateRoute(targetUrl);
-      route = await prepareRoute(requireWebVpn: true);
-      url = await ensureService(route);
     }
     checkStillCurrent();
 

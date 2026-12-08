@@ -263,7 +263,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     setState(() {
       // 收件箱本身已按日期倒序；再按用户年级把明确不相关的沉底。
       _notices = NoticeRelevance.orderByRelevanceThenDate(
-        snapshot.inbox,
+        NoticeSyncStore.instance.visibleInbox.toList(growable: false),
         UserProfileController.instance.effectiveEnrollmentYear,
       );
       _unreadIds = Set<String>.of(snapshot.unreadIds);
@@ -377,6 +377,10 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     if (_unreadIds.contains(notice.id)) {
       unawaited(NoticeSyncStore.instance.markRead([notice.id]));
     }
+    if (notice.isGradeRelease) {
+      context.pushNamed('grades');
+      return;
+    }
     if (isJwcNoticeDetailUrl(notice.url)) {
       context.pushNamed(
         'notice-detail',
@@ -406,7 +410,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     date: notice.date,
     unread: _unreadIds.contains(notice.id),
     onTap: () => _openNotice(notice),
-    onLongPress: () => copyTextWithFeedback(context, notice.url),
+    onLongPress: notice.isGradeRelease
+        ? null
+        : () => copyTextWithFeedback(context, notice.url),
   );
 
   Widget? _buildSyncBanner() {

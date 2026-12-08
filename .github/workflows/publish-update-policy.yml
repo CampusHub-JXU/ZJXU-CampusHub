@@ -9,9 +9,8 @@ name: Publish Update Policy
 # the floors against that tag's versionCode and confirms both APKs are already
 # downloadable, then stops without writing to R2.
 #
-# Private-repository only: the R2 credentials live in this repository's
-# secrets, not in the public one. Mirrors the same publisher script the release
-# workflow uses, so both paths stay in sync.
+# The policy proposal comes from private master. The public tag supplies the
+# version of the already published APKs.
 
 on:
   workflow_dispatch:
@@ -27,15 +26,21 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
+
+concurrency:
+  group: production-distribution
+  cancel-in-progress: false
 
 jobs:
   publish:
     # Only the repository that holds the R2 credentials may publish. The public
     # mirror carries the same file for tree parity but has no secrets, so it
     # stays disabled there and can never half-run.
-    if: vars.POLICY_PUBLISH_ENABLED == 'true'
+    if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master' && vars.POLICY_PUBLISH_ENABLED == 'true'
     runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
+    environment: ${{ inputs.dry_run && 'policy-check' || 'production-policy' }}
     env:
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'true' }}
@@ -51,47 +56,29 @@ jobs:
             exit 1
           fi
 
-      - name: Validate secrets
-        shell: bash
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          set -euo pipefail
-          set +x
-          missing=()
-          [ -n "${R2_ACCOUNT_ID}" ] || missing+=(R2_ACCOUNT_ID)
-          [ -n "${R2_BUCKET}" ] || missing+=(R2_BUCKET)
-          [ -n "${AWS_ACCESS_KEY_ID}" ] || missing+=(R2_ACCESS_KEY_ID)
-          [ -n "${AWS_SECRET_ACCESS_KEY}" ] || missing+=(R2_SECRET_ACCESS_KEY)
-          if [ "${#missing[@]}" -ne 0 ]; then
-            echo "Missing required release secrets: ${missing[*]}" >&2
-            exit 1
-          fi
-
       - name: Checkout the released public tree
         uses: actions/checkout@v5
         with:
           repository: ${{ env.PUBLIC_GH_OWNER }}/${{ env.PUBLIC_GH_REPO }}
-          ref: ${{ env.INPUT_TAG }}
+          ref: refs/tags/${{ env.INPUT_TAG }}
           fetch-depth: 1
-          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          persist-credentials: false
 
       - name: Checkout policy tooling
         uses: actions/checkout@v5
         with:
           path: _pipeline
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Publish update-policy.json to the R2 root
         shell: bash
         env:
           TAG: ${{ env.INPUT_TAG }}
+          GH_TOKEN: ${{ github.token }}
+          POLICY_FILE: _pipeline/update-policy.json
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
@@ -102,6 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           set +x
+          python3 _pipeline/tools/release_contract.py private-ci "${GITHUB_SHA}"
           bash "_pipeline/tools/sync_update_policy.sh"
 
       - name: Report

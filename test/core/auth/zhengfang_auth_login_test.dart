@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
@@ -17,15 +18,19 @@ void main() {
 
   late ZhengfangAuth auth;
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     NetworkSettings.instance.debugReset();
     DioClient.instance.debugReset();
-    DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async {
-      final dir = await Directory.systemTemp.createTemp('zhengfang_auth_test_');
-      return '${dir.path}/$folderName/';
-    };
+    final dir = await Directory.systemTemp.createTemp('zhengfang_auth_test_');
+    DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
+        '${dir.path}/$folderName/';
+    AuthSessionPersistence.instance.debugDirectoryProvider = () async => dir;
+    addTearDown(() async {
+      AuthSessionPersistence.instance.debugReset();
+      await dir.delete(recursive: true);
+    });
     auth = ZhengfangAuth.instance;
   });
 

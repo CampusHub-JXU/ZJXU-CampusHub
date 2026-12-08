@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -334,6 +335,88 @@ void main() {
       expect(failed, isNull);
       expect(CampusCardService.instance.cachedConsumption, isNotNull);
     });
+
+    test(
+      'cold readers share one refresh and restore its complete snapshot',
+      () async {
+        final service = CampusCardService.instance;
+        final entered = Completer<void>();
+        final pending = Completer<CampusCardConsumptionSummary>();
+        var calls = 0;
+        service.debugConsumptionFetcher = () {
+          if (++calls == 1) entered.complete();
+          return pending.future;
+        };
+        final reads = List.generate(8, (_) => service.fetchConsumption());
+        await entered.future;
+        final snapshot = CampusCardConsumptionSummary.parse(_rawPayload());
+        pending.complete(snapshot);
+        expect(await Future.wait(reads), everyElement(same(snapshot)));
+        expect(calls, 1);
+        service.debugReset();
+        service.debugConsumptionFetcher = () =>
+            fail('fresh disk hit went online');
+        final restored = await service.fetchConsumption();
+        expect(restored?.toCache(), snapshot.toCache());
+        expect(restored?.fetchedAt, snapshot.fetchedAt);
+      },
+    );
+
+    test(
+      'expired disk snapshot is removed and revoked session hides memory',
+      () async {
+        final service = CampusCardService.instance;
+        final store = SecureStoragePrivateCacheStore(
+          CampusCardService.consumptionCacheKey,
+        );
+        final now = DateTime.now();
+        final summary = CampusCardConsumptionSummary.parse(_rawPayload());
+        final epoch = (await AuthSessionPersistence.instance.read(
+          CredentialSessionDomain.unified,
+        )).epoch;
+        await store.write(
+          PrivateCacheEnvelope(
+            owner: 'casuser',
+            epoch: epoch,
+            updatedAt: now.subtract(const Duration(days: 8)),
+            payload: summary.toCache(),
+          ),
+        );
+        service.debugConsumptionFetcher = () async => null;
+        expect(
+          await service.fetchConsumption(
+            onCached: (_) => fail('expired snapshot shown'),
+          ),
+          isNull,
+        );
+        expect(await store.read(), isNull);
+        service.debugConsumptionFetcher = () async => summary;
+        expect(await service.fetchConsumption(), same(summary));
+        final started = Completer<void>();
+        final pending = Completer<CampusCardConsumptionSummary>();
+        service.debugConsumptionFetcher = () {
+          started.complete();
+          return pending.future;
+        };
+        final read = service.fetchConsumption(forceRefresh: true);
+        await started.future;
+        await AuthSessionPersistence.instance.revoke(
+          CredentialSessionDomain.unified,
+        );
+        pending.complete(CampusCardConsumptionSummary.parse(_rawPayload()));
+        expect(await read, isNull);
+        expect(service.cachedConsumption, isNull);
+        expect((await store.read())?.updatedAt, summary.fetchedAt);
+        await CredentialStore.instance.saveUnifiedAuthSession('casuser');
+        service.debugConsumptionFetcher = () async => null;
+        expect(
+          await service.fetchConsumption(
+            onCached: (_) => fail('prior epoch shown'),
+          ),
+          isNull,
+        );
+      },
+    );
 
     test('remote fetch parses the raw gateway payload', () async {
       CampusCardService.instance.debugBillRawFetcher = () async =>

@@ -62,20 +62,8 @@ Flutter `--split-per-abi` 构建时：
 
 ## 四、发布运维顺序（强制要求）
 
-1. 发布 `vX.Y.Z` 时先确保 `update-policy.json` 为非拦截基线；
-2. 完成新版本 APK、`.hdiff`、`delta-manifest.json` 在 GitHub Release 与 R2 的全量上传和下载验证；
-3. 再提交 `update-policy.json` 并将对应文件同步至 R2 根目录，**不得**先于可用产物发布拦截阈值。
+1. 提升 `vX.Y.Z` 前，公开候选树的 `update-policy.json` 保持已生效基线。流水线会回读 R2 根、GitHub Raw 和 EdgeOne，核对策略内容、全局及分 ABI 阈值，并确认基线指向已公开且可下载的 APK。任何失败都会阻止正式分发。
+2. `regular` 只分发 APK。`mandatory` 提升绑定私有 `master` 的目标策略，在按 tag 提供 GitHub 完整包后实际下载两个 R2 APK，并与 GitHub 资产 SHA-256 比对。验证通过后才写入 R2 根。客户端使用的原始 URL 返回目标策略完整字节后，才将 Release 标记为 Latest。
+3. 独立 `Publish Update Policy` 用于降阈值、撤回或补发相同策略，默认只读。变更的 `updatedAt` 必须晚于各线上不同版本的策略。R2 验证完成后才同步同一策略到公开 `main`，公开 CI 会与 R2 回读比对。
 
-第 3 步由发布工作流的 `Publish update policy to R2 root (best effort)` 自动完成，调用
-`tools/sync_update_policy.sh`：
-
-| 检查 | 不通过时 |
-| --- | --- |
-| 工作树里 `update-policy.json` 的 `releaseTag` 必须等于本次 tag | 拒绝发布 |
-| 全局 / 分 ABI 阈值不得高于该 tag 的 `versionCode` | 拒绝发布 |
-| `<tag>/JXU-CampusHub-<tag>-<abi>.apk` 必须已可下载 | 拒绝发布 |
-| 上传后回读公网 `https://download.fhfanshu.xyz/update-policy.json` 并比对 SHA-256 | 标记失败，不阻断已完成的 APK 发布 |
-
-只有这一步跑完，阈值才真正生效：客户端按 R2 根 → EdgeOne → GitHub Raw 的顺序解析策略，
-仓库里的文件和 `<tag>/` 目录下的副本都不会被客户端读取。该步骤可反复重跑，用来补发某次
-发布漏掉的策略。
+R2 镜像故障时可从 GitHub 获取完整包。独立策略流程会阻止指向未通过验证的镜像 APK。R2 保留策略保护当前强更基线引用的版本。

@@ -31,12 +31,19 @@ void main() {
       );
       addTearDown(coordinator.dispose);
       await coordinator.refreshNow();
+      coordinator.setForeground(true);
+      await coordinator.refreshNow();
+      expect(probes, 1);
       coordinator.setForeground(false);
       verdict = RouteVerdict.direct;
       coordinator.setForeground(true);
       await coordinator.refreshNow();
 
-      expect(selected, [ZhengfangMode.webVpn, ZhengfangMode.direct]);
+      expect(selected, [
+        ZhengfangMode.webVpn,
+        ZhengfangMode.webVpn,
+        ZhengfangMode.direct,
+      ]);
       expect(probes, 2);
     },
   );

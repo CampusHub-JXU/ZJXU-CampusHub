@@ -18,33 +18,49 @@ on:
         description: 用于生成增量补丁的历史 tag（空格分隔；留空自动取最近 3 个）
         required: false
         type: string
-      dry_run:
-        description: 仅构建并校验流程，不向 public GitHub 发布或上传 R2
+      candidate_run_id:
+        description: 留空生成候选包，填写成功的私有候选运行 ID 以提升同一批 APK
         required: false
-        default: true
-        type: boolean
+        type: string
+      update_type:
+        description: 普通更新 regular 或经批准的强制更新 mandatory
+        type: choice
+        default: regular
+        options:
+          - regular
+          - mandatory
+
+concurrency:
+  group: production-distribution
+  cancel-in-progress: false
 
 jobs:
   release:
-    # 仓库变量 RELEASE_SELF_HOSTED=true 时改用自托管 runner（WSL 发行版 jxu-runner，
-    # 标签 jxu-release），不消耗 Actions 分钟数；未设置时仍是 GitHub 托管机器。
-    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
+    if: >-
+      github.repository == 'FHfanshu/JXU-CampusHub' &&
+      (github.event_name == 'push' || github.ref == 'refs/heads/master')
+    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON(format('["self-hosted","jxu-release","{0}"]', vars.RELEASE_RUNNER_LABEL || 'jxu-release')) || 'ubuntu-latest' }}
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_run_id != '' && 'production-release' || 'release-candidate' }}
     permissions:
+      actions: read
       contents: read
     env:
-      INPUT_PUBLIC_COMMIT_SHA: ${{ github.event.inputs.public_commit_sha || '' }}
-      INPUT_TAG: ${{ github.event.inputs.tag || '' }}
-      INPUT_BASE_TAGS: ${{ github.event.inputs.base_tags || '' }}
-      DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+      INPUT_PUBLIC_COMMIT_SHA: ${{ inputs.public_commit_sha || '' }}
+      INPUT_TAG: ${{ inputs.tag || '' }}
+      INPUT_BASE_TAGS: ${{ inputs.base_tags || '' }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id || '' }}
+      UPDATE_TYPE: ${{ inputs.update_type || 'regular' }}
+      POLICY_FILE: _pipeline/update-policy.json
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_run_id != '' && 'false' || 'true' }}
       PUBLIC_GH_OWNER: CampusHub-JXU
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
-      PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
       EXPECTED_RELEASE_CERT_SHA256: 751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980
       HDIFFPATCH_VERSION: v5.1.3
       HDIFFPATCH_SHA256: 628963bf2ee9108a97260fa5eef44acd9ec94369b76090a957c9182b3abbb558
     steps:
       - name: Validate secrets
+        if: env.DRY_RUN == 'true'
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -54,7 +70,6 @@ jobs:
           set -euo pipefail
           set +x
           missing=()
-          [ -n "${PUBLIC_REPO_TOKEN}" ] || missing+=(PUBLIC_REPO_TOKEN)
           [ -n "${KEYSTORE_BASE64}" ] || missing+=(RELEASE_KEYSTORE_BASE64)
           [ -n "${KEYSTORE_PASSWORD}" ] || missing+=(RELEASE_KEYSTORE_PASSWORD)
           [ -n "${KEY_PASSWORD}" ] || missing+=(RELEASE_KEY_PASSWORD)
@@ -66,131 +81,73 @@ jobs:
       - name: Resolve and verify public commit SHA
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
           main_sha="$(gh api "repos/${public_repo}/git/ref/heads/${PUBLIC_TARGET_BRANCH}" -q '.object.sha')"
-          if [ -z "${main_sha}" ]; then
-            echo "Failed to resolve ${PUBLIC_TARGET_BRANCH} in ${public_repo}" >&2
+          release_tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if ! [[ "${release_tag}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Release tag must match vX.Y.Z" >&2
             exit 1
           fi
-
-          requested_sha="$(echo "${INPUT_PUBLIC_COMMIT_SHA}" | tr -d '[:space:]')"
-          if [ -n "${requested_sha}" ]; then
-            if ! [[ "${requested_sha}" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "public_commit_sha must be a 40-char lowercase hex SHA, got: ${requested_sha}" >&2
-              exit 1
-            fi
-            compare_status="$(gh api "repos/${public_repo}/compare/${requested_sha}...${main_sha}" -q '.status')"
-            if [ "${compare_status}" != "ahead" ] && [ "${compare_status}" != "identical" ]; then
-              echo "Commit ${requested_sha} is not an audited ancestor of ${public_repo}@${PUBLIC_TARGET_BRANCH} (status=${compare_status})" >&2
-              exit 1
-            fi
-            target_sha="${requested_sha}"
+          if [ "${GITHUB_EVENT_NAME}" = push ]; then
+            test "${GITHUB_SHA}" = "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/master" -q '.object.sha')"
+            target_sha="$(gh api "repos/${public_repo}/commits/refs/tags/${release_tag}" -q '.sha')"
           else
-            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${DRY_RUN}" != "true" ]; then
-              echo "workflow_dispatch release requires explicit public_commit_sha" >&2
-              exit 1
-            fi
-            target_sha="${main_sha}"
+            target_sha="${INPUT_PUBLIC_COMMIT_SHA}"
           fi
-
-          echo "PUBLIC_COMMIT_SHA=${target_sha}" >> "${GITHUB_ENV}"
-          echo "Audited public commit SHA: ${target_sha}"
+          [[ "${target_sha}" =~ ^[0-9a-f]{40}$ && "${main_sha}" =~ ^[0-9a-f]{40}$ ]]
+          compare_status="$(gh api "repos/${public_repo}/compare/${target_sha}...${main_sha}" -q '.status')"
+          [[ "${compare_status}" == ahead || "${compare_status}" == identical ]]
+          {
+            echo "PUBLIC_COMMIT_SHA=${target_sha}"
+            echo "RELEASE_TAG=${release_tag}"
+          } >> "${GITHUB_ENV}"
 
       - name: Checkout public business repository at audited commit
         uses: actions/checkout@v5
         with:
           repository: CampusHub-JXU/ZJXU-CampusHub
           ref: ${{ env.PUBLIC_COMMIT_SHA }}
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
 
       - name: Checkout private pipeline tooling
         uses: actions/checkout@v5
         with:
           path: _pipeline
           ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Validate release tag and app version
+      - name: Verify exact-commit CI and baseline policy
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          release_tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          if [[ ! "${release_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag must match vX.Y.Z, got: ${release_tag}" >&2
-            exit 1
-          fi
-
-          app_version_full="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)[[:space:]]*$/\1/p' pubspec.yaml)"
-          if [ -z "${app_version_full}" ]; then
-            echo "Unable to parse versionName+versionCode from pubspec.yaml" >&2
-            exit 1
-          fi
-          app_version="${app_version_full%%+*}"
-          app_code="${app_version_full##*+}"
-          expected_tag="v${app_version}"
-          if [ "${release_tag}" != "${expected_tag}" ]; then
-            echo "Release tag ${release_tag} does not match pubspec version ${expected_tag}" >&2
-            echo "" >&2
-            echo "原因：本次构建取自公有仓 ${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}@${PUBLIC_TARGET_BRANCH}。" >&2
-            echo "  审计提交 PUBLIC_COMMIT_SHA=${PUBLIC_COMMIT_SHA} 的 pubspec.yaml 是 ${app_version}，与标签 ${release_tag} 不一致。" >&2
-            echo "  处理：先把发布树同步到 ${PUBLIC_TARGET_BRANCH} 再打标签；或用 workflow_dispatch 指定已同步的 public_commit_sha。" >&2
-            echo "  详见 D:/_agent/lessons/jxuc-release.md" >&2
-            exit 1
-          fi
-
-          # 强更策略的时间顺序闸门：阈值一旦高于本次构建，老客户端会立刻被锁在门外，
-          # 而它们被要求安装的 APK 此刻还没上传完。这里在构建任何产物之前就拦下。
-          # 允许阈值低于当前版本（灰度/不强制），只禁止"指向未来"。
-          policy_floor="$(sed -nE 's/^[[:space:]]*"minSupportedVersionCode"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*,?[[:space:]]*$/\1/p' update-policy.json | head -1)"
-          if [ -z "${policy_floor}" ]; then
-            echo "Unable to parse minSupportedVersionCode from update-policy.json" >&2
-            exit 1
-          fi
-
-          # split-per-abi 的版本号编码约定：v7a = base+1000，arm64 = base+2000。
-          declare -A abi_offset=( [armeabi-v7a]=1000 [arm64-v8a]=2000 )
-          failed=0
-          if [ "${policy_floor}" -gt "${app_code}" ]; then
-            echo "  minSupportedVersionCode=${policy_floor} > build ${app_code} (${app_version})" >&2
-            failed=1
-          fi
-          for abi in armeabi-v7a arm64-v8a; do
-            abi_floor="$(sed -nE "s/^[[:space:]]*\"${abi}\"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*,?[[:space:]]*$/\1/p" update-policy.json | head -1)"
-            [ -n "${abi_floor}" ] || continue
-            abi_build=$(( app_code + ${abi_offset[$abi]} ))
-            if [ "${abi_floor}" -gt "${abi_build}" ]; then
-              echo "  minSupportedVersionCodeByAbi[${abi}]=${abi_floor} > ${abi} build ${abi_build}" >&2
-              failed=1
-            fi
-          done
-
-          if [ "${failed}" -ne 0 ]; then
-            echo "" >&2
-            echo "update-policy.json points at a build newer than the one being published." >&2
-            echo "Older clients would be locked out while the APK they must install does not exist yet." >&2
-            echo "Fix: lower the policy floor(s) to <= this build and publish the bump in a later release." >&2
-            exit 1
-          fi
-          echo "Policy floor ${policy_floor} is not ahead of build ${app_code}: OK"
-
-          echo "RELEASE_TAG=${release_tag}" >> "${GITHUB_ENV}"
+          test "$(git rev-parse HEAD)" = "${PUBLIC_COMMIT_SHA}"
+          python3 _pipeline/tools/release_contract.py public-tree
+          python3 _pipeline/tools/release_contract.py ci "${PUBLIC_COMMIT_SHA}"
+          python3 _pipeline/tools/release_contract.py private-ci "${GITHUB_SHA}"
+          python3 _pipeline/tools/release_contract.py baseline "${RELEASE_TAG}"
 
       - name: Decode release keystore
+        if: env.DRY_RUN == 'true'
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           set +x
+          umask 077
           echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
           test -s "${RUNNER_TEMP}/release.jks"
           echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
           echo "KEY_ALIAS=jxucampushub" >> "${GITHUB_ENV}"
 
       - name: Set up Java
+        if: env.DRY_RUN == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -199,15 +156,18 @@ jobs:
           cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' && 'gradle' || '' }}
 
       - name: Set up Flutter
+        if: env.DRY_RUN == 'true'
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.0'
           cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' }}
 
       - name: Install dependencies
+        if: env.DRY_RUN == 'true'
         run: flutter pub get
 
       - name: Build split APKs (arm64-v8a + armeabi-v7a)
+        if: env.DRY_RUN == 'true'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
@@ -218,12 +178,35 @@ jobs:
 
       # Keep matching symbols in the private source repository only.
       - name: Archive Dart release symbols
+        if: env.DRY_RUN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: dart-symbols-${{ env.RELEASE_TAG }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dart-symbols/*.symbols
           if-no-files-found: error
           retention-days: 90
+
+      - name: Download private candidate from the trusted workflow
+        if: env.DRY_RUN != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "${CANDIDATE_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CANDIDATE_RUN_ID}")"
+          jq -e --arg repo "${GITHUB_REPOSITORY}" --arg sha "${GITHUB_SHA}" '
+            .head_repository.full_name == $repo and .head_sha == $sha and
+            .path == ".github/workflows/release-to-public-github.yml" and
+            .status == "completed" and .conclusion == "success"
+          ' <<<"${run}" >/dev/null
+          attempt="$(jq -er '.run_attempt' <<<"${run}")"
+          started="$(jq -er '.run_started_at' <<<"${run}")"
+          apk_dir="build/app/outputs/flutter-apk"
+          rm -f "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk" "${apk_dir}/release-manifest.json"
+          gh run download "${CANDIDATE_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "signed-candidate-${attempt}" --dir "${apk_dir}"
+          echo "CANDIDATE_STARTED_AT=${started}" >> "${GITHUB_ENV}"
 
       - name: Verify release APK signatures
         shell: bash
@@ -303,6 +286,62 @@ jobs:
             fi
             echo "ONNX Runtime JNI classes, minimal native libs (${ort_lib_bytes} bytes) and .ort model present in $(basename "${apk}")"
           done
+
+      - name: Record candidate identities and hashes
+        if: env.DRY_RUN == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "${aapt}"
+          python3 _pipeline/tools/release_contract.py candidate "${RELEASE_TAG}" "${GITHUB_RUN_ID}" \
+            "${PUBLIC_COMMIT_SHA}" build/app/outputs/flutter-apk "${aapt}" "${UPDATE_TYPE}" "${POLICY_FILE}"
+
+      - name: Archive signed candidate for local L3
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-candidate-${{ github.run_attempt }}
+          path: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify trusted local L3 receipt and exact candidate APKs
+        if: env.DRY_RUN != 'true'
+        shell: bash
+        env:
+          L3_RELEASE_RECEIPT: ${{ secrets.L3_RELEASE_RECEIPT }}
+        run: |
+          set -euo pipefail
+          set +x
+          aapt="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "${aapt}"
+          python3 _pipeline/tools/release_contract.py promote "${RELEASE_TAG}" "${CANDIDATE_RUN_ID}" \
+            "${PUBLIC_COMMIT_SHA}" build/app/outputs/flutter-apk "${aapt}" "${UPDATE_TYPE}" "${POLICY_FILE}" \
+            "${CANDIDATE_STARTED_AT}"
+
+      - name: Verify live mandatory update policy before release
+        if: env.DRY_RUN != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANDATORY_APPROVED: ${{ vars.MANDATORY_RELEASE_APPROVED_TAG }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "${UPDATE_TYPE}" = mandatory ]; then
+            test "${MANDATORY_APPROVED}" = "${RELEASE_TAG}"
+            command -v aws >/dev/null
+            test -n "${R2_ACCOUNT_ID}" && test -n "${R2_BUCKET}" &&
+              test -n "${AWS_ACCESS_KEY_ID}" && test -n "${AWS_SECRET_ACCESS_KEY}" || exit 1
+          fi
+          python3 _pipeline/tools/release_contract.py live "${RELEASE_TAG}" "${UPDATE_TYPE}" "${POLICY_FILE}"
 
       - name: Prepare release metadata
         shell: bash
@@ -413,22 +452,37 @@ jobs:
           set -euo pipefail
 
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
-          if gh release view "${RELEASE_TAG}" --repo "${public_repo}" >/dev/null 2>&1; then
-            gh release edit "${RELEASE_TAG}" \
-              --repo "${public_repo}" \
-              --title "${RELEASE_NAME}" \
-              --notes-file RELEASE_BODY.md
+          if draft="$(gh release view "${RELEASE_TAG}" --repo "${public_repo}" --json isDraft --jq '.isDraft')"; then
+            if [ "${draft}" = true ]; then
+              gh release edit "${RELEASE_TAG}" --repo "${public_repo}" \
+                --title "${RELEASE_NAME}" --notes-file RELEASE_BODY.md
+            fi
           else
+            draft=true
             gh release create "${RELEASE_TAG}" \
               --repo "${public_repo}" \
+              --draft --verify-tag \
               --title "${RELEASE_NAME}" \
               --notes-file RELEASE_BODY.md
           fi
 
-          gh release upload "${RELEASE_TAG}" \
-            ${APK_ASSETS} \
-            --repo "${public_repo}" \
-            --clobber
+          if [ "${draft}" = true ]; then
+            gh release upload "${RELEASE_TAG}" ${APK_ASSETS} --repo "${public_repo}" --clobber
+          fi
+
+          assets="$(gh release view "${RELEASE_TAG}" --repo "${public_repo}" --json assets)"
+          for entry in ${APK_ASSETS}; do
+            local_sha="$(sha256sum "${entry%%#*}" | cut -d' ' -f1)"
+            jq -e --arg name "${entry#*#}" --arg digest "sha256:${local_sha}" \
+              '[.assets[] | select(.name == $name and .digest == $digest)] | length == 1' <<<"${assets}" >/dev/null
+          done
+          if [ "${draft}" = true ]; then
+            if [ "${UPDATE_TYPE}" = mandatory ]; then
+              gh release edit "${RELEASE_TAG}" --repo "${public_repo}" --draft=false --latest=false
+            else
+              gh release edit "${RELEASE_TAG}" --repo "${public_repo}" --draft=false
+            fi
+          fi
 
           {
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
@@ -441,7 +495,7 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           echo "DELTA_STATUS=failed" >> "${GITHUB_ENV}"
@@ -538,7 +592,7 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
@@ -572,6 +626,7 @@ jobs:
             echo "::warning::${failures} published delta asset(s) failed verification; the full APK release is unaffected."
             exit 1
           fi
+          echo "VERIFIED_DELTA_ASSETS=${DELTA_ASSETS}" >> "${GITHUB_ENV}"
 
       # Best-effort Cloudflare R2 mirror of the SAME signed APKs and verified
       # delta patches/manifest that were published to the public GitHub release.
@@ -582,7 +637,7 @@ jobs:
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
+          R2_DOWNLOAD_BASE_URL: https://download.fhfanshu.xyz
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
@@ -638,7 +693,7 @@ jobs:
           assets_json='[]'
 
           # Upload only the already-built APKs and generated delta artifacts.
-          for entry in ${APK_ASSETS} ${DELTA_ASSETS:-}; do
+          for entry in ${APK_ASSETS} ${VERIFIED_DELTA_ASSETS:-}; do
             apk_path="${entry%%#*}"
             apk_name="${entry#*#}"
             if [[ "${apk_name}" =~ ^JXU-CampusHub-${RELEASE_TAG}-(arm64-v8a|armeabi-v7a)\.apk$ ]]; then
@@ -769,6 +824,31 @@ jobs:
             echo "No ${marker_name} on the release (R2 status: ${r2_status})"
           fi
 
+      - name: Apply and verify target mandatory policy
+        if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'
+        shell: bash
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+          GH_TOKEN: ${{ github.token }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          bash _pipeline/tools/sync_update_policy.sh
+
+      - name: Mark verified mandatory release as latest
+        if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: gh release edit "${RELEASE_TAG}" --repo "${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}" --latest
+
       - name: Prune old R2 versions (best effort)
         if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
         continue-on-error: true
@@ -811,6 +891,7 @@ jobs:
           while IFS= read -r version; do
             [ -n "${version}" ] || continue
             [ "${version}" != "${RELEASE_TAG}" ] || continue
+            [ "${version}" != "${ACTIVE_POLICY_TAG}" ] || continue
             if grep -Fxq "${version}" <<<"${keep_set}"; then
               continue
             fi
@@ -837,38 +918,6 @@ jobs:
           echo "R2_PRUNED=${pruned}" >> "${GITHUB_ENV}"
           echo "Pruned ${pruned} old R2 object(s)."
 
-      # The client reads the mandatory-update policy from the R2 bucket ROOT
-      # first, so shipping update-policy.json in the repo (or under <tag>/) never
-      # takes effect. Publish it only after the APKs it points at are verified
-      # downloadable, so no client can be locked out ahead of a usable build.
-      - name: Publish update policy to R2 root (best effort)
-        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
-        continue-on-error: true
-        shell: bash
-        env:
-          TAG: ${{ env.RELEASE_TAG }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_DOWNLOAD_BASE_URL: ${{ vars.R2_DOWNLOAD_BASE_URL || 'https://download.fhfanshu.xyz' }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_EC2_METADATA_DISABLED: 'true'
-          AWS_PAGER: ''
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          DRY_RUN: ${{ env.DRY_RUN }}
-        run: |
-          set -euo pipefail
-          set +x
-
-          if ! bash "_pipeline/tools/sync_update_policy.sh"; then
-            echo "POLICY_STATUS=failed" >> "${GITHUB_ENV}"
-            echo "::warning::update-policy.json was NOT published to the R2 root; clients will keep the previous floor."
-            exit 0
-          fi
-          echo "POLICY_STATUS=published" >> "${GITHUB_ENV}"
-
       - name: Summarize release distribution
         shell: bash
         run: |
@@ -877,6 +926,7 @@ jobs:
             echo
             echo "- Tag: ${RELEASE_TAG}"
             echo "- Audited public commit SHA: ${PUBLIC_COMMIT_SHA}"
+            echo "- Update type: ${UPDATE_TYPE}"
             echo "- Dry run: ${DRY_RUN}"
             if [ "${DRY_RUN}" = "true" ]; then
               echo "- Public GitHub release: skipped"
@@ -896,11 +946,6 @@ jobs:
               if [ "${R2_STATUS:-}" = "uploaded" ]; then
                 echo "- R2 retention: pruned ${R2_PRUNED:-0} old object(s), keeping the newest ${R2_KEEP_VERSIONS:-5} versions"
               fi
-              case "${POLICY_STATUS:-}" in
-                published) echo "- Mandatory update policy: published to the R2 root for ${RELEASE_TAG}" ;;
-                failed) echo "- Mandatory update policy: NOT published (clients keep the previous floor)" ;;
-                *) echo "- Mandatory update policy: not run" ;;
-              esac
               case "${R2_MARKER:-}" in
                 published) echo "- R2 marker r2-mirror.json: published" ;;
                 removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;
@@ -913,6 +958,6 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Remove decoded keystore
-        if: always()
+        if: always() && env.DRY_RUN == 'true'
         shell: bash
         run: rm -f "${RUNNER_TEMP}/release.jks"

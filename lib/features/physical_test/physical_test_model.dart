@@ -99,6 +99,34 @@ class PhysicalTestSnapshot {
   final String? message;
   final DateTime? updatedAt;
 
+  /// 磁盘只接受本模块写入的成绩结构；损坏的记录不能算作一次成功更新。
+  static PhysicalTestSnapshot? fromCache(Object? payload, DateTime updatedAt) {
+    if (payload is! List || payload.isEmpty) return null;
+    final records = <PhysicalTestRecord>[];
+    for (final row in payload) {
+      if (row is! Map<String, dynamic> ||
+          row['academicYear'] is! String ||
+          row['totalScore'] is! String ||
+          row['grade'] is! String) {
+        return null;
+      }
+      final items = row['items'];
+      if (items is! List ||
+          !items.every(
+            (item) =>
+                item is Map<String, dynamic> &&
+                item['name'] is String &&
+                item['result'] is String &&
+                item['score'] is String &&
+                item['level'] is String,
+          )) {
+        return null;
+      }
+      records.add(PhysicalTestRecord.fromJson(row));
+    }
+    return PhysicalTestSnapshot(records: records, updatedAt: updatedAt);
+  }
+
   factory PhysicalTestSnapshot.fromJson(Map<String, dynamic> json) {
     final rawRecords = json['records'];
     final rawUpdatedAt = json['updatedAt']?.toString();

@@ -72,7 +72,7 @@ class CampusRefreshCoordinator {
   }
 
   void setForeground(bool foreground) {
-    if (foreground) ConnectModeResolver.instance.invalidate();
+    if (foreground && !_foreground) ConnectModeResolver.instance.invalidate();
     _foreground = foreground;
     AutomaticLoginService.instance.setForeground(foreground);
     _startTimer();

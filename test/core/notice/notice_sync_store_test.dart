@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/notice/notice_model.dart';
 import 'package:jxu_campus_hub/core/notice/notice_sync_store.dart';
 
@@ -36,6 +37,53 @@ void main() {
   });
 
   group('merge semantics', () {
+    test('grade baseline stays silent and fresh grades stay private', () async {
+      final auth = ZhengfangAuth.instance;
+      auth.debugSetSession(active: true, studentId: 'A');
+      addTearDown(() => auth.debugSetSession(active: false));
+      final owner = NoticeSyncStore.gradeOwnerKey('A');
+      Notice grade(String id) => Notice(
+        title: '出新成绩了',
+        url: 'campushub://grade-release/$owner/$id',
+        category: Notice.gradeCategory,
+      );
+      Future<NoticeSyncCommitResult> record(List<Notice> notices) =>
+          storeA.commitSync(
+            NoticeSyncCommit(
+              freshNotices: notices,
+              gradeBaselineId: 'grade-baseline:$owner',
+              now: DateTime(2026, 12, 8),
+            ),
+          );
+      expect((await record([grade('old')])).acceptedFresh, isEmpty);
+      expect(storeA.visibleInbox, isEmpty);
+      await storeB.commitSync(
+        NoticeSyncCommit(
+          historicNotices: List.generate(2001, (index) => _notice('$index')),
+          now: DateTime(2026, 12, 8),
+        ),
+      );
+      expect((await record([grade('old')])).acceptedFresh, isEmpty);
+      await Future.wait([
+        record([grade('old'), grade('new')]),
+        record([grade('new')]),
+      ]);
+      expect(storeA.visibleInbox, [grade('new')]);
+      expect(await storeA.claimNotifyBatch(canNotify: true), isEmpty);
+      auth.debugSetSession(active: true, studentId: 'B');
+      expect(storeA.visibleInbox, isEmpty);
+      await storeA.markAllRead();
+      expect(
+        await storeA.claimNotifyBatch(canNotify: true, gradeReleases: true),
+        isEmpty,
+      );
+      auth.debugSetSession(active: true, studentId: 'A');
+      expect(
+        await storeB.claimNotifyBatch(canNotify: true, gradeReleases: true),
+        [grade('new')],
+      );
+    });
+
     test(
       'commit persists snapshot/inbox/unread/pending across instances',
       () async {
@@ -156,9 +204,10 @@ void main() {
     });
 
     test('concurrent claims: exactly one granted', () async {
+      final now = DateTime(2026, 9, 1, 10);
       final results = await Future.wait([
-        storeA.claimSync(now: DateTime(2026, 9, 1, 10), force: false),
-        storeB.claimSync(now: DateTime(2026, 9, 1, 10, 0, 1), force: false),
+        storeA.claimSync(now: now, force: false),
+        storeB.claimSync(now: now, force: false),
       ]);
       expect(results.where((r) => r == NoticeSyncClaim.granted), hasLength(1));
     });

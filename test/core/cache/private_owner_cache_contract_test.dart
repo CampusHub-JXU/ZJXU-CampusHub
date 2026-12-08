@@ -5,18 +5,25 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
+import 'package:jxu_campus_hub/core/cache/private_owner_cache.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
+import 'package:jxu_campus_hub/features/exam/exam_page.dart';
 import 'package:jxu_campus_hub/features/grades/grades_service.dart';
+import 'package:jxu_campus_hub/features/grades/grades_page.dart';
+import 'package:jxu_campus_hub/shared/widgets/refresh_status_line.dart';
+import 'package:jxu_campus_hub/shared/widgets/skeleton_box.dart';
 
 import '../../helpers/credential_store_test_ext.dart';
 import '../../helpers/mock_http_client_adapter.dart';
@@ -389,17 +396,17 @@ void main() {
           expect(adapter.requestLog, isEmpty);
         });
 
-        test('expired cache is stale and triggers a refetch', () async {
+        test('retained cache stays visible and triggers a refetch', () async {
           final epoch = await loginAcademic('A');
           await seed(
             owner: 'A',
             epoch: epoch,
             savedAt: DateTime.now().subtract(const Duration(minutes: 16)),
           );
-          await h.restore();
+          expect(await h.restore(), isTrue);
           expect(h.isFresh, isFalse);
           expect(h.isStale, isTrue);
-          expect(h.cachedLabels, isNull);
+          expect(h.cachedLabels, ['seeded']);
 
           final adapter = h.installAdapter(
             (_) async => jsonBody({
@@ -409,6 +416,109 @@ void main() {
           expect(await h.fetch('A'), ['refetched']);
           expect(adapter.requestLog, contains('POST ${h.requestPath}'));
         });
+
+        test('future and past-retention timestamps are hidden', () async {
+          final epoch = await loginAcademic('A');
+          for (final age in [
+            const Duration(days: 7),
+            const Duration(hours: -1),
+          ]) {
+            await seed(
+              owner: 'A',
+              epoch: epoch,
+              savedAt: DateTime.now().subtract(age),
+            );
+            expect(await h.restore(), isFalse);
+            expect(h.cachedLabels, isNull);
+            expect(h.updatedAt, isNull);
+          }
+        });
+
+        if (h is GradesHarness) {
+          test(
+            'without a retention window restore still uses the refresh window',
+            () async {
+              final epoch = await loginAcademic('A');
+              final cache = PrivateOwnerCache<List>(
+                store: SharedPreferencesPrivateCacheStore(h.cacheKey),
+                refreshWindow: h.refreshWindow,
+                encode: (value) => value,
+                decode: (payload) => payload as List?,
+              );
+              await seed(
+                owner: 'A',
+                epoch: epoch,
+                savedAt: DateTime.now().subtract(h.refreshWindow),
+              );
+              expect(await cache.restore(), isFalse);
+              expect(cache.cached, isNull);
+            },
+          );
+        }
+
+        for (final empty in [false, true]) {
+          testWidgets(
+            'cold page retains disk ${empty ? 'empty result' : 'rows'} across a failed refresh',
+            (tester) async {
+              final epoch = await loginAcademic('A');
+              final savedAt = DateTime.now().subtract(const Duration(days: 1));
+              await seed(
+                owner: 'A',
+                epoch: epoch,
+                savedAt: savedAt,
+                payload: [if (!empty) h.item('磁盘课程')],
+              );
+              final diskBefore = await rawOnDisk();
+              expect(h.cachedLabels, isNull);
+              final response = Completer<ResponseBody>();
+              final adapter = h.installAdapter((_) => response.future);
+              final grades = h is GradesHarness;
+              await tester.pumpWidget(
+                MaterialApp(
+                  home: grades ? const GradesPage() : const ExamPage(),
+                ),
+              );
+              final content = find.text(
+                empty ? (grades ? '暂无成绩数据' : '暂无考试信息') : '磁盘课程',
+              );
+              final status = find.byType(RefreshStatusLine);
+              for (
+                var i = 0;
+                i < 50 && !adapter.requestLog.contains('POST ${h.requestPath}');
+                i++
+              ) {
+                await tester.pump(const Duration(milliseconds: 20));
+              }
+              expect(adapter.requestLog, contains('POST ${h.requestPath}'));
+              expect(content, findsOneWidget);
+              expect(find.byType(SkeletonBox), findsNothing);
+              expect(
+                tester.widget<RefreshStatusLine>(status).updatedAt,
+                savedAt,
+              );
+              expect(
+                tester.widget<RefreshStatusLine>(status).refreshing,
+                isTrue,
+              );
+              response.complete(jsonBody({'unexpected': true}));
+              for (
+                var i = 0;
+                i < 50 && !tester.widget<RefreshStatusLine>(status).failed;
+                i++
+              ) {
+                await tester.pump(const Duration(milliseconds: 20));
+              }
+              expect(content, findsOneWidget);
+              expect(tester.widget<RefreshStatusLine>(status).failed, isTrue);
+              expect(
+                tester.widget<RefreshStatusLine>(status).updatedAt,
+                savedAt,
+              );
+              expect(await rawOnDisk(), diskBefore);
+              await tester.pump(const Duration(seconds: 4));
+            },
+          );
+        }
 
         test('just inside the window is fresh', () async {
           final epoch = await loginAcademic('A');
@@ -634,6 +744,13 @@ void main() {
 
         test('newer force request wins over an older non-force one', () async {
           await loginAcademic('A');
+          await AcademicAuthGuard.queryDirectFirst<void>(
+            (_) async => Response<void>(
+              requestOptions: RequestOptions(path: h.requestPath),
+              statusCode: 200,
+            ),
+            StateError('expired'),
+          );
           final slow = Completer<ResponseBody>();
           final fast = Completer<ResponseBody>();
           var calls = 0;

@@ -43,6 +43,19 @@ NavigationAction _navigationAction(String url) {
   );
 }
 
+class _CasDomController extends FakePlatformInAppWebViewController {
+  _CasDomController(this.loginForm)
+    : super(const PlatformInAppWebViewControllerCreationParams(id: 'cas'));
+
+  final bool loginForm;
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) async => loginForm;
+}
+
 /// 模拟平台层真实回调：WebViewPage.shouldOverrideUrlLoading → 受保护页包装。
 Future<NavigationActionPolicy?> _invokeShouldOverrideUrlLoading(
   WidgetTester tester,
@@ -194,6 +207,58 @@ void main() {
     expect(key.currentState!.debugWebViewUrl, isNot(contains('/cas/login')));
     expect(find.text('一键填充'), findsNothing);
     expect(find.text('一卡通快速填充'), findsNothing);
+  });
+
+  testWidgets('大厅从已确认的业务页放行一次校内 CAS，登录页落地仍走原生认证', (tester) async {
+    var prepared = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UnifiedAuthProtectedWebViewPage(
+          title: '服务大厅',
+          url: _businessUrl,
+          allowCampusCasHandoff: true,
+          autoPromptLogin: false,
+          prepareAuthenticatedUrl: () async {
+            if (++prepared > 1) throw const CasAuthExpiredException();
+            return _businessUrl;
+          },
+        ),
+      ),
+    );
+    await _pumpUntilSettled(tester);
+    final page = tester.widget<WebViewPage>(find.byType(WebViewPage));
+    final controller = _testController();
+    expect(await page.confirmInitialLoad!(controller, _businessUrl), isTrue);
+    expect(
+      await _invokeShouldOverrideUrlLoading(tester, _directCasUrl),
+      NavigationActionPolicy.ALLOW,
+    );
+    expect(prepared, 1);
+    Future<bool> casLanding(bool hasLoginForm) => page.confirmInitialLoad!(
+      InAppWebViewController.fromPlatform(
+        platform: _CasDomController(hasLoginForm),
+      ),
+      _directCasUrl,
+    );
+    expect(await casLanding(false), isFalse);
+    expect(prepared, 1);
+    expect(await casLanding(true), isFalse);
+    await _pumpUntilSettled(tester);
+    expect(prepared, 2);
+    expect(find.text('需要统一认证后继续'), findsOneWidget);
+  });
+
+  test('仅受信 CAS 和唯一的校内 service 能作为大厅子应用中转', () {
+    expect(isCampusCasServiceHandoff(Uri.parse(_directCasUrl)), isTrue);
+    for (final url in [
+      _proxiedCasUrl,
+      'https://newca.zjxu.edu.cn/cas/login',
+      'http://newca.zjxu.edu.cn/cas/login?service=https://xyk.zjxu.edu.cn',
+      'https://newca.zjxu.edu.cn/cas/login?service=https://zjxu.edu.cn.example.org',
+      '$_directCasUrl&service=https://xyk.zjxu.edu.cn',
+    ]) {
+      expect(isCampusCasServiceHandoff(Uri.parse(url)), isFalse, reason: url);
+    }
   });
 
   testWidgets(

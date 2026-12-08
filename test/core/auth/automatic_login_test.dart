@@ -502,15 +502,22 @@ void main() {
     await CredentialStore.instance.saveUnifiedAuthCredentials('A', 'pw');
     await enableCasOptIn();
 
-    final first = service.attempt(AuthRecoveryDomain.cas);
+    final first = service.attemptWithReceipt(AuthRecoveryDomain.cas);
     await recognizer.started.future;
 
-    final second = service.attempt(AuthRecoveryDomain.cas);
+    final second = service.attemptWithReceipt(
+      AuthRecoveryDomain.cas,
+      expectedAccount: 'A',
+    );
     expect(recognizer.lengths, <int>[4], reason: '第二次不得再发起识别');
 
     gate.complete();
-    expect(await first, AutomaticLoginOutcome.committed);
-    expect(await second, AutomaticLoginOutcome.committed);
+    final results = await Future.wait([first, second]);
+    expect(results.first.outcome, AutomaticLoginOutcome.committed);
+    expect(results.first.receipt, isNotNull);
+    expect(results.last.receipt, same(results.first.receipt));
+    expect(recognizer.lengths, [4]);
+    expect(adapter.captchaGets, 1);
     expect(adapter.loginPosts, 1);
   });
 
@@ -524,7 +531,7 @@ void main() {
       await CredentialStore.instance.saveUnifiedAuthCredentials('A', 'pw');
       await enableCasOptIn();
       final firstToken = CancelToken();
-      final secondToken = CancelToken();
+      final secondToken = _ObservedCancelToken();
       final first = service.attemptWithReceipt(
         AuthRecoveryDomain.cas,
         cancelToken: firstToken,
@@ -534,6 +541,7 @@ void main() {
         AuthRecoveryDomain.cas,
         cancelToken: secondToken,
       );
+      await secondToken.listening.future;
       (cancelFirst ? firstToken : secondToken).cancel();
       expect(
         (await (cancelFirst ? first : second)).outcome,
@@ -556,7 +564,7 @@ void main() {
     service = AutomaticLoginService.debugNew(recognizer: recognizer);
     await CredentialStore.instance.saveUnifiedAuthCredentials('A', 'pw');
     await enableCasOptIn();
-    final tokens = <CancelToken>[CancelToken(), CancelToken()];
+    final tokens = [_ObservedCancelToken(), _ObservedCancelToken()];
     final first = service.attempt(
       AuthRecoveryDomain.cas,
       cancelToken: tokens[0],
@@ -566,25 +574,23 @@ void main() {
       AuthRecoveryDomain.cas,
       cancelToken: tokens[1],
     );
+    await tokens[1].listening.future;
     for (final token in tokens) {
       token.cancel();
     }
     expect(await first, AutomaticLoginOutcome.failed);
     expect(await second, AutomaticLoginOutcome.failed);
+    final replacement = service.attempt(AuthRecoveryDomain.cas);
+    expect(adapter.loginPosts, 0);
     gate.complete();
-    // Exchange remains non-reentrant until the canceled OCR actually settles.
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(await replacement, AutomaticLoginOutcome.committed);
     final record = await AuthRecoveryStateStore.instance.read(
       AuthRecoveryDomain.cas,
     );
     expect(record.activeAttempt, isNull);
     expect(record.cooldownUntil, isNull);
     expect(record.failureCount, 0);
-    expect(adapter.loginPosts, 0);
-    expect(
-      await service.attempt(AuthRecoveryDomain.cas),
-      AutomaticLoginOutcome.committed,
-    );
+    expect(adapter.loginPosts, 1);
   });
 
   test(
@@ -720,4 +726,14 @@ void main() {
 
 class _MarkerException implements Exception {
   const _MarkerException();
+}
+
+class _ObservedCancelToken extends CancelToken {
+  final listening = Completer<void>();
+
+  @override
+  Future<DioException> get whenCancel {
+    if (!listening.isCompleted) listening.complete();
+    return super.whenCancel;
+  }
 }

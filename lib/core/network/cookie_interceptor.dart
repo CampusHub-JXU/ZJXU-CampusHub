@@ -2,13 +2,43 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
+import 'shared_persist_cookie_jar.dart';
+
 Interceptor buildCookieInterceptor(
   CookieJar cookieJar, {
   bool responseOriginOnly = false,
 }) {
+  if (cookieJar is SharedPersistCookieJar) {
+    return _SharedCookieManager(cookieJar);
+  }
   return responseOriginOnly
       ? _ResponseOriginCookieManager(cookieJar)
       : CookieManager(cookieJar);
+}
+
+class _SharedCookieManager extends _ResponseOriginCookieManager {
+  _SharedCookieManager(this.jar) : super(jar);
+
+  final SharedPersistCookieJar jar;
+  final _versions = Expando<CookieRequestVersion>();
+
+  @override
+  Future<String> loadCookies(RequestOptions options) => jar.withLock(() async {
+    _versions[options] = await jar.requestVersion();
+    return super.loadCookies(options);
+  });
+
+  @override
+  Future<void> saveCookies(Response<dynamic> response) async {
+    if (response.headers['set-cookie']?.isNotEmpty != true) return;
+    final version = _versions[response.requestOptions];
+    if (version == null) return;
+    await jar.withLock(() async {
+      if (version == await jar.requestVersion()) {
+        await super.saveCookies(response);
+      }
+    });
+  }
 }
 
 class _ResponseOriginCookieManager extends CookieManager {

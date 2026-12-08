@@ -49,51 +49,18 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
             "continue-on-error",
         )
 
-    def test_update_policy_order_gate_is_required(self) -> None:
-        self.assertRejected(
-            REAL.replace("policy_floor", "policy_removed"),
-            "update-policy order gate",
-        )
-        self.assertRejected(
-            REAL.replace("minSupportedVersionCodeByAbi", "abiBlockRemoved"),
-            "update-policy order gate",
-        )
-        self.assertRejected(
-            REAL.replace("abi_floor", "abiFloorRemoved"),
-            "update-policy order gate",
-        )
+    def test_release_gates_are_mandatory(self) -> None:
+        for command in ('ci', 'promote', 'live'):
+            with self.subTest(command=command):
+                self.assertRejected(
+                    _mutate(f'release_contract.py {command}', 'true'),
+                    'Mandatory gate missing or bypassed',
+                )
 
-    def test_policy_publish_step_is_required(self) -> None:
-        self.assertRejected(
-            REAL.replace(
-                "      - name: Publish update policy to R2 root (best effort)\n",
-                "      - name: Publish update policy\n",
-            ),
-            "lost the step: Publish update policy to R2 root",
-        )
-
-    def test_policy_publish_must_wait_for_r2_upload(self) -> None:
-        self.assertRejected(
-            REAL.replace(
-                "        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'\n"
-                "        continue-on-error: true\n"
-                "        shell: bash\n"
-                "        env:\n"
-                "          TAG: ${{ env.RELEASE_TAG }}",
-                "        if: env.DRY_RUN != 'true'\n"
-                "        continue-on-error: true\n"
-                "        shell: bash\n"
-                "        env:\n"
-                "          TAG: ${{ env.RELEASE_TAG }}",
-            ),
-            "verified R2 upload",
-        )
-
-    def test_policy_publish_must_call_the_script(self) -> None:
-        self.assertRejected(
-            REAL.replace('bash "_pipeline/tools/sync_update_policy.sh"', "true"),
-            "sync_update_policy.sh",
-        )
+    def test_only_mandatory_promotion_can_publish_policy(self) -> None:
+        self.assertRejected(REAL + '\n# tools/sync_update_policy.sh\n', 'Only mandatory promotion')
+        self.assertRejected(_mutate('release_contract.py private-ci', 'true'), 'exact-commit private CI')
+        self.assertRejected(_mutate(' --latest=false', ''), 'latest only after policy read-back')
 
     def test_repair_workflow_defaults_to_dry_run(self) -> None:
         policy_workflow = guard.POLICY_WORKFLOW.read_text(encoding="utf-8")
@@ -188,8 +155,7 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
 
     def test_aws_cli_outside_r2_step_is_rejected(self) -> None:
         self.assertRejected(
-            _mutate("          set -euo pipefail\n          set +x\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]",
-                    "          set -euo pipefail\n          set +x\n          aws s3 ls\n          missing=()\n          [ -n \"${PUBLIC_REPO_TOKEN}\" ]"),
+            _mutate("          missing=()\n", "          aws s3 ls\n          missing=()\n"),
             "Only the R2 steps may call the aws CLI",
         )
 

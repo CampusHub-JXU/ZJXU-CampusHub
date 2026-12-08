@@ -123,6 +123,13 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Free disk space for the Android build
+        if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h "$GITHUB_WORKSPACE"
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -152,6 +159,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 tools/release_contract.py public-tree
+          python3 -m unittest tools/test_release_contract.py
+          if [ "${GITHUB_REPOSITORY}" = CampusHub-JXU/ZJXU-CampusHub ]; then
+            python3 tools/release_contract.py public-policy-sync
+          fi
           if [ -f .github/workflows/release-to-public-github.yml ]; then
             python3 tools/check_release_workflow.py
             python3 -m unittest tools/test_check_release_workflow.py

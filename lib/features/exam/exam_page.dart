@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/auth/academic_request_identity.dart';
+import '../../core/notice/notice_sync_store.dart';
 import '../../core/preferences/preferred_campus.dart';
 import '../../shared/widgets/preferred_campus_scope.dart';
 import '../../core/auth/zhengfang_auth.dart';
@@ -35,7 +37,6 @@ class ExamPage extends StatefulWidget {
 
 class _ExamPageState extends State<ExamPage> {
   bool get _loggedIn => _identity.owner != null;
-  bool _loading = false;
 
   /// 后台刷新在途（有无数据都算），驱动 [RefreshStatusLine]。
   bool _refreshing = false;
@@ -67,23 +68,13 @@ class _ExamPageState extends State<ExamPage> {
     _identity = currentAcademicIdentity;
     auth.addListener(_handleAuthChanged);
     if (_loggedIn) {
-      _loadCachedThenFetch();
+      _fetchExams();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_presentLoginPrompt());
       });
     }
-  }
-
-  /// Show cached data immediately, then fetch fresh data in the background.
-  void _loadCachedThenFetch() {
-    final cached = ExamService.instance.cachedExams;
-    if (cached != null && cached.isNotEmpty) {
-      _exams = cached;
-      _updatedAt = ExamService.instance.updatedAt;
-    }
-    _fetchExams();
   }
 
   @override
@@ -127,7 +118,6 @@ class _ExamPageState extends State<ExamPage> {
       _identity = identity;
       _exams = [];
       _updatedAt = null;
-      _loading = false;
       _refreshing = false;
       _refreshFailed = false;
       _error = null;
@@ -148,7 +138,6 @@ class _ExamPageState extends State<ExamPage> {
       _fetchGeneration++;
       _exams = [];
       _updatedAt = null;
-      _loading = false;
       _refreshing = false;
       _refreshFailed = false;
       _error = null;
@@ -176,23 +165,35 @@ class _ExamPageState extends State<ExamPage> {
       return;
     }
     final generation = ++_fetchGeneration;
-    final hasExistingData = _exams.isNotEmpty;
 
     setState(() {
-      _loading = _exams.isEmpty; // 无数据时才显示骨架
       _refreshing = true;
       _refreshFailed = false;
       _error = null;
     });
     try {
+      final service = ExamService.instance;
+      if (_updatedAt == null) {
+        if (service.cachedExams == null && widget.fetchExams == null) {
+          await service.restoreCache();
+          if (!_acceptFetchResult(generation, identity)) return;
+        }
+        final cached = service.cachedExams;
+        if (cached != null) {
+          setState(() {
+            _exams = cached;
+            _updatedAt = service.updatedAt;
+          });
+        }
+      }
       final exams =
           await (widget.fetchExams?.call(forceRefresh: forceRefresh) ??
-              ExamService.instance.fetchExams(forceRefresh: forceRefresh));
+              service.fetchExams(forceRefresh: forceRefresh));
       if (!_acceptFetchResult(generation, identity)) return;
       setState(() {
         _exams = exams;
         _updatedAt = widget.fetchExams == null
-            ? (ExamService.instance.updatedAt ?? DateTime.now())
+            ? service.updatedAt
             : DateTime.now();
       });
     } on ExamAuthExpiredException catch (e) {
@@ -213,7 +214,6 @@ class _ExamPageState extends State<ExamPage> {
         _identity = (owner: null, revision: currentAcademicIdentity.revision);
         _exams = [];
         _updatedAt = null;
-        _loading = false;
         _error = '登录状态已过期，请重新登录';
         _automaticLoginPaused = e.automaticLoginPaused;
       });
@@ -225,7 +225,7 @@ class _ExamPageState extends State<ExamPage> {
     } catch (e) {
       if (!mounted) return;
       if (!_acceptFetchResult(generation, identity)) return;
-      if (hasExistingData) {
+      if (_updatedAt != null) {
         // 同账号既有数据仍然有效：保留展示，状态行标「刷新失败」+ toast。
         setState(() => _refreshFailed = true);
         NetworkErrorToast.show(context, e);
@@ -235,10 +235,7 @@ class _ExamPageState extends State<ExamPage> {
       }
     } finally {
       if (mounted && generation == _fetchGeneration) {
-        setState(() {
-          _loading = false;
-          _refreshing = false;
-        });
+        setState(() => _refreshing = false);
       }
     }
   }
@@ -253,7 +250,7 @@ class _ExamPageState extends State<ExamPage> {
     }
     final ownerChanged = owner != _identity.owner;
     // 身份通知回调可能已为同一身份发起刷新，避免重复请求。
-    final alreadyRefreshing = !ownerChanged && _loading;
+    final alreadyRefreshing = !ownerChanged && _refreshing;
     setState(() {
       _identity = identity;
       _error = null;
@@ -263,7 +260,6 @@ class _ExamPageState extends State<ExamPage> {
         _fetchGeneration++;
         _exams = [];
         _updatedAt = null;
-        _loading = false;
       }
     });
     if (!alreadyRefreshing) {
@@ -290,16 +286,26 @@ class _ExamPageState extends State<ExamPage> {
     return Scaffold(
       appBar: AppAppBar(
         title: const Text('考试安排'),
-        actions: (_loggedIn || _exams.isNotEmpty)
-            ? [
-                IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: _loggedIn
-                      ? () => _fetchExams(forceRefresh: true)
-                      : () => _presentLoginPrompt(force: true),
-                ),
-              ]
-            : null,
+        actions: [
+          if (_loggedIn || _exams.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: _loggedIn
+                  ? () => _fetchExams(forceRefresh: true)
+                  : () => _presentLoginPrompt(force: true),
+            ),
+          ValueListenableBuilder(
+            valueListenable: NoticeSyncStore.instance.unreadSummary,
+            builder: (context, summary, _) => IconButton(
+              tooltip: '消息',
+              onPressed: () => context.pushNamed('notification-center'),
+              icon: Badge(
+                isLabelVisible: summary.count > 0,
+                child: const Icon(Icons.notifications_none_outlined),
+              ),
+            ),
+          ),
+        ],
       ),
       body: (_loggedIn || _exams.isNotEmpty)
           ? _buildExamBody()
@@ -317,9 +323,18 @@ class _ExamPageState extends State<ExamPage> {
       return AppErrorView(message: _error, onRetry: _fetchExams);
     }
     if (_exams.isEmpty) {
-      return _loading
-          ? _buildSkeleton()
-          : const AppEmptyView(title: '暂无考试信息', icon: Icons.quiz_outlined);
+      if (_refreshing && _updatedAt == null) return _buildSkeleton();
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.pageMargin),
+            child: _buildRefreshStatus(),
+          ),
+          const Expanded(
+            child: AppEmptyView(title: '暂无考试信息', icon: Icons.quiz_outlined),
+          ),
+        ],
+      );
     }
 
     final upcoming = _exams.where((e) => e.hasDate && !e.isPast).toList();
@@ -337,12 +352,7 @@ class _ExamPageState extends State<ExamPage> {
           AppSpacing.xl,
         ),
         children: [
-          RefreshStatusLine(
-            updatedAt: _updatedAt,
-            refreshing: _refreshing,
-            failed: _refreshFailed,
-            loadingLabel: '正在获取考试…',
-          ),
+          _buildRefreshStatus(),
           ..._buildSection('即将到来', upcoming, _upcomingTile),
           ..._buildSection('时间待定', undated, (e) => _detailTile(e)),
           ..._buildSection('已结束', past, (e) => _detailTile(e, dimmed: true)),
@@ -350,6 +360,13 @@ class _ExamPageState extends State<ExamPage> {
       ),
     );
   }
+
+  Widget _buildRefreshStatus() => RefreshStatusLine(
+    updatedAt: _updatedAt,
+    refreshing: _refreshing,
+    failed: _refreshFailed,
+    loadingLabel: '正在获取考试…',
+  );
 
   /// 分区：`PlainSectionHeader`「标题 · 数量」+ 单列行，行距 8。
   List<Widget> _buildSection(

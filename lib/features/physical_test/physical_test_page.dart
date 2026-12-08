@@ -37,8 +37,7 @@ enum PhysicalTestPageMode { scores, calculator }
 /// * 未登录：在「我的成绩」模式展示统一认证原生登录引导 [AuthRequiredView]，
 ///   唤起登录弹窗 [showUnifiedAuthLoginModal]；
 /// * 登录成功 / 账号切换：自动拉取对应账号体测成绩，登出立即清除历史成绩；
-/// * 有数据：第一屏单列「最新学年总分 + 等级」读数，历史学年用轻量年份选择器切换，
-///   选中学年下方是单列项目明细（项目名在左、原始测量值在右、得分 / 评价为次级带标签信息）；
+/// * 有数据：可切换历史学年，同步查看总分、等级和单列项目明细；
 /// * 首次从「我的成绩」切换到「成绩计算」且计算器无输入时，自动提取选中记录中的测量值与性别；
 /// * 严禁挂载任何 WebView、CAS H5 页面或凭据快速填充。
 class PhysicalTestPage extends StatefulWidget {
@@ -69,6 +68,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   bool _authRequired = false;
   String? _error;
   PhysicalTestSnapshot? _snapshot;
+  Timer? _expiryTimer;
   String? _currentAccount;
   int _currentSessionRevision = 0;
 
@@ -125,6 +125,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
 
   @override
   void dispose() {
+    _expiryTimer?.cancel();
     UnifiedAuthService.instance.removeListener(_onAuthChanged);
     _heightCtrl.dispose();
     _weightCtrl.dispose();
@@ -171,7 +172,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           _error = null;
           _selectedIndex = 0;
         });
-        unawaited(_load(forceRefresh: true));
+        unawaited(_load());
       }
       return;
     }
@@ -188,17 +189,47 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       description: '登录后可查看体测成绩',
     );
     if (loggedIn && mounted) {
-      await _load(forceRefresh: true);
+      await _load();
     }
   }
 
   Future<void> _load({bool forceRefresh = false}) async {
     final loadId = ++_loadId;
     final currentEpoch = _authEpoch;
-    // 刷新前用户选中的学年；仅当旧快照仍在（身份变化会先清空快照）时才有值。
-    final previousYear = _selectedAcademicYear();
+    bool isCurrent() =>
+        mounted && loadId == _loadId && currentEpoch == _authEpoch;
+
+    void showSnapshot(PhysicalTestSnapshot snapshot) {
+      if (!isCurrent()) return;
+      _expiryTimer?.cancel();
+      final untilExpiry = PhysicalTestService.instance.remainingRetention(
+        snapshot,
+      );
+      if (untilExpiry != null && widget.snapshotFetcher == null) {
+        if (untilExpiry <= Duration.zero) return;
+        _expiryTimer = Timer(untilExpiry, () {
+          if (mounted && identical(_snapshot, snapshot)) {
+            setState(() => _snapshot = null);
+            if (!_loading) unawaited(_load());
+          }
+        });
+      }
+      setState(() {
+        _selectedIndex = _restoreSelectedIndex(
+          snapshot.records,
+          _selectedAcademicYear(),
+        );
+        _snapshot = snapshot;
+      });
+    }
 
     setState(() {
+      final previous = _snapshot;
+      if (previous != null &&
+          widget.snapshotFetcher == null &&
+          !PhysicalTestService.instance.canDisplay(previous)) {
+        _snapshot = null;
+      }
       _loading = true;
       _error = null;
       _authRequired = false;
@@ -209,23 +240,13 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           ? await widget.snapshotFetcher!()
           : await PhysicalTestService.instance.fetchSnapshot(
               forceRefresh: forceRefresh,
+              onCached: showSnapshot,
             );
 
-      if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
-        return;
-      }
-
-      setState(() {
-        _snapshot = snapshot;
-        _authRequired = false;
-        _error = null;
-        _selectedIndex = _restoreSelectedIndex(snapshot.records, previousYear);
-      });
+      showSnapshot(snapshot);
     } on CasAuthExpiredException catch (error) {
       PhysicalTestService.logFailure('成绩加载', error);
-      if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
-        return;
-      }
+      if (!isCurrent()) return;
       setState(() {
         _snapshot = null;
         _authRequired = true;
@@ -234,14 +255,12 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       });
     } catch (error) {
       PhysicalTestService.logFailure('成绩加载', error);
-      if (!mounted || loadId != _loadId || currentEpoch != _authEpoch) {
-        return;
-      }
+      if (!isCurrent()) return;
       setState(() {
         _error = PhysicalTestService.failureMessage(error);
       });
     } finally {
-      if (mounted && loadId == _loadId && currentEpoch == _authEpoch) {
+      if (isCurrent()) {
         setState(() => _loading = false);
       }
     }
@@ -305,7 +324,9 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         title: const Text(PhysicalTestPage.titleText),
         actions: [
           if (_mode == PhysicalTestPageMode.scores) ...[
-            if (!_loading && !_authRequired && _error == null)
+            if (!_loading &&
+                !_authRequired &&
+                (_error == null || _snapshot != null))
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: '刷新',
@@ -328,10 +349,15 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                child: _PhysicalTestModeSwitch(
+                child: AppFilterChips<PhysicalTestPageMode>(
                   key: const Key('physical_test_mode_switch'),
-                  mode: _mode,
-                  onChanged: _switchMode,
+                  padding: EdgeInsets.zero,
+                  options: const [
+                    AppFilterOption(PhysicalTestPageMode.scores, '我的成绩'),
+                    AppFilterOption(PhysicalTestPageMode.calculator, '成绩计算'),
+                  ],
+                  selected: _mode,
+                  onSelected: _switchMode,
                 ),
               ),
             ),
@@ -362,11 +388,8 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     }
 
     final error = _error;
-    if (error != null) {
-      return AppErrorView(
-        message: error,
-        onRetry: () => _load(forceRefresh: true),
-      );
+    if (error != null && (_snapshot?.records.isEmpty ?? true)) {
+      return AppErrorView(message: error, onRetry: _load);
     }
 
     final records = _snapshot?.records ?? const <PhysicalTestRecord>[];
@@ -383,158 +406,149 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     return _buildRecords(records);
   }
 
-  /// 有数据：无框主读数 + 历史学年选择器 + 选中学年的单列项目明细。
   Widget _buildRecords(List<PhysicalTestRecord> records) {
-    final maxIndex = records.length - 1;
-    final selectedIndex = _selectedIndex < 0
-        ? 0
-        : (_selectedIndex > maxIndex ? maxIndex : _selectedIndex);
-    final latestIndex = _latestRecordIndex(records);
+    final selectedIndex = _selectedIndex.clamp(0, records.length - 1);
     final selected = records[selectedIndex];
+    final updatedAt = _snapshot?.updatedAt;
+    final refreshFailed = _error != null;
 
-    return RefreshIndicator(
-      onRefresh: () => _load(forceRefresh: true),
-      child: ListView(
-        key: const PageStorageKey('physical_test_scores_scroll'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.pageMargin,
-          AppSpacing.md,
-          AppSpacing.pageMargin,
-          AppSpacing.xl,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: _maxContentWidth + 2 * AppSpacing.pageMargin,
         ),
-        children: [
-          _buildReadout(selected, isLatest: selectedIndex == latestIndex),
-          if (records.length > 1) ...[
-            const SizedBox(height: AppSpacing.lg),
-            const PlainSectionHeader('历年'),
-            _buildYearSelector(records, selectedIndex),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          _buildItems(selected),
-        ],
+        child: RefreshIndicator(
+          onRefresh: () => _load(forceRefresh: true),
+          child: ListView(
+            key: const PageStorageKey('physical_test_scores_scroll'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              AppSpacing.md,
+              AppSpacing.pageMargin,
+              AppSpacing.xl,
+            ),
+            children: [
+              if (refreshFailed) ...[
+                RefreshStatusLine(
+                  updatedAt: updatedAt,
+                  failed: true,
+                  prefix: '缓存',
+                  onRefresh: () => _load(forceRefresh: true),
+                  refreshTooltip: '重试',
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (records.length > 1) ...[
+                _buildYearSelector(records, selectedIndex),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              _buildReadout(selected, showYear: records.length == 1),
+              if (updatedAt != null && !refreshFailed) ...[
+                const SizedBox(height: AppSpacing.sm),
+                RefreshStatusLine(updatedAt: updatedAt, refreshing: _loading),
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              _buildItems(selected),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 主读数：学年（+「最新」标签）在上；「总分」大数字与「等级」状态标签分行分层，
-  /// 不把总分与等级拼成一串等权文本。缺失值如实占位，不伪造 0。
-  Widget _buildReadout(PhysicalTestRecord record, {required bool isLatest}) {
+  Widget _buildReadout(PhysicalTestRecord record, {required bool showYear}) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final year = record.academicYear.isEmpty ? '学年未知' : record.academicYear;
     final totalMissing = record.totalScore.isEmpty;
-    final gradeMissing = record.grade.isEmpty;
+    final showGrade =
+        record.grade.isNotEmpty && record.grade != record.totalScore;
 
     return Column(
       key: const Key('physical_test_primary_readout'),
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                year,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.rowTitle,
-              ),
-            ),
-            if (isLatest) ...[
-              const SizedBox(width: AppSpacing.sm),
-              const AppStatusTag('最新'),
-            ],
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
+        if (showYear) ...[
+          Text(
+            year,
+            style: text.meta.copyWith(fontFeatures: text.numStat.fontFeatures),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
-              flex: 5,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('总分', style: text.meta),
+                  const SizedBox(height: AppSpacing.xs),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
                       totalMissing ? '--' : record.totalScore,
-                      style: text.overview.copyWith(
-                        color: totalMissing ? cs.outlineVariant : cs.primary,
-                      ),
+                      style: totalMissing
+                          ? text.numStat.copyWith(color: cs.outline)
+                          : text.numStat,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              flex: 5,
-              child: Column(
+            if (showGrade) ...[
+              const SizedBox(width: AppSpacing.lg),
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('等级', style: text.meta),
-                  const SizedBox(height: 4),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: gradeMissing
-                        ? Text(
-                            '暂无等级',
-                            style: text.secondary.copyWith(
-                              color: cs.outlineVariant,
-                            ),
-                          )
-                        : AppStatusTag(record.grade),
-                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppStatusTag(record.grade),
                 ],
               ),
-            ),
+            ],
           ],
         ),
       ],
     );
   }
 
-  /// 历史学年选择器：共享的 [AppFilterChips]（与成绩页学期 chip 同款），
-  /// 值是记录下标；每个记录一格，重复学年也不合并。
   Widget _buildYearSelector(
     List<PhysicalTestRecord> records,
     int selectedIndex,
   ) {
-    return AppFilterChips<int>(
-      key: const Key('physical_test_year_chips'),
-      padding: EdgeInsets.zero,
-      options: [
-        for (var i = 0; i < records.length; i++)
-          AppFilterOption<int>(
-            i,
-            records[i].academicYear.isEmpty ? '学年未知' : records[i].academicYear,
-          ),
-      ],
-      selected: selectedIndex,
-      onSelected: (i) => setState(() => _selectedIndex = i),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: AppDropdown<int>(
+        key: const Key('physical_test_year_dropdown'),
+        inline: true,
+        value: selectedIndex,
+        items: [
+          for (final (index, record) in records.indexed)
+            AppDropdownItem(
+              value: index,
+              label: record.academicYear.isEmpty ? '学年未知' : record.academicYear,
+            ),
+        ],
+        onChanged: (index) {
+          if (index != null) setState(() => _selectedIndex = index);
+        },
+      ),
     );
   }
 
-  /// 选中学年的项目明细：单列行列表，用留白分隔（无 Divider / 竖线 / 描边）。
   Widget _buildItems(PhysicalTestRecord record) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     if (record.items.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Center(
-          child: Text(
-            '暂无项目数据',
-            style: text.secondary.copyWith(color: cs.outlineVariant),
-          ),
-        ),
+      return Text(
+        '暂无项目数据',
+        style: text.body.copyWith(color: cs.onSurfaceVariant),
       );
     }
 
@@ -545,39 +559,45 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         PlainSectionHeader('项目明细 · ${record.items.length}'),
         PlainListGroup(
           children: [
-            for (var i = 0; i < record.items.length; i++)
-              _buildItemRow(record.items[i], i),
+            for (final (index, item) in record.items.indexed)
+              _buildItemRow(item, index),
           ],
         ),
       ],
     );
   }
 
-  /// 单项行：项目名在左（第一视觉锚点）；最重要的原始测量值在右；得分 / 评价
-  /// 作为次级信息在固定位置单独一行、各自带标签，绝不 `join(' · ')` 成等权串。
   Widget _buildItemRow(PhysicalTestItem item, int index) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final name = item.name.isEmpty ? '未命名项目' : item.name;
     final resultMissing = item.result.isEmpty;
-    final metrics = <Widget>[
-      if (item.score.isNotEmpty) _buildMetric('得分', item.score),
-      if (item.level.isNotEmpty) _buildMetric('评价', item.level),
-    ];
+    final score = item.score.trim();
+    final result = item.result.trim();
+    final numericScore = num.tryParse(score);
+    final showScore =
+        score.isNotEmpty &&
+        score != result &&
+        (numericScore == null || numericScore != num.tryParse(result));
 
     return LayoutBuilder(
       key: ValueKey('physical_test_item_row_$index'),
       builder: (context, constraints) {
-        final maxTrailing = constraints.maxWidth * 0.52;
+        final maxTrailing = constraints.maxWidth * 0.46;
         return Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: kPlainListRowInset,
-            vertical: AppSpacing.md,
+            vertical: AppSpacing.sm,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Text(name, style: text.rowTitle)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(name, style: text.rowTitle),
+                ),
+              ),
               const SizedBox(width: AppSpacing.md),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxTrailing),
@@ -585,23 +605,20 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        resultMissing ? '--' : item.result,
-                        style: resultMissing
-                            ? text.rowValue.copyWith(color: cs.outlineVariant)
-                            : text.rowValue,
-                      ),
+                    Text(
+                      resultMissing ? '--' : item.result,
+                      textAlign: TextAlign.end,
+                      style: resultMissing
+                          ? text.numValue.copyWith(color: cs.outline)
+                          : text.numValue,
                     ),
-                    if (metrics.isNotEmpty) ...[
+                    if (showScore) ...[
                       const SizedBox(height: 2),
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: AppSpacing.lg,
-                        runSpacing: 2,
-                        children: metrics,
+                      Text(
+                        '得分 $score',
+                        style: text.meta.copyWith(
+                          fontFeatures: text.numValue.fontFeatures,
+                        ),
                       ),
                     ],
                   ],
@@ -614,61 +631,29 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     );
   }
 
-  /// 带标签的次级指标（`得分 90` / `评价 优秀`）：标签用 `meta`，值用同字号但
-  /// 更重的 `onSurface`，与项目名 / 原始测量值拉开层次。
-  Widget _buildMetric(String label, String value) {
-    final cs = Theme.of(context).colorScheme;
-    final text = context.appText;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label, style: text.meta),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.meta.copyWith(
-              color: cs.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 无缓存首次加载：一组结构化骨架卡片，替代整页空白/spinner。
   Widget _buildSkeleton() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        AppSpacing.sm,
-        AppSpacing.pageMargin,
-        AppSpacing.xl,
-      ),
-      children: const [
-        RefreshStatusLine(refreshing: true, loadingLabel: '正在获取体测成绩…'),
-        SizedBox(height: AppSpacing.md),
-        SkeletonCard(lines: 2, showTrailing: true),
-        SizedBox(height: AppSpacing.md),
-        Row(
-          children: [
-            SkeletonBox(width: 82, height: 34, radius: 17),
-            SizedBox(width: AppSpacing.sm),
-            SkeletonBox(width: 82, height: 34, radius: 17),
-            SizedBox(width: AppSpacing.sm),
-            SkeletonBox(width: 82, height: 34, radius: 17),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: _maxContentWidth + 2 * AppSpacing.pageMargin,
+        ),
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.pageMargin),
+          children: const [
+            RefreshStatusLine(refreshing: true, loadingLabel: '正在获取体测成绩…'),
+            SizedBox(height: AppSpacing.lg),
+            SkeletonBox(width: 96, height: 14),
+            SizedBox(height: AppSpacing.md),
+            SkeletonBox(width: 40, height: 14),
+            SizedBox(height: AppSpacing.xs),
+            SkeletonBox(width: 140, height: 52, radius: AppRadius.control),
+            SizedBox(height: AppSpacing.xl),
+            SkeletonBox(width: 120, height: 16),
+            SizedBox(height: AppSpacing.sm),
+            SkeletonBox(height: 148, radius: AppRadius.card),
           ],
         ),
-        SizedBox(height: AppSpacing.lg),
-        SkeletonCard(lines: 2, showTrailing: true),
-        SizedBox(height: AppSpacing.sm),
-        SkeletonCard(lines: 2, showTrailing: true),
-        SizedBox(height: AppSpacing.sm),
-        SkeletonCard(lines: 2, showTrailing: true),
-      ],
+      ),
     );
   }
 }

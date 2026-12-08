@@ -13,14 +13,22 @@
 
 ## 二、受保护发布流程（Commit SHA 可追溯）
 
-发布流水线通过 `workflow_dispatch`（传入经维护者审核合入公开仓 `main` 的 `public_commit_sha`）触发：
+1. **候选包**。在私有 `master` 手动传入 `tag` 和公开 `main` 上已审核的完整 `public_commit_sha`，留空 `candidate_run_id`。私有 tag 触发只生成候选，要求指向私有 `master` HEAD，并通过同名公开 tag 解析业务 SHA。两条入口均要求公开仓该 SHA 的最新 `ci.yml` 主干运行及七个必需 job 全部成功。签名、APK 身份及 ORT 检查通过后，下载私有 `signed-candidate-<attempt>` 的 APK 和 `release-manifest.json` 做 L3。
+2. **本地验收**。用候选原件执行真实业务检查，记录实测次数。签收从清单保留 `schema`、字符串 `candidateRunId`、`publicCommitSha`、`tag` 和 `apks`，加 UTC `testedAt`（`YYYY-MM-DDTHH:MM:SSZ`）与 `checks`。`apks` 至少填已验收的 `arm64-v8a`，每个条目包含 `sha256`、`packageName`、`versionName`、整数 `versionCode`。另一 ABI 仍检查签名、身份和候选哈希。
+3. **提升**。同一私有流水线提交上再次手动触发，填相同 `tag`、`public_commit_sha` 及 `candidate_run_id`。维护者将签收放入受保护 `production-release` 环境的 `L3_RELEASE_RECEIPT` Secret。门禁重查 exact-commit CI、候选来源及 APK 字节、签收和三个线上强更源。完整 APK 上传至 GitHub 草稿，逐一核对 GitHub SHA-256 后公开。差分与 R2 独立降级，镜像只使用已验证的差分和完整包。
 
-1. **校验 Secrets**：检查 `PUBLIC_REPO_TOKEN`、`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_PASSWORD` 均已注入。
-2. **祖先核验**：调用 GitHub Compare API 校验 `public_commit_sha` 为 40 位小写 SHA 且确实是 `CampusHub-JXU/ZJXU-CampusHub@main` 的祖先提交，拒绝任意 fork/PR 提交访问构建凭据。
-3. **检出与构建**：仅从 `CampusHub-JXU/ZJXU-CampusHub` 在 `${PUBLIC_COMMIT_SHA}` 检出业务源码构建；私有脚本工具由 `_pipeline/`（`FHfanshu/JXU-CampusHub`）提供。
-4. **签名与门禁验证**：使用私有密钥签名分 ABI APK（`arm64-v8a` / `armeabi-v7a`），校验签名证书 SHA-256（`751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980`）及 ONNX Runtime JNI / `.ort` 模型门禁。
-5. **差分生成与校验（失败域与完整包隔离）**：下载 HDiffPatch v5.1.3 官方 Linux 包并先做固定 SHA-256 校验（workflow env `HDIFFPATCH_SHA256`）；按 semver 取与目标同主版本的**最新 3 个**正式版本、逐 ABI 下载官方 APK（缺失显式 `::warning::`，不静默跳过），执行 `tools/apk_delta/generate_deltas.py --max-bases 3` 生成 `.hdiff` 与 `delta-manifest.json`，用 `hpatchz` + SHA-256 逐字节校验还原产物，且仅保留小于目标 APK 70% 的补丁。
-6. **精确打标与分发（完整包优先发布）**：在公开仓精确对 `${PUBLIC_COMMIT_SHA}` 创建/校验 Release Tag `vX.Y.Z`，**先**上传并发布完整 APK（完整包不等待、也不受差分结果影响）；随后差分步骤以 `continue-on-error` 独立生成并上传 `.hdiff` / `delta-manifest.json`，再逐资产回下载比对 SHA-256。二者随后按 best-effort 镜像至 R2 并清理超出保留数量的旧版本对象。
+`checks` 必须恰好包含以下 20 项。每项只填 `{"status":"pass","count":1}` 这种结构，`count` 为实际验收的正整数次数。`release_install_migration` 包含覆盖安装后数据保留。设备、账号、截图、业务内容与原始日志留在本地。
+
+```text
+first_manual_login browser_comparison academic_sso schedule grades exams progress
+campus_card service_hall second_classroom expired_session_concurrency cold_start warm_start
+campus_network off_campus_network cellular vpn release_install_migration
+mandatory_update mandatory_update_rollback
+```
+
+私有环境配置应将签名 Secrets 限定在 `release-candidate`，将签收、公开仓写 Token 及镜像凭据限定在 `production-release`，将独立策略写凭据限定在 `production-policy`。生产环境限制 `master` 并由维护者审批，`policy-check` 只读。自托管 runner 仅供受信任私有任务使用。签收的真实性由实际操作的维护者和环境审批确认，流水线校验签收与产物的绑定。
+
+候选和提升还要求私有 `master` 上同一个流水线 SHA 的七个必需 CI job 成功。候选清单和签收都绑定 `updateType`、`minFloor`、`minFloorByAbi` 和 `policySha256`。`v1.4.0+2077` 使用 `regular`，沿用 v1.3.2 策略。`mandatory` 需要受保护环境中的 `MANDATORY_RELEASE_APPROVED_TAG` 精确匹配目标 tag，且私有策略必须指向该 tag 并提高阈值。
 
 ## 三、敏感信息同步前核查结论
 
@@ -30,3 +38,4 @@
 - 本机 `.cloudflare/` 临时状态已补充加入 `.gitignore`；
 - `workers/feedback/wrangler.toml` 与 `workers/telemetry/wrangler.toml` 包含 Cloudflare Workers 路由及 D1 resource ID，不含私钥或管理员 Token（Token 均通过 Cloudflare Secret / GitHub Secrets 管理）；
 - 私有仓库早期历史中包含个人开发配置与迁移记录，**不得直接把完整私有 Git 历史 force-push 到公开仓**；同步到 `CampusHub-JXU/ZJXU-CampusHub` `main` 时应基于公开仓 `main` 生成干净的审核提交（squash / cherry-pick 业务提交），再以该提交的 `public_commit_sha` 触发私有发布流水线。
+- 公开 CI 与候选/提升入口都会扫描提交树中的本机凭据路径、签收文件路径和常见密钥格式。私有策略提案、签收及候选产物留在私有侧，公开同步由维护者审查差异。

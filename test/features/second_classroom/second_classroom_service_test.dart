@@ -6,9 +6,41 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_route.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_service.dart';
 
+import '../../helpers/mock_http_client_adapter.dart';
+
 void main() {
+  test('a route redirect never replays enrollment or cancellation', () async {
+    final adapter = MockHttpClientAdapter();
+    for (final action in ['bm', 'qxbm']) {
+      final uri = SecondClassroomRoute.mobileUri(action);
+      adapter.registerText(
+        'POST',
+        uri.path,
+        '',
+        statusCode: 307,
+        headers: {
+          'location': [SecondClassroomRoute.webVpn.uriFor(uri).toString()],
+        },
+      );
+    }
+    final service = SecondClassroomService(
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    for (final result in [
+      await service.enrollActivity(1),
+      await service.cancelRegistration(1),
+    ]) {
+      expect(result.success, isFalse);
+      expect(result.message, contains('核对报名记录'));
+    }
+    expect(adapter.requestLog, [
+      'POST /dekt/mobile/bm',
+      'POST /dekt/mobile/qxbm',
+    ]);
+  });
   test('continuous monitoring reads preheat and recruiting pages and deduplicates IDs', () async {
     final adapter = _FormPagingAdapter((data) {
       final page = int.parse(data['page']!);

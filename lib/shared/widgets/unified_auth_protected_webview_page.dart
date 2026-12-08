@@ -14,6 +14,7 @@ import '../../core/maintenance_window.dart';
 import '../../core/network/campus_network_controller.dart';
 import 'auth_required_view.dart';
 import 'app_error_view.dart';
+import 'external_url_launcher.dart';
 import 'login_shell.dart';
 import 'webview_page.dart';
 import './app_app_bar.dart';
@@ -27,16 +28,20 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
     this.loginDescription = '账号为校园一卡通号',
     this.onLoadStop,
     this.onNavigationRequest,
+    this.onMainFrameLoadFailure,
     this.emulateDingTalkEnvironment = true,
     this.preferDesktopContent = false,
     this.showWebViewBottomBackButton = false,
+    this.showHomeButton = false,
     this.onHomePressed,
     this.appBarActions = const [],
     this.autoPromptLogin = true,
     this.warmUpAsResource = false,
     this.preserveSessionOnAuthBounce = false,
+    this.allowCampusCasHandoff = false,
     this.prepareAuthenticatedUrl,
     this.preparationFailureMessage,
+    this.preparationFailureAction,
     this.authRequiredTitle = '需要统一认证后继续',
     this.authRequiredButtonLabel = '登录统一认证',
   });
@@ -47,9 +52,11 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   final String loginDescription;
   final WebViewLoadStopCallback? onLoadStop;
   final WebViewNavigationRequestCallback? onNavigationRequest;
+  final WebViewMainFrameLoadFailureCallback? onMainFrameLoadFailure;
   final bool emulateDingTalkEnvironment;
   final bool preferDesktopContent;
   final bool showWebViewBottomBackButton;
+  final bool showHomeButton;
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
   final bool autoPromptLogin;
@@ -63,10 +70,12 @@ class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   /// 业务回跳始终保留主会话。置 true 且本地会话仍在时，直接等待用户
   /// 手动重试；默认由 [autoPromptLogin] 控制是否自动提示一次。
   final bool preserveSessionOnAuthBounce;
+  final bool allowCampusCasHandoff;
 
   /// Establish gateway and business cookies before selecting a network URL.
   final Future<String> Function()? prepareAuthenticatedUrl;
   final String? preparationFailureMessage;
+  final Widget? preparationFailureAction;
 
   /// 落到 CAS 登录入口时原生 [AuthRequiredView] 的标题 / 按钮文案。
   ///
@@ -93,6 +102,7 @@ class UnifiedAuthProtectedWebViewPageState
   String? _preparationErrorMessage;
   bool _expectedRouteIsWebVpn = false;
   bool _webViewPositiveConfirmed = false;
+  Uri? _pendingCampusHandoff;
   Key _webViewKey = UniqueKey();
   CancelToken? _resourceWarmUpToken;
   int _resourceWarmUpGeneration = 0;
@@ -101,7 +111,14 @@ class UnifiedAuthProtectedWebViewPageState
   int _preparingNetworkGeneration = 0;
   bool _networkHandoverPending = false;
   bool _lastKnownVpnActive = false;
-  bool _vpnBannerDismissed = false;
+
+  /// 「已启用 VPN 或代理」提示在一次 App 启动内只出现一次：任一受保护 WebView
+  /// 关掉后，本次进程内的其它页面不再重复提示。
+  static bool _vpnBannerDismissedForProcess = false;
+
+  @visibleForTesting
+  static void debugResetVpnBannerDismissal() =>
+      _vpnBannerDismissedForProcess = false;
 
   @override
   void initState() {
@@ -264,6 +281,7 @@ class UnifiedAuthProtectedWebViewPageState
         _preparationFailed = false;
         _preparationErrorMessage = null;
         _webViewPositiveConfirmed = false;
+        _pendingCampusHandoff = null;
       });
       try {
         final url = await prepare();
@@ -278,6 +296,10 @@ class UnifiedAuthProtectedWebViewPageState
         } else {
           final snap = CampusNetworkController.instance.snapshot.value;
           _expectedRouteIsWebVpn = isWebVpnHostUrl(url);
+          AppLogger.instance.webview(
+            LogLevel.info,
+            '受保护 WebView 目标地址：${scrubSensitiveUrl(url)}',
+          );
           _activeNetworkGeneration =
               CampusNetworkController.instance.generation;
           _lastKnownVpnActive =
@@ -456,7 +478,8 @@ class UnifiedAuthProtectedWebViewPageState
   Future<void> _onCasLoginEntry(String currentUrl) async {
     AppLogger.instance.webview(
       LogLevel.warn,
-      'WebView 跳转到 CAS 登录页，尝试重新同步 Cookie',
+      'WebView 跳转到 CAS 登录页，尝试重新同步 Cookie：'
+      '${scrubSensitiveUrl(currentUrl)}',
     );
 
     // 资源型目标：目标页/代理重复落到登录页只做局部恢复，
@@ -583,8 +606,9 @@ class UnifiedAuthProtectedWebViewPageState
   }
 
   Future<bool> _hasCasOrGatewayLoginDom(
-    InAppWebViewController controller,
-  ) async {
+    InAppWebViewController controller, {
+    bool onUnknown = false,
+  }) async {
     try {
       final raw = await controller.evaluateJavascript(
         source: '''
@@ -600,9 +624,9 @@ class UnifiedAuthProtectedWebViewPageState
           })();
         ''',
       );
-      return raw == true;
+      return raw is bool ? raw : onUnknown;
     } catch (_) {
-      return false;
+      return onUnknown;
     }
   }
 
@@ -611,6 +635,12 @@ class UnifiedAuthProtectedWebViewPageState
     String currentUrl,
   ) async {
     if (isWebViewAuthBounceUrl(currentUrl)) {
+      // Android 可在下一跳开始后才报告 CAS 的 load-stop。
+      if (_pendingCampusHandoff == Uri.tryParse(currentUrl) &&
+          !await _hasCasOrGatewayLoginDom(controller, onUnknown: true)) {
+        return false;
+      }
+      _pendingCampusHandoff = null;
       await _onCasLoginEntry(currentUrl);
       return false;
     }
@@ -631,6 +661,7 @@ class UnifiedAuthProtectedWebViewPageState
     }
 
     _webViewPositiveConfirmed = true;
+    _pendingCampusHandoff = null;
     _resyncing = false;
     return true;
   }
@@ -667,6 +698,16 @@ class UnifiedAuthProtectedWebViewPageState
   ) async {
     final target = uri.toString();
     if (isWebViewAuthBounceUrl(target)) {
+      // 已打开的大厅子应用可借 CAS 的 HTTP 跳转建立自己的会话。
+      // 最终仍停在登录页时，_confirmWebViewLoad 会接管并恢复原生认证。
+      if (widget.allowCampusCasHandoff &&
+          _webViewPositiveConfirmed &&
+          UnifiedAuthService.instance.isLoggedIn &&
+          isCampusCasServiceHandoff(uri)) {
+        _webViewPositiveConfirmed = false;
+        _pendingCampusHandoff = uri;
+        return NavigationActionPolicy.ALLOW;
+      }
       unawaited(_onCasLoginEntry(target));
       return NavigationActionPolicy.CANCEL;
     }
@@ -713,6 +754,7 @@ class UnifiedAuthProtectedWebViewPageState
             message: appendMaintenanceHint(
               _preparationErrorMessage ?? '暂时无法连接服务，请切换网络后重试',
             ),
+            secondaryAction: widget.preparationFailureAction,
             onRetry: () {
               _resyncing = false;
               _preparationErrorMessage = null;
@@ -721,82 +763,26 @@ class UnifiedAuthProtectedWebViewPageState
           ),
         );
       }
-      final page = WebViewPage(
+      final netSnap = CampusNetworkController.instance.snapshot.value;
+      final showNotice =
+          _networkHandoverPending ||
+          (!_vpnBannerDismissedForProcess &&
+              (netSnap?.vpnActive == true || netSnap?.isBypassBlocked == true));
+      return WebViewPage(
         key: _webViewKey,
         title: widget.title,
         url: _webViewUrl,
         confirmInitialLoad: _confirmWebViewLoad,
         onLoadStop: _handleLoadStop,
         onNavigationRequest: _handleNavigationRequest,
+        onMainFrameLoadFailure: widget.onMainFrameLoadFailure,
         emulateDingTalkEnvironment: widget.emulateDingTalkEnvironment,
         preferDesktopContent: widget.preferDesktopContent,
         showWebViewBottomBackButton: widget.showWebViewBottomBackButton,
+        showHomeButton: widget.showHomeButton,
         onHomePressed: widget.onHomePressed,
         appBarActions: widget.appBarActions,
-      );
-      final netSnap = CampusNetworkController.instance.snapshot.value;
-      final showNotice =
-          !_vpnBannerDismissed &&
-          (netSnap?.vpnActive == true ||
-              netSnap?.isBypassBlocked == true ||
-              _networkHandoverPending);
-      if (!showNotice) return page;
-      final text = _networkHandoverPending
-          ? '检测到网络切换，若页面状态异常请刷新重连'
-          : '检测到系统 VPN/代理，页面加载可能受影响；若页面异常请关闭 VPN 后重试';
-      return Column(
-        children: [
-          Material(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 18,
-                      color: Theme.of(context).colorScheme.onSecondaryContainer,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        text,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                    if (_networkHandoverPending)
-                      TextButton(
-                        onPressed: () {
-                          _resyncing = false;
-                          _preparationErrorMessage = null;
-                          unawaited(_resolveInitialAuthentication());
-                        },
-                        child: const Text('重连'),
-                      )
-                    else
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '关闭提示',
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () =>
-                            setState(() => _vpnBannerDismissed = true),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(child: page),
-        ],
+        topNotice: showNotice ? _buildNetworkNotice(context) : null,
       );
     }
 
@@ -813,6 +799,47 @@ class UnifiedAuthProtectedWebViewPageState
         buttonLabel: widget.authRequiredButtonLabel,
         onAction: () => _presentLoginPrompt(force: true),
         icon: Icons.account_balance_outlined,
+      ),
+    );
+  }
+
+  Widget _buildNetworkNotice(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSecondaryContainer;
+    return Material(
+      color: theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, size: 18, color: foreground),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _networkHandoverPending
+                    ? '网络已切换，页面异常时可重连'
+                    : '已启用 VPN 或代理，可能影响网页加载',
+                style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+              ),
+            ),
+            if (_networkHandoverPending)
+              TextButton(
+                onPressed: () {
+                  _resyncing = false;
+                  _preparationErrorMessage = null;
+                  unawaited(_resolveInitialAuthentication());
+                },
+                child: const Text('重连'),
+              )
+            else
+              IconButton(
+                tooltip: '关闭提示',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () =>
+                    setState(() => _vpnBannerDismissedForProcess = true),
+              ),
+          ],
+        ),
       ),
     );
   }

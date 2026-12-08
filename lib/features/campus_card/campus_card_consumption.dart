@@ -95,6 +95,67 @@ class CampusCardConsumptionSummary {
 
   final DateTime fetchedAt;
 
+  Map<String, Object> toCache() => {
+    'today': todaySpend,
+    'balance': cardBalance,
+    'week': weekSpend,
+    'month': monthSpend,
+    'recent': [
+      for (final e in recent)
+        {
+          'date': e.date?.toIso8601String(),
+          'place': e.location,
+          'amount': e.amount,
+        },
+    ],
+    'meals': [
+      for (final e in meals) {'label': e.label, 'amount': e.amount},
+    ],
+    'days': [
+      for (final e in dailyTrend)
+        {'label': e.label, 'amount': e.amount, 'count': e.count},
+    ],
+  };
+
+  factory CampusCardConsumptionSummary.fromCache(
+    Object? payload,
+    DateTime savedAt,
+  ) {
+    final map = payload as Map<String, dynamic>;
+    return CampusCardConsumptionSummary(
+      fetchedAt: savedAt,
+      todaySpend: (map['today'] as num).toDouble(),
+      cardBalance: (map['balance'] as num).toDouble(),
+      weekSpend: (map['week'] as num).toDouble(),
+      monthSpend: (map['month'] as num).toDouble(),
+      recent: [
+        for (final e in map['recent'] as List)
+          CampusCardConsumptionEntry(
+            date: e['date'] == null
+                ? null
+                : DateTime.parse(e['date'] as String),
+            location: e['place'] as String,
+            amount: (e['amount'] as num).toDouble(),
+          ),
+      ],
+      meals: [
+        for (final e in map['meals'] as List)
+          CampusCardMealSpend(
+            label: e['label'] as String,
+            amount: (e['amount'] as num).toDouble(),
+          ),
+      ],
+      dailyTrend: [
+        for (final e in map['days'] as List)
+          CampusCardDaySpend(
+            label: e['label'] as String,
+            amount: (e['amount'] as num).toDouble(),
+            count: e['count'] as int,
+          ),
+      ],
+    );
+  }
+
   /// 所有区块都为空：账单页据此显示空态。
   bool get isEmpty =>
       recent.isEmpty &&

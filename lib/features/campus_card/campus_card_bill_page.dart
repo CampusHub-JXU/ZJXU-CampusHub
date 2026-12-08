@@ -45,6 +45,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
   CampusCardConsumptionSummary? _summary;
   bool _loading = false;
   bool _refreshFailed = false;
+  int _request = 0;
 
   /// 近期消费日期：`yyyy-MM-dd`；解析失败的空日期由行内 subtitle 省略。
   static String _formatEntryDate(DateTime date) {
@@ -60,10 +61,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
     _summary = CampusCardService.instance.cachedConsumption;
     UnifiedAuthService.instance.addListener(_onAuthChanged);
     // 有缓存也要在后台补齐过期数据；无缓存则直接进入首次加载。
-    if (_summary == null ||
-        CampusCardService.instance.consumptionCacheIsStale) {
-      unawaited(_refreshConsumption());
-    }
+    unawaited(_refreshConsumption());
   }
 
   @override
@@ -78,8 +76,10 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
     if (!mounted) return;
     final loggedIn = UnifiedAuthService.instance.isLoggedIn;
     setState(() {
+      _request++;
+      _loading = false;
+      _refreshFailed = false;
       _summary = loggedIn ? CampusCardService.instance.cachedConsumption : null;
-      if (!loggedIn) _refreshFailed = false;
     });
     if (loggedIn && _summary == null) {
       unawaited(_refreshConsumption());
@@ -93,17 +93,24 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
     bool resetGateway = false,
   }) async {
     if (_loading) return;
+    final request = ++_request;
     setState(() {
       _loading = true;
       _refreshFailed = false;
     });
     if (resetGateway) {
       await CampusCardService.instance.invalidateBillGateway();
+      if (!mounted || request != _request) return;
     }
     final summary = await CampusCardService.instance.fetchConsumption(
       forceRefresh: forceRefresh,
+      onCached: (cached) {
+        if (mounted && request == _request && !identical(_summary, cached)) {
+          setState(() => _summary = cached);
+        }
+      },
     );
-    if (!mounted) return;
+    if (!mounted || request != _request) return;
     setState(() {
       _loading = false;
       // 失败不清已有缓存：请求被守卫丢弃（身份变化）时快照也随缓存更新。

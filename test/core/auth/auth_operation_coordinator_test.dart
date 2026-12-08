@@ -399,6 +399,13 @@ void main() {
       receiptOf: (value) => value,
     );
     expect(second.decision, AuthRecoveryDecision.busy);
+    final differentOwner = await coordinator.runAutomatic<SessionCommitResult?>(
+      domain: AuthRecoveryDomain.cas,
+      account: 'B',
+      exchange: heldExchange,
+      receiptOf: (value) => value,
+    );
+    expect(differentOwner.decision, AuthRecoveryDecision.accountMismatch);
     expect(exchangeStarts, 1, reason: '同 isolate 不得并发第二次交换');
 
     gate.complete();
@@ -633,6 +640,7 @@ void main() {
         account: 'A',
         exchange: slowExchange,
         receiptOf: (value) => value,
+        recoveryCooldown: const Duration(minutes: 1),
         exchangeDeadline: const Duration(milliseconds: 10),
         exchangeAbortAfter: const Duration(milliseconds: 50),
       );
@@ -647,13 +655,21 @@ void main() {
         exchangeDeadline: const Duration(milliseconds: 10),
         exchangeAbortAfter: const Duration(milliseconds: 50),
       );
-      expect(second.decision, AuthRecoveryDecision.busy);
+      expect(second.decision, AuthRecoveryDecision.cooldown);
+      limiterElapsed += const Duration(minutes: 6);
+      final stillRunning = await coordinator.runAutomatic<SessionCommitResult?>(
+        domain: AuthRecoveryDomain.cas,
+        account: 'A',
+        exchange: slowExchange,
+        receiptOf: (value) => value,
+        now: DateTime.now().add(const Duration(minutes: 6)),
+      );
+      expect(stillRunning.decision, AuthRecoveryDecision.busy);
       expect(exchangeStarts, 1, reason: '取消不合作的交换仍在运行，不得开始第二次交换');
 
       gate.complete();
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
-      limiterElapsed += const Duration(minutes: 6);
       final third = await coordinator.runAutomatic<SessionCommitResult?>(
         domain: AuthRecoveryDomain.cas,
         account: 'A',

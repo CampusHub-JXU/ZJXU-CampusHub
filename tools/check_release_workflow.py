@@ -39,10 +39,6 @@ REQUIRED = [
     (r"generate_deltas\.py", "Release workflow does not generate verified APK delta patches"),
     (r"HDIFFPATCH_SHA256:", "Release workflow does not pin the HDiffPatch download SHA-256"),
     (r"sha256sum -c -", "Release workflow does not verify the HDiffPatch zip with sha256sum -c"),
-    (
-        r"Policy floor \$\{policy_floor\} is not ahead of build",
-        "Release workflow does not gate the mandatory-update policy against the build it publishes",
-    ),
 ]
 
 # (pattern, failure message) - none of these may match the workflow.
@@ -295,92 +291,47 @@ def check_delta_pipeline(content: str) -> list[str]:
     return errors
 
 
-POLICY_ORDER_MARKERS = (
-    "minSupportedVersionCode",
-    "minSupportedVersionCodeByAbi",
-    "policy_floor",
-    "abi_floor",
-)
-POLICY_PUBLISH_STEP = "Publish update policy to R2 root (best effort)"
-POLICY_PUBLISH_SCRIPT = "tools/sync_update_policy.sh"
-
-
-def check_policy_publish(content: str) -> list[str]:
-    """Guards the step that actually makes the policy take effect.
-
-    The client resolves ``update-policy.json`` from the R2 bucket root first, so
-    a policy that only ships in the repository (or under ``<tag>/``) is silently
-    ignored and a forced update never happens. The workflow must push it, and
-    only once the mirrored APKs are verified downloadable.
-    """
-
+def check_promotion(content: str) -> list[str]:
     errors: list[str] = []
-    steps = split_steps(content)
-    names = [name for name, _ in steps]
-    bodies = dict(steps)
-
-    if POLICY_PUBLISH_STEP not in bodies:
-        return [f"Release workflow lost the step: {POLICY_PUBLISH_STEP}"]
-
-    if names.index(POLICY_PUBLISH_STEP) < names.index(R2_UPLOAD_STEP):
-        errors.append("The update policy must be published only after the R2 APK upload is verified")
-    if names.index(POLICY_PUBLISH_STEP) > names.index(SUMMARY_STEP):
-        errors.append("The update policy step must run before the release summary")
-
-    publish = bodies[POLICY_PUBLISH_STEP]
-    if not re.search(
-        r"^        if: env\.DRY_RUN != 'true' && env\.R2_STATUS == 'uploaded'\s*$",
-        publish,
-        re.MULTILINE,
+    steps = dict(split_steps(content))
+    first_write = list(steps).index("Ensure tag exists in public repository") if "Ensure tag exists in public repository" in steps else -1
+    for name, command in (
+        ("Verify exact-commit CI and baseline policy", "release_contract.py ci"),
+        ("Download private candidate from the trusted workflow", "gh run download"),
+        ("Verify trusted local L3 receipt and exact candidate APKs", "release_contract.py promote"),
+        ("Verify live mandatory update policy before release", "release_contract.py live"),
     ):
-        errors.append("The update policy step may only run after a verified R2 upload and never in a dry run")
-    if not re.search(r"^        continue-on-error: true\s*$", publish, re.MULTILINE):
-        errors.append("The update policy step must be continue-on-error so it can never block the release")
-    if POLICY_PUBLISH_SCRIPT not in publish:
-        errors.append(f"The update policy step must invoke {POLICY_PUBLISH_SCRIPT}")
-    if "set +x" not in publish:
-        errors.append("The update policy step must run with `set +x`")
+        if (name not in steps or command not in steps[name] or "continue-on-error" in steps[name]
+                or not 0 <= list(steps).index(name) < first_write):
+            errors.append(f"Mandatory gate missing or bypassed: {name}")
+    for name in ("Ensure tag exists in public repository", PUBLISH_STEP, DELTA_PUBLISH_STEP):
+        if "if: env.DRY_RUN != 'true'" not in steps.get(name, ""):
+            errors.append(f"Candidate run can write via {name}")
+    policy = steps.get("Apply and verify target mandatory policy", "")
+    if ("if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'" not in policy
+            or "sync_update_policy.sh" not in policy or "continue-on-error" in policy
+            or content.count("sync_update_policy.sh") != 1
+            or R2_UPLOAD_STEP not in steps
+            or list(steps).index(R2_UPLOAD_STEP) >= list(steps).index("Apply and verify target mandatory policy")):
+        errors.append("Only mandatory promotion may apply policy after APK staging")
     for env_key, secret in R2_SECRET_ENV:
         expected = "${{ secrets." + secret + " }}"
-        match = re.search(rf"^          {env_key}:[ \t]*(.*?)\s*$", publish, re.MULTILINE)
-        if not match or match.group(1) != expected:
-            errors.append(f"The update policy step must set {env_key} from {expected} (no literals)")
-    script = ROOT / POLICY_PUBLISH_SCRIPT
-    if not script.is_file():
-        errors.append(f"Missing policy publisher script: {POLICY_PUBLISH_SCRIPT}")
-        return errors
-
-    publisher = script.read_text(encoding="utf-8")
-    if "s3://${R2_BUCKET}/update-policy.json" not in publisher:
-        errors.append("The policy must be uploaded to the bucket root as update-policy.json")
-    if "--cache-control" not in publisher:
-        errors.append("The published policy must not be cached immutably (clients would miss the new floor)")
-    if "JXU-CampusHub-${tag}-${abi}.apk" not in publisher:
-        errors.append("The policy must not go live before the APKs it points at are downloadable")
-    if "-gt \"${expected}\"" not in publisher:
-        errors.append("The policy publisher must refuse a floor above the build it names")
+        for value in re.findall(rf"^          {env_key}:[ \t]*(.*)$", content, re.MULTILINE):
+            if value.strip() != expected:
+                errors.append(f"Release step must set {env_key} from {expected} (no literals)")
+    if "release_contract.py private-ci" not in steps.get("Verify exact-commit CI and baseline policy", ""):
+        errors.append("Release must verify exact-commit private CI")
+    latest = "Mark verified mandatory release as latest"
+    if ("--latest=false" not in steps.get(PUBLISH_STEP, "") or not policy or latest not in steps
+            or list(steps).index(latest) <= list(steps).index("Apply and verify target mandatory policy")
+            or "if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'" not in steps[latest]
+            or "--latest" not in steps[latest]):
+        errors.append("Mandatory release may become latest only after policy read-back")
+    if "secrets.L3_RELEASE_RECEIPT" not in content or '--draft=false' not in steps.get(PUBLISH_STEP, ''):
+        errors.append("Promotion must use the protected L3 receipt and stage APKs in a draft")
+    if "${VERIFIED_DELTA_ASSETS:-}" not in steps.get(R2_UPLOAD_STEP, ""):
+        errors.append("R2 may mirror only verified delta assets")
     return errors
-
-
-def check_release_order(content: str) -> list[str]:
-    """Guards the mandatory-update policy against pointing at a future build.
-
-    ``update-policy.json`` ships in the repository, so it goes live before the
-    APKs finish uploading. If its floor is higher than the build being
-    published, older clients are locked out while the APK they must install
-    does not exist yet. The workflow must compare the two numbers and refuse to
-    build.
-    """
-
-    missing = [marker for marker in POLICY_ORDER_MARKERS if marker not in content]
-    if not missing:
-        return []
-    return [
-        "Release workflow lost the update-policy order gate "
-        f"(missing {marker!r}): a policy floor above the published build would "
-        "lock clients out before the APK exists"
-        for marker in missing
-    ]
 
 
 def check(content: str) -> list[str]:
@@ -394,8 +345,7 @@ def check(content: str) -> list[str]:
             errors.append(message)
     errors.extend(check_r2_mirror(content))
     errors.extend(check_delta_pipeline(content))
-    errors.extend(check_policy_publish(content))
-    errors.extend(check_release_order(content))
+    errors.extend(check_promotion(content))
     return errors
 
 
@@ -425,7 +375,7 @@ def check_policy_workflow_text(text: str) -> list[str]:
             errors.append("The policy workflow must not run on push, pull_request or a schedule")
     if not re.search(r"default:\s*true", text):
         errors.append("The policy workflow must default to a dry run")
-    if 'ref: ${{ env.INPUT_TAG }}' not in text:
+    if 'ref: refs/tags/${{ env.INPUT_TAG }}' not in text:
         errors.append("The policy workflow must check out the released tag it is asked to publish")
     if "sync_update_policy.sh" not in text:
         errors.append("The policy workflow must reuse tools/sync_update_policy.sh")

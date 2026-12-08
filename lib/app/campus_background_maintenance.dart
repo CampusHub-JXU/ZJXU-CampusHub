@@ -2,12 +2,18 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/async/refresh_backoff.dart';
+import '../core/auth/auth_recovery_state_store.dart';
+import '../core/auth/background_auth_run.dart';
 import '../core/auth/background_session_gate.dart';
+import '../core/auth/unified_auth.dart';
+import '../core/auth/zhengfang_auth.dart';
 import '../core/logging/app_logger.dart';
+import '../core/network/dio_client.dart';
 import '../core/notice/notice_sync_store.dart';
 import '../core/notification/background_task_service.dart';
 import '../features/dorm_electricity/dorm_electricity_background.dart';
 import '../features/dorm_electricity/dorm_usage_background.dart';
+import '../features/grades/grades_service.dart';
 import '../features/notice/notice_background.dart';
 import '../features/second_classroom/second_classroom_background.dart';
 import 'campus_widget_background.dart';
@@ -24,6 +30,7 @@ class CampusBackgroundMaintenance {
     Future<bool> Function()? usage,
     Future<bool> Function()? electricity,
     Future<bool> Function()? notice,
+    Future<bool> Function()? grades,
     Future<bool> Function()? widget,
   }) : _now = now ?? DateTime.now,
        _online =
@@ -40,6 +47,7 @@ class CampusBackgroundMaintenance {
            electricity ??
            DormElectricityBackground.instance.executeBackgroundCheck,
        _notice = notice ?? NoticeBackground.instance.runCheck,
+       _grades = grades ?? _checkGrades,
        _widget = widget ?? (() => CampusWidgetBackground.instance.run());
 
   static final instance = CampusBackgroundMaintenance();
@@ -54,6 +62,7 @@ class CampusBackgroundMaintenance {
   final Future<bool> Function() _usage;
   final Future<bool> Function() _electricity;
   final Future<bool> Function() _notice;
+  final Future<bool> Function() _grades;
   final Future<bool> Function() _widget;
   Future<bool>? _running;
 
@@ -147,6 +156,7 @@ class CampusBackgroundMaintenance {
         network: true,
       );
       await due('usage', const Duration(hours: 1), _usage, network: true);
+      await due('grades', GradesService.refreshWindow, _grades, network: true);
     }
     await due('electricity', const Duration(hours: 1), _electricity);
     if (canUseNetwork) {
@@ -160,5 +170,31 @@ class CampusBackgroundMaintenance {
       await due('widget', const Duration(hours: 3), _widget, network: true);
     }
     return ok;
+  }
+
+  static Future<bool> _checkGrades() async {
+    final run = await BackgroundAuthRun.execute<bool>(
+      label: '考试出分检查',
+      body: (run) async {
+        await run.pin({AuthRecoveryDomain.academic, AuthRecoveryDomain.cas});
+        if (!await run.context.allowed()) return false;
+        final dio = DioClient.instance;
+        await dio.ensureInitialized();
+        await dio.reloadPersistedCookies();
+        await UnifiedAuthService.instance.restoreSession(
+          syncWebViewCookies: false,
+          clearIfInactive: true,
+        );
+        final auth = ZhengfangAuth.instance;
+        await auth.restoreSession(clearIfInactive: true);
+        final owner = auth.verifiedStudentId;
+        if (owner == null) return true;
+        if (!await run.context.allowed()) return false;
+        run.recordChange(BackgroundSessionChangeKind.refreshed);
+        await GradesService.instance.fetchGrades(owner, scheduled: true);
+        return true;
+      },
+    );
+    return run.value ?? false;
   }
 }

@@ -423,7 +423,7 @@ void main() {
     });
 
     test(
-      'blocked durable read: a concurrent B commit wins and revoke is a no-op',
+      'blocked durable read serializes revoke and a concurrent replacement',
       () async {
         final stale = await persistence.commit(
           CredentialSessionDomain.academic,
@@ -435,12 +435,12 @@ void main() {
         final other = AuthSessionPersistence.debugNew(
           backend: backend,
           directoryProvider: () async => dir,
-        );
+        )..debugForceFileLock = true;
+        final readEntered = Completer<void>();
         final gate = Completer<void>();
-        var gated = false;
-        backend.beforeRead = (domain) async {
-          if (!gated) {
-            gated = true;
+        backend.beforeRead = (_) async {
+          if (!readEntered.isCompleted) {
+            readEntered.complete();
             await gate.future;
           }
         };
@@ -451,18 +451,25 @@ void main() {
           account: stale!.account,
           epoch: stale.epoch,
         );
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await readEntered.future;
 
-        // 读盘阻塞期间，B 的提交胜出（更新 epoch）。
-        final bCommitted = await other.commit(
+        // B 基于撤销后的 epoch 提交，必须等持锁的撤销写完。
+        final replacement = other.commit(
           CredentialSessionDomain.academic,
           account: 'B',
-          expectedEpoch: stale.epoch,
+          expectedEpoch: stale.epoch + 1,
         );
-        expect(bCommitted, isNotNull);
-
         gate.complete();
-        expect(await revokeFuture, isFalse, reason: '读到 B 后必须拒绝撤销');
+        expect(await revokeFuture, isTrue);
+        expect((await replacement)?.epoch, stale.epoch + 2);
+        expect(
+          await persistence.revokeIfCurrent(
+            CredentialSessionDomain.academic,
+            account: stale.account,
+            epoch: stale.epoch,
+          ),
+          isFalse,
+        );
 
         final envelope = await persistence.read(
           CredentialSessionDomain.academic,

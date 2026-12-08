@@ -16,6 +16,9 @@ class Notice {
   /// 发布日期文本（页面原样截取），如 '2026-04-02'。
   final String? date;
 
+  static const gradeCategory = '成绩出分';
+  bool get isGradeRelease => category == gradeCategory;
+
   static final RegExp _dateTextPattern = RegExp(
     r'^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$',
   );

@@ -1,0 +1,54 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+:host {
+  @apply fixed top-2 right-2 z-[2147483646] text-sm;
+  max-width: calc(100vw - 16px);
+  font-family: system-ui, sans-serif;
+  color: #20252d;
+}
+
+.elective-panel {
+  @apply rounded-lg border border-solid shadow-lg;
+  border-color: #d5dce6;
+  background: #fff;
+}
+
+.elective-toggle {
+  @apply cursor-pointer px-3 py-2 font-semibold;
+}
+
+.elective-content {
+  @apply grid gap-2 overflow-auto px-3 pb-3;
+  max-height: 65vh;
+}
+
+.elective-table {
+  @apply w-full border-collapse text-right tabular-nums;
+}
+
+.elective-table th, .elective-table td {
+  @apply border-0 border-b border-solid px-1.5 py-2;
+  border-color: #e1e6ef;
+}
+
+.elective-table th:first-child {
+  @apply text-left;
+}
+
+.elective-input {
+  @apply box-border mt-1 block w-full rounded border border-solid p-1.5;
+  border-color: #aeb8c6;
+  font: inherit;
+}
+
+.elective-result {
+  @apply m-0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host { color: #e7edf7; }
+  .elective-panel { background: #20242c; border-color: #585f6b; }
+  .elective-table th, .elective-table td { border-color: #585f6b; }
+  .elective-input { color: inherit; background: #171a21; }
+}
