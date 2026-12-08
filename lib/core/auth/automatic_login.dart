@@ -222,7 +222,8 @@ class AutomaticLoginService {
         return notEligible;
       }
       if (academicSession != null &&
-          (academicSession.owner != account || academicSession.epoch != epoch)) {
+          (academicSession.owner != account ||
+              academicSession.epoch != epoch)) {
         return notEligible;
       }
       final pinnedEpoch = background?.expectedEpochs[domain.wireName];
