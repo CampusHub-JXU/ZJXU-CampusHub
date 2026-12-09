@@ -411,9 +411,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       setState(() => _notificationsEnabled = enabledNow);
       if (enabledNow != true) {
         _showToast(
-          enabledNow == null
-              ? '无法确认通知权限，请在系统设置中检查'
-              : '通知未开启，可在系统设置中开启',
+          enabledNow == null ? '无法确认通知权限，请在系统设置中检查' : '通知未开启，可在系统设置中开启',
           actionLabel: '去设置',
           onAction: () => unawaited(
             _openSettingsWithFallback(
@@ -446,9 +444,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       setState(() => _calendarGranted = granted);
       if (granted != true) {
         _showToast(
-          granted == null
-              ? '无法确认日历权限，请在系统设置中检查'
-              : '未获得日历权限，可在系统设置中开启',
+          granted == null ? '无法确认日历权限，请在系统设置中检查' : '未获得日历权限，可在系统设置中开启',
           actionLabel: '去设置',
           onAction: () => unawaited(
             _openSettingsWithFallback(
