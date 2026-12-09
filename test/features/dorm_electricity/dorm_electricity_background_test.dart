@@ -13,6 +13,7 @@ import '../../helpers/test_setup.dart';
 
 /// 后台调度替身：记录原生副作用调用，避免单测依赖 WorkManager / 通知通道。
 class _FakeScheduler implements DormBackgroundScheduler {
+  bool notificationsBlocked = false;
   int registerCalls = 0;
   int cancelPeriodicCalls = 0;
   int scheduleAlarmCalls = 0;
@@ -70,6 +71,7 @@ class _FakeScheduler implements DormBackgroundScheduler {
     required double value,
     required double threshold,
   }) async {
+    if (notificationsBlocked) throw const DormNotificationBlocked();
     notifications.add((id: id, value: value, threshold: threshold));
     ops.add('notify');
     await onShow?.call();
@@ -285,6 +287,29 @@ void main() {
 
     expect(scheduler.notifications, isEmpty);
   });
+
+  test(
+    'blocked notification does not consume the same-day dedup slot',
+    () async {
+      final prefs = await _seedPrefs(
+        owner: 'A',
+        alertEnabled: true,
+        cachedValue: 5,
+      );
+      loginAs('A');
+      final background = DormElectricityBackground.instance;
+      scheduler.notificationsBlocked = true;
+
+      expect(await background.executeBackgroundCheck(), isTrue);
+      expect(scheduler.notifications, isEmpty);
+      expect(prefs.containsKey('dorm_alert_last_notified_date'), isFalse);
+
+      scheduler.notificationsBlocked = false;
+      expect(await background.executeBackgroundCheck(), isTrue);
+      expect(scheduler.notifications, hasLength(1));
+      expect(prefs.getString('dorm_alert_last_notified_date'), _today());
+    },
+  );
 
   test('owner-matched fresh low cache notifies once per day', () async {
     final prefs = await _seedPrefs(

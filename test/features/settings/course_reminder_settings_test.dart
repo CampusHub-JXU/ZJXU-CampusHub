@@ -104,7 +104,6 @@ void main() {
     await revealCourseReminder(tester);
 
     expect(find.text('课前提醒'), findsOneWidget);
-    expect(find.text('通过应用通知提醒，不写入系统日历'), findsOneWidget);
     expect(reminderSwitchValue(tester), isFalse);
     expect(find.text('写入系统日历'), findsOneWidget);
 
@@ -125,7 +124,7 @@ void main() {
     expect(reminderNative.setEnabledCalls, [true]);
     expect(CourseReminderCoordinator.instance.enabled, isTrue);
     expect(reminderSwitchValue(tester), isTrue);
-    expect(find.text('已开启 · 已安排 4 节近期课程'), findsOneWidget);
+    expect(CourseReminderCoordinator.instance.status.scheduledCount, 4);
     expect(find.text('课前提醒已开启'), findsOneWidget);
     // 仅开启课前提醒不会开启系统日历导出。
     expect(CalendarSyncControl.instance.state, CalendarSyncControlState.off);
@@ -216,10 +215,9 @@ void main() {
       find.byKey(const Key('course_reminder_exact_alarm_warning')),
       findsNothing,
     );
-    expect(find.text('已开启 · 获取课表后自动安排'), findsOneWidget);
   }, timeout: perTestTimeout);
 
-  testWidgets('系统通知权限未授予时按既有反馈模式提示并可跳转设置，返回刷新后切换状态', (tester) async {
+  testWidgets('通知被拒时保留旧日历提醒，授权后可手动重试', (tester) async {
     reminderNative.notificationsAllowed = false;
     reminderNative.exactAlarmsAllowed = false;
 
@@ -229,31 +227,20 @@ void main() {
     await tester.tap(find.byKey(const Key('course_reminder_row')));
     await tester.pumpAndSettle();
 
-    expect(reminderSwitchValue(tester), isTrue);
-    expect(find.text('未开启通知权限，课前提醒暂无法弹出'), findsOneWidget);
+    expect(reminderSwitchValue(tester), isFalse);
+    expect(find.text('课前通知暂不可用，旧日历提醒未更改'), findsOneWidget);
     expect(find.widgetWithText(SnackBarAction, '去设置'), findsOneWidget);
-    expect(
-      find.byKey(const Key('course_reminder_notification_warning')),
-      findsOneWidget,
-    );
-    // 通知未开启时不叠加精确闹钟降级行。
-    expect(
-      find.byKey(const Key('course_reminder_exact_alarm_warning')),
-      findsNothing,
-    );
+    expect(calendarNative.muteLegacyCalls, 0);
 
     await tester.tap(find.widgetWithText(SnackBarAction, '去设置'));
     await tester.pumpAndSettle();
     expect(systemSettingsGateway.opens, [SystemSettingsTarget.notifications]);
 
-    // 用户开启通知但未开精确闹钟后返回：通知警告消失，显示精确闹钟降级行。
     reminderNative.notificationsAllowed = true;
     await sendLifecycleState(tester, 'AppLifecycleState.resumed');
-
-    expect(
-      find.byKey(const Key('course_reminder_notification_warning')),
-      findsNothing,
-    );
+    await tester.tap(find.byKey(const Key('course_reminder_row')));
+    await tester.pumpAndSettle();
+    expect(reminderSwitchValue(tester), isTrue);
     expect(
       find.byKey(const Key('course_reminder_exact_alarm_warning')),
       findsOneWidget,

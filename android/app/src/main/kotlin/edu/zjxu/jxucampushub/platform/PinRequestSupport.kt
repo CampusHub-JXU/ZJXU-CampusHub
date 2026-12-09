@@ -3,6 +3,7 @@ package edu.zjxu.jxucampushub.platform
 import android.app.Activity
 import android.app.AppOpsManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,6 +17,7 @@ internal enum class PinRequestResult(val code: String) {
     REQUESTED("requested"),
     UNSUPPORTED("unsupported"),
     REJECTED("rejected"),
+    PERMISSION_DENIED("permission_denied"),
     ERROR("error"),
 }
 
@@ -35,6 +37,21 @@ internal object MiuiShortcutPermission {
         if (!isMiuiLikeDevice()) return false
         val mode = readAppOpMode(activity, MIUI_INSTALL_SHORTCUT_OP) ?: return false
         return mode != AppOpsManager.MODE_ALLOWED && mode != AppOpsManager.MODE_DEFAULT
+    }
+
+    /** Only block for a known Xiaomi HOME and a definitive app-op denial. */
+    fun isWidgetPinExplicitlyDenied(activity: Activity): Boolean {
+        if (!isMiuiLikeDevice()) return false
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val launcher = activity.packageManager.resolveActivity(
+            home,
+            PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+        if (launcher != "com.miui.home") return false
+        return when (readAppOpMode(activity, MIUI_INSTALL_SHORTCUT_OP)) {
+            AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> true
+            else -> false
+        }
     }
 
     fun isMiuiLikeDevice(): Boolean {

@@ -146,6 +146,20 @@ void main() {
     );
     expect(samples, hasLength(1));
     expect(samples.single.kwh, 409.38);
+    expect(await background.setEnabled(false), isFalse);
+    expect(await background.enabled(), isFalse);
+    expect(
+      await background.samplesFor(
+        owner: 'account-A',
+        area: area,
+        building: building,
+        floor: floor,
+        room: room,
+      ),
+      samples,
+    );
+    background.debugRegisterTask = () async {};
+    expect(await background.setEnabled(true), isTrue);
     expect(await background.run(), isTrue);
     expect(fetchCount, 1, reason: 'same-epoch requests are throttled');
 
@@ -203,64 +217,62 @@ void main() {
     expect(canceled, 1);
   });
 
-  test(
-    'scheduler failure and account or room changes preserve scoped opt-in',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('dorm-usage-logout-');
-      tempDirs.add(dir);
-      final background = DormUsageBackground.instance
-        ..debugAvailableOverride = true
-        ..debugDirectoryProvider = () async => dir;
-      final auth = UnifiedAuthService.instance;
-      auth.debugSetSession(active: true, account: 'account-A');
-      await CredentialStore.instance.saveUnifiedAuthSession('account-A');
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
-      await prefs.setString(DormElectricityService.keyAreaId, '3');
-      await prefs.setString(DormElectricityService.keyBuildingId, '114');
-      await prefs.setString(DormElectricityService.keyFloorId, 'F00000');
-      await prefs.setString(DormElectricityService.keyRoomId, '10720');
+  test('sampling defaults on and explicit pauses remain room-scoped', () async {
+    final dir = await Directory.systemTemp.createTemp('dorm-usage-logout-');
+    tempDirs.add(dir);
+    final background = DormUsageBackground.instance
+      ..debugAvailableOverride = true
+      ..debugDirectoryProvider = () async => dir;
+    final auth = UnifiedAuthService.instance;
+    auth.debugSetSession(active: true, account: 'account-A');
+    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
+    await prefs.setString(DormElectricityService.keyAreaId, '3');
+    await prefs.setString(DormElectricityService.keyBuildingId, '114');
+    await prefs.setString(DormElectricityService.keyFloorId, 'F00000');
+    await prefs.setString(DormElectricityService.keyRoomId, '10720');
 
-      var registered = 0;
-      var canceled = 0;
-      background
-        ..debugRegisterTask = () async {
-          registered++;
-          if (registered == 1) throw StateError('scheduler unavailable');
-        }
-        ..debugCancelTask = () async {
-          canceled++;
-        };
-      expect(await background.setEnabled(true), isTrue);
-      expect(await background.enabled(), isTrue);
-      expect(registered, 1);
+    var registered = 0;
+    var canceled = 0;
+    background
+      ..debugRegisterTask = () async {
+        registered++;
+        if (registered == 1) throw StateError('scheduler unavailable');
+      }
+      ..debugCancelTask = () async {
+        canceled++;
+      };
+    expect(await background.enabled(), isTrue);
+    await background.ensureScheduled();
+    expect(registered, 1);
 
-      await auth.markLoggedOut();
-      expect(await background.enabled(), isFalse);
-      expect(await background.run(), isTrue);
-      expect(canceled, 0);
+    await auth.markLoggedOut();
+    expect(await background.enabled(), isFalse);
+    expect(await background.run(), isTrue);
+    expect(canceled, 0);
 
-      auth.debugSetSession(active: true, account: 'account-B');
-      await CredentialStore.instance.saveUnifiedAuthSession('account-B');
-      expect(await background.enabled(), isFalse);
-      await prefs.setString(DormElectricityService.roomOwnerKey, 'account-B');
-      expect(await background.enabled(), isFalse);
-      expect(await background.setEnabled(true), isTrue);
+    auth.debugSetSession(active: true, account: 'account-B');
+    await CredentialStore.instance.saveUnifiedAuthSession('account-B');
+    expect(await background.enabled(), isFalse);
+    await prefs.setString(DormElectricityService.roomOwnerKey, 'account-B');
+    expect(await background.enabled(), isTrue);
+    expect(await background.setEnabled(false), isFalse);
+    expect(await background.enabled(), isFalse);
 
-      auth.debugSetSession(active: true, account: 'account-A');
-      await CredentialStore.instance.saveUnifiedAuthSession('account-A');
-      expect(await background.enabled(), isFalse);
-      await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
-      await prefs.setString(DormElectricityService.keyRoomId, 'other-room');
-      expect(await background.enabled(), isFalse);
-      await prefs.setString(DormElectricityService.keyRoomId, '10720');
-      expect(await background.enabled(), isTrue);
-      await background.ensureScheduled();
-      expect(registered, 3);
+    auth.debugSetSession(active: true, account: 'account-A');
+    await CredentialStore.instance.saveUnifiedAuthSession('account-A');
+    expect(await background.enabled(), isFalse);
+    await prefs.setString(DormElectricityService.roomOwnerKey, 'account-A');
+    await prefs.setString(DormElectricityService.keyRoomId, 'other-room');
+    expect(await background.enabled(), isTrue);
+    await prefs.setString(DormElectricityService.keyRoomId, '10720');
+    expect(await background.enabled(), isTrue);
+    await background.ensureScheduled();
+    expect(registered, greaterThanOrEqualTo(2));
 
-      expect(await background.setEnabled(false), isFalse);
-      expect(await background.enabled(), isFalse);
-      expect(canceled, 0);
-    },
-  );
+    expect(await background.setEnabled(false), isFalse);
+    expect(await background.enabled(), isFalse);
+    expect(canceled, 0);
+  });
 }

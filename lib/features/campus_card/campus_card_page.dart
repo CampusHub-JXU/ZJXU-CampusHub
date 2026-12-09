@@ -796,14 +796,12 @@ class _CampusCardPageState extends State<CampusCardPage> {
         DetailAction(
           icon: Icons.qr_code_2_outlined,
           title: '付款码',
-          subtitle: '出示扫码',
           onTap: _openPaymentCodePage,
           primary: true,
         ),
         DetailAction(
           icon: Icons.receipt_long_outlined,
           title: '账单',
-          subtitle: '消费明细',
           onTap: _openBillPage,
         ),
         DetailAction(

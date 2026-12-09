@@ -97,7 +97,7 @@ void main() {
     expect(find.text('核心权限'), findsOneWidget);
     expect(find.text('通知提醒'), findsOneWidget);
     expect(find.text('日历同步权限'), findsOneWidget);
-    expect(find.text('后台保活'), findsOneWidget);
+    expect(find.text('Android 电池优化'), findsOneWidget);
     expect(find.text('桌面组件与快捷功能'), findsOneWidget);
     expect(find.text('添加桌面课表组件'), findsOneWidget);
     expect(find.text('账号与进阶'), findsOneWidget);
@@ -329,6 +329,9 @@ void main() {
     await tester.tap(find.text('通知提醒'));
     await tester.pumpAndSettle();
 
+    expect(openedTargets, isEmpty);
+    await tester.tap(find.text('去设置'));
+    await tester.pumpAndSettle();
     expect(openedTargets, [SystemSettingsTarget.notifications]);
     expect(
       tester
@@ -411,10 +414,10 @@ void main() {
 
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '受系统限制',
+      '未豁免',
     );
 
-    await tester.tap(find.text('后台保活'));
+    await tester.tap(find.text('Android 电池优化'));
     await tester.pumpAndSettle();
 
     expect(openedTargets, [SystemSettingsTarget.batteryOptimization]);
@@ -425,9 +428,44 @@ void main() {
 
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '无限制',
+      '已豁免',
     );
   });
+
+  testWidgets(
+    'HyperOS does not present Doze allowlist as vendor battery status',
+    (tester) async {
+      final openedTargets = <SystemSettingsTarget>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WelcomePage(
+            checkNotificationsEnabled: () async => false,
+            calendarChannel: _FakeCalendarSyncChannel(),
+            readBackgroundStatus: () async => const SystemBackgroundStatus(
+              ignoringBatteryOptimizations: false,
+              isXiaomiFamily: true,
+            ),
+            openSystemSettings: (target) async {
+              openedTargets.add(target);
+              return SystemSettingsOpenResult.target;
+            },
+            isCampusLoggedIn: () => false,
+            isAcademicLoggedIn: () => false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('welcome_battery_status')))
+            .data,
+        '去设置',
+      );
+      await tester.tap(find.text('应用省电设置（可选）'));
+      await tester.pumpAndSettle();
+      expect(openedTargets, [SystemSettingsTarget.appDetails]);
+    },
+  );
 
   testWidgets('添加桌面课表组件不离开页面并如实 toast 反馈', (tester) async {
     var pinResult = CampusWidgetPinResult.requested;
@@ -456,14 +494,14 @@ void main() {
     expect(find.byType(WelcomePage), findsOneWidget);
     expect(requestedSize, CampusWidgetSize.medium);
     await tester.pump(const Duration(seconds: 6));
-    expect(find.textContaining('若未弹窗，请长按桌面'), findsOneWidget);
+    expect(find.textContaining('尚未确认添加'), findsOneWidget);
 
     pinResult = CampusWidgetPinResult.unsupported;
     await tester.tap(find.text('添加桌面课表组件'));
     await tester.pumpAndSettle();
 
     expect(find.byType(WelcomePage), findsOneWidget);
-    expect(find.text('不支持一键添加，请长按桌面手动添加'), findsOneWidget);
+    expect(find.text('不支持一键添加。若桌面有小组件列表，可手动添加'), findsOneWidget);
   });
 
   testWidgets('校园账号登录与 AI 助手配置入口正常回调并写完成标记', (tester) async {
@@ -553,17 +591,17 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('welcome_notification_status')))
           .data,
-      '未开启',
+      '无法确认',
     );
     expect(
       tester
           .widget<Text>(find.byKey(const Key('welcome_calendar_status')))
           .data,
-      '未开启',
+      '无法确认',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '未知',
+      '无法确认',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_account_status'))).data,
@@ -572,7 +610,7 @@ void main() {
 
     await tester.tap(find.text('添加桌面课表组件'));
     await tester.pumpAndSettle();
-    expect(find.text('添加失败，请长按桌面手动添加'), findsOneWidget);
+    expect(find.text('未能添加。若桌面有小组件列表，可手动添加'), findsOneWidget);
   });
 
   testWidgets('根 ScaffoldMessenger 的 SnackBar 不复制到迎新页', (tester) async {

@@ -15,6 +15,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/notification/background_task_service.dart';
 import '../../core/storage/atomic_json_file.dart';
 import 'dorm_electricity_service.dart';
+import 'dorm_usage_history.dart';
 
 const dormUsageCollect = 'dormUsageCollectV3_15m';
 
@@ -26,7 +27,7 @@ typedef _SamplingRoom = ({
   String room,
 });
 
-/// Background opt-in sampling. Never automatically recover credentials or
+/// Background sampling for saved rooms, on by default. Never automatically recover credentials or
 /// bypass the school's authentication.
 class DormUsageBackground {
   DormUsageBackground._();
@@ -194,6 +195,9 @@ class DormUsageBackground {
   Map<String, dynamic>? _entry(Map<String, dynamic> data, String key) =>
       data[key] as Map<String, dynamic>?;
 
+  // A missing choice opts in; an explicit pause remains scoped to its room.
+  bool _isEnabled(Map<String, dynamic>? entry) => entry?['enabled'] != false;
+
   Future<bool> enabled() async {
     if (!available) return false;
     final auth = UnifiedAuthService.instance;
@@ -205,7 +209,7 @@ class DormUsageBackground {
       return room != null &&
           auth.verifiedAccount == owner &&
           auth.sessionRevision == revision &&
-          _entry(data, _key(room))?['enabled'] == true;
+          _isEnabled(_entry(data, _key(room)));
     });
   }
 
@@ -228,9 +232,9 @@ class DormUsageBackground {
       final previous = _entry(data, key);
       if (previous?['enabled'] == enable) return true;
       data[key] = <String, dynamic>{
+        ...?previous,
         'enabled': enable,
         'token': (previous?['token'] as int? ?? 0) + 1,
-        'samples': previous?['samples'],
       };
       await AtomicJsonFile.write(file, data);
       return true;
@@ -265,7 +269,7 @@ class DormUsageBackground {
         return const <({double kwh, DateTime at})>[];
       }
       final rows = _entry(data, _key(target))?['samples'];
-      if (rows is! List || rows.length > 3200) {
+      if (rows is! List || rows.length > DormUsageHistory.maxPoints) {
         return const <({double kwh, DateTime at})>[];
       }
       final result = <({double kwh, DateTime at})>[];
@@ -327,8 +331,8 @@ class DormUsageBackground {
       final key = _key(room);
       int? enabledToken(Map<String, dynamic> data) {
         final entry = _entry(data, key);
-        if (entry == null || entry['enabled'] != true) return null;
-        return entry['token'] as int?;
+        if (!_isEnabled(entry)) return null;
+        return entry?['token'] as int? ?? 0;
       }
 
       final token = await _locked((_, data) async => enabledToken(data));
@@ -369,7 +373,10 @@ class DormUsageBackground {
       if (!await allowed()) return _skip('采样开始前配置或会话已变化');
       final attempt = await _locked((file, data) async {
         if (enabledToken(data) != token) return false;
-        final entry = _entry(data, key)!;
+        final entry = data.putIfAbsent(
+          key,
+          () => <String, dynamic>{},
+        ) as Map<String, dynamic>;
         final now = _now().millisecondsSinceEpoch;
         final last = entry['attemptAt'];
         final spacing = onAuthenticatedHost ? interval : minAttemptInterval;
@@ -441,7 +448,10 @@ class DormUsageBackground {
                     auth.verifiedAccount != owner)) {
               return false;
             }
-            final entry = _entry(data, key)!;
+            final entry = data.putIfAbsent(
+              key,
+              () => <String, dynamic>{},
+            ) as Map<String, dynamic>;
             final rows =
                 (entry['samples'] is List ? entry['samples'] as List : const [])
                     .where(
@@ -450,12 +460,14 @@ class DormUsageBackground {
                           r.length == 2 &&
                           r[0] is int &&
                           (r[0] as int) >=
-                              at - const Duration(days: 31).inMilliseconds &&
+                              at - DormUsageHistory.retention.inMilliseconds &&
                           (r[0] as int) < at,
                     )
                     .toList();
             rows.add([at, value]);
-            if (rows.length > 3100) rows.removeRange(0, rows.length - 3100);
+            if (rows.length > DormUsageHistory.maxPoints) {
+              rows.removeRange(0, rows.length - DormUsageHistory.maxPoints);
+            }
             entry['samples'] = rows;
             await AtomicJsonFile.write(file, data);
             // 同步更新电费缓存与时间戳，供 8h 低电预警与桌面小组件直接读取。

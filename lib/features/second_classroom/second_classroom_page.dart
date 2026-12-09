@@ -29,6 +29,7 @@ import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import 'second_classroom_auth.dart';
 import 'second_classroom_cache_store.dart';
 import 'second_classroom_model.dart';
+import 'second_classroom_notification_feedback.dart';
 import 'second_classroom_rules_page.dart';
 import 'second_classroom_service.dart';
 import 'second_classroom_subscription_service.dart';
@@ -763,7 +764,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           secondClassroomSubscriptionKey(activity.title),
         };
       });
-      _showSnackBar('已订阅，同名活动开始招募时将提醒');
+    }
+    if (mounted) {
+      await showSecondClassroomSubscriptionFeedback(context, '已订阅同名活动');
     }
     return true;
   }

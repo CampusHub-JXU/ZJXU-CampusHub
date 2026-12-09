@@ -31,7 +31,13 @@ void main() {
         });
         messenger.setMockMethodCallHandler(reminderChannel, (call) async {
           methods.add(call.method);
-          return null;
+          expect(call.method, 'getStatus');
+          return <String, Object>{
+            'enabled': false,
+            'notificationsAllowed': true,
+            'exactAlarmsAllowed': true,
+            'scheduledCount': 0,
+          };
         });
 
         final result = await CourseReminderCoordinator.instance.setEnabled(
@@ -39,7 +45,7 @@ void main() {
         );
 
         expect(result, CourseReminderToggleResult.legacyCalendarBlocked);
-        expect(methods, ['muteLegacyOwnedReminders']);
+        expect(methods, ['getStatus', 'muteLegacyOwnedReminders']);
       },
     );
   }
