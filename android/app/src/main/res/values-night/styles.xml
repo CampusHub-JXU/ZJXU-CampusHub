@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Only override the base: both light and dark share the API 31 LaunchTheme. -->
     <style name="StartupWindowTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@color/startup_background</item>
     </style>
-    <style name="LaunchTheme" parent="@style/StartupWindowTheme">
-        <item name="android:windowBackground">@drawable/launch_background</item>
-    </style>
-    <!-- Flutter installs this theme before drawing its first frame. -->
-    <style name="NormalTheme" parent="@style/StartupWindowTheme" />
 </resources>
