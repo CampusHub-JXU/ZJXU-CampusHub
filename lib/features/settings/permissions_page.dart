@@ -134,7 +134,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
             : switch (_notificationsEnabled) {
                 true => '已开启',
                 false => '未开启',
-                null => '未知',
+                null => '无法确认',
               },
         emphasizeValue: !_loading && _notificationsEnabled == false,
         onTap: () => _openNotificationSettings(context),
@@ -146,7 +146,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
             : switch (calendar) {
                 true => '已允许',
                 false => '未允许',
-                null => '未知',
+                null => '无法确认',
               },
         emphasizeValue: !_loading && calendar == false,
         onTap: !_loading && calendar == false
@@ -155,7 +155,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
       ),
       PlainListRow(
         title: '桌面快捷方式权限',
-        subtitle: '部分系统默认禁止创建，需手动允许',
+        subtitle: '如系统提供此权限，可在设置中开启',
         onTap: () => _openShortcutSettings(context),
       ),
     ];
@@ -174,7 +174,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
         value: _loading
             ? '检查中…'
             : !system.available
-            ? '未知'
+            ? '无法确认'
             : switch (exact) {
                 true => '已允许',
                 false => '未允许',
@@ -202,7 +202,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
             : switch (battery) {
                 true => '已豁免',
                 false => '未豁免',
-                null => '未知',
+                null => '无法确认',
               },
         emphasizeValue: !_loading && battery == false,
         onTap: () => _openSystemSettings(

@@ -204,7 +204,7 @@ void main() {
     systemStatus = const SystemBackgroundStatus(isXiaomiFamily: false);
     await sendLifecycleState(tester, 'AppLifecycleState.resumed');
 
-    expect(_valueOf(tester, '通知权限'), '未知');
+    expect(_valueOf(tester, '通知权限'), '无法确认');
     expect(_rowOf(tester, '通知权限').emphasizeValue, isFalse);
   });
 
@@ -251,7 +251,7 @@ void main() {
       injectedCalendarChannel: _ThrowingCalendarChannel(),
     );
 
-    expect(_valueOf(tester, '日历读写权限'), '未知');
+    expect(_valueOf(tester, '日历读写权限'), '无法确认');
     expect(_rowOf(tester, '日历读写权限').emphasizeValue, isFalse);
     expect(_rowOf(tester, '日历读写权限').onTap, isNull);
   });
@@ -343,8 +343,8 @@ void main() {
     await pumpPermissionsPage(tester);
     await revealRow(tester, 'Android 电池优化');
 
-    expect(_valueOf(tester, '精确闹钟'), '未知');
-    expect(_valueOf(tester, 'Android 电池优化'), '未知');
+    expect(_valueOf(tester, '精确闹钟'), '无法确认');
+    expect(_valueOf(tester, 'Android 电池优化'), '无法确认');
     expect(find.text('自启动'), findsNothing);
   });
 

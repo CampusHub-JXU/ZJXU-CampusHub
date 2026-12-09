@@ -198,7 +198,7 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
       case CampusWidgetPinResult.requested:
         _toast(context, '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统桌面的小组件列表');
       case CampusWidgetPinResult.unsupported:
-        _toast(context, '当前桌面不支持一键添加，请长按桌面 → 小组件 → 嘉兴大学 手动添加');
+        _toast(context, '当前桌面不支持一键添加。若桌面有小组件列表，可搜索「嘉兴大学」');
       case CampusWidgetPinResult.rejected:
         _toast(context, '桌面未接受一键添加请求，可查看系统桌面的小组件列表');
       case CampusWidgetPinResult.permissionDenied:
@@ -209,7 +209,7 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
           onAction: () => unawaited(_openShortcutSettings(context)),
         );
       case CampusWidgetPinResult.error:
-        _toast(context, '添加失败，请长按桌面 → 小组件 → 嘉兴大学 手动添加');
+        _toast(context, '未能添加。若桌面有小组件列表，可搜索「嘉兴大学」');
     }
   }
 

@@ -204,7 +204,7 @@ void main() {
     await tapRow(tester, '小 · 2×2 下一节课');
 
     expect(find.textContaining('当前桌面不支持一键添加'), findsOneWidget);
-    expect(find.textContaining('小组件 → 嘉兴大学'), findsOneWidget);
+    expect(find.textContaining('若桌面有小组件列表'), findsOneWidget);
   });
 
   testWidgets('固定被拒绝时提示并可跳转快捷方式权限设置', (tester) async {

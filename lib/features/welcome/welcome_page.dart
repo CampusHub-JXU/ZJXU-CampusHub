@@ -212,8 +212,8 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       GlobalKey<ScaffoldMessengerState>();
 
   bool _loading = true;
-  bool _notificationsEnabled = false;
-  bool _calendarGranted = false;
+  bool? _notificationsEnabled;
+  bool? _calendarGranted;
   SystemBackgroundStatus _backgroundStatus = SystemBackgroundStatus.unknown;
   bool? get _batteryIgnoring => _backgroundStatus.ignoringBatteryOptimizations;
   bool _widgetPermissionDenied = false;
@@ -300,15 +300,15 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> _queryNotificationsEnabled() {
+  Future<bool?> _queryNotificationsEnabled() {
     final checker =
         widget.checkNotificationsEnabled ??
         AppNotificationService.instance.areNotificationsEnabled;
-    return _safeCall(checker, false);
+    return _safeCall<bool?>(checker, null);
   }
 
-  Future<bool> _queryCalendarPermission() {
-    return _safeCall(_calendarChannel.checkPermissions, false);
+  Future<bool?> _queryCalendarPermission() {
+    return _safeCall<bool?>(_calendarChannel.checkPermissions, null);
   }
 
   Future<SystemBackgroundStatus> _queryBackgroundStatus() {
@@ -327,8 +327,8 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     ]);
     if (!mounted || generation != _refreshGeneration) return;
     setState(() {
-      _notificationsEnabled = results[0]! as bool;
-      _calendarGranted = results[1]! as bool;
+      _notificationsEnabled = results[0] as bool?;
+      _calendarGranted = results[1] as bool?;
       _backgroundStatus = results[2]! as SystemBackgroundStatus;
       _campusLoggedIn =
           widget.isCampusLoggedIn?.call() ??
@@ -393,7 +393,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
 
   Future<void> _handleNotificationsTap() async {
     if (_notificationBusy) return;
-    if (_notificationsEnabled) {
+    if (_notificationsEnabled == true) {
       await _openSettingsWithFallback(
         SystemSettingsTarget.notifications,
         targetName: '通知设置',
@@ -409,9 +409,11 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       final enabledNow = await _queryNotificationsEnabled();
       if (!mounted) return;
       setState(() => _notificationsEnabled = enabledNow);
-      if (!enabledNow) {
+      if (enabledNow != true) {
         _showToast(
-          '通知未开启；如果系统不再弹出授权，可在设置中开启',
+          enabledNow == null
+              ? '无法确认通知权限，请在系统设置中检查'
+              : '通知未开启，可在系统设置中开启',
           actionLabel: '去设置',
           onAction: () => unawaited(
             _openSettingsWithFallback(
@@ -428,7 +430,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
 
   Future<void> _handleCalendarTap() async {
     if (_calendarBusy) return;
-    if (_calendarGranted) {
+    if (_calendarGranted == true) {
       _showToast('日历同步权限已允许');
       return;
     }
@@ -439,12 +441,14 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
         false,
       );
       final checked = await _queryCalendarPermission();
-      final granted = requested || checked;
+      final granted = requested ? true : checked;
       if (!mounted) return;
       setState(() => _calendarGranted = granted);
-      if (!granted) {
+      if (granted != true) {
         _showToast(
-          '未获得日历权限，可前往系统应用设置手动开启',
+          granted == null
+              ? '无法确认日历权限，请在系统设置中检查'
+              : '未获得日历权限，可在系统设置中开启',
           actionLabel: '去设置',
           onAction: () => unawaited(
             _openSettingsWithFallback(
@@ -498,11 +502,11 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       if (!mounted) return;
       final message = switch (result) {
         CampusWidgetPinResult.requested => '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统小组件列表',
-        CampusWidgetPinResult.unsupported => '不支持一键添加，请长按桌面手动添加',
+        CampusWidgetPinResult.unsupported => '不支持一键添加。若桌面有小组件列表，可手动添加',
         CampusWidgetPinResult.rejected => '桌面未接受一键添加请求，可查看系统小组件列表',
         CampusWidgetPinResult.permissionDenied =>
           '小米桌面禁止创建快捷方式。请开启「创建桌面快捷方式」后重试',
-        CampusWidgetPinResult.error => '添加失败，请长按桌面手动添加',
+        CampusWidgetPinResult.error => '未能添加。若桌面有小组件列表，可手动添加',
       };
       setState(() {
         _widgetFeedback = message;
@@ -595,6 +599,8 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final canNotify = _notificationsEnabled == true;
+    final canSync = _calendarGranted == true;
     final isWhatsNew = widget.mode == WelcomePresentationMode.whatsNew;
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
@@ -767,53 +773,59 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                     children: [
                                       PlainListRow(
                                         leading: AppIconBadge(
-                                          icon: _notificationsEnabled
+                                          icon: canNotify
                                               ? Icons
                                                     .notifications_active_outlined
                                               : Icons.notifications_outlined,
-                                          accentColor: _notificationsEnabled
+                                          accentColor: canNotify
                                               ? cs.secondary
                                               : cs.primary,
-                                          semantic: _notificationsEnabled,
+                                          semantic: canNotify,
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '通知提醒',
                                         subtitle: '接收课前提醒、成绩与校务公告',
                                         value: _loading
                                             ? '检查中…'
-                                            : (_notificationsEnabled
-                                                  ? '已开启'
-                                                  : '未开启'),
+                                            : switch (_notificationsEnabled) {
+                                                true => '已开启',
+                                                false => '未开启',
+                                                null => '无法确认',
+                                              },
                                         valueKey: const Key(
                                           'welcome_notification_status',
                                         ),
                                         emphasizeValue:
-                                            !_loading && !_notificationsEnabled,
+                                            !_loading &&
+                                            _notificationsEnabled == false,
                                         onTap: _handleNotificationsTap,
                                       ),
                                       PlainListRow(
                                         leading: AppIconBadge(
-                                          icon: _calendarGranted
+                                          icon: canSync
                                               ? Icons.event_available_outlined
                                               : Icons.calendar_month_outlined,
-                                          accentColor: _calendarGranted
+                                          accentColor: canSync
                                               ? cs.secondary
                                               : cs.primary,
-                                          semantic: _calendarGranted,
+                                          semantic: canSync,
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '日历同步权限',
                                         subtitle: '可选把课表导出到系统日历',
                                         value: _loading
                                             ? '检查中…'
-                                            : (_calendarGranted
-                                                  ? '已允许'
-                                                  : '未开启'),
+                                            : switch (_calendarGranted) {
+                                                true => '已允许',
+                                                false => '未开启',
+                                                null => '无法确认',
+                                              },
                                         valueKey: const Key(
                                           'welcome_calendar_status',
                                         ),
                                         emphasizeValue:
-                                            !_loading && !_calendarGranted,
+                                            !_loading &&
+                                            _calendarGranted == false,
                                         onTap: _handleCalendarTap,
                                       ),
                                       PlainListRow(
@@ -842,7 +854,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                         subtitle:
                                             _backgroundStatus.isXiaomiFamily
                                             ? '打开应用详情 → 省电策略，按需选择「无限制」'
-                                            : '仅显示 Android 电池优化豁免状态',
+                                            : null,
                                         value: _loading
                                             ? '检查中…'
                                             : _backgroundStatus.isXiaomiFamily
@@ -850,7 +862,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                             : switch (_batteryIgnoring) {
                                                 true => '已豁免',
                                                 false => '未豁免',
-                                                null => '未知',
+                                                null => '无法确认',
                                               },
                                         valueKey: const Key(
                                           'welcome_battery_status',
@@ -876,9 +888,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '添加桌面课表组件',
-                                        subtitle:
-                                            _widgetFeedback ??
-                                            '在桌面直接查看今日课表与下一节课',
+                                        subtitle: _widgetFeedback,
                                         onTap: _handlePinWidgetTap,
                                       ),
                                       if (_widgetPermissionDenied)

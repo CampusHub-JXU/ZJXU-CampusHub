@@ -104,7 +104,6 @@ void main() {
     await revealCourseReminder(tester);
 
     expect(find.text('课前提醒'), findsOneWidget);
-    expect(find.text('用应用通知，不写入日历'), findsOneWidget);
     expect(reminderSwitchValue(tester), isFalse);
     expect(find.text('写入系统日历'), findsOneWidget);
 
@@ -125,7 +124,7 @@ void main() {
     expect(reminderNative.setEnabledCalls, [true]);
     expect(CourseReminderCoordinator.instance.enabled, isTrue);
     expect(reminderSwitchValue(tester), isTrue);
-    expect(find.text('已安排 4 节近期课程'), findsOneWidget);
+    expect(CourseReminderCoordinator.instance.status.scheduledCount, 4);
     expect(find.text('课前提醒已开启'), findsOneWidget);
     // 仅开启课前提醒不会开启系统日历导出。
     expect(CalendarSyncControl.instance.state, CalendarSyncControlState.off);
@@ -216,7 +215,6 @@ void main() {
       find.byKey(const Key('course_reminder_exact_alarm_warning')),
       findsNothing,
     );
-    expect(find.text('获取课表后自动安排'), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('通知被拒时保留旧日历提醒，授权后可手动重试', (tester) async {

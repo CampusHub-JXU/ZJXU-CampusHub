@@ -342,18 +342,10 @@ class _SettingsPageState extends State<SettingsPage>
   Widget _buildCourseReminderSwitchRow(BuildContext context) {
     final reminderStatus = _courseReminder.status;
     final reminderEnabled = reminderStatus.enabled;
-    final subtitle = !reminderEnabled
-        ? '用应用通知，不写入日历'
-        : !reminderStatus.notificationsAllowed
-        ? '暂无法弹出提醒'
-        : reminderStatus.scheduledCount > 0
-        ? '已安排 ${reminderStatus.scheduledCount} 节近期课程'
-        : '获取课表后自动安排';
     return PlainSwitchRow(
       key: const Key('course_reminder_row'),
       switchKey: const Key('course_reminder_switch'),
       title: '课前提醒',
-      subtitle: subtitle,
       value: reminderEnabled,
       enabled: !_reminderBusy && !_busy,
       onChanged: (nextValue) {
@@ -823,8 +815,8 @@ class _SettingsPageState extends State<SettingsPage>
         if (missingNotifications)
           PlainListRow(
             key: const Key('course_reminder_notification_warning'),
-            title: '通知权限未开启',
-            value: '去开启',
+            title: '课前通知暂不可用',
+            value: '去设置',
             emphasizeValue: true,
             titleColor: cs.error,
             onTap: () => unawaited(_openNotificationSettings(context)),
@@ -839,16 +831,16 @@ class _SettingsPageState extends State<SettingsPage>
         if (missingPromotedNotifications)
           PlainListRow(
             key: const Key('course_reminder_live_update_warning'),
-            title: '实时通知（超级岛）未开启',
-            subtitle: '开启后可在状态栏与锁屏显示课前倒计时',
-            value: '去开启',
+            title: '课前实时通知',
+            subtitle: '支持的设备可显示课前倒计时',
+            value: '去设置',
             emphasizeValue: true,
             onTap: () => unawaited(_openPromotedNotificationSettings(context)),
           ),
         if (degradedExactAlarms)
           PlainListRow(
             key: const Key('course_reminder_exact_alarm_warning'),
-            title: '精确闹钟未授予',
+            title: '精确闹钟设置',
             subtitle: '提醒可能存在延迟',
             value: '去授权',
             emphasizeValue: true,
@@ -1932,7 +1924,6 @@ class _UpdateRouteRowState extends State<_UpdateRouteRow> {
   Widget build(BuildContext context) {
     return PlainListRow(
       title: '更新下载线路',
-      subtitle: _route == ApkDownloadRoute.auto ? null : '不会自动切换线路',
       trailing: AppDropdown<ApkDownloadRoute>(
         key: const Key('update_route_dropdown'),
         inline: true,

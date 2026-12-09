@@ -501,7 +501,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(WelcomePage), findsOneWidget);
-    expect(find.text('不支持一键添加，请长按桌面手动添加'), findsOneWidget);
+    expect(find.text('不支持一键添加。若桌面有小组件列表，可手动添加'), findsOneWidget);
   });
 
   testWidgets('校园账号登录与 AI 助手配置入口正常回调并写完成标记', (tester) async {
@@ -591,17 +591,17 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('welcome_notification_status')))
           .data,
-      '未开启',
+      '无法确认',
     );
     expect(
       tester
           .widget<Text>(find.byKey(const Key('welcome_calendar_status')))
           .data,
-      '未开启',
+      '无法确认',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '未知',
+      '无法确认',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_account_status'))).data,
@@ -610,7 +610,7 @@ void main() {
 
     await tester.tap(find.text('添加桌面课表组件'));
     await tester.pumpAndSettle();
-    expect(find.text('添加失败，请长按桌面手动添加'), findsOneWidget);
+    expect(find.text('未能添加。若桌面有小组件列表，可手动添加'), findsOneWidget);
   });
 
   testWidgets('根 ScaffoldMessenger 的 SnackBar 不复制到迎新页', (tester) async {
