@@ -6,10 +6,24 @@ import '../../shared/widgets/external_url_launcher.dart';
 const _officialReleaseUrl =
     'https://github.com/CampusHub-JXU/ZJXU-CampusHub/releases/latest';
 
-class StartupRecoveryPage extends StatelessWidget {
-  const StartupRecoveryPage({super.key, required this.failed});
+class StartupSplashPage extends StatelessWidget {
+  const StartupSplashPage({super.key});
 
-  final bool failed;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Image.asset(
+        'assets/brand/app_icon.png',
+        width: 80,
+        height: 80,
+        excludeFromSemantics: true,
+      ),
+    ),
+  );
+}
+
+class StartupRecoveryPage extends StatelessWidget {
+  const StartupRecoveryPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -24,15 +38,11 @@ class StartupRecoveryPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    failed ? 'CampusHub 启动失败' : '正在启动 CampusHub…',
+                    'CampusHub 启动失败',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 16),
-                  if (!failed) ...[
-                    const LinearProgressIndicator(),
-                    const SizedBox(height: 16),
-                  ],
                   const OfficialUpdateDownloadButton(),
                   const SizedBox(height: 8),
                   const Text(
