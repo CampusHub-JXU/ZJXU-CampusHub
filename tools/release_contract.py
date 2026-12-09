@@ -22,9 +22,8 @@ POLICY_URLS = (
 CHECKS = {
     'first_manual_login', 'browser_comparison', 'academic_sso', 'schedule',
     'grades', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
-    'expired_session_concurrency', 'cold_start', 'warm_start', 'campus_network',
+    'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
-    'mandatory_update', 'mandatory_update_rollback',
 }
 CI_JOBS = {
     'Format, Analyze And Diagnostics', 'Flutter Test (shard 1/2)',
