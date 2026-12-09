@@ -59,8 +59,7 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
             PlainListGroup(
               children: [
                 PlainSwitchRow(
-                  title: '纯黑模式',
-                  subtitle: '深色主题使用纯黑背景',
+                  title: '深色主题纯黑背景',
                   value: prefs.pureBlack,
                   onChanged: _ctrl.setPureBlack,
                 ),
