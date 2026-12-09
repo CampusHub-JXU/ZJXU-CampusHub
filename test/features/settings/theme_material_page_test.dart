@@ -24,7 +24,7 @@ void main() {
 
     // 「首页卡片文字」选择器已下线。
     expect(find.text('首页卡片文字'), findsNothing);
-    expect(find.text('纯黑模式'), findsOneWidget);
+    expect(find.text('深色主题纯黑背景'), findsOneWidget);
     expect(find.text('文本缩放'), findsOneWidget);
 
     // 拆分后个性化分组不在此页。
