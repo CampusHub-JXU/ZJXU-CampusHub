@@ -329,6 +329,9 @@ void main() {
     await tester.tap(find.text('通知提醒'));
     await tester.pumpAndSettle();
 
+    expect(openedTargets, isEmpty);
+    await tester.tap(find.text('去设置'));
+    await tester.pumpAndSettle();
     expect(openedTargets, [SystemSettingsTarget.notifications]);
     expect(
       tester
@@ -429,6 +432,41 @@ void main() {
     );
   });
 
+  testWidgets(
+    'HyperOS does not present Doze allowlist as vendor battery status',
+    (tester) async {
+      final openedTargets = <SystemSettingsTarget>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WelcomePage(
+            checkNotificationsEnabled: () async => false,
+            calendarChannel: _FakeCalendarSyncChannel(),
+            readBackgroundStatus: () async => const SystemBackgroundStatus(
+              ignoringBatteryOptimizations: false,
+              isXiaomiFamily: true,
+            ),
+            openSystemSettings: (target) async {
+              openedTargets.add(target);
+              return SystemSettingsOpenResult.target;
+            },
+            isCampusLoggedIn: () => false,
+            isAcademicLoggedIn: () => false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('welcome_battery_status')))
+            .data,
+        '去设置',
+      );
+      await tester.tap(find.text('应用省电设置（可选）'));
+      await tester.pumpAndSettle();
+      expect(openedTargets, [SystemSettingsTarget.appDetails]);
+    },
+  );
+
   testWidgets('添加桌面课表组件不离开页面并如实 toast 反馈', (tester) async {
     var pinResult = CampusWidgetPinResult.requested;
     CampusWidgetSize? requestedSize;
@@ -456,7 +494,7 @@ void main() {
     expect(find.byType(WelcomePage), findsOneWidget);
     expect(requestedSize, CampusWidgetSize.medium);
     await tester.pump(const Duration(seconds: 6));
-    expect(find.textContaining('若未弹窗，请长按桌面'), findsOneWidget);
+    expect(find.textContaining('尚未确认添加'), findsOneWidget);
 
     pinResult = CampusWidgetPinResult.unsupported;
     await tester.tap(find.text('添加桌面课表组件'));

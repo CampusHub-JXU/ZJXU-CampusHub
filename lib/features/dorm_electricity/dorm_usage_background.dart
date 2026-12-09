@@ -124,37 +124,38 @@ class DormUsageBackground {
     debugRegisterTask = null;
   }
 
-  Future<T> _locked<T>(
-    Future<T> Function(File, Map<String, dynamic>) action,
-  ) => _withRoomLock(() async {
-    final file = await _io.file();
-    final data = await _io.read<Map<String, dynamic>>(
-      file,
-      absent: <String, dynamic>{},
-      decode: (raw) => raw as Map<String, dynamic>,
-      onCorrupt: (error, stackTrace) =>
-          Error.throwWithStackTrace(error, stackTrace),
-    );
-    final oldKey = data['scope'];
-    if (oldKey is String) {
-      final ids = jsonDecode(oldKey);
-      if (ids is List && ids.length == 6 && ids[1] is int) ids.removeAt(1);
-      if (ids is! List || ids.length != 5 || ids.any((id) => id is! String)) {
-        throw const FormatException('Invalid dorm sampling scope');
-      }
-      // Import the legacy single-room mailbox, leaving the epoch out of its key.
-      final entries = <String, dynamic>{
-        jsonEncode(ids): {
-          'enabled': data['enabled'],
-          'token': data['token'],
-          'samples': data['samples'],
-        },
-      };
-      await AtomicJsonFile.write(file, entries);
-      return action(file, entries);
-    }
-    return action(file, data);
-  });
+  Future<T> _locked<T>(Future<T> Function(File, Map<String, dynamic>) action) =>
+      _withRoomLock(() async {
+        final file = await _io.file();
+        final data = await _io.read<Map<String, dynamic>>(
+          file,
+          absent: <String, dynamic>{},
+          decode: (raw) => raw as Map<String, dynamic>,
+          onCorrupt: (error, stackTrace) =>
+              Error.throwWithStackTrace(error, stackTrace),
+        );
+        final oldKey = data['scope'];
+        if (oldKey is String) {
+          final ids = jsonDecode(oldKey);
+          if (ids is List && ids.length == 6 && ids[1] is int) ids.removeAt(1);
+          if (ids is! List ||
+              ids.length != 5 ||
+              ids.any((id) => id is! String)) {
+            throw const FormatException('Invalid dorm sampling scope');
+          }
+          // Import the legacy single-room mailbox, leaving the epoch out of its key.
+          final entries = <String, dynamic>{
+            jsonEncode(ids): {
+              'enabled': data['enabled'],
+              'token': data['token'],
+              'samples': data['samples'],
+            },
+          };
+          await AtomicJsonFile.write(file, entries);
+          return action(file, entries);
+        }
+        return action(file, data);
+      });
 
   Future<T> _withRoomLock<T>(Future<T> Function() action) async {
     final lock = AuthFileLock(
@@ -268,7 +269,7 @@ class DormUsageBackground {
         return const <({double kwh, DateTime at})>[];
       }
       final rows = _entry(data, _key(target))?['samples'];
-      if (rows is! List || rows.length > 3200) {
+      if (rows is! List || rows.length > DormUsageHistory.maxPoints) {
         return const <({double kwh, DateTime at})>[];
       }
       final result = <({double kwh, DateTime at})>[];
@@ -372,9 +373,10 @@ class DormUsageBackground {
       if (!await allowed()) return _skip('采样开始前配置或会话已变化');
       final attempt = await _locked((file, data) async {
         if (enabledToken(data) != token) return false;
-        final entry =
-            data.putIfAbsent(key, () => <String, dynamic>{})
-                as Map<String, dynamic>;
+        final entry = data.putIfAbsent(
+          key,
+          () => <String, dynamic>{},
+        ) as Map<String, dynamic>;
         final now = _now().millisecondsSinceEpoch;
         final last = entry['attemptAt'];
         final spacing = onAuthenticatedHost ? interval : minAttemptInterval;
@@ -446,9 +448,10 @@ class DormUsageBackground {
                     auth.verifiedAccount != owner)) {
               return false;
             }
-            final entry =
-                data.putIfAbsent(key, () => <String, dynamic>{})
-                    as Map<String, dynamic>;
+            final entry = data.putIfAbsent(
+              key,
+              () => <String, dynamic>{},
+            ) as Map<String, dynamic>;
             final rows =
                 (entry['samples'] is List ? entry['samples'] as List : const [])
                     .where(

@@ -14,6 +14,8 @@ void main() {
   final service = AppNotificationService.instance;
   late List<MethodCall> calls;
   Object? launchDetails;
+  bool? appNotificationsEnabled;
+  List<Map<String, Object?>> notificationChannels = [];
   Future<void> Function()? onCreateChannel;
   Future<void> Function()? onReadLaunchDetails;
 
@@ -49,10 +51,16 @@ void main() {
       'notificationResponse': response(),
     };
     onCreateChannel = null;
+    appNotificationsEnabled = null;
+    notificationChannels = [];
     onReadLaunchDetails = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       switch (call.method) {
+        case 'areNotificationsEnabled':
+          return appNotificationsEnabled;
+        case 'getNotificationChannels':
+          return notificationChannels;
         case 'initialize':
           return true;
         case 'createNotificationChannel':
@@ -190,6 +198,46 @@ void main() {
       expect(service.pendingPayload, isNull);
     }
   });
+
+  test(
+    'delivery distinguishes app denial, channel denial, and unknown',
+    () async {
+      const id = AppNotificationService.dormElectricityChannelId;
+      expect(
+        await service.deliveryAvailability(id),
+        AppNotificationAvailability.unknown,
+      );
+      appNotificationsEnabled = false;
+      expect(
+        await service.deliveryAvailability(id),
+        AppNotificationAvailability.appDisabled,
+      );
+
+      appNotificationsEnabled = true;
+      notificationChannels = [
+        {
+          'id': id,
+          'name': '电费',
+          'importance': 0,
+          'showBadge': false,
+          'playSound': false,
+          'enableLights': false,
+          'enableVibration': false,
+          'ledColor': 0,
+        },
+      ];
+      expect(
+        await service.deliveryAvailability(id),
+        AppNotificationAvailability.channelDisabled,
+      );
+      expect(
+        await service.deliveryAvailability(
+          AppNotificationService.secondClassroomChannelId,
+        ),
+        AppNotificationAvailability.ready,
+      );
+    },
+  );
 
   test('Android 实现缺失时权限未知，播报仍保守跳过', () async {
     IOSFlutterLocalNotificationsPlugin.registerWith();

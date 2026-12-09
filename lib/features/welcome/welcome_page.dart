@@ -405,15 +405,20 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       final requester =
           widget.requestNotificationPermission ??
           AppNotificationService.instance.requestPermission;
-      final requested = await _safeCall(requester, false);
+      await _safeCall(requester, false);
       final enabledNow = await _queryNotificationsEnabled();
-      final granted = requested || enabledNow;
       if (!mounted) return;
-      setState(() => _notificationsEnabled = granted);
-      if (!granted) {
-        await _openSettingsWithFallback(
-          SystemSettingsTarget.notifications,
-          targetName: '通知设置',
+      setState(() => _notificationsEnabled = enabledNow);
+      if (!enabledNow) {
+        _showToast(
+          '通知未开启；如果系统不再弹出授权，可在设置中开启',
+          actionLabel: '去设置',
+          onAction: () => unawaited(
+            _openSettingsWithFallback(
+              SystemSettingsTarget.notifications,
+              targetName: '通知设置',
+            ),
+          ),
         );
       }
     } finally {
@@ -485,9 +490,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       final requester =
           widget.requestWidgetPin ?? CampusWidgetBridge.instance.requestPin;
       final result = await _safeCall(
-        () => requester(
-          CampusWidgetSize.medium,
-        ).timeout(const Duration(seconds: 10)),
+        () =>
+            requester(CampusWidgetSize.medium)
+                .timeout(const Duration(seconds: 10)),
         CampusWidgetPinResult.error,
       );
       if (!mounted) return;

@@ -78,6 +78,21 @@ void main() {
     restored.restore(h.encode('A-room1'), 'B-room1', at(20));
     expect(restored.points, isEmpty);
   });
+  test('history survives restart after the old rolling window', () {
+    final original = DormUsageHistory()
+      ..record(45, at(0))
+      ..record(44, at(60));
+    final later = start.add(const Duration(days: 62));
+    final restored = DormUsageHistory()
+      ..restore(original.encode('room-A'), 'room-A', later);
+
+    expect(restored.points.single.consumedKwh, 1);
+    restored.record(38, later);
+    expect(restored.points.single.consumedKwh, 1);
+    restored.record(32, start.add(const Duration(days: 91)));
+    expect(restored.points, isEmpty);
+  });
+
   test('corrupt data and clock rollback rejected', () {
     final h = DormUsageHistory();
     h.record(40, at(0));
