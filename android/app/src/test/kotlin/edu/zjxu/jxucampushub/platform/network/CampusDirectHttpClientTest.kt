@@ -360,4 +360,93 @@ class CampusDirectHttpClientTest {
         )
         assertEquals("http://jwzx.zjxu.edu.cn/jwglxt/zfssologin", sanitized)
     }
+
+    @Test
+    fun `initial fake ip lookup fails with fake_ip_detected and zero server requests`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
+            server.start()
+
+            val provider = TestProvider()
+            val selector = CampusNetworkSelector(provider).apply { start() }
+            val client = CampusDirectHttpClient(
+                selector = selector,
+                allowLoopbackForTests = true,
+                testBoundTransportProvider = {
+                    FakeBoundTransport(
+                        lookupImpl = { _ ->
+                            listOf(java.net.InetAddress.getByAddress(byteArrayOf(198.toByte(), 18, 0, 2)))
+                        },
+                    )
+                },
+            )
+
+            val fakeIpUrl = server.url("/jwglxt/login").toString().replace("127.0.0.1", "localhost")
+            val ex = assertThrows(CampusDirectTransportException::class.java) {
+                client.send(
+                    CampusDirectRequest(
+                        requestId = "req-fakeip-init",
+                        method = "POST",
+                        url = fakeIpUrl,
+                        headers = emptyMap(),
+                        body = "a=1".toByteArray(),
+                        connectTimeoutMs = 3_000,
+                        receiveTimeoutMs = 3_000,
+                    ),
+                )
+            }
+            assertEquals(CampusDirectHttpClient.ERROR_FAKE_IP_DETECTED, ex.code)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `fake ip after 503 retry follow-up does not classify as fake_ip_detected`() {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(503)
+                    .setHeader("Retry-After", "0")
+                    .setHeader("Connection", "close"),
+            )
+            server.start()
+
+            val provider = TestProvider()
+            val selector = CampusNetworkSelector(provider).apply { start() }
+            var lookupCount = 0
+            val client = CampusDirectHttpClient(
+                selector = selector,
+                allowLoopbackForTests = true,
+                testBoundTransportProvider = {
+                    FakeBoundTransport(
+                        lookupImpl = {
+                            lookupCount++
+                            if (lookupCount == 1) {
+                                listOf(java.net.InetAddress.getByName("127.0.0.1"))
+                            } else {
+                                listOf(java.net.InetAddress.getByAddress(byteArrayOf(198.toByte(), 18, 0, 2)))
+                            }
+                        },
+                    )
+                },
+            )
+
+            val followUpUrl = server.url("/jwglxt/login").toString().replace("127.0.0.1", "localhost")
+            val ex = assertThrows(CampusDirectTransportException::class.java) {
+                client.send(
+                    CampusDirectRequest(
+                        requestId = "req-fakeip-followup",
+                        method = "POST",
+                        url = followUpUrl,
+                        headers = emptyMap(),
+                        body = "a=1".toByteArray(),
+                        connectTimeoutMs = 3_000,
+                        receiveTimeoutMs = 3_000,
+                    ),
+                )
+            }
+            assertEquals(1, server.requestCount)
+            assertFalse(CampusDirectHttpClient.ERROR_FAKE_IP_DETECTED == ex.code)
+        }
+    }
 }

@@ -7,6 +7,7 @@ import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -175,6 +176,7 @@ class CampusDirectHttpClient(
         )
 
         var fakeIpDetected = false
+        var requestHeadersStarted = false
         val auditedDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 val audit = performLookup(boundTransport, hostname)
@@ -188,6 +190,11 @@ class CampusDirectHttpClient(
 
         val callClient = baseClient.newBuilder()
             .dns(auditedDns)
+            .eventListener(object : EventListener() {
+                override fun requestHeadersStart(call: Call) {
+                    requestHeadersStarted = true
+                }
+            })
             .connectTimeout(request.connectTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
             .writeTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
@@ -207,7 +214,7 @@ class CampusDirectHttpClient(
                     body = bodyBytes,
                     networkGeneration = generation,
                     transportType = snapshot.transportType,
-                    fakeIpDetected = fakeIpDetected,
+                    fakeIpDetected = fakeIpDetected && !requestHeadersStarted,
                 )
             }
         } catch (error: IOException) {
@@ -215,8 +222,11 @@ class CampusDirectHttpClient(
                 error = error,
                 snapshot = snapshot,
                 requestGeneration = generation,
-                fakeIpDetected = fakeIpDetected || error is FakeIpDetectedException,
+                // Only classify as fake_ip_detected if no exchange ever started sending headers,
+                // preventing Dart from replaying non-idempotent POSTs after e.g. a 503 follow-up.
+                fakeIpDetected = (fakeIpDetected || error is FakeIpDetectedException) && !requestHeadersStarted,
                 wasCancelled = call.isCanceled(),
+                requestHeadersStarted = requestHeadersStarted,
             )
         } catch (security: SecurityException) {
             selector.markVpnBypassBlocked(generation)
@@ -578,6 +588,7 @@ class CampusDirectHttpClient(
         requestGeneration: Long,
         fakeIpDetected: Boolean,
         wasCancelled: Boolean,
+        requestHeadersStarted: Boolean = false,
     ): CampusDirectTransportException {
         if (wasCancelled) {
             return CampusDirectTransportException(
@@ -586,11 +597,11 @@ class CampusDirectHttpClient(
                 generation = requestGeneration,
                 transportType = snapshot.transportType,
                 vpnActive = snapshot.vpnActive,
-                fakeIpDetected = fakeIpDetected,
+                fakeIpDetected = fakeIpDetected && !requestHeadersStarted,
                 cause = error,
             )
         }
-        if (fakeIpDetected || error is FakeIpDetectedException) {
+        if (!requestHeadersStarted && (fakeIpDetected || error is FakeIpDetectedException)) {
             return CampusDirectTransportException(
                 code = ERROR_FAKE_IP_DETECTED,
                 message = "检测到 Fake-IP DNS 污染（198.18.0.0/15 或 fc00::/7），直连物理接口无法访问虚拟代理地址",

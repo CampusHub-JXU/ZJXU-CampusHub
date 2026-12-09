@@ -26,6 +26,7 @@ typedef CampusChannelInvoker = Future<Object?> Function(
 class AndroidDirectHttpAdapter implements HttpClientAdapter {
   AndroidDirectHttpAdapter({
     HttpClientAdapter? fallbackAdapter,
+    HttpClientAdapter? fakeIpFallbackAdapter,
     this.channelInvoker,
     this.isAndroidProvider,
     this.forceNativeChannelOnTests = false,
@@ -33,18 +34,23 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
            fallbackAdapter ??
            IOHttpClientAdapter(
              createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
-           );
+           ),
+       _fakeIpFallbackAdapter =
+           fakeIpFallbackAdapter ??
+           IOHttpClientAdapter(createHttpClient: () => HttpClient());
 
   static const MethodChannel _channel = MethodChannel(
     CampusNetworkController.channelName,
   );
 
   final HttpClientAdapter _fallbackAdapter;
+  final HttpClientAdapter _fakeIpFallbackAdapter;
   final CampusChannelInvoker? channelInvoker;
   final bool Function()? isAndroidProvider;
   final bool forceNativeChannelOnTests;
 
   bool _pluginMissing = false;
+  bool _closed = false;
   int _requestCounter = 0;
 
   static bool isCampusUri(Uri uri) {
@@ -111,9 +117,11 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
 
     final requestId = 'cd-${++_requestCounter}';
     var finished = false;
+    var cancelled = false;
     if (cancelFuture != null) {
       unawaited(
         cancelFuture.then((_) async {
+          cancelled = true;
           if (finished) return;
           try {
             await _invoke('cancel', {'requestId': requestId});
@@ -204,6 +212,27 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     } on PlatformException catch (error) {
       finished = true;
       final transportError = _toCampusTransportException(error);
+      if (transportError.kind == CampusTransportErrorKind.fakeIpDetected) {
+        if (cancelled) {
+          throw DioException.requestCancelled(
+            requestOptions: options,
+            reason: options.cancelToken?.cancelError ?? 'Request cancelled',
+          );
+        }
+        if (_closed) {
+          throw DioException.connectionError(
+            requestOptions: options,
+            reason: 'HTTP client adapter closed',
+          );
+        }
+        final blocked = mandatoryUpdateError(options);
+        if (blocked != null) throw blocked;
+        return _fakeIpFallbackAdapter.fetch(
+          options,
+          bodyBytes == null ? null : Stream<Uint8List>.value(bodyBytes),
+          cancelFuture,
+        );
+      }
       throw _wrapDioException(options, transportError);
     } catch (error) {
       finished = true;
@@ -214,7 +243,9 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {
+    _closed = true;
     _fallbackAdapter.close(force: force);
+    _fakeIpFallbackAdapter.close(force: force);
   }
 
   static CampusTransportException _toCampusTransportException(

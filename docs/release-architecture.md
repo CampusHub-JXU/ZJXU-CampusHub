@@ -14,10 +14,19 @@
 ## 二、受保护发布流程（Commit SHA 可追溯）
 
 1. **候选包**。在私有 `master` 手动传入 `tag` 和公开 `main` 上已审核的完整 `public_commit_sha`，留空 `candidate_run_id`。私有 tag 触发只生成候选，要求指向私有 `master` HEAD，并通过同名公开 tag 解析业务 SHA。两条入口均要求公开仓该 SHA 的最新 `ci.yml` 主干运行及七个必需 job 全部成功。签名、APK 身份及 ORT 检查通过后，下载私有 `signed-candidate-<attempt>` 的 APK 和 `release-manifest.json` 做 L3。
-2. **本地验收**。用候选原件执行真实业务检查，记录实测次数。签收从清单保留 `schema`、字符串 `candidateRunId`、`publicCommitSha`、`tag` 和 `apks`，加 UTC `testedAt`（`YYYY-MM-DDTHH:MM:SSZ`）与 `checks`。`apks` 至少填已验收的 `arm64-v8a`，每个条目包含 `sha256`、`packageName`、`versionName`、整数 `versionCode`。另一 ABI 仍检查签名、身份和候选哈希。
+2. **本地验收**。用候选原件执行真实业务检查，记录实测次数。签收（`L3_RELEASE_RECEIPT`）必须完整复制 `release-manifest.json` 的全部顶层绑定字段（`schema`、字符串 `candidateRunId`、`publicCommitSha`、`tag`、`updateType`、`minFloor`、`minFloorByAbi`、`policySha256` 和 `apks`），再加入 UTC `testedAt`（`YYYY-MM-DDTHH:MM:SSZ`）与 `checks`。`apks` 至少填已验收的 `arm64-v8a`，每个条目包含 `sha256`、`packageName`、`versionName`、整数 `versionCode`。另一 ABI 仍检查签名、身份和候选哈希。`L3_RELEASE_RECEIPT` 严禁出现台账状态值（如 `DEV_ONLY_PASS`、`INVALIDATED`、`NOT_RUN`），`checks` 的 20 项必须全部为 `{"status":"pass","count":N}`。
 3. **提升**。同一私有流水线提交上再次手动触发，填相同 `tag`、`public_commit_sha` 及 `candidate_run_id`。维护者将签收放入受保护 `production-release` 环境的 `L3_RELEASE_RECEIPT` Secret。门禁重查 exact-commit CI、候选来源及 APK 字节、签收和三个线上强更源。完整 APK 上传至 GitHub 草稿，逐一核对 GitHub SHA-256 后公开。差分与 R2 独立降级，镜像只使用已验证的差分和完整包。
 
 `checks` 必须恰好包含以下 20 项。每项只填 `{"status":"pass","count":1}` 这种结构，`count` 为实际验收的正整数次数。`release_install_migration` 包含覆盖安装后数据保留。设备、账号、截图、业务内容与原始日志留在本地。
+
+**包类型证据不可互换**：
+
+- `.dev` debug/profile 只用于开发期交互、布局、日志和缺陷定位，**不能**用于生成 `L3_RELEASE_RECEIPT`、满足 `checks` 或替代正式候选包验收。Debug 的 JIT、断言、插件行为、清单合并和签名配置均可能与 Release 不同，因而开发包通过不能证明 Release 通过。
+- L3 的每项业务检查必须使用同一次 `release-manifest.json` 绑定的 `signed-candidate-<attempt>` 原件；至少对实际接受检查的 ABI 做覆盖安装并记录候选 `sha256`、`packageName`、`versionName`、`versionCode`。另一 ABI 仍按上节检查签名、身份和哈希。
+- 任意会影响候选的业务/原生/依赖/清单改动都会使该候选和基于它的临时检查失效，必须重新生成候选并从受影响的真机项开始重跑。不能把旧候选上的 PASS 拼接到新 SHA 的签收。
+- 消费开发包时，测试台账可记录 `DEV_ONLY_PASS`、`BLOCKED`、`NOT_RUN` 供排障，但这些状态都不计入 20 项正式签收状态。
+
+当前 1.4.0 的分项进度、证据路径、开发包与非开发包边界及剩余阻塞项维护在 [`docs/release-acceptance-1.4.0.md`](release-acceptance-1.4.0.md)。发布前必须从该文件生成实际 `checks`，状态只能如实填写 `PASS`、`BLOCKED`、`NOT_RUN` 或 `INVALIDATED`。
 
 ```text
 first_manual_login browser_comparison academic_sso schedule grades exams progress

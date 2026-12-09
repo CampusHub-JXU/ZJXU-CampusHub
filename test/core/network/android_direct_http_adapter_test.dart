@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/network/android_direct_http_adapter.dart';
 import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
+import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -136,11 +138,6 @@ void main() {
             AuthFailureKind.vpnRouteFailed,
           ),
           (
-            'fake_ip_detected',
-            CampusTransportErrorKind.fakeIpDetected,
-            AuthFailureKind.dnsOrConnectionFailed,
-          ),
-          (
             'dns_failed',
             CampusTransportErrorKind.dnsFailed,
             AuthFailureKind.dnsOrConnectionFailed,
@@ -200,6 +197,32 @@ void main() {
     }
   });
 
+  test('Fake-IP native rejection retries once with system proxy and preserves POST body', () async {
+    var nativeCalls = 0;
+    final fallback = MockHttpClientAdapter()
+      ..register('POST', '/jwglxt/test', (options) async {
+        expect(options.data, 'hello=world');
+        return ResponseBody.fromString('proxy-ok', 200);
+      });
+    final adapter = AndroidDirectHttpAdapter(
+      fakeIpFallbackAdapter: fallback,
+      isAndroidProvider: () => true,
+      channelInvoker: (method, args) async {
+        nativeCalls++;
+        throw PlatformException(code: 'fake_ip_detected', message: 'Fake-IP');
+      },
+    );
+    final dio = Dio()..httpClientAdapter = adapter;
+
+    final response = await dio.post<String>(
+      'https://jwzx.zjxu.edu.cn/jwglxt/test',
+      data: 'hello=world',
+    );
+
+    expect(response.data, 'proxy-ok');
+    expect(nativeCalls, 1);
+  });
+
   test('forwards cancellation to native cancel and preserves body on MissingPluginException', () async {
     final cancelledIds = <String>[];
     final sendStarted = Completer<void>();
@@ -255,4 +278,225 @@ void main() {
     expect(postResp.data, 'ok');
     expect(missingAdapter.debugPluginMissing, isTrue);
   });
+
+  test('Fake-IP fallback consumes and replays exact multi-chunk binary stream and empty body', () async {
+    final capturedPayloads = <Uint8List>[];
+    var fallbackCalls = 0;
+    final recordingFallback = _RecordingFallbackAdapter((options, bytes) async {
+      fallbackCalls++;
+      capturedPayloads.add(bytes);
+      return ResponseBody.fromString('ok-$fallbackCalls', 200);
+    });
+
+    final adapter = AndroidDirectHttpAdapter(
+      fakeIpFallbackAdapter: recordingFallback,
+      isAndroidProvider: () => true,
+      channelInvoker: (_, _) async =>
+          throw PlatformException(code: 'fake_ip_detected', message: 'Fake-IP'),
+    );
+
+    final multiChunkStream = Stream<Uint8List>.fromIterable(<Uint8List>[
+      Uint8List.fromList(<int>[0, 1, 2]),
+      Uint8List.fromList(<int>[253, 254, 255]),
+    ]);
+    final resp1 = await adapter.fetch(
+      RequestOptions(
+        path: 'https://jwzx.zjxu.edu.cn/jwglxt/upload',
+        method: 'POST',
+      ),
+      multiChunkStream,
+      null,
+    );
+    expect(await utf8.decodeStream(resp1.stream), 'ok-1');
+    expect(capturedPayloads.single, equals(<int>[0, 1, 2, 253, 254, 255]));
+
+    final resp2 = await adapter.fetch(
+      RequestOptions(
+        path: 'https://jwzx.zjxu.edu.cn/jwglxt/empty',
+        method: 'POST',
+      ),
+      Stream<Uint8List>.value(Uint8List(0)),
+      null,
+    );
+    expect(await utf8.decodeStream(resp2.stream), 'ok-2');
+    expect(capturedPayloads[1], isEmpty);
+    expect(fallbackCalls, 2);
+  });
+
+  test('Fake-IP does not fallback when cancelled during native call', () async {
+    var fallbackCalls = 0;
+    final recordingFallback = _RecordingFallbackAdapter((_, _) async {
+      fallbackCalls++;
+      return ResponseBody.fromString('should-not-run', 200);
+    });
+    final sendStarted = Completer<void>();
+    final sendCompleter = Completer<Object?>();
+    final cancelAdapter = AndroidDirectHttpAdapter(
+      fakeIpFallbackAdapter: recordingFallback,
+      isAndroidProvider: () => true,
+      channelInvoker: (method, _) {
+        if (method == 'send') {
+          if (!sendStarted.isCompleted) sendStarted.complete();
+          return sendCompleter.future;
+        }
+        return Future<Object?>.value(null);
+      },
+    );
+    final cancelCompleter = Completer<void>();
+    final pendingCancel = cancelAdapter.fetch(
+      RequestOptions(
+        path: 'https://jwzx.zjxu.edu.cn/jwglxt/login',
+        method: 'POST',
+      ),
+      Stream<Uint8List>.value(Uint8List.fromList(utf8.encode('a=1'))),
+      cancelCompleter.future,
+    );
+    final cancelExpectation = expectLater(
+      pendingCancel,
+      throwsA(
+        isA<DioException>().having(
+          (e) => e.type,
+          'type',
+          DioExceptionType.cancel,
+        ),
+      ),
+    );
+    await sendStarted.future;
+    cancelCompleter.complete();
+    await Future<void>.delayed(Duration.zero);
+    sendCompleter.completeError(
+      PlatformException(code: 'fake_ip_detected', message: 'Fake-IP'),
+    );
+    await cancelExpectation;
+    expect(fallbackCalls, 0);
+  });
+
+  test(
+    'Fake-IP does not fallback when mandatory update blocks during native call',
+    () async {
+      addTearDown(MandatoryUpdateController.instance.debugReset);
+      var fallbackCalls = 0;
+      final recordingFallback = _RecordingFallbackAdapter((_, _) async {
+        fallbackCalls++;
+        return ResponseBody.fromString('should-not-run', 200);
+      });
+      final sendStarted = Completer<void>();
+      final sendCompleter = Completer<Object?>();
+      final gateAdapter = AndroidDirectHttpAdapter(
+        fakeIpFallbackAdapter: recordingFallback,
+        isAndroidProvider: () => true,
+        channelInvoker: (_, _) {
+          if (!sendStarted.isCompleted) sendStarted.complete();
+          return sendCompleter.future;
+        },
+      );
+      final pendingGate = gateAdapter.fetch(
+        RequestOptions(
+          path: 'https://jwzx.zjxu.edu.cn/jwglxt/login',
+          method: 'POST',
+        ),
+        Stream<Uint8List>.value(Uint8List.fromList(utf8.encode('a=1'))),
+        null,
+      );
+      final gateExpectation = expectLater(
+        pendingGate,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      await sendStarted.future;
+      MandatoryUpdateController.instance.blocked.value = true;
+      sendCompleter.completeError(
+        PlatformException(code: 'fake_ip_detected', message: 'Fake-IP'),
+      );
+      await gateExpectation;
+      expect(fallbackCalls, 0);
+    },
+  );
+
+  test('Fake-IP does not fallback when closed during native call or on TLS/cleartext errors', () async {
+    var fallbackCalls = 0;
+    final recordingFallback = _RecordingFallbackAdapter((_, _) async {
+      fallbackCalls++;
+      return ResponseBody.fromString('should-not-run', 200);
+    });
+    final sendStarted = Completer<void>();
+    final sendCompleter = Completer<Object?>();
+    final closeAdapter = AndroidDirectHttpAdapter(
+      fakeIpFallbackAdapter: recordingFallback,
+      isAndroidProvider: () => true,
+      channelInvoker: (_, _) {
+        if (!sendStarted.isCompleted) sendStarted.complete();
+        return sendCompleter.future;
+      },
+    );
+    final pendingClose = closeAdapter.fetch(
+      RequestOptions(
+        path: 'https://jwzx.zjxu.edu.cn/jwglxt/login',
+        method: 'POST',
+      ),
+      Stream<Uint8List>.value(Uint8List.fromList(utf8.encode('a=1'))),
+      null,
+    );
+    final closeExpectation = expectLater(
+      pendingClose,
+      throwsA(isA<DioException>()),
+    );
+    await sendStarted.future;
+    closeAdapter.close();
+    sendCompleter.completeError(
+      PlatformException(code: 'fake_ip_detected', message: 'Fake-IP'),
+    );
+    await closeExpectation;
+    expect(recordingFallback.closed, isTrue);
+
+    for (final code in const <String>['tls_failed', 'cleartext_blocked']) {
+      final errAdapter = AndroidDirectHttpAdapter(
+        fakeIpFallbackAdapter: recordingFallback,
+        isAndroidProvider: () => true,
+        channelInvoker: (_, _) async =>
+            throw PlatformException(code: code, message: code),
+      );
+      await expectLater(
+        (Dio()..httpClientAdapter = errAdapter).get<String>(
+          'https://jwzx.zjxu.edu.cn/jwglxt/',
+        ),
+        throwsA(isA<DioException>()),
+      );
+    }
+
+    expect(fallbackCalls, 0);
+  });
+}
+
+class _RecordingFallbackAdapter implements HttpClientAdapter {
+  _RecordingFallbackAdapter(this._onFetch);
+
+  final Future<ResponseBody> Function(RequestOptions options, Uint8List bytes)
+  _onFetch;
+  bool closed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        builder.add(chunk);
+      }
+    }
+    return _onFetch(options, builder.takeBytes());
+  }
+
+  @override
+  void close({bool force = false}) {
+    closed = true;
+  }
 }
