@@ -567,6 +567,7 @@ class _DormElectricitySettingsPageState
     final state = await AppNotificationService.instance.prepareDelivery(
       AppNotificationService.dormElectricityChannelId,
     );
+    if (!mounted) return;
     if (!_isLiveBoundIdentity(owner, revision) || !_alertEnabled) return;
     if (state == AppNotificationAvailability.ready) return;
     AppFeedback.toast(

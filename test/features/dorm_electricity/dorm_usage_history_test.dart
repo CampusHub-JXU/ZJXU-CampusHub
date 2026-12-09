@@ -107,9 +107,14 @@ void main() {
     final h = DormUsageHistory();
     h.record(40, at(0));
     h.record(39.9, at(10));
-    h.record(35, at(32 * 24 * 60));
+    h.record(35, at(90 * 24 * 60));
+    expect(h.points, hasLength(1));
+    h.record(34, at(91 * 24 * 60));
     expect(h.points, isEmpty);
+    h.record(33.9, at(91 * 24 * 60 + 10));
+    expect(h.points, hasLength(1));
     h.clear();
+    expect(h.hasCurrentInterval, isFalse);
     h.record(12, at(100));
     expect(h.points, isEmpty);
   });
