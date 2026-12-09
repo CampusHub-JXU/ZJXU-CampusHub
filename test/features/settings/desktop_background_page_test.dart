@@ -229,7 +229,7 @@ void main() {
 
     await tapRow(tester, '大 · 4×4 校园总览');
 
-    expect(find.textContaining('添加失败'), findsOneWidget);
+    expect(find.textContaining('未能添加'), findsOneWidget);
   });
 
   testWidgets('点击今日课表快捷方式发起固定请求', (tester) async {

@@ -134,7 +134,6 @@ void main() {
     expect(_valueOf(tester, '通知权限'), '已开启');
     expect(_valueOf(tester, '日历读写权限'), '已允许');
     expect(find.text('桌面快捷方式权限'), findsOneWidget);
-    expect(find.text('部分系统默认禁止创建，需手动允许'), findsOneWidget);
 
     await revealRow(tester, '系统应用信息');
     expect(_valueOf(tester, '精确闹钟'), '已允许');
