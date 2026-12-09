@@ -439,15 +439,14 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],
-              if (records.length > 1) ...[
-                _buildYearSelector(records, selectedIndex),
-                const SizedBox(height: AppSpacing.md),
-              ],
-              _buildReadout(selected, showYear: records.length == 1),
-              if (updatedAt != null && !refreshFailed) ...[
-                const SizedBox(height: AppSpacing.sm),
-                RefreshStatusLine(updatedAt: updatedAt, refreshing: _loading),
-              ],
+              _buildMetaRow(
+                records: records,
+                selectedIndex: selectedIndex,
+                selected: selected,
+                updatedAt: refreshFailed ? null : updatedAt,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _buildReadout(selected),
               const SizedBox(height: AppSpacing.xl),
               _buildItems(selected),
             ],
@@ -457,63 +456,68 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     );
   }
 
-  Widget _buildReadout(PhysicalTestRecord record, {required bool showYear}) {
+  Widget _buildMetaRow({
+    required List<PhysicalTestRecord> records,
+    required int selectedIndex,
+    required PhysicalTestRecord selected,
+    required DateTime? updatedAt,
+  }) {
+    final text = context.appText;
+    final year = selected.academicYear.isEmpty ? '学年未知' : selected.academicYear;
+
+    return Row(
+      children: [
+        records.length > 1
+            ? _buildYearSelector(records, selectedIndex)
+            : Text(
+                year,
+                style: text.meta.copyWith(
+                  fontFeatures: text.numStat.fontFeatures,
+                ),
+              ),
+        if (updatedAt != null) ...[
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: RefreshStatusLine(
+              updatedAt: updatedAt,
+              refreshing: _loading,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildReadout(PhysicalTestRecord record) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
-    final year = record.academicYear.isEmpty ? '学年未知' : record.academicYear;
     final totalMissing = record.totalScore.isEmpty;
     final showGrade =
         record.grade.isNotEmpty && record.grade != record.totalScore;
 
-    return Column(
+    return Row(
       key: const Key('physical_test_primary_readout'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        if (showYear) ...[
-          Text(
-            year,
-            style: text.meta.copyWith(fontFeatures: text.numStat.fontFeatures),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('总分', style: text.meta),
-                  const SizedBox(height: AppSpacing.xs),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      totalMissing ? '--' : record.totalScore,
-                      style: totalMissing
-                          ? text.numStat.copyWith(color: cs.outline)
-                          : text.numStat,
-                    ),
-                  ),
-                ],
-              ),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              totalMissing ? '--' : record.totalScore,
+              style: totalMissing
+                  ? text.numStat.copyWith(color: cs.outline)
+                  : text.numStat,
             ),
-            if (showGrade) ...[
-              const SizedBox(width: AppSpacing.lg),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('等级', style: text.meta),
-                  const SizedBox(height: AppSpacing.xs),
-                  AppStatusTag(record.grade),
-                ],
-              ),
-            ],
-          ],
+          ),
         ),
+        if (showGrade) ...[
+          const SizedBox(width: AppSpacing.md),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AppStatusTag(record.grade),
+          ),
+        ],
       ],
     );
   }
