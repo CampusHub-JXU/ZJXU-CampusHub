@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_store.dart';
 import 'package:jxu_campus_hub/features/update/mandatory_update_page.dart';
+import 'package:jxu_campus_hub/features/update/startup_recovery_page.dart';
 import 'package:jxu_campus_hub/main.dart';
 import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,9 +40,28 @@ void main() {
       mountRecovery: (widget) => recovery = widget,
     );
 
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.light;
     await tester.pumpWidget(recovery);
-    expect(find.text('正在启动 CampusHub…'), findsOneWidget);
-    expect(find.text('打开官方更新下载页'), findsOneWidget);
+    final startup = find.byType(StartupSplashPage);
+    expect(startup, findsOneWidget);
+    expect(
+      find.descendant(of: startup, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(find.text('打开官方更新下载页'), findsNothing);
+    expect(
+      Theme.of(tester.element(startup)).scaffoldBackgroundColor,
+      const Color(0xFFF7F8FA),
+    );
+
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(
+      Theme.of(tester.element(startup)).scaffoldBackgroundColor,
+      const Color(0xFF111317),
+    );
     expect(initialized, isFalse);
 
     // 本地策略读取超时仍须阻断，直至迟到的快照确认可以放行。
@@ -87,7 +107,8 @@ void main() {
     );
 
     await tester.pumpWidget(recovery);
-    expect(find.text('正在启动 CampusHub…'), findsOneWidget);
+    expect(find.byType(StartupSplashPage), findsOneWidget);
+    expect(find.text('打开官方更新下载页'), findsNothing);
     initialization.completeError(StateError('initialization failed'));
     await tester.pump();
     expect(await started, isFalse);

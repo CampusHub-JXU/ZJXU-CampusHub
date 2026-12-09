@@ -333,15 +333,24 @@ Future<bool> startForegroundApp({
   final failed = ValueNotifier(false);
   mountRecovery(
     MaterialApp(
+      // Keep in sync with Android's light/dark startup_background colors.
+      theme: ThemeData.light().copyWith(
+        scaffoldBackgroundColor: const Color(0xFFF7F8FA),
+      ),
+      darkTheme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF111317),
+      ),
+      themeMode: ThemeMode.system,
+      themeAnimationDuration: Duration.zero,
       home: ValueListenableBuilder<bool>(
         valueListenable: failed,
         builder: (context, failed, child) =>
-            failed ? const StartupRecoveryPage(failed: true) : child!,
+            failed ? const StartupRecoveryPage() : child!,
         child: ValueListenableBuilder<bool>(
           valueListenable: mandatory.blocked,
           builder: (context, blocked, child) => blocked
               ? MandatoryUpdatePage(mandatoryController: mandatory)
-              : const StartupRecoveryPage(failed: false),
+              : const StartupSplashPage(),
         ),
       ),
     ),
