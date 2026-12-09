@@ -13,6 +13,7 @@ import '../../helpers/test_setup.dart';
 
 /// 后台调度替身：记录原生副作用调用，避免单测依赖 WorkManager / 通知通道。
 class _FakeScheduler implements DormBackgroundScheduler {
+  bool notificationsBlocked = false;
   int registerCalls = 0;
   int cancelPeriodicCalls = 0;
   int scheduleAlarmCalls = 0;
@@ -70,6 +71,7 @@ class _FakeScheduler implements DormBackgroundScheduler {
     required double value,
     required double threshold,
   }) async {
+    if (notificationsBlocked) throw const DormNotificationBlocked();
     notifications.add((id: id, value: value, threshold: threshold));
     ops.add('notify');
     await onShow?.call();
@@ -285,6 +287,29 @@ void main() {
 
     expect(scheduler.notifications, isEmpty);
   });
+
+  test(
+    'blocked notification does not consume the same-day dedup slot',
+    () async {
+      final prefs = await _seedPrefs(
+        owner: 'A',
+        alertEnabled: true,
+        cachedValue: 5,
+      );
+      loginAs('A');
+      final background = DormElectricityBackground.instance;
+      scheduler.notificationsBlocked = true;
+
+      expect(await background.executeBackgroundCheck(), isTrue);
+      expect(scheduler.notifications, isEmpty);
+      expect(prefs.containsKey('dorm_alert_last_notified_date'), isFalse);
+
+      scheduler.notificationsBlocked = false;
+      expect(await background.executeBackgroundCheck(), isTrue);
+      expect(scheduler.notifications, hasLength(1));
+      expect(prefs.getString('dorm_alert_last_notified_date'), _today());
+    },
+  );
 
   test('owner-matched fresh low cache notifies once per day', () async {
     final prefs = await _seedPrefs(
@@ -717,97 +742,111 @@ void main() {
       expect(scheduler.scheduleAlarmCalls, 1);
     });
 
-    test('identity flip during in-flight alarm scheduling cancels in the same action', () async {
-      await _seedPrefs(owner: 'A', alertEnabled: true);
-      loginAs('A');
+    test(
+      'identity flip during in-flight alarm scheduling cancels in the same action',
+      () async {
+        await _seedPrefs(owner: 'A', alertEnabled: true);
+        loginAs('A');
 
-      final gate = Completer<void>();
-      scheduler.scheduleAlarmGate = gate;
-      final round = DormElectricityBackground.instance.onAuthIdentityChanged();
-      await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
+        final gate = Completer<void>();
+        scheduler.scheduleAlarmGate = gate;
+        final round = DormElectricityBackground.instance
+            .onAuthIdentityChanged();
+        await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
 
-      // 无通知的身份翻转：不能只依赖后续监听器，本动作内必须回撤。
-      UnifiedAuthService.instance.debugSetSession(active: false);
-      gate.complete();
-      await round;
+        // 无通知的身份翻转：不能只依赖后续监听器，本动作内必须回撤。
+        UnifiedAuthService.instance.debugSetSession(active: false);
+        gate.complete();
+        await round;
 
-      expect(scheduler.scheduleAlarmCalls, 1);
-      expect(scheduler.registerCalls, 0);
-      expect(scheduler.cancelAlarmCalls, 1);
-      expect(scheduler.cancelPeriodicCalls, 1);
-      expect(scheduler.ops.last, 'cancelPeriodic');
+        expect(scheduler.scheduleAlarmCalls, 1);
+        expect(scheduler.registerCalls, 0);
+        expect(scheduler.cancelAlarmCalls, 1);
+        expect(scheduler.cancelPeriodicCalls, 1);
+        expect(scheduler.ops.last, 'cancelPeriodic');
 
-      // 迟到的同身份对账保持幂等：不重复取消 / 注册。
-      await DormElectricityBackground.instance.onAuthIdentityChanged();
-      expect(scheduler.cancelAlarmCalls, 1);
-      expect(scheduler.cancelPeriodicCalls, 1);
-      expect(scheduler.scheduleAlarmCalls, 1);
-    });
+        // 迟到的同身份对账保持幂等：不重复取消 / 注册。
+        await DormElectricityBackground.instance.onAuthIdentityChanged();
+        expect(scheduler.cancelAlarmCalls, 1);
+        expect(scheduler.cancelPeriodicCalls, 1);
+        expect(scheduler.scheduleAlarmCalls, 1);
+      },
+    );
 
-    test('identity flip during in-flight periodic registration cancels in the same action', () async {
-      await _seedPrefs(owner: 'A', alertEnabled: true);
-      loginAs('A');
+    test(
+      'identity flip during in-flight periodic registration cancels in the same action',
+      () async {
+        await _seedPrefs(owner: 'A', alertEnabled: true);
+        loginAs('A');
 
-      final gate = Completer<void>();
-      scheduler.registerGate = gate;
-      final round = DormElectricityBackground.instance.onAuthIdentityChanged();
-      await _waitFor(() => scheduler.registerCalls == 1);
+        final gate = Completer<void>();
+        scheduler.registerGate = gate;
+        final round = DormElectricityBackground.instance
+            .onAuthIdentityChanged();
+        await _waitFor(() => scheduler.registerCalls == 1);
 
-      // 无通知的身份翻转：注册在途期间翻转也必须在本动作内回撤。
-      UnifiedAuthService.instance.debugSetSession(active: false);
-      gate.complete();
-      await round;
+        // 无通知的身份翻转：注册在途期间翻转也必须在本动作内回撤。
+        UnifiedAuthService.instance.debugSetSession(active: false);
+        gate.complete();
+        await round;
 
-      expect(scheduler.scheduleAlarmCalls, 1);
-      expect(scheduler.registerCalls, 1);
-      expect(scheduler.cancelAlarmCalls, 1);
-      expect(scheduler.cancelPeriodicCalls, 1);
-      expect(scheduler.ops.last, 'cancelPeriodic');
-    });
+        expect(scheduler.scheduleAlarmCalls, 1);
+        expect(scheduler.registerCalls, 1);
+        expect(scheduler.cancelAlarmCalls, 1);
+        expect(scheduler.cancelPeriodicCalls, 1);
+        expect(scheduler.ops.last, 'cancelPeriodic');
+      },
+    );
 
-    test('explicit ensureScheduled cancels its in-flight stale schedule without a notification', () async {
-      await _seedPrefs(owner: 'A', alertEnabled: true);
-      loginAs('A');
+    test(
+      'explicit ensureScheduled cancels its in-flight stale schedule without a notification',
+      () async {
+        await _seedPrefs(owner: 'A', alertEnabled: true);
+        loginAs('A');
 
-      final gate = Completer<void>();
-      scheduler.scheduleAlarmGate = gate;
-      final round = DormElectricityBackground.instance.ensureScheduled();
-      await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
+        final gate = Completer<void>();
+        scheduler.scheduleAlarmGate = gate;
+        final round = DormElectricityBackground.instance.ensureScheduled();
+        await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
 
-      UnifiedAuthService.instance.debugSetSession(active: false);
-      gate.complete();
-      await round;
+        UnifiedAuthService.instance.debugSetSession(active: false);
+        gate.complete();
+        await round;
 
-      expect(scheduler.registerCalls, 0);
-      expect(scheduler.cancelAlarmCalls, 1);
-      expect(scheduler.cancelPeriodicCalls, 1);
-      expect(scheduler.ops.last, 'cancelPeriodic');
-    });
+        expect(scheduler.registerCalls, 0);
+        expect(scheduler.cancelAlarmCalls, 1);
+        expect(scheduler.cancelPeriodicCalls, 1);
+        expect(scheduler.ops.last, 'cancelPeriodic');
+      },
+    );
 
-    test('foreground reschedule cancels its in-flight stale alarm without a notification', () async {
-      await _seedPrefs(
-        owner: 'A',
-        alertEnabled: true,
-        cachedValue: 5,
-        cacheAge: const Duration(minutes: 31),
-      );
-      loginAs('A');
-      DormElectricityService.instance.debugSetGateway(_BalanceGateway(25));
+    test(
+      'foreground reschedule cancels its in-flight stale alarm without a notification',
+      () async {
+        await _seedPrefs(
+          owner: 'A',
+          alertEnabled: true,
+          cachedValue: 5,
+          cacheAge: const Duration(minutes: 31),
+        );
+        loginAs('A');
+        DormElectricityService.instance.debugSetGateway(_BalanceGateway(25));
 
-      final gate = Completer<void>();
-      scheduler.scheduleAlarmGate = gate;
-      final round = DormElectricityBackground.instance.foregroundCheck();
-      await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
+        final gate = Completer<void>();
+        scheduler.scheduleAlarmGate = gate;
+        final round = DormElectricityBackground.instance.foregroundCheck();
+        await _waitFor(() => scheduler.scheduleAlarmCalls == 1);
 
-      UnifiedAuthService.instance.debugSetSession(active: false);
-      gate.complete();
-      await round;
+        UnifiedAuthService.instance.debugSetSession(active: false);
+        gate.complete();
+        await round;
 
-      expect(scheduler.notifications, isEmpty);
-      expect(scheduler.scheduleAlarmCalls, 1);
-      expect(scheduler.cancelAlarmCalls, 1);
-      expect(scheduler.cancelPeriodicCalls, 1);
-      expect(scheduler.ops.last, 'cancelPeriodic');
-    });
+        expect(scheduler.notifications, isEmpty);
+        expect(scheduler.scheduleAlarmCalls, 1);
+        expect(scheduler.cancelAlarmCalls, 1);
+        expect(scheduler.cancelPeriodicCalls, 1);
+        expect(scheduler.ops.last, 'cancelPeriodic');
+      },
+    );
   });
 }

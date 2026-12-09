@@ -537,8 +537,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       scrollControlled: true,
       builder: (sheetContext) {
         return Theme(
-          data: Theme.of(sheetContext)
-              .copyWith(splashFactory: InkRipple.splashFactory),
+          data: Theme.of(
+            sheetContext,
+          ).copyWith(splashFactory: InkRipple.splashFactory),
           child: StatefulBuilder(
             builder: (context, setSheetState) {
               Future<void> refreshDetail() async {
@@ -763,9 +764,41 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           secondClassroomSubscriptionKey(activity.title),
         };
       });
-      _showSnackBar('已订阅，同名活动开始招募时将提醒');
+    }
+    final state = await AppNotificationService.instance.prepareDelivery(
+      AppNotificationService.secondClassroomChannelId,
+    );
+    if (!mounted) return true;
+    if (state == AppNotificationAvailability.ready) {
+      _showSnackBar('已订阅同名活动的开招提醒');
+    } else {
+      AppFeedback.toast(
+        context,
+        state == AppNotificationAvailability.unknown
+            ? '已订阅，暂时无法确认通知设置'
+            : '已订阅，当前通知关闭，暂不能提醒',
+        actionLabel: '去设置',
+        onAction: () => unawaited(_openSubscriptionNotificationSettings(state)),
+      );
     }
     return true;
+  }
+
+  Future<void> _openSubscriptionNotificationSettings(
+    AppNotificationAvailability state,
+  ) async {
+    final openApp = state == AppNotificationAvailability.appDisabled;
+    final result = await SystemSettingsLauncher.instance.open(
+      openApp
+          ? SystemSettingsTarget.notifications
+          : SystemSettingsTarget.notificationChannel,
+      channelId: openApp
+          ? null
+          : AppNotificationService.secondClassroomChannelId,
+    );
+    if (mounted && result == SystemSettingsOpenResult.unavailable) {
+      _showSnackBar('请在系统应用信息中打开嘉兴大学的通知设置');
+    }
   }
 
   Future<void> _openSubscriptionsSheet() async {
@@ -777,8 +810,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       builder: (sheetContext) {
         var activities = subscriptions;
         return Theme(
-          data: Theme.of(sheetContext)
-              .copyWith(splashFactory: InkRipple.splashFactory),
+          data: Theme.of(
+            sheetContext,
+          ).copyWith(splashFactory: InkRipple.splashFactory),
           child: StatefulBuilder(
             builder: (context, setSheetState) {
               return _SubscriptionSheet(

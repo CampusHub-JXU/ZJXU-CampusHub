@@ -97,7 +97,7 @@ void main() {
     expect(find.text('核心权限'), findsOneWidget);
     expect(find.text('通知提醒'), findsOneWidget);
     expect(find.text('日历同步权限'), findsOneWidget);
-    expect(find.text('后台保活'), findsOneWidget);
+    expect(find.text('Android 电池优化'), findsOneWidget);
     expect(find.text('桌面组件与快捷功能'), findsOneWidget);
     expect(find.text('添加桌面课表组件'), findsOneWidget);
     expect(find.text('账号与进阶'), findsOneWidget);
@@ -411,10 +411,10 @@ void main() {
 
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '受系统限制',
+      '未豁免',
     );
 
-    await tester.tap(find.text('后台保活'));
+    await tester.tap(find.text('Android 电池优化'));
     await tester.pumpAndSettle();
 
     expect(openedTargets, [SystemSettingsTarget.batteryOptimization]);
@@ -425,7 +425,7 @@ void main() {
 
     expect(
       tester.widget<Text>(find.byKey(const Key('welcome_battery_status'))).data,
-      '无限制',
+      '已豁免',
     );
   });
 

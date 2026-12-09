@@ -138,9 +138,9 @@ void main() {
 
     await revealRow(tester, '系统应用信息');
     expect(_valueOf(tester, '精确闹钟'), '已允许');
-    expect(_valueOf(tester, '电池优化'), '受系统限制');
+    expect(_valueOf(tester, 'Android 电池优化'), '未豁免');
     expect(_valueOf(tester, '自启动'), '无法检测');
-    expect(_rowOf(tester, '电池优化').emphasizeValue, isTrue);
+    expect(_rowOf(tester, 'Android 电池优化').emphasizeValue, isTrue);
     expect(_rowOf(tester, '精确闹钟').emphasizeValue, isFalse);
     expect(_rowOf(tester, '通知权限').emphasizeValue, isFalse);
     expect(_rowOf(tester, '日历读写权限').emphasizeValue, isFalse);
@@ -286,7 +286,10 @@ void main() {
     }
 
     await expectNextOpen('精确闹钟', SystemSettingsTarget.exactAlarms);
-    await expectNextOpen('电池优化', SystemSettingsTarget.batteryOptimization);
+    await expectNextOpen(
+      'Android 电池优化',
+      SystemSettingsTarget.batteryOptimization,
+    );
     await expectNextOpen('自启动', SystemSettingsTarget.autostart);
     await expectNextOpen('系统应用信息', SystemSettingsTarget.appDetails);
   });
@@ -313,7 +316,7 @@ void main() {
     expect(find.textContaining('已打开应用详情页'), findsOneWidget);
 
     systemSettingsResult = SystemSettingsOpenResult.settings;
-    await tapRow(tester, '电池优化');
+    await tapRow(tester, 'Android 电池优化');
     expect(find.textContaining('已打开系统设置首页'), findsOneWidget);
 
     systemSettingsResult = SystemSettingsOpenResult.unavailable;
@@ -331,17 +334,17 @@ void main() {
 
     expect(_valueOf(tester, '精确闹钟'), '无需设置');
     expect(_rowOf(tester, '精确闹钟').onTap, isNull);
-    expect(_valueOf(tester, '电池优化'), '无限制');
+    expect(_valueOf(tester, 'Android 电池优化'), '已豁免');
     expect(find.text('自启动'), findsNothing);
   });
 
   testWidgets('系统状态通道不可用时各项显示未知，不谎称已允许', (tester) async {
     systemStatus = SystemBackgroundStatus.unknown;
     await pumpPermissionsPage(tester);
-    await revealRow(tester, '电池优化');
+    await revealRow(tester, 'Android 电池优化');
 
     expect(_valueOf(tester, '精确闹钟'), '未知');
-    expect(_valueOf(tester, '电池优化'), '未知');
+    expect(_valueOf(tester, 'Android 电池优化'), '未知');
     expect(find.text('自启动'), findsNothing);
   });
 
@@ -366,7 +369,7 @@ void main() {
     // 触发新一轮 resumed 查询（快速完成，所有权限均为已允许/无限制）。
     await sendLifecycleState(tester, 'AppLifecycleState.resumed');
     expect(_valueOf(tester, '精确闹钟'), '已允许');
-    expect(_valueOf(tester, '电池优化'), '无限制');
+    expect(_valueOf(tester, 'Android 电池优化'), '已豁免');
 
     // 旧查询延迟返回「未允许/受限制」，不应覆盖新结果。
     firstGate.complete(
@@ -379,7 +382,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_valueOf(tester, '精确闹钟'), '已允许');
-    expect(_valueOf(tester, '电池优化'), '无限制');
+    expect(_valueOf(tester, 'Android 电池优化'), '已豁免');
   });
 
   testWidgets('可点击行暴露点击语义', (tester) async {

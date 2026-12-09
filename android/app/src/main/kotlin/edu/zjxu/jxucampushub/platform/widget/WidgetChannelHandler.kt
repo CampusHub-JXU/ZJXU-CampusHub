@@ -188,20 +188,19 @@ class WidgetChannelHandler(private val activity: Activity) {
         return try {
             val manager = AppWidgetManager.getInstance(activity)
             if (!manager.isRequestPinAppWidgetSupported) return PinRequestResult.UNSUPPORTED
+            if (MiuiShortcutPermission.isWidgetPinExplicitlyDenied(activity)) {
+                return PinRequestResult.PERMISSION_DENIED
+            }
             val accepted = manager.requestPinAppWidget(
                 ComponentName(activity, kind.providerClass),
                 null,
                 pinSuccessCallback(kind),
             )
-            if (accepted) {
-                PinRequestResult.REQUESTED
-            } else {
-                // MIUI/HyperOS 的「桌面快捷方式」权限（app-op 10017）是否也限制组件固定未经验证，
-                // 因此只作诊断日志，不再提前拦截；Dart 侧对 rejected 给出通用引导。
-                if (MiuiShortcutPermission.isDenied(activity)) {
-                    android.util.Log.w(TAG, "widget pin rejected with MIUI shortcut permission denied: ${kind.code}")
-                }
-                PinRequestResult.REJECTED
+            when {
+                accepted -> PinRequestResult.REQUESTED
+                MiuiShortcutPermission.isWidgetPinExplicitlyDenied(activity) ->
+                    PinRequestResult.PERMISSION_DENIED
+                else -> PinRequestResult.REJECTED
             }
         } catch (error: Exception) {
             android.util.Log.w(TAG, "requestPinAppWidget failed: ${error.javaClass.simpleName}")

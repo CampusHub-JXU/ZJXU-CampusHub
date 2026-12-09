@@ -39,6 +39,9 @@ enum CampusWidgetSize {
 enum CampusWidgetPinResult {
   requested,
 
+  /// 当前小米桌面明确禁止创建桌面快捷方式。
+  permissionDenied,
+
   /// 系统 / 桌面不支持固定组件（含通道缺失）。
   unsupported,
 
@@ -51,6 +54,7 @@ enum CampusWidgetPinResult {
   static CampusWidgetPinResult fromPlatformValue(Object? value) {
     return switch (value) {
       'requested' => CampusWidgetPinResult.requested,
+      'permission_denied' => CampusWidgetPinResult.permissionDenied,
       'unsupported' => CampusWidgetPinResult.unsupported,
       'rejected' => CampusWidgetPinResult.rejected,
       _ => CampusWidgetPinResult.error,

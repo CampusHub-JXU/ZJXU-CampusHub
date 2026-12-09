@@ -9,6 +9,7 @@ import '../../shared/widgets/preferred_campus_row.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/notification/app_notification_service.dart';
+import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/system_surface/campus_widget_bridge.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
 import '../../core/telemetry/dau_telemetry_service.dart';
@@ -213,7 +214,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
   bool _loading = true;
   bool _notificationsEnabled = false;
   bool _calendarGranted = false;
-  bool? _batteryIgnoring;
+  SystemBackgroundStatus _backgroundStatus = SystemBackgroundStatus.unknown;
+  bool? get _batteryIgnoring => _backgroundStatus.ignoringBatteryOptimizations;
+  bool _widgetPermissionDenied = false;
   bool _campusLoggedIn = false;
   bool _academicLoggedIn = false;
 
@@ -308,13 +311,11 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     return _safeCall(_calendarChannel.checkPermissions, false);
   }
 
-  Future<bool?> _queryBatteryIgnoring() async {
+  Future<SystemBackgroundStatus> _queryBackgroundStatus() {
     final reader =
         widget.readBackgroundStatus ??
         SystemSettingsLauncher.instance.getStatus;
-    final status = await _safeCall(reader, SystemBackgroundStatus.unknown);
-    if (!status.available) return null;
-    return status.ignoringBatteryOptimizations;
+    return _safeCall(reader, SystemBackgroundStatus.unknown);
   }
 
   Future<void> _refreshStatus() async {
@@ -322,13 +323,13 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     final results = await Future.wait<Object?>([
       _queryNotificationsEnabled(),
       _queryCalendarPermission(),
-      _queryBatteryIgnoring(),
+      _queryBackgroundStatus(),
     ]);
     if (!mounted || generation != _refreshGeneration) return;
     setState(() {
       _notificationsEnabled = results[0]! as bool;
       _calendarGranted = results[1]! as bool;
-      _batteryIgnoring = results[2] as bool?;
+      _backgroundStatus = results[2]! as SystemBackgroundStatus;
       _campusLoggedIn =
           widget.isCampusLoggedIn?.call() ??
           UnifiedAuthService.instance.isLoggedIn;
@@ -453,35 +454,56 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _handleBatteryTap() => _openSettingsWithFallback(
-    SystemSettingsTarget.batteryOptimization,
-    targetName: '电池优化设置',
-  );
+  Future<void> _handleBatteryTap() {
+    if (_backgroundStatus.isXiaomiFamily) {
+      return _openSettingsWithFallback(
+        SystemSettingsTarget.appDetails,
+        targetName: '应用详情页',
+      );
+    }
+    return _openSettingsWithFallback(
+      SystemSettingsTarget.batteryOptimization,
+      targetName: 'Android 电池优化',
+    );
+  }
+
+  Future<void> _openWidgetPermissionSettings() async {
+    final opened = await AppShortcutService.instance
+        .openShortcutPermissionSettings();
+    if (!mounted || opened) return;
+    AppFeedback.toast(context, '请在系统应用管理中打开嘉兴大学 → 权限 → 创建桌面快捷方式');
+  }
 
   Future<void> _handlePinWidgetTap() async {
     if (_widgetBusy) return;
     setState(() {
       _widgetBusy = true;
       _widgetFeedback = '正在请求桌面添加组件…';
+      _widgetPermissionDenied = false;
     });
     try {
       final requester =
           widget.requestWidgetPin ?? CampusWidgetBridge.instance.requestPin;
       final result = await _safeCall(
-        () =>
-            requester(CampusWidgetSize.medium)
-                .timeout(const Duration(seconds: 10)),
+        () => requester(
+          CampusWidgetSize.medium,
+        ).timeout(const Duration(seconds: 10)),
         CampusWidgetPinResult.error,
       );
       if (!mounted) return;
       final message = switch (result) {
-        CampusWidgetPinResult.requested => '已发送请求。若未弹窗，请长按桌面，在「小组件」中添加课表',
+        CampusWidgetPinResult.requested => '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统小组件列表',
         CampusWidgetPinResult.unsupported => '不支持一键添加，请长按桌面手动添加',
-        CampusWidgetPinResult.rejected =>
-          '桌面拒绝了添加请求；请在权限设置中允许「桌面快捷方式」或长按桌面手动添加',
+        CampusWidgetPinResult.rejected => '桌面未接受一键添加请求，可查看系统小组件列表',
+        CampusWidgetPinResult.permissionDenied =>
+          '小米桌面禁止创建快捷方式。请开启「创建桌面快捷方式」后重试',
         CampusWidgetPinResult.error => '添加失败，请长按桌面手动添加',
       };
-      setState(() => _widgetFeedback = message);
+      setState(() {
+        _widgetFeedback = message;
+        _widgetPermissionDenied =
+            result == CampusWidgetPinResult.permissionDenied;
+      });
     } finally {
       _widgetBusy = false;
     }
@@ -791,22 +813,38 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                       ),
                                       PlainListRow(
                                         leading: AppIconBadge(
-                                          icon: _batteryIgnoring == true
+                                          icon:
+                                              !_backgroundStatus
+                                                      .isXiaomiFamily &&
+                                                  _batteryIgnoring == true
                                               ? Icons.verified_user_outlined
                                               : Icons.battery_saver_outlined,
-                                          accentColor: _batteryIgnoring == true
+                                          accentColor:
+                                              !_backgroundStatus
+                                                      .isXiaomiFamily &&
+                                                  _batteryIgnoring == true
                                               ? cs.secondary
                                               : cs.primary,
-                                          semantic: _batteryIgnoring == true,
+                                          semantic:
+                                              !_backgroundStatus
+                                                  .isXiaomiFamily &&
+                                              _batteryIgnoring == true,
                                           size: AppIconBadgeSize.small,
                                         ),
-                                        title: '后台保活',
-                                        subtitle: '允许应用在后台更新课表与桌面组件',
+                                        title: _backgroundStatus.isXiaomiFamily
+                                            ? '应用省电设置（可选）'
+                                            : 'Android 电池优化',
+                                        subtitle:
+                                            _backgroundStatus.isXiaomiFamily
+                                            ? '打开应用详情 → 省电策略，按需选择「无限制」'
+                                            : '仅显示 Android 电池优化豁免状态',
                                         value: _loading
                                             ? '检查中…'
+                                            : _backgroundStatus.isXiaomiFamily
+                                            ? '去设置'
                                             : switch (_batteryIgnoring) {
-                                                true => '无限制',
-                                                false => '受系统限制',
+                                                true => '已豁免',
+                                                false => '未豁免',
                                                 null => '未知',
                                               },
                                         valueKey: const Key(
@@ -814,6 +852,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                         ),
                                         emphasizeValue:
                                             !_loading &&
+                                            !_backgroundStatus.isXiaomiFamily &&
                                             _batteryIgnoring == false,
                                         onTap: _handleBatteryTap,
                                       ),
@@ -837,6 +876,12 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                             '在桌面直接查看今日课表与下一节课',
                                         onTap: _handlePinWidgetTap,
                                       ),
+                                      if (_widgetPermissionDenied)
+                                        PlainListRow(
+                                          title: '去设置',
+                                          subtitle: '允许创建桌面快捷方式，再回来重试',
+                                          onTap: _openWidgetPermissionSettings,
+                                        ),
                                     ],
                                   ),
                                   const SizedBox(

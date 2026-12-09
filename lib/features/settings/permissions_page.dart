@@ -188,14 +188,21 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
                 SystemSettingsTarget.exactAlarms,
               ),
       ),
+      if (system.isXiaomiFamily)
+        PlainListRow(
+          title: '应用省电设置（HyperOS）',
+          subtitle: '打开应用详情 → 省电策略，按需选择「无限制」',
+          onTap: () =>
+              _openSystemSettings(context, SystemSettingsTarget.appDetails),
+        ),
       PlainListRow(
-        title: '电池优化',
+        title: 'Android 电池优化',
         value: _loading
             ? '检查中…'
             : switch (battery) {
-                true => '无限制',
-                false => '受系统限制',
-                null => system.available ? '无需设置' : '未知',
+                true => '已豁免',
+                false => '未豁免',
+                null => '未知',
               },
         emphasizeValue: !_loading && battery == false,
         onTap: () => _openSystemSettings(

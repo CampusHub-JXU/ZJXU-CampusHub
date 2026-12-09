@@ -23,8 +23,8 @@ class DormUsageTotal {
 class DormUsageHistory {
   static const minimumInterval = Duration(minutes: 10);
   static const maximumInterval = Duration(hours: 3);
-  static const retention = Duration(days: 31);
-  static const maxPoints = 4500;
+  static const retention = Duration(days: 90);
+  static const maxPoints = 13000;
   ({double kwh, DateTime at})? _baseline;
   ({double kwh, DateTime at})? _lastSeen;
   final _points = <DormUsagePoint>[];
@@ -45,7 +45,13 @@ class DormUsageHistory {
     if (previous != null && !at.isAfter(previous.at)) return false;
     final sample = (kwh: kwh, at: at);
     _lastSeen = sample;
-    _points.removeWhere((p) => p.endedAt.isBefore(at.subtract(retention)));
+    final cutoff = at.subtract(retention);
+    var expired = 0;
+    while (expired < _points.length &&
+        _points[expired].endedAt.isBefore(cutoff)) {
+      expired++;
+    }
+    if (expired > 0) _points.removeRange(0, expired);
     final baseline = _baseline;
     if (baseline == null ||
         (previous != null && kwh > previous.kwh) ||

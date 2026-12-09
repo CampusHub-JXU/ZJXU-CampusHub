@@ -8,6 +8,8 @@ import 'dorm_electricity_background.dart';
 import 'dorm_electricity_service.dart';
 import 'dorm_room_picker_sheet.dart';
 import '../../core/epay100/epay100_gateway.dart';
+import '../../core/notification/app_notification_service.dart';
+import '../../core/system_surface/system_settings_launcher.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_error_view.dart';
@@ -561,6 +563,37 @@ class _DormElectricitySettingsPageState
       // 下次切换开关或冷启动仍会重试。
       AppLogger.instance.storage(LogLevel.warn, '电费预警后台任务重注册失败', error: error);
     }
+    if (enabled != true || !_isLiveBoundIdentity(owner, revision)) return;
+    final state = await AppNotificationService.instance.prepareDelivery(
+      AppNotificationService.dormElectricityChannelId,
+    );
+    if (!_isLiveBoundIdentity(owner, revision) || !_alertEnabled) return;
+    if (state == AppNotificationAvailability.ready) return;
+    AppFeedback.toast(
+      context,
+      state == AppNotificationAvailability.unknown
+          ? '已保存低电量预警，但暂时无法确认通知设置'
+          : '已保存低电量预警，当前通知被关闭',
+      actionLabel: '去设置',
+      onAction: () => unawaited(_openAlertNotificationSettings(state)),
+    );
+  }
+
+  Future<void> _openAlertNotificationSettings(
+    AppNotificationAvailability state,
+  ) async {
+    final openApp = state == AppNotificationAvailability.appDisabled;
+    final result = await SystemSettingsLauncher.instance.open(
+      openApp
+          ? SystemSettingsTarget.notifications
+          : SystemSettingsTarget.notificationChannel,
+      channelId: openApp
+          ? null
+          : AppNotificationService.dormElectricityChannelId,
+    );
+    if (mounted && result == SystemSettingsOpenResult.unavailable) {
+      AppFeedback.toast(context, '请在系统应用信息中打开嘉兴大学的通知设置');
+    }
   }
 
   // ── 下拉选择：预警阈值 ──
@@ -737,7 +770,7 @@ class _DormElectricitySettingsPageState
                       // 服务层 no-op：禁用开关并提示先保存寝室，绝不展示
                       // 「可开启」的乐观开关。
                       subtitle: _hasSavedRoomConfig
-                          ? '当剩余电量低于设定阈值时发送提醒'
+                          ? '低于设定阈值时提醒，需允许应用通知及电费提醒渠道'
                           : '保存寝室后可开启低电量预警',
                       value: _hasSavedRoomConfig && _alertEnabled,
                       enabled: _hasSavedRoomConfig,

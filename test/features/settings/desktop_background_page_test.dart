@@ -192,7 +192,7 @@ void main() {
     ]) {
       await tapRow(tester, title);
       expect(widgetGateway.pinRequests.last, size);
-      expect(find.text('已请求添加，请在桌面确认'), findsOneWidget);
+      expect(find.textContaining('尚未确认添加'), findsOneWidget);
     }
     expect(widgetGateway.pinRequests, hasLength(3));
   });
@@ -208,13 +208,13 @@ void main() {
   });
 
   testWidgets('固定被拒绝时提示并可跳转快捷方式权限设置', (tester) async {
-    widgetGateway.pinResult = CampusWidgetPinResult.rejected;
+    widgetGateway.pinResult = CampusWidgetPinResult.permissionDenied;
     await pumpDesktopBackgroundPage(tester);
 
     await tapRow(tester, '中 · 4×2 今日课表');
 
-    expect(find.textContaining('桌面拒绝了添加请求'), findsOneWidget);
-    expect(find.textContaining('允许「桌面快捷方式」'), findsOneWidget);
+    expect(find.textContaining('小米桌面禁止创建快捷方式'), findsOneWidget);
+    expect(find.textContaining('允许「创建桌面快捷方式」'), findsOneWidget);
     await tester.tap(find.text('去设置'));
     await tester.pumpAndSettle();
     expect(

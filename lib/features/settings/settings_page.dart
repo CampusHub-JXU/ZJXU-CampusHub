@@ -15,6 +15,7 @@ import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/calendar/calendar_sync_models.dart';
 import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
+import '../../core/notification/app_notification_service.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
@@ -1090,6 +1091,20 @@ class _SettingsPageState extends State<SettingsPage>
           return;
         }
         _showSnack('课前提醒已开启');
+      case CourseReminderToggleResult.notificationsBlocked:
+        final status = await AppNotificationService.instance
+            .deliveryAvailability(CourseReminderChannel.notificationChannelId);
+        if (!mounted) return;
+        AppFeedback.toast(
+          context,
+          '课前通知暂不可用，旧日历提醒未更改',
+          actionLabel: '去设置',
+          onAction: () => unawaited(
+            status == AppNotificationAvailability.channelDisabled
+                ? _openCourseReminderChannelSettings(context)
+                : _openNotificationSettings(context),
+          ),
+        );
       case CourseReminderToggleResult.legacyCalendarBlocked:
         final shouldScan = await AppFeedback.confirm(
           context,
