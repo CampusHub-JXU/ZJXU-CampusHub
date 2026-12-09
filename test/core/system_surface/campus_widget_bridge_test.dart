@@ -5,6 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/system_surface/campus_widget_bridge.dart';
 
 void main() {
+  test('explicit widget permission denial keeps its own result', () {
+    expect(
+      CampusWidgetPinResult.fromPlatformValue('permission_denied'),
+      CampusWidgetPinResult.permissionDenied,
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late _FakeCampusWidgetGateway gateway;

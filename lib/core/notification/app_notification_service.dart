@@ -1,6 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+enum AppNotificationAvailability {
+  ready,
+  appDisabled,
+  channelDisabled,
+  unknown,
+}
+
 enum AppNotificationPriority { high, normal, low }
 
 enum AppNotificationChannel {
@@ -164,6 +171,46 @@ class AppNotificationService {
         >();
     if (android == null) return null;
     return await android.areNotificationsEnabled();
+  }
+
+  /// Channel absence is not a block: Android creates it on first use.
+  /// Null or an exception does not imply that notifications are allowed.
+  Future<AppNotificationAvailability> deliveryAvailability(
+    String channelId,
+  ) async {
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      if (android == null) return AppNotificationAvailability.unknown;
+      final enabled = await android.areNotificationsEnabled();
+      if (enabled == false) return AppNotificationAvailability.appDisabled;
+      if (enabled != true) return AppNotificationAvailability.unknown;
+      final channels = await android.getNotificationChannels();
+      if (channels == null) return AppNotificationAvailability.unknown;
+      final blocked = channels.any(
+        (channel) =>
+            channel.id == channelId && channel.importance == Importance.none,
+      );
+      return blocked
+          ? AppNotificationAvailability.channelDisabled
+          : AppNotificationAvailability.ready;
+    } catch (_) {
+      return AppNotificationAvailability.unknown;
+    }
+  }
+
+  /// Call only in response to an explicit feature action, never from a worker.
+  Future<AppNotificationAvailability> prepareDelivery(String channelId) async {
+    final status = await deliveryAvailability(channelId);
+    if (status != AppNotificationAvailability.appDisabled) return status;
+    try {
+      await requestPermission();
+    } catch (_) {
+      // The status below remains authoritative if a request cannot be opened.
+    }
+    return deliveryAvailability(channelId);
   }
 
   /// 教务处通知聚合提醒。同一 [id] 覆盖旧聚合，不在通知栏堆积。

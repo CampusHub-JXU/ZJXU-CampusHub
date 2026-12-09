@@ -96,6 +96,11 @@ double? _readFreshConfiguredElectricity(SharedPreferences prefs) {
   return prefs.getDouble(_keyCachedElectricity);
 }
 
+/// No posting was attempted: this must not consume the daily dedup slot.
+class DormNotificationBlocked implements Exception {
+  const DormNotificationBlocked();
+}
+
 Future<void> _showNotification({
   required int id,
   required double value,
@@ -107,6 +112,13 @@ Future<void> _showNotification({
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     ),
   );
+
+  final status = await AppNotificationService.instance.deliveryAvailability(
+    _channelId,
+  );
+  if (status != AppNotificationAvailability.ready) {
+    throw const DormNotificationBlocked();
+  }
 
   await plugin.show(
     id,
@@ -651,7 +663,7 @@ class DormElectricityBackground {
           value: value,
           threshold: threshold,
         );
-        // 通知已发出，但通知状态只允许写回仍然可信的 owner。
+        // 已向系统提交通知，去重状态只允许写回仍然可信的 owner。
         await prefs.reload();
         if (!_ownerStillCurrent(
           owner: owner,
@@ -666,6 +678,9 @@ class DormElectricityBackground {
         await prefs.remove(_keyLastNotifiedDate);
       }
 
+      return true;
+    } on DormNotificationBlocked {
+      // A deliberate skip, not a failed WorkManager job to retry in a loop.
       return true;
     } catch (_) {
       return false;
@@ -757,6 +772,8 @@ class DormElectricityBackground {
       // 重排只含通用文案的每日提醒；具体电量不会固化进重复闹钟。经串行
       // 队列 + 最新身份复核，登出 / 换号后在途重排不会落在取消之后。
       await _rescheduleDailyAlarmIfCurrent();
+    } on DormNotificationBlocked {
+      // Keep the day eligible if the user re-enables notifications.
     } catch (e) {
       AppLogger.instance.storage(LogLevel.warn, '前台电费检查失败: $e');
     }

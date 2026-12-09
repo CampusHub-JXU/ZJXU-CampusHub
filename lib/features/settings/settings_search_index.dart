@@ -56,8 +56,8 @@ const List<SettingsSearchChild> kSettingsSearchIndex = [
     routeName: 'appearance-theme',
   ),
   SettingsSearchChild(
-    title: '纯黑模式',
-    keywords: 'oled 纯黑 背景 黑色 省电 amoled black dark',
+    title: '深色主题纯黑背景',
+    keywords: '纯黑模式 oled 纯黑 背景 黑色 省电 amoled black dark',
     breadcrumb: '主题与材质 › 显示与排版',
     routeName: 'appearance-theme',
   ),

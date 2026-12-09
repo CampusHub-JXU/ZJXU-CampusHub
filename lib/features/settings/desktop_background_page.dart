@@ -196,18 +196,20 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
     if (!context.mounted) return;
     switch (result) {
       case CampusWidgetPinResult.requested:
-        _toast(context, '已请求添加，请在桌面确认');
+        _toast(context, '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统桌面的小组件列表');
       case CampusWidgetPinResult.unsupported:
-        _toast(context, '当前桌面不支持一键添加，请长按桌面 → 小组件 → 嘉兴大学 手动添加');
+        _toast(context, '当前桌面不支持一键添加。若桌面有小组件列表，可搜索「嘉兴大学」');
       case CampusWidgetPinResult.rejected:
+        _toast(context, '桌面未接受一键添加请求，可查看系统桌面的小组件列表');
+      case CampusWidgetPinResult.permissionDenied:
         AppFeedback.toast(
           context,
-          '桌面拒绝了添加请求；如为小米/HyperOS，可在权限设置中允许「桌面快捷方式」后重试',
+          '小米桌面禁止创建快捷方式，小组件无法添加。请允许「创建桌面快捷方式」后重试',
           actionLabel: '去设置',
           onAction: () => unawaited(_openShortcutSettings(context)),
         );
       case CampusWidgetPinResult.error:
-        _toast(context, '添加失败，请长按桌面 → 小组件 → 嘉兴大学 手动添加');
+        _toast(context, '未能添加。若桌面有小组件列表，可搜索「嘉兴大学」');
     }
   }
 
@@ -217,7 +219,16 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
       title: '今日课表',
     );
     if (!context.mounted) return;
-    _toast(context, result.message);
+    if (result.canOpenPermissionSettings) {
+      AppFeedback.toast(
+        context,
+        result.message,
+        actionLabel: '去设置',
+        onAction: () => unawaited(_openShortcutSettings(context)),
+      );
+    } else {
+      _toast(context, result.message);
+    }
   }
 
   Future<void> _openShortcutSettings(BuildContext context) async {

@@ -15,6 +15,7 @@ import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/calendar/calendar_sync_models.dart';
 import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
+import '../../core/notification/app_notification_service.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
@@ -282,7 +283,7 @@ class _SettingsPageState extends State<SettingsPage>
         key: const Key('dau_telemetry_switch_row'),
         switchKey: const Key('dau_telemetry_switch'),
         title: '匿名活跃统计',
-        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可关',
+        subtitle: '仅按天匿名计数，不含学号、账号或设备信息',
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
@@ -341,20 +342,10 @@ class _SettingsPageState extends State<SettingsPage>
   Widget _buildCourseReminderSwitchRow(BuildContext context) {
     final reminderStatus = _courseReminder.status;
     final reminderEnabled = reminderStatus.enabled;
-    final subtitle = !reminderEnabled
-        ? '通过应用通知提醒，不写入系统日历'
-        : !reminderStatus.notificationsAllowed
-        ? '通知权限未开启，暂无法弹出提醒'
-        : !reminderStatus.exactAlarmsAllowed
-        ? '已开启 · 非精确闹钟，提醒可能延迟'
-        : reminderStatus.scheduledCount > 0
-        ? '已开启 · 已安排 ${reminderStatus.scheduledCount} 节近期课程'
-        : '已开启 · 获取课表后自动安排';
     return PlainSwitchRow(
       key: const Key('course_reminder_row'),
       switchKey: const Key('course_reminder_switch'),
       title: '课前提醒',
-      subtitle: subtitle,
       value: reminderEnabled,
       enabled: !_reminderBusy && !_busy,
       onChanged: (nextValue) {
@@ -824,9 +815,8 @@ class _SettingsPageState extends State<SettingsPage>
         if (missingNotifications)
           PlainListRow(
             key: const Key('course_reminder_notification_warning'),
-            title: '通知权限未开启',
-            subtitle: '开启系统通知权限后才能弹出提醒',
-            value: '去开启',
+            title: '课前通知暂不可用',
+            value: '去设置',
             emphasizeValue: true,
             titleColor: cs.error,
             onTap: () => unawaited(_openNotificationSettings(context)),
@@ -835,23 +825,23 @@ class _SettingsPageState extends State<SettingsPage>
           PlainListRow(
             key: const Key('course_reminder_channel_settings'),
             title: '通知横幅与悬浮设置',
-            subtitle: '前往「课前提醒」渠道开启横幅 / 悬浮通知',
+            subtitle: '系统频道：课前提醒',
             onTap: () => unawaited(_openCourseReminderChannelSettings(context)),
           ),
         if (missingPromotedNotifications)
           PlainListRow(
             key: const Key('course_reminder_live_update_warning'),
-            title: '实时通知（超级岛）未开启',
-            subtitle: '开启后可在状态栏与锁屏显示课前倒计时',
-            value: '去开启',
+            title: '课前实时通知',
+            subtitle: '支持的设备可显示课前倒计时',
+            value: '去设置',
             emphasizeValue: true,
             onTap: () => unawaited(_openPromotedNotificationSettings(context)),
           ),
         if (degradedExactAlarms)
           PlainListRow(
             key: const Key('course_reminder_exact_alarm_warning'),
-            title: '精确闹钟未授予',
-            subtitle: '提醒可能存在延迟，建议授予精确闹钟权限',
+            title: '精确闹钟设置',
+            subtitle: '提醒可能存在延迟',
             value: '去授权',
             emphasizeValue: true,
             onTap: () => unawaited(_openExactAlarmSettings(context)),
@@ -1090,6 +1080,20 @@ class _SettingsPageState extends State<SettingsPage>
           return;
         }
         _showSnack('课前提醒已开启');
+      case CourseReminderToggleResult.notificationsBlocked:
+        final status = await AppNotificationService.instance
+            .deliveryAvailability(CourseReminderChannel.notificationChannelId);
+        if (!mounted) return;
+        AppFeedback.toast(
+          context,
+          '课前通知暂不可用，旧日历提醒未更改',
+          actionLabel: '去设置',
+          onAction: () => unawaited(
+            status == AppNotificationAvailability.channelDisabled
+                ? _openCourseReminderChannelSettings(context)
+                : _openNotificationSettings(context),
+          ),
+        );
       case CourseReminderToggleResult.legacyCalendarBlocked:
         final shouldScan = await AppFeedback.confirm(
           context,
@@ -1920,7 +1924,6 @@ class _UpdateRouteRowState extends State<_UpdateRouteRow> {
   Widget build(BuildContext context) {
     return PlainListRow(
       title: '更新下载线路',
-      subtitle: _route == ApkDownloadRoute.auto ? null : '仅使用所选线路，不会自动切换',
       trailing: AppDropdown<ApkDownloadRoute>(
         key: const Key('update_route_dropdown'),
         inline: true,

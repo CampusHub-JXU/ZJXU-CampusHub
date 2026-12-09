@@ -602,11 +602,11 @@ void main() {
         expect(find.text('校园卡余额'), findsOneWidget);
         expect(find.text('100.00'), findsOneWidget);
         expect(find.text('付款码'), findsOneWidget);
-        // 单位写在数字后（「100.00 元」），三格副标题说明去向。
+        // 单位写在数字后（「100.00 元」），充值保留微信去向。
         expect(find.text('元'), findsOneWidget);
         expect(find.text('¥'), findsNothing);
-        expect(find.text('出示扫码'), findsOneWidget);
-        expect(find.text('消费明细'), findsOneWidget);
+        expect(find.text('出示扫码'), findsNothing);
+        expect(find.text('消费明细'), findsNothing);
         expect(find.text('微信'), findsOneWidget);
         expect(find.text('账单'), findsOneWidget);
         expect(find.text('充值'), findsOneWidget);

@@ -14,6 +14,9 @@ export 'course_reminder_channel.dart' show CourseReminderStatus;
 enum CourseReminderToggleResult {
   updated,
 
+  /// Keep old calendar alarms intact until new notifications are available.
+  notificationsBlocked,
+
   /// Offer the existing legacy calendar cleanup entry when migration is blocked.
   legacyCalendarBlocked,
 
@@ -90,14 +93,20 @@ class CourseReminderControl extends ChangeNotifier {
     var outcome = CourseReminderToggleResult.failed;
     await enqueue(() async {
       if (value) {
-        if (!await _prepareCalendarExport()) {
-          outcome = CourseReminderToggleResult.legacyCalendarBlocked;
-          return;
-        }
         try {
           await AppNotificationService.instance.requestPermission();
         } catch (_) {
-          // Authoritative notification state comes from CourseReminderStatus.
+          // The native status below combines app and course-channel settings.
+        }
+        final readiness = await _channel.getStatus();
+        updateStatus(readiness);
+        if (!readiness.notificationsAllowed) {
+          outcome = CourseReminderToggleResult.notificationsBlocked;
+          return;
+        }
+        if (!await _prepareCalendarExport()) {
+          outcome = CourseReminderToggleResult.legacyCalendarBlocked;
+          return;
         }
       }
       updateStatus(await _channel.setEnabled(value));

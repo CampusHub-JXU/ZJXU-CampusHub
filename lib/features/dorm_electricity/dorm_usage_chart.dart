@@ -203,7 +203,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
             children: [
               PlainSwitchRow(
                 title: '后台用电监测',
-                subtitle: '约每 1 小时自动采集一次',
+                subtitle: '默认定期后台采集；暂停不会删除已有记录',
                 value: widget.backgroundEnabled,
                 enabled: widget.onBackgroundChanged != null,
                 onChanged: widget.onBackgroundChanged ?? (_) {},

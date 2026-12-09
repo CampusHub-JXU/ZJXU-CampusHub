@@ -192,7 +192,7 @@ void main() {
     ]) {
       await tapRow(tester, title);
       expect(widgetGateway.pinRequests.last, size);
-      expect(find.text('已请求添加，请在桌面确认'), findsOneWidget);
+      expect(find.textContaining('尚未确认添加'), findsOneWidget);
     }
     expect(widgetGateway.pinRequests, hasLength(3));
   });
@@ -204,17 +204,17 @@ void main() {
     await tapRow(tester, '小 · 2×2 下一节课');
 
     expect(find.textContaining('当前桌面不支持一键添加'), findsOneWidget);
-    expect(find.textContaining('小组件 → 嘉兴大学'), findsOneWidget);
+    expect(find.textContaining('若桌面有小组件列表'), findsOneWidget);
   });
 
   testWidgets('固定被拒绝时提示并可跳转快捷方式权限设置', (tester) async {
-    widgetGateway.pinResult = CampusWidgetPinResult.rejected;
+    widgetGateway.pinResult = CampusWidgetPinResult.permissionDenied;
     await pumpDesktopBackgroundPage(tester);
 
     await tapRow(tester, '中 · 4×2 今日课表');
 
-    expect(find.textContaining('桌面拒绝了添加请求'), findsOneWidget);
-    expect(find.textContaining('允许「桌面快捷方式」'), findsOneWidget);
+    expect(find.textContaining('小米桌面禁止创建快捷方式'), findsOneWidget);
+    expect(find.textContaining('允许「创建桌面快捷方式」'), findsOneWidget);
     await tester.tap(find.text('去设置'));
     await tester.pumpAndSettle();
     expect(
@@ -229,7 +229,7 @@ void main() {
 
     await tapRow(tester, '大 · 4×4 校园总览');
 
-    expect(find.textContaining('添加失败'), findsOneWidget);
+    expect(find.textContaining('未能添加'), findsOneWidget);
   });
 
   testWidgets('点击今日课表快捷方式发起固定请求', (tester) async {

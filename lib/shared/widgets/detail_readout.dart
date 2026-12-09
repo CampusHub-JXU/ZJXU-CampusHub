@@ -148,8 +148,8 @@ class DetailAction {
   const DetailAction({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.onTap,
+    this.subtitle,
     this.onLongPress,
     this.primary = false,
   });
@@ -158,7 +158,7 @@ class DetailAction {
   final String title;
 
   /// 当前状态或去向（「微信」「低于 20 度」），不写空话。
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -166,7 +166,7 @@ class DetailAction {
   final bool primary;
 }
 
-/// 读数下方的等宽动作瓦片行：图标在上、标题 + 副标题在下、左对齐。
+/// 读数下方的等宽动作瓦片行：图标在上、标题与可选说明在下、左对齐。
 class DetailActionGrid extends StatelessWidget {
   const DetailActionGrid({super.key, required this.actions});
 
@@ -194,6 +194,7 @@ class DetailActionGrid extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final primary = action.primary;
+    final subtitle = action.subtitle;
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _minHeight),
       child: Padding(
@@ -219,17 +220,19 @@ class DetailActionGrid extends StatelessWidget {
                       ? text.rowTitle.copyWith(color: cs.onPrimary)
                       : text.rowTitle,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  action.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: primary
-                      ? text.meta.copyWith(
-                          color: cs.onPrimary.withValues(alpha: 0.82),
-                        )
-                      : text.meta,
-                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: primary
+                        ? text.meta.copyWith(
+                            color: cs.onPrimary.withValues(alpha: 0.82),
+                          )
+                        : text.meta,
+                  ),
+                ],
               ],
             ),
           ],
@@ -257,7 +260,7 @@ class DetailActionGrid extends StatelessWidget {
           );
     return Semantics(
       button: true,
-      label: '${action.title}，${action.subtitle}',
+      label: subtitle == null ? action.title : '${action.title}，$subtitle',
       excludeSemantics: true,
       onTap: action.onTap,
       child: tile,

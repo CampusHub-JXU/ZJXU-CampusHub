@@ -224,7 +224,6 @@ void main() {
             DetailAction(
               icon: Icons.qr_code_2_outlined,
               title: '付款码',
-              subtitle: '出示扫码',
               onTap: () => taps.add('pay'),
               primary: true,
             ),
@@ -273,7 +272,7 @@ void main() {
     await tester.tap(find.text('充值'));
     expect(taps, ['pay', 'bill', 'recharge']);
 
-    expect(find.bySemanticsLabel('付款码，出示扫码'), findsOneWidget);
+    expect(find.bySemanticsLabel('付款码'), findsOneWidget);
     expect(find.bySemanticsLabel('充值，微信'), findsOneWidget);
   });
 

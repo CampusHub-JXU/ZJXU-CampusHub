@@ -11,6 +11,7 @@ import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_list_tile.dart';
 import '../../shared/widgets/plain_list.dart';
 import 'second_classroom_matcher.dart';
+import 'second_classroom_notification_feedback.dart';
 import 'second_classroom_subscription_service.dart';
 
 /// 第二课堂关键词订阅管理页。
@@ -82,7 +83,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
       if (!mounted) return;
       _inputController.clear();
       setState(() => _rules = rules);
-      AppFeedback.toast(context, '已添加，命中活动名将提醒');
+      await showSecondClassroomSubscriptionFeedback(context, '已添加关键词规则');
     } catch (_) {
       if (mounted) AppFeedback.toast(context, '添加失败，请重试');
     } finally {
