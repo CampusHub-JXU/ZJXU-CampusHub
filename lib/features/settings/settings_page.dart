@@ -282,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage>
         key: const Key('dau_telemetry_switch_row'),
         switchKey: const Key('dau_telemetry_switch'),
         title: '匿名活跃统计',
-        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可关',
+        subtitle: '仅按天匿名计数，不含学号、账号或设备信息',
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
@@ -342,14 +342,12 @@ class _SettingsPageState extends State<SettingsPage>
     final reminderStatus = _courseReminder.status;
     final reminderEnabled = reminderStatus.enabled;
     final subtitle = !reminderEnabled
-        ? '通过应用通知提醒，不写入系统日历'
+        ? '用应用通知，不写入日历'
         : !reminderStatus.notificationsAllowed
-        ? '通知权限未开启，暂无法弹出提醒'
-        : !reminderStatus.exactAlarmsAllowed
-        ? '已开启 · 非精确闹钟，提醒可能延迟'
+        ? '暂无法弹出提醒'
         : reminderStatus.scheduledCount > 0
-        ? '已开启 · 已安排 ${reminderStatus.scheduledCount} 节近期课程'
-        : '已开启 · 获取课表后自动安排';
+        ? '已安排 ${reminderStatus.scheduledCount} 节近期课程'
+        : '获取课表后自动安排';
     return PlainSwitchRow(
       key: const Key('course_reminder_row'),
       switchKey: const Key('course_reminder_switch'),
@@ -825,7 +823,6 @@ class _SettingsPageState extends State<SettingsPage>
           PlainListRow(
             key: const Key('course_reminder_notification_warning'),
             title: '通知权限未开启',
-            subtitle: '开启系统通知权限后才能弹出提醒',
             value: '去开启',
             emphasizeValue: true,
             titleColor: cs.error,
@@ -835,7 +832,7 @@ class _SettingsPageState extends State<SettingsPage>
           PlainListRow(
             key: const Key('course_reminder_channel_settings'),
             title: '通知横幅与悬浮设置',
-            subtitle: '前往「课前提醒」渠道开启横幅 / 悬浮通知',
+            subtitle: '系统频道：课前提醒',
             onTap: () => unawaited(_openCourseReminderChannelSettings(context)),
           ),
         if (missingPromotedNotifications)
@@ -851,7 +848,7 @@ class _SettingsPageState extends State<SettingsPage>
           PlainListRow(
             key: const Key('course_reminder_exact_alarm_warning'),
             title: '精确闹钟未授予',
-            subtitle: '提醒可能存在延迟，建议授予精确闹钟权限',
+            subtitle: '提醒可能存在延迟',
             value: '去授权',
             emphasizeValue: true,
             onTap: () => unawaited(_openExactAlarmSettings(context)),
@@ -1920,7 +1917,7 @@ class _UpdateRouteRowState extends State<_UpdateRouteRow> {
   Widget build(BuildContext context) {
     return PlainListRow(
       title: '更新下载线路',
-      subtitle: _route == ApkDownloadRoute.auto ? null : '仅使用所选线路，不会自动切换',
+      subtitle: _route == ApkDownloadRoute.auto ? null : '不会自动切换线路',
       trailing: AppDropdown<ApkDownloadRoute>(
         key: const Key('update_route_dropdown'),
         inline: true,
