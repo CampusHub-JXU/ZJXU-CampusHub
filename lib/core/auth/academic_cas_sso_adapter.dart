@@ -8,6 +8,7 @@ import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
 import '../network/campus_query_operation.dart';
 import '../network/dio_client.dart';
+import '../network/network_epoch.dart';
 import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
 import 'cas_routed_access.dart';
@@ -94,16 +95,30 @@ class AcademicCasSsoAdapter {
   static const Duration _hopTimeout = Duration(seconds: 10);
   static const int maxHops = 10;
 
+  /// 单跳超时不得超出外层 [CampusQueryOperation] 的剩余预算，避免嵌套在
+  /// 更短总时限内时单跳挂起超过整体操作窗口。
+  Duration get _cappedHopTimeout {
+    final operation = CampusQueryOperation.current;
+    if (operation == null) return _hopTimeout;
+    final remaining = operation.remaining;
+    return remaining > Duration.zero && remaining < _hopTimeout
+        ? remaining
+        : _hopTimeout;
+  }
+
   static Uri get entryUri => Uri.parse(
     'https://$newcaHost/cas/login'
     '?service=${Uri.encodeComponent(CasService.academic.serviceUrl)}',
   );
 
-  int get networkGeneration => networkGenerationProvider();
-
+  /// Test seam kept as an explicit override: when non-null every generation
+  /// observation routes through it, otherwise the controller-derived
+  /// [NetworkEpoch.observation] is the single physical-network truth.
   @visibleForTesting
-  int Function() networkGenerationProvider = () =>
-      CampusNetworkController.instance.generation;
+  int Function()? networkGenerationProvider;
+
+  int get networkGeneration =>
+      networkGenerationProvider?.call() ?? NetworkEpoch.observation;
 
   /// 测试注入：替换整条 SSO 执行（保留 single-flight 测试能力）。
   @visibleForTesting
@@ -121,8 +136,8 @@ class AcademicCasSsoAdapter {
   Object get _currentProxyIdentity => (
     currentAcademicIdentity,
     UnifiedAuthService.instance.sessionRevision,
-    CasAuthBroker.networkGeneration,
-    networkGenerationProvider(),
+    CasAuthBroker.networkGeneration.id,
+    networkGeneration,
   );
   bool get hasVerifiedProxySession => _proxyIdentity == _currentProxyIdentity;
 
@@ -260,14 +275,14 @@ class AcademicCasSsoAdapter {
     final academicRevision = zhengfang.sessionRevision;
     final epoch = CampusNetworkController.instance.operationEpoch;
     epoch.check();
-    final networkGeneration = networkGenerationProvider();
-    final brokerNetworkGeneration = CasAuthBroker.networkGeneration;
+    final networkGenerationAtEntry = networkGeneration;
+    final brokerNetworkGeneration = CasAuthBroker.networkGeneration.id;
     bool isCasCurrent() =>
         unified.verifiedAccount == casAccount &&
         unified.sessionRevision == casRevision &&
         epoch.isCurrent &&
-        networkGenerationProvider() == networkGeneration &&
-        CasAuthBroker.networkGeneration == brokerNetworkGeneration;
+        networkGenerationAtEntry == networkGeneration &&
+        CasAuthBroker.networkGeneration.id == brokerNetworkGeneration;
     if (cancelToken?.isCancelled ?? false) return stale;
 
     final origin = automatic
@@ -592,7 +607,7 @@ class AcademicCasSsoAdapter {
           response = await targetSession.send<String>(
             label: 'CAS-教务SSO(${host == newcaHost ? 'CAS' : '教务'})',
             cancelToken: cancelToken,
-            requestTimeout: _hopTimeout,
+            requestTimeout: _cappedHopTimeout,
             request: (dio, token) => oneTime
                 ? (callbackRequest ??= getHop(dio, token))
                 : getHop(dio, token),
@@ -990,7 +1005,7 @@ class AcademicCasSsoAdapter {
       final resp = await academicSession.send<String>(
         label: '教务学号正向验证',
         cancelToken: cancelToken,
-        requestTimeout: _hopTimeout,
+        requestTimeout: _cappedHopTimeout,
         request: (dio, token) => dio.get<String>(
           route.url(verifyUrl),
           cancelToken: token,
@@ -1035,7 +1050,6 @@ class AcademicCasSsoAdapter {
     }
     _flights.clear();
     debugEstablishOverride = null;
-    networkGenerationProvider = () =>
-        CampusNetworkController.instance.generation;
+    networkGenerationProvider = null;
   }
 }

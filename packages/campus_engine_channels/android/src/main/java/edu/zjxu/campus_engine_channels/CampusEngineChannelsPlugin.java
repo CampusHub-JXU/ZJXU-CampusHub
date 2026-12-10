@@ -19,8 +19,9 @@ public final class CampusEngineChannelsPlugin implements FlutterPlugin {
 
     @Override
     public void onDetachedFromEngine(FlutterPluginBinding binding) {
-        detach.run();
+        final Runnable pending = detach;
         detach = null;
+        if (pending != null) pending.run();
     }
 
     /** Attaches the app-owned channels for exactly one engine. */

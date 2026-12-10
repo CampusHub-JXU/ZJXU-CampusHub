@@ -110,6 +110,7 @@ class CampusNetworkController {
   void observeNativeGeneration(int generation) {
     if (generation <= _observedGeneration) return;
     _observedGeneration = generation;
+    NetworkEpoch.observeGeneration(generation);
     _epoch.retire(generation);
     usableEpoch.value = null;
     if (snapshot.value != null) snapshot.value = null;
@@ -404,6 +405,7 @@ class CampusNetworkController {
   void _publishEpoch(int next, {bool initialize = false}) {
     final old = _epoch;
     _observedGeneration = next;
+    NetworkEpoch.observeGeneration(next);
     _epoch = NetworkEpoch(next);
     old.retire(next);
     ConnectModeResolver.instance.invalidate();
@@ -430,6 +432,7 @@ class CampusNetworkController {
     _epoch.retire(0);
     _epoch = NetworkEpoch(0);
     _observedGeneration = 0;
+    NetworkEpoch.observation = 0;
     _nativeChannelMissing = false;
     snapshot.value = null;
     usableEpoch.value = null;

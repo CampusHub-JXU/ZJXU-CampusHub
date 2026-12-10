@@ -89,7 +89,28 @@ final class CampusQueryOperation {
     final inherited = current;
     if (inherited != null) {
       inherited.check();
-      return action();
+      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      if (cancelToken == null) return action();
+      // 嵌套调用必须同时受外层 deadline/取消令牌与内层 cancelToken 约束：
+      // 任一方取消或到期都立即终止嵌套查询，且内层失败不得污染外层操作状态。
+      final settled = Completer<T>();
+      void settleOnce(void Function() settle) {
+        if (!settled.isCompleted) settle();
+      }
+
+      void settleCancelled(DioException error) =>
+          settleOnce(() => settled.completeError(error.error ?? error));
+
+      unawaited(
+        action().then(
+          (value) => settleOnce(() => settled.complete(value)),
+          onError: (Object error, StackTrace stack) =>
+              settleOnce(() => settled.completeError(error, stack)),
+        ),
+      );
+      unawaited(cancelToken.whenCancel.then(settleCancelled));
+      unawaited(inherited.token.whenCancel.then(settleCancelled));
+      return settled.future;
     }
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     final operation = CampusQueryOperation._(clock ?? DateTime.now);

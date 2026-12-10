@@ -519,7 +519,7 @@ void main() {
     );
   });
 
-  test('single-flight 合并并发请求且只执行一次底层换票', () async {
+  test('single-flight 合并 100 个并发请求且只执行一次底层换票', () async {
     await seedActiveCas();
     final gate = Completer<void>();
     var casHits = 0;
@@ -563,23 +563,24 @@ void main() {
     DioClient.instance.unifiedAuthDio.httpClientAdapter = casAdapter;
     DioClient.instance.dio.httpClientAdapter = academicAdapter;
 
-    final f1 = AcademicCasSsoAdapter.instance.establishAcademicSession(
-      syncWebViewCookies: false,
-    );
-    final f2 = AcademicCasSsoAdapter.instance.establishAcademicSession(
-      syncWebViewCookies: false,
+    final flights = List.generate(
+      100,
+      (_) => AcademicCasSsoAdapter.instance.establishAcademicSession(
+        syncWebViewCookies: false,
+      ),
     );
     gate.complete();
-    final results = await Future.wait([f1, f2]);
+    final results = await Future.wait(flights);
     expect(casHits, 1);
     expect(bridgeHits, 1);
     expect(callbackHits, 1);
-    expect(results[0], isA<AcademicCasSsoSuccess>());
-    expect(results[1], isA<AcademicCasSsoSuccess>());
-    expect(
-      (results[0] as AcademicCasSsoSuccess).receipt,
-      same((results[1] as AcademicCasSsoSuccess).receipt),
-    );
+    for (final result in results) {
+      expect(result, isA<AcademicCasSsoSuccess>());
+    }
+    final firstReceipt = (results.first as AcademicCasSsoSuccess).receipt;
+    for (final result in results) {
+      expect((result as AcademicCasSsoSuccess).receipt, same(firstReceipt));
+    }
   });
 
   test('CAS 签票期间切网，旧 flight 停在桥接之前', () async {

@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_rate_limiter.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
-import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 
 import '../../helpers/test_setup.dart';
 
@@ -33,7 +33,7 @@ void main() {
     await controller.start();
     expect(controller.generation, 0);
     expect(controller.snapshot.value, isNull);
-    expect(AcademicCasSsoAdapter.instance.networkGenerationProvider(), 0);
+    expect(NetworkEpoch.observation, 0);
     expect(await controller.runDiagnostics(), isNull);
   });
 
@@ -74,7 +74,7 @@ void main() {
     },
   );
 
-  test('Android channel event updates snapshot, adapter generation, and resets network limiter', () async {
+  test('Android channel event updates snapshot, shared network observation, and resets network limiter', () async {
     final controller = CampusNetworkController.instance;
     controller.debugIsAndroidOverride = true;
     controller.debugChannelInvoker = (method, arguments) async {
@@ -98,7 +98,7 @@ void main() {
 
     await controller.start();
     expect(controller.generation, 1);
-    expect(AcademicCasSsoAdapter.instance.networkGenerationProvider(), 1);
+    expect(NetworkEpoch.observation, 1);
     expect(controller.snapshot.value?.transportType, 'wifi');
 
     // 网络故障退避与服务端 429 限流并存。
@@ -146,7 +146,7 @@ void main() {
     expect(controller.generation, 2);
     expect(controller.snapshot.value?.transportType, 'cellular');
     expect(controller.snapshot.value?.vpnActive, isTrue);
-    expect(AcademicCasSsoAdapter.instance.networkGenerationProvider(), 2);
+    expect(NetworkEpoch.observation, 2);
 
     // 网络切换仅清理网络相关退避，保留服务端 429 退避。
     await expectLater(

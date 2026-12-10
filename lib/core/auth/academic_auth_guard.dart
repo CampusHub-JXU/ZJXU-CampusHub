@@ -339,7 +339,8 @@ class AcademicAuthGuard {
     if (!current()) throw expired;
     if (mode != ZhengfangMode.webVpn &&
         CampusQueryOperation.current?.claim(CampusQueryReplay.route) == false) {
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+      // 路由重放预算耗尽不是网关故障：按有界恢复语义交还调用方。
+      throw const AcademicAuthRecoveryPendingException();
     }
     final adapter = AcademicCasSsoAdapter.instance;
     if (adapter.hasVerifiedProxySession) {
@@ -375,19 +376,34 @@ class AcademicAuthGuard {
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
-      if (result is AcademicCasSsoFailure &&
-          result.kind == AuthFailureKind.localBackpressure) {
-        throw const AcademicAuthRecoveryPendingException();
+      final kind = result is AcademicCasSsoFailure ? result.kind : null;
+      switch (kind) {
+        case AuthFailureKind.localBackpressure ||
+            AuthFailureKind.serverRateLimited ||
+            AuthFailureKind.autoRecoveryCircuitOpen:
+          // 背压、服务端退避与熔断保留各自节奏，不得改写成网关故障。
+          throw const AcademicAuthRecoveryPendingException();
+        case AuthFailureKind.casSessionExpired ||
+            AuthFailureKind.academicSessionExpired:
+          _clearRouteIfCurrent(routeKey);
+          throw expired;
+        case AuthFailureKind.staleOperation:
+          throw expired;
+        case AuthFailureKind.protocolParseError ||
+            AuthFailureKind.loginPageMisclassified ||
+            AuthFailureKind.sessionNotRetained:
+          throw CasProtocolException('CAS 交换返回协议异常');
+        default:
+          _clearRouteIfCurrent(routeKey);
+          throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       }
-      _clearRouteIfCurrent(routeKey);
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     }
     try {
       final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
       if (!current()) throw expired;
       if (isAuthExpiredResponse(retry)) {
         _clearRouteIfCurrent(routeKey);
-        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+        throw expired;
       }
       return retry;
     } on DioException catch (e, stack) {
