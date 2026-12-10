@@ -675,6 +675,80 @@ void main() {
     expect(adapter.requestLog, isEmpty);
   });
 
+  test('直连游客菜单恢复后仍缺身份时停止，不查询也不撤销全局会话', () async {
+    var validations = 0;
+    UnifiedAuthService.instance.debugSessionValidator = (_) async {
+      validations++;
+      return true;
+    };
+    final adapter = MockHttpClientAdapter()
+      ..registerText(
+        'GET',
+        '/weixin/main.jsp',
+        _menuHtml.replaceFirst(_stuNo, 'bnVsbA=='),
+      );
+    final service = PhysicalTestService.instance
+      ..debugSetDio(_dioWith(adapter));
+
+    await expectLater(service.fetchSnapshot(), throwsA(isA<StateError>()));
+
+    expect(validations, 2); // prepare + exactly one recovery
+    expect(adapter.requestLog, List.filled(2, 'GET /weixin/main.jsp'));
+    expect(service.peekCachedSnapshot(), isNull);
+    expect(await store.read(), isNull);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+  });
+
+  test('直连未知页面不按游客菜单恢复', () async {
+    var validations = 0;
+    UnifiedAuthService.instance.debugSessionValidator = (_) async {
+      validations++;
+      return true;
+    };
+    final adapter = MockHttpClientAdapter()
+      ..registerText('GET', '/weixin/main.jsp', '<html><p>维护中</p></html>');
+    final service = PhysicalTestService.instance
+      ..debugSetDio(_dioWith(adapter));
+
+    await expectLater(service.fetchSnapshot(), throwsA(isA<StateError>()));
+
+    expect(validations, 1);
+    expect(adapter.requestLog, ['GET /weixin/main.jsp']);
+    expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+  });
+
+  test('直连游客菜单恢复途中换号后不重读菜单或写入成绩', () async {
+    final recovering = Completer<void>();
+    final pending = Completer<bool?>();
+    var validations = 0;
+    UnifiedAuthService.instance.debugSessionValidator = (_) async {
+      if (++validations == 1) return true;
+      recovering.complete();
+      return pending.future;
+    };
+    final adapter = MockHttpClientAdapter()
+      ..registerText(
+        'GET',
+        '/weixin/main.jsp',
+        _menuHtml.replaceFirst(_stuNo, 'bnVsbA=='),
+      );
+    final service = PhysicalTestService.instance
+      ..debugSetDio(_dioWith(adapter));
+    final result = service.fetchSnapshot();
+    final assertion = expectLater(result, throwsA(isA<StateError>()));
+    await recovering.future;
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: 'TEST_STUDENT_0002',
+    );
+    pending.complete(true);
+    await assertion;
+
+    expect(adapter.requestLog, ['GET /weixin/main.jsp']);
+    expect(service.peekCachedSnapshot(), isNull);
+    expect(await store.read(), isNull);
+  });
+
   test('冷恢复仅向相同账号展示，跨登录保留原成功时间', () async {
     final service = PhysicalTestService.instance
       ..debugSetDio(_dioWith(_happyPathAdapter()));
@@ -1166,7 +1240,7 @@ void main() {
     });
   });
 
-  group('WebVPN 路由（共享 CasRoutedAccess）', () {
+  group('体测路由（共享 CasRoutedAccess）', () {
     const proxyPrefix =
         '/http/77726476706e69737468656265737421fafc4b85692a62486b468ca88d1b203b';
 
@@ -1241,91 +1315,109 @@ void main() {
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     });
 
-    test('代理返回游客菜单时经同一路由兑换体测票据，再读取成绩', () async {
-      forceWebVpn();
-      UnifiedAuthService.instance.debugSessionValidator = null;
-      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
-      final jarDirectory = await Directory.systemTemp.createTemp(
-        'physical-test-',
-      );
-      final client = DioClient.instance;
-      client.debugCookieDirectoryPathProvider = (folder) async =>
-          '${jarDirectory.path}/$folder';
-      addTearDown(() async {
-        client.debugReset();
-        await jarDirectory.delete(recursive: true);
-      });
-      await client.ensureInitialized();
-      const menu = '$proxyPrefix/weixin/main.jsp';
-      const callback = '$proxyPrefix/weixin/login.jsp';
-      final guestMenu = _menuHtml.replaceFirst(_stuNo, 'bnVsbA==');
-      var callbackConsumed = false;
-      final adapter = MockHttpClientAdapter()
-        ..register(
-          'GET',
-          menu,
-          (_) async => ResponseBody.fromString(
-            callbackConsumed ? _menuHtml : guestMenu,
-            200,
-          ),
-        )
-        ..register('GET', '/cas/login', (request) async {
-          expect(
-            request.uri.queryParameters['service'],
-            CasService.physicalTest.serviceUrl,
-          );
-          return ResponseBody.fromString(
-            '',
-            302,
-            headers: {
-              'location': [
-                '${CasService.physicalTest.serviceUrl}?ticket=ST-fixture',
-              ],
-            },
-          );
-        })
-        ..register('GET', callback, (request) async {
-          expect(request.uri.host, 'webvpn.zjxu.edu.cn');
-          if (request.uri.queryParameters.containsKey('ticket')) {
-            expect(callbackConsumed, isFalse);
-            callbackConsumed = true;
+    for (final webVpn in [false, true]) {
+      test('${webVpn ? '代理' : '直连'}返回游客菜单时经同一路由兑换体测票据，再读取成绩', () async {
+        if (webVpn) forceWebVpn();
+        if (!webVpn) {
+          ConnectModeResolver.instance.targetDirectReachabilityChecker = (
+            _,
+          ) async => true;
+        }
+        UnifiedAuthService.instance.debugSessionValidator = null;
+        CasRoutedAccess.debugGatewayEnsurer = (_, _) async {};
+        final jarDirectory = await Directory.systemTemp.createTemp(
+          'physical-test-',
+        );
+        final client = DioClient.instance;
+        client.debugCookieDirectoryPathProvider = (folder) async =>
+            '${jarDirectory.path}/$folder';
+        addTearDown(() async {
+          client.debugReset();
+          await jarDirectory.delete(recursive: true);
+        });
+        await client.ensureInitialized();
+        final prefix = webVpn ? proxyPrefix : '';
+        final menu = '$prefix/weixin/main.jsp';
+        final callback = '$prefix/weixin/login.jsp';
+        final guestMenu = _menuHtml.replaceFirst(_stuNo, 'bnVsbA==');
+        var callbackConsumed = false;
+        final adapter = MockHttpClientAdapter()
+          ..register('GET', menu, (request) async {
+            if (callbackConsumed) {
+              expect(
+                request.headers[HttpHeaders.cookieHeader],
+                contains('fixture_session=demo'),
+              );
+            }
+            return ResponseBody.fromString(
+              callbackConsumed ? _menuHtml : guestMenu,
+              200,
+            );
+          })
+          ..register('GET', '/cas/login', (request) async {
+            expect(
+              request.uri.queryParameters['service'],
+              CasService.physicalTest.serviceUrl,
+            );
             return ResponseBody.fromString(
               '',
               302,
               headers: {
-                'set-cookie': [
-                  'fixture_session=demo; Path=$proxyPrefix/; Secure',
+                'location': [
+                  '${CasService.physicalTest.serviceUrl}?ticket=ST-fixture',
                 ],
-                'location': ['login.jsp'],
               },
             );
-          }
-          return ResponseBody.fromString('<html>callback complete</html>', 200);
-        })
-        ..register('POST', '$proxyPrefix/spQuery', (request) async {
-          expect(callbackConsumed, isTrue);
-          expect((request.data as Map)['stuNo'], _stuNo);
-          return ResponseBody.fromString(
-            request.uri.queryParameters['method'] == 'scoreTotal'
-                ? _yearListHtml
-                : _currentHtml,
-            200,
-          );
-        })
-        ..registerText('GET', '$proxyPrefix/spQuery', _detailHtml);
-      client.unifiedAuthDio.httpClientAdapter = adapter;
+          })
+          ..register('GET', callback, (request) async {
+            expect(
+              request.uri.host,
+              webVpn ? 'webvpn.zjxu.edu.cn' : 'jkjy.zjxu.edu.cn',
+            );
+            if (request.uri.queryParameters.containsKey('ticket')) {
+              expect(callbackConsumed, isFalse);
+              callbackConsumed = true;
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'set-cookie': [
+                    'fixture_session=demo; Path=${webVpn ? '$proxyPrefix/' : '/'}${webVpn ? '; Secure' : ''}',
+                  ],
+                  'location': ['login.jsp'],
+                },
+              );
+            }
+            return ResponseBody.fromString(
+              '<html>callback complete</html>',
+              200,
+            );
+          })
+          ..register('POST', '$prefix/spQuery', (request) async {
+            expect(callbackConsumed, isTrue);
+            expect((request.data as Map)['stuNo'], _stuNo);
+            return ResponseBody.fromString(
+              request.uri.queryParameters['method'] == 'scoreTotal'
+                  ? _yearListHtml
+                  : _currentHtml,
+              200,
+            );
+          })
+          ..registerText('GET', '$prefix/spQuery', _detailHtml);
+        client.unifiedAuthDio.httpClientAdapter = adapter;
 
-      final snapshot = await PhysicalTestService.instance.fetchSnapshot();
+        final snapshot = await PhysicalTestService.instance.fetchSnapshot();
 
-      expect(snapshot.records, hasLength(2));
-      expect(adapter.requestLog.take(5), [
-        'GET $menu',
-        'GET /cas/login',
-        'GET $callback',
-        'GET $callback',
-        'GET $menu',
-      ]);
-    });
+        expect(snapshot.records, hasLength(2));
+        expect(adapter.requestLog.take(5), [
+          'GET $menu',
+          'GET /cas/login',
+          'GET $callback',
+          'GET $callback',
+          'GET $menu',
+        ]);
+      });
+    }
 
     test('体测回调后仍为游客菜单时停止，不提交成绩查询', () async {
       forceWebVpn();
