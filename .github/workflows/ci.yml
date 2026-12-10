@@ -89,47 +89,6 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Detect Android build inputs
-        id: changed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "build_android=${{ inputs.run_apk_build }}" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          base_ref=""
-          if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            base_ref="HEAD^1"
-          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            base_ref="${{ github.event.before }}"
-          fi
-          if [ -z "${base_ref}" ]; then
-            echo "build_android=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          changed=$(git diff --no-renames --name-only "${base_ref}" HEAD)
-          if grep -Eq '^(android/|packages/|pubspec\.(yaml|lock)$|\.github/workflows/ci\.yml$)' <<<"${changed}"; then
-            echo "build_android=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "build_android=false" >> "${GITHUB_OUTPUT}"
-          fi
-
-      - name: Set up Java
-        if: steps.changed.outputs.build_android == 'true'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Free disk space for the Android build
-        if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
-        shell: bash
-        run: |
-          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-          df -h "$GITHUB_WORKSPACE"
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -181,6 +140,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest tools/ci/test_plan_flutter_shards.py
           python tools/test_diagnostics.py --self-test
           python tools/test_diagnostics.py --output build/test_diagnostics --fail-on error
 
@@ -199,6 +159,69 @@ jobs:
           name: test-diagnostics
           path: build/test_diagnostics/
           if-no-files-found: ignore
+
+  android:
+    name: Android Debug APK And Native Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Detect Android build inputs
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "build_android=${{ inputs.run_apk_build }}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          base_ref=""
+          if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            base_ref="HEAD^1"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            base_ref="${{ github.event.before }}"
+          fi
+          if [ -z "${base_ref}" ]; then
+            echo "build_android=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed=$(git diff --no-renames --name-only "${base_ref}" HEAD)
+          if grep -Eq '^(android/|packages/|pubspec\.(yaml|lock)$|\.github/workflows/ci\.yml$)' <<<"${changed}"; then
+            echo "build_android=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "build_android=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Set up Java
+        if: steps.changed.outputs.build_android == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Free disk space for the Android build
+        if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Set up Flutter
+        if: steps.changed.outputs.build_android == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install dependencies
+        if: steps.changed.outputs.build_android == 'true'
+        run: flutter pub get
 
       - name: Use upstream Gradle distribution on GitHub-hosted runners
         if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
@@ -233,13 +256,13 @@ jobs:
           grep -E " lib/[^/]+/libonnxruntime.*\.so$| assets/captcha_ocr/" <<<"${listing}"
 
   test:
-    name: Flutter Test (shard ${{ matrix.shard }}/2)
+    name: Flutter Test (shard ${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - name: Checkout repository
@@ -260,20 +283,23 @@ jobs:
         # file (about half of the suite's cost). Each test file runs in its own
         # process (singletons are per-process); test/flutter_test_config.dart
         # gives every process its own temp dir, so default concurrency is safe.
+        # All deterministic bins are computed independently from this checkout.
+        # File size is a rough compile/test weight; no cached or external timing
+        # data is required and every discovered file appears exactly once.
         # Coverage adds ~75% and is only collected on manual dispatch.
         shell: bash
         env:
           WITH_COVERAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.with_coverage == true }}
         run: |
           set -euo pipefail
-          find test -name '*_test.dart' | LC_ALL=C sort | awk -v n=2 -v i=${{ matrix.shard }} '(NR - 1) % n == i - 1' > "$RUNNER_TEMP/tests.txt"
-          mapfile -t files < "$RUNNER_TEMP/tests.txt"
+          python3 tools/ci/plan_flutter_shards.py --count 5 --index "${{ matrix.shard }}" > "$RUNNER_TEMP/tests.bin"
+          mapfile -d '' -t files < "$RUNNER_TEMP/tests.bin"
           test "${#files[@]}" -gt 0
-          echo "Shard ${{ matrix.shard }}/2: ${#files[@]} test files"
+          echo "Shard ${{ matrix.shard }}/5: ${#files[@]} test files"
           if [ "${WITH_COVERAGE}" = "true" ]; then
-            flutter test --coverage "${files[@]}"
+            flutter test --no-pub --coverage "${files[@]}"
           else
-            flutter test "${files[@]}"
+            flutter test --no-pub "${files[@]}"
           fi
 
       - name: Upload coverage artifact
@@ -289,7 +315,7 @@ jobs:
   flutter-test:
     name: Flutter Analyze And Test
     if: always()
-    needs: [checks, test, update-native-tests, feedback-worker, telemetry-worker]
+    needs: [checks, android, test, update-native-tests, feedback-worker, telemetry-worker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
