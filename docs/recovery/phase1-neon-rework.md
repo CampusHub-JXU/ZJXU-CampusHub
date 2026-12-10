@@ -1,63 +1,262 @@
-# Phase 1 Neon 独立审计返工
+# Phase 1 收口与原 Phase 2 合并关闭
 
-2026-12-10 · 审计基线 `1f480af9bd85ad4f80720356131c459acf1635d6`。本次提交是复审候选。独立架构审计和人工真机复测均通过前，Phase 1 为 **No-Go**。
+2026-12-10 · 集成基线 `b5e646eeacd1e2b157477e3aefa10854f651e58d` · Stage A 实现提交 `be300fbaca5808c974bc94e7afacb77d65587d2d`、`f37f8cb8ad0544fa99b9aad238e3b248c3ab3cd`、`c0e7ba34167c4433333aa1cc4852ac03bc99a812`。
 
-## 审计裁决
+本文是 Gemini Neon 网页端第三轮独立审计和架构决策的交接入口。Stage A 只关闭 Phase 1 P0 阻断项并完成原 Phase 2 的单一物理网络代际收敛。当前为审计候选状态，独立审计和真机验收通过前不能作为发布 Go。
 
-| 编号 | 基线裁决 | 源码依据与处理 | 验证证据与限制 |
-|---|---|---|---|
-| P0-1 | CONFIRMED | 原生拒绝经 `AndroidDirectHttpAdapter` 先退休 Dart 句柄。`CampusNetworkController` 分离已观测代际与可用快照。`NetworkEpoch.allowFailureTranslation` 保护认证和路由异常转换边界。 | 同一个考试入口用真实 Guard、换票、选路、原生 adapter，基线失败，候选仅重查一次并保留两域会话。另测先 push、迟到快照、快速切网。 |
-| P0-2 | PARTIALLY_CONFIRMED | `AuthSessionPersistence._commitLocked` 原有前后检查，`commitWithIsolatedSession` 原有 `session.networkEpoch`。确认 Cookie 落盘与安全存储信封提交分离，以及 preserveSession 写入分叉。`AuthSessionImage` 统一提交。CAS 换票同时校验依赖的统一认证持久修订。 | 基线磁盘异常残留新 Cookie。候选磁盘故障、切网、取消、子进程在暂存后退出均保留旧镜像。共享 Jar 的跨 isolate 响应竞争有实跑测试。仍须真机验证 Keystore、原生提交边界及登出。 |
-| P0-3 | CONFIRMED | `ConnectModeResolver._probeDirect` 与 `WebVpnCompat.probeGatewayFailure` 原各自创建系统 Dio。现在复用 `DioClient.createCampusProbe` 的适配器和代际拦截器，探测不挂认证或 Cookie。原始 302 保留，jwzx 的真实 HTTP 901 证明可达。 | 系统路径被故障注入拒绝时，候选走 campus channel，保留 302 到 WebVPN。901 分类的同一断言基线失败、候选通过。实际物理出口仍需设备复测。 |
-| P1-1 | CONFIRMED | `ConnectModeResolver` 负责持久于进程的 origin 路由观察，Guard 迁移业务路由提示至该观察。`RouteGate` 仍持有网关准备证明，证明按身份和路由版本校验，切网时清理。生产限流器从控制器读代际。 | 旧代际路由写回、反向 fallback、跨代际限流单测。网关准备证明仍有独立 TTL，CAS adapter 仍有旧测试注入接口，需复审状态所有权收敛程度。 |
-| P1-2 | CONFIRMED | 查询闸门绑定原预算与取消令牌，Android 缺通道及其他平台无替代快照时迅速结束。实验附表与主课表同一只读操作。调课规则、成绩明细进入同一闸门。 | 虚拟时间、双向切网、快速切网、外部取消、缺通道。实验课表和成绩详情同断言红绿。调课多跳和所有嵌套调用的取消预算仍需加强覆盖。 |
-| P1-3 | CONFIRMED | 原生在同代际推送 VPN 阻断，并回传尝试代际。Dart 的系统传输回退仍检查取消和代际。Fake-IP 回退仍要求发送前证据。 | `CampusNetworkSelectorTest`、原生通道与 adapter 回归。真实 VPN lockdown 与通道重新注册待设备验证。 |
-| P1-4 | CONFIRMED | WorkManager 0.9.3 自建 Engine 缺少 Activity 注册的校园通道。回调先检查原生快照，缺快照即让位，避免读写共享会话。保留 Activity detach 与 Engine destroy 区分。HeadlessEpay 启动及 RPC 绑定 epoch，只作废本代资源。 | 原生多 Engine JVM 和既有 Headless 用例通过。WorkManager 实际调度、没有前台协助时的周期刷新降级、Chromium 重建仍为真机验收项。 |
-| P1-5 | CONFIRMED | `CampusQueryOperation` 贯穿查询开始、路由、部分认证、重放与终态，原生 `TraceContext` 继承相关 ID。耗时分别为平台信道与原生网络实测。 | 诊断结构化异常、脱敏和代际单测。后台输出关联、多个独立进程的日志归并、部分降级路径业务归因仍缺实测。 |
-| P2-1 | CONFIRMED | 基线无取消或 deadline 的三类实际调用可共享。候选按 epoch、身份修订及页共享底层请求，每个订阅者有自己的等待预算，最后一名离开才取消。 | 通知同步、翻页和导出调用点保留 source 标记。历史现场缺调用源，无法反推当时由哪两个入口重复抓取。 |
-| P2-2 | PARTIALLY_CONFIRMED | 重复代际判断和异常改写确有证据。当前复用 epoch handle、查询上下文和统一失败转换方法，收口关键链路。 | 旧认证类仍保留会话修订与不同动作的预算逻辑。尚未证明所有子动作共享统一 Deadline 或所有旧状态已删除。 |
+## 当前 Git 与工作树状态
 
-## 操作生命周期与归属
+| 项目 | 实际状态 |
+|---|---|
+| 唯一开发分支 | 本地 `master` |
+| 开发工作树 | `F:/Coding/vibecoding/jiaxingdaxue` |
+| Stage A 起始 HEAD | `de99f734861dc3bd3c60ffbccfc1c62795f68005` |
+| Stage A 代码 HEAD | `c0e7ba34167c4433333aa1cc4852ac03bc99a812` |
+| 已验证集成父提交 | `b5e646eeacd1e2b157477e3aefa10854f651e58d` |
+| 远端跟踪 | `private/master` 为 `de9afe00d87835085613b80d9c2f479721fc3bae` |
+| 推送状态 | 未推送，未获得本轮远端推送授权 |
+| 新建分支或工作树 | 无 |
+| 主分支合并、正式发版、Phase 2、Phase 4 | 均未执行 |
 
-```mermaid
-stateDiagram-v2
-  [*] --> Bound
-  Bound --> Retired: native refusal or newer pushed snapshot
-  Retired --> Waiting: explicit read and replay budget
-  Waiting --> Bound: complete usable snapshot
-  Waiting --> Finished: cancel, deadline or channel unavailable
-  Bound --> Finished: checked result or typed error
+原有工作树全部保留，未删除、重置或改写。
+
+| 原始分支 | 本地 HEAD | 对应私有远端 | 工作树状态 | 与 `master` 的关系 |
+|---|---|---|---|---|
+| `refactor/phase1-native-transport-and-trace` | `83ab4a49f818ad0ac03bcd9beb3c519b66264170` | `private/refactor/phase1-native-transport-and-trace` 同 SHA | 干净 | Git 未找到共同祖先，不能安全直接合并 |
+| `infra/cicd-architecture-refactor` | `a0e9315208883ea857f21f128e42605bae42cb46` | `private/infra/cicd-architecture-refactor` 同 SHA | 干净 | 是 `master` 的祖先，已由线性主线完整继承 |
+
+Phase 1 原始分支与当前主线没有共同提交祖先。主线在集成时按提交内容定向移植了该分支的 4 级网络与原生传输成果，集成点为 `b5e646ee`。直接 merge 会把同一组改动以不同 SHA 再引入并重复冲突，因此本轮继续使用已验证的定向集成结果，不再做第二次跨历史合并。CI/CD 分支本身是 `master` 的祖先，没有待补提交。
+
+保留的原始引用包括 `origin/main`、`private/master`、两个原始开发分支、原始候选提交与 detached baseline `1f480af9`。本轮没有删除或移动这些引用。
+
+## Stage A 完成状态
+
+| 审计项 | 状态 | 结论 |
+|---|---|---|
+| WorkManager 跨 Engine 原生通道 | PASS | 本地 Flutter path plugin 为每个 Engine 独立注册通道 |
+| 后台状态语义 | PASS | 统一为 `success/degraded/failed/retry/skipped` |
+| 缺少原生网络快照时静默成功 | PASS | 已移除，网络任务返回 `retry` |
+| `AuthSessionImage` 损坏恢复与登出闭环 | PASS | 损坏 fence、无需 Keystore 的撤销墓碑和重新登录路径均有测试 |
+| 分域 Cookie 登出一致性 | PASS | 会话锁与 Cookie 事务锁内按 host/path 清理 |
+| 锁恢复与文件竞争 | PASS | 稳定 `.guard` sidecar 加 OS 文件锁，无超龄抢锁 |
+| 原生 rename 取消契约 | PASS | rename 前取消生效，rename 开始后返回已提交结果 |
+| CAS、一卡通异常分类 | PASS | 取消、代际退休、认证失效、协议异常和网关故障独立 |
+| TraceContext 贯通 | PASS | 业务、自动登录、通知、一卡通、回退、原生通道和后台入口有关联字段 |
+| 单一物理网络代际真源 | PASS | `CampusRefreshCoordinator` 只消费 `usableEpoch` |
+| `RouteGate` 网关证明所有权 | PASS | 只依附当前 `NetworkEpoch`，不再使用独立 TTL |
+| 完成全量本地验证 | 见下文 | 云端 CI 未触发 |
+| 真机 WorkManager、Keystore、WebView 验收 | NOT_RUN | 当前没有连接 Android 真机 |
+
+## 1. WorkManager 跨 Engine 与后台状态
+
+### 设计决策
+
+原生通道注册从 `MainActivity.configureFlutterEngine` 的 Activity 专属路径移到本地 Flutter plugin。`CampusHubApplication` 调用 `GeneratedPluginRegistrant`，因此 Activity Engine、WorkManager 独立 Engine 和后续新增 Engine 都按各自 `BinaryMessenger` 获取独立的网络与 WebView Cookie 通道。
+
+每个 Engine attach 时创建自己的 handler，detach 时只释放自己的 handler，不共享 Activity 的 method channel 生命周期。后台纯本地任务仍可无网络执行。网络任务只有在拿到原生快照和通道能力后才能执行，缺快照时明确返回 `retry`。
+
+后台状态契约如下。
+
+| 状态 | 语义 |
+|---|---|
+| `success` | 当前计划内工作全部完成 |
+| `degraded` | 关键本地工作完成，但依赖网络或平台能力的一部分未完成 |
+| `failed` | 当前轮发生不可恢复失败 |
+| `retry` | 缺少网络快照、通道暂不可用或仍有到期工作 |
+| `skipped` | 前台持有网络，或本轮没有到期工作 |
+
+### 改动文件
+
+- `android/app/src/main/AndroidManifest.xml`
+- `android/app/src/main/kotlin/edu/zjxu/jxucampushub/CampusHubApplication.kt`
+- `android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt`
+- `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/network/CampusDirectTransportChannelHandler.kt`
+- `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/webview/WebViewCookieChannelHandler.kt`
+- `packages/campus_engine_channels/pubspec.yaml`
+- `packages/campus_engine_channels/android/build.gradle`
+- `packages/campus_engine_channels/android/src/main/AndroidManifest.xml`
+- `packages/campus_engine_channels/android/src/main/java/edu/zjxu/campus_engine_channels/CampusEngineChannelsPlugin.java`
+- `lib/app/background_task_dispatcher.dart`
+- `lib/app/campus_background_maintenance.dart`
+- `pubspec.yaml`
+- `pubspec.lock`
+
+### 反例测试
+
+- `test/app/background_task_dispatcher_test.dart` · `headless network callback retries absent channel while local alert completes`
+- `test/app/background_task_dispatcher_test.dart` · `注册项 $failing 抛错后其余项仍执行`
+- `test/app/campus_background_maintenance_test.dart` · `partial wakeup reports degraded and leaves missing network work due`
+- `test/app/campus_background_maintenance_test.dart` · `offline cache alerts do not defer online jobs until another hour`
+- `test/app/campus_background_maintenance_test.dart` · `failed sibling retries without repeating successful jobs`
+- `test/app/campus_background_maintenance_test.dart` · `host resume mid-wakeup leaves remaining network jobs due`
+- `test/app/campus_background_maintenance_test.dart` · `simultaneous triggers share a single maintenance run`
+- `android/app/src/test/kotlin/edu/zjxu/jxucampushub/platform/CampusEngineChannelsPluginTest.kt` · `each engine attaches and detaches its own channel set`
+
+## 2. AuthSessionImage 生命周期与异常恢复
+
+### 设计决策
+
+会话镜像以一个受 OS 文件锁保护的稳定 `.guard` sidecar 串行化跨 isolate 和跨进程访问。锁文件不再靠年龄判断是否可抢，崩溃后由内核释放锁。Windows 对 `ERROR_SHARING_VIOLATION` 和 `ERROR_LOCK_VIOLATION` 做有界等待，POSIX 使用 `flock`。
+
+镜像 JSON 损坏时写入稳定的 `@invalid-image` fence。后续读取会拒绝旧 safe-storage 身份复活，显式登出仍可写 `revoked:<epoch>` 墓碑。墓碑不依赖能被解密，因此 Keystore 删除失败、密钥失效或损坏 JSON 都不会造成登出死锁。
+
+显式登出和条件撤销在会话文件锁与 Cookie 事务锁中执行。Cookie 按认证域、host 和 path 过滤，只撤销目标镜像对应范围，不误删其他域。旧版 safe-storage key 的删除失败被记录为降级，但撤销墓碑仍提交。
+
+Android 发布契约以同目录 `rename` 为线性化点。rename 前取消会拒绝暂存镜像。rename 已开始后，取消不能把已经提交的文件报告成撤销，结果返回 `SessionImagePublication` 的已提交状态。Keystore 和文件 I/O 不占用 Flutter 主线程。
+
+### 改动文件
+
+- `lib/core/auth/auth_file_lock.dart`
+- `lib/core/auth/auth_session_image.dart`
+- `lib/core/auth/auth_session_persistence.dart`
+- `lib/core/auth/credential_store.dart`
+- `lib/core/auth/unified_auth.dart`
+- `lib/core/auth/zhengfang_auth_direct.dart`
+- `lib/core/network/shared_persist_cookie_jar.dart`
+- `lib/core/network/cookie_interceptor.dart`
+- `lib/core/network/dio_client.dart`
+- `lib/features/my/my_page.dart`
+
+### 反例测试
+
+- `test/core/auth/auth_file_lock_test.dart` · `legacy crash marker cannot block the OS-owned lock`
+- `test/core/auth/auth_file_lock_test.dart` · `a second isolate cannot evict a live holder or open a separate inode`
+- `test/core/auth/stage_a_session_image_test.dart` · `native cancellation before rename wins and after rename commits`
+- `test/core/auth/stage_a_session_image_test.dart` · `corrupt image blocks legacy identity and supports logout then login`
+- `test/core/auth/stage_a_session_image_test.dart` · `cookie revocation is scoped and survives persisted corruption`
+- `test/core/auth/credential_store_test.dart` · `corrupt envelope fails closed instead of resurrecting`
+- `test/core/auth/credential_store_test.dart` · `legacy retirement continues when Keystore deletion fails`
+- `test/core/auth/zhengfang_auth_challenge_test.dart` · `logout during submit must not write success metadata`
+- `test/core/auth/zhengfang_auth_challenge_test.dart` · `a winning newer session is not revoked by a stale submit`
+- `test/core/auth/zhengfang_auth_challenge_test.dart` · `同账号重登推进 epoch：旧撤销 no-op，内存与 disk envelope 保留`
+- `test/core/auth/zhengfang_auth_challenge_test.dart` · `跨 isolate 换号 B：旧撤销 no-op，B 的 disk envelope 保留`
+- `test/core/network/shared_persist_cookie_jar_test.dart` · `two isolates share cookie files with $change during HTTP`
+- `android/app/src/test/kotlin/edu/zjxu/jxucampushub/platform/network/SessionImagePublicationTest.kt` · `cancel before replacement rejects the staged image`
+- `android/app/src/test/kotlin/edu/zjxu/jxucampushub/platform/network/SessionImagePublicationTest.kt` · `cancel after replacement admits the committed result`
+
+## 3. CAS、一卡通、追踪与 NetworkEpoch
+
+### 设计决策
+
+`CasAuthExpiredException` 只表示有正向证据的认证失效。`CasProtocolException` 表示重定向环、缺 Location、错误票据回调、跨 origin 签票等协议异常。`RouteFailure(webVpnGatewayFailed)` 只表示 WebVPN 网关连接故障或网关登录 bounce。取消、`NetworkEpochChanged`、认证失效、协议异常和网关故障不再互相吞并或改写。
+
+`HeadlessEpay100Gateway` 的启动、RPC 排队和轮询使用同一代际与绝对 deadline 竞速。代际退休后释放当前 WebView、轮询定时器和未发送 RPC。RPC 业务错误、会话身份变化和 WebView 启动失败不再共用一个模糊异常。
+
+`TraceContext` 用 Zone 绑定父关联 ID，跨异步阶段和嵌套 scope 保持同一个父 ID。允许持久化的事件字段只含 stage、status、generation 和 correlation ID。自动登录、CAS 交换、通知同步、一卡通、代理回退、Fake-IP 回退、Android 原生通道和 WorkManager 入口都进入同一关联链。
+
+`CampusNetworkController.usableEpoch` 汇聚原生快照和平台连接事件。`CampusRefreshCoordinator` 已删除独立的 `Connectivity().onConnectivityChanged` 监听，只消费 `usableEpoch`。`RouteGate` 只缓存当前 `NetworkEpoch` 的网关准备证明，epoch 退休即失效，没有独立 TTL 或网络权威状态。
+
+最小诊断日志只有在最小诊断目录已经就绪时才启动批量写盘定时器。日志设施未初始化时事件仍进入有界队列，由后续 `init` 或显式 flush 排空，从而避免测试和早期启动阶段遗留写盘 Timer。
+
+### 改动文件
+
+- `lib/app/campus_refresh_coordinator.dart`
+- `lib/core/auth/automatic_login.dart`
+- `lib/core/auth/cas_auth_broker.dart`
+- `lib/core/auth/cas_routed_access.dart`
+- `lib/core/auth/protected_web_entry_preparer.dart`
+- `lib/core/epay100/epay100_gateway.dart`
+- `lib/core/logging/app_logger.dart`
+- `lib/core/logging/request_trace.dart`
+- `lib/core/network/android_direct_http_adapter.dart`
+- `lib/core/network/campus_network_controller.dart`
+- `lib/core/network/proxy_fallback.dart`
+- `lib/core/network/route_gate.dart`
+- `lib/core/notice/notice_sync_service.dart`
+- `lib/core/notice/notice_sync_store.dart`
+
+### 反例测试
+
+- `test/core/auth/cas_routed_access_test.dart` · `CAS protocol failure is preserved and cannot trigger direct fallback`
+- `test/core/auth/cas_routed_access_test.dart` · `WebVPN login bounce is a gateway failure without expiring CAS`
+- `test/core/auth/cas_routed_access_test.dart` · `gateway preparation preserves an explicit CAS expiry`
+- `test/core/auth/cas_routed_access_test.dart` · `网关兑换拒绝 CAS 把网关票据重定向到其他 origin`
+- `test/core/auth/cas_routed_access_test.dart` · `持久 epoch 或网络代次变化后拒绝旧兑换并开启新 flight`
+- `test/core/auth/protected_web_entry_preparer_test.dart` · `ensureGateway 透传原始 CasAuthExpiredException`
+- `test/features/physical_test/physical_test_service_test.dart` · `网关回登录页时按网关失败处理，不发业务请求且保留统一认证`
+- `test/features/physical_test/physical_test_service_test.dart` · `网关准备明确认证失效时不改写为网关故障`
+- `test/core/epay100/epay100_gateway_test.dart` · `A 在执行且 B 已排队时 logout/invalidate 不死锁，旧 RPC 零发送`
+- `test/core/epay100/epay100_gateway_test.dart` · `C900901：绑定缺失，直接失败，不重建，日志不含 msg/body`
+- `test/core/epay100/epay100_gateway_test.dart` · `C900903：重建重试，giveUp 才是会话不可用`
+- `test/core/epay100/epay100_gateway_test.dart` · `未登录时 call 立即抛会话不可用，不启动 WebView 会话`
+- `test/core/logging/request_trace_test.dart` · `async stages and nested scopes keep one parent trace id`
+- `test/core/logging/request_trace_test.dart` · `events persist only allowlisted correlation fields`
+- `test/core/network/android_direct_http_adapter_test.dart` · `native channel inherits the enclosing trace parent`
+- `test/core/network/android_direct_http_adapter_test.dart` · `Fake-IP replay requires explicit pre-send evidence for POST`
+- `test/core/network/route_gate_test.dart` · `gateway proof survives elapsed time and is retired with physical epoch`
+- `test/core/network/route_gate_test.dart` · `late gateway completion cannot replace an invalidated route`
+- `test/app/campus_refresh_coordinator_test.dart` · `foreground reacts once per usable epoch on a non-Android host`
+- `test/app/campus_refresh_coordinator_test.dart` · `resume invalidates both the resolver cache and the active route lease`
+- `test/core/notice/notice_sync_store_test.dart` · `live OS lock blocks until released`
+- `test/app/external_webview_route_test.dart` · `registered service extra stays on CasSession path`
+- `test/shared/widgets/unified_auth_protected_webview_resource_test.dart` · `registered service extra does not use getResource`
+
+## 验证与红绿记录
+
+Stage A 使用真实生产组件、Mock Transport、虚拟时间、可控 `MethodChannel`、OS 文件锁、同步屏障、并发竞争和确定性故障注入。测试数据只使用合成账号、Fixture Token、Fixture Cookie 和假票据，没有写入真实账号、密码、Cookie 或 CAS Ticket。
+
+首个实现提交 `be300fbaca5808c974bc94e7afacb77d65587d2d` 的完整本地验证为 **FAIL**。`checks/android/native/feedback/telemetry/network-fault/apk-smoke` 通过，Flutter lane 为 `4398 PASS / 4 FAIL`。失败暴露了旧物理测试把网关 bounce 模拟成 `CasAuthExpiredException`，以及一次 Windows 临时目录清理竞争。
+
+提交 `f37f8cb8ad0544fa99b9aad238e3b248c3ab3cd` 把网关 bounce 和认证失效拆成两条反例测试。第二次完整验证将 Flutter lane 收敛到 `4401 PASS / 3 FAIL`。剩余失败来自 TraceContext 在日志目录未就绪时仍启动 200ms 批量写盘 Timer，两个已注册服务 WebView 测试报 pending timer，另一个计数来自失败测试后的 Windows 临时目录删除竞争。
+
+提交 `c0e7ba34167c4433333aa1cc4852ac03bc99a812` 只在最小诊断目录就绪后启动写盘 Timer。对应 Flutter lane 定向复跑为 **PASS**，计数 `4404 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN`。
+
+最终交接提交以自身精确 SHA 复跑以下命令，机器可读报告保存到 `build/verification/stage-a-final-<sha>.json`，原始输出保存到同名 `.log`。
+
+```powershell
+python tools/verify.py --profile full --expected-sha <FINAL_SHA> --report build/verification/stage-a-final-<FINAL_SHA>.json
 ```
 
-Android `CampusNetworkSelector` 持有物理代际。控制器将可信拒绝中的新编号视为对旧句柄的撤销证据。完整新快照到达后才允许新代际请求取得入场资格。消费方保存同一个句柄，异步返回后复核。Android 以外仍沿用系统网络能力边界。
+| Lane | 状态 | 实测汇总 |
+|---|---|---|
+| checks | PASS | release contract、workflow contract、诊断、格式化、Analyzer 与包 Analyzer 全部通过 |
+| flutter | PASS | 4404 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
+| android | PASS | 53 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
+| native | PASS | AppUpdate、Calendar、Widget 原生测试通过 |
+| feedback | PASS | 10 PASS |
+| telemetry | PASS | 8 PASS |
+| network-fault | PASS | 1025 PASS / 0 FAIL |
+| apk-smoke | PASS | Debug APK 构建成功 |
+| fast | NOT_RUN | full profile 不执行 fast lane |
 
-`CampusQueryOperation` 为声明过的只读操作持有固定 25 秒预算、外部取消、逻辑追踪 ID、路线及认证重放预算。网络重放最多一次，另有进程内短窗口限额。多次切网可结束为 `NetworkEpochChanged`。独立 CAS 任务、网关和路由探测仍保有自己的局部截止时间，通过边界协议继承查询约束。具有副作用的 POST 无网络重放授权。网络异常保留既有账号、Cookie、服务端退避及安全锁。
+首个失败报告和第二次失败报告均保留在 `build/verification/`，没有被最终 PASS 报告覆盖。整轮云端 CI 未触发。
 
-生产流程由 `Dio` 的请求/响应闸门进入受管 adapter。路由探测与业务共用相同的原生物理网络准入策略。网关准备证明随 route version 和会话修订失效。CAS 与教务的持久修订用于身份一致性，不代表物理代际。前台服务沿用自己持有的 Engine，Activity 销毁不等同于 Engine 销毁。Chromium 的 `direct://` 只控制 HTTP 代理，TUN 下的出口由 Android 和 Chromium 决定。
+## 架构状态供 Neon 接管
 
-## 会话提交与重启
+```text
+物理网络事件
+  -> CampusNetworkController.usableEpoch
+  -> CampusQueryOperation / CampusRequest 边界
+  -> RouteGate（只持有当前 epoch 的网关证明）
+  -> CampusDirectTransport 或 WebVPN
+  -> TraceContext + 最小诊断事件
+```
 
-- 此前成功登录先把隔离 Jar 合并到共享文件，再写身份信封。现在取得恢复状态锁（自动恢复时）、会话域锁、共享 Cookie/镜像锁后，读取和比对持久会话修订。事务内部把需要写入的 Cookie 索引、记录和加密信封合并到同一镜像。普通 CAS、正方挑战、自动恢复、preserveSession 和 WebVPN 网关发布使用同一提交件。Cookie 的条件持久化也持有共享事务锁。
-- 临时文件写完并 flush 后，再复核 Dart cancellation、deadline 和代际。Android 已知代际走 native selector 锁内最终 generation 校验和同目录单次 rename。rename 是镜像发布的线性化点。没有该原生围栏的平台使用同步同目录 replace。进程在替换前退出时，重启只读取已提交文件。孤立临时文件不参与恢复。旧版 Cookie/信封作为未迁移键的读取来源，已清除键用 tombstone 避免回读。
-- 身份信封由原生 Keystore 或平台安全存储保护的本地密钥加密。Cookie 的敏感属性沿用既有 app sandbox。进程终止测试覆盖临时文件写好至发布前的一处屏障。磁盘写故障测试覆盖发布前。Android 在 Dart 门闩检查通过后、原生实际 rename 前尚有取消窗口。`AuthFileLock` 仍靠超龄清理崩溃锁，假设临界区短小。设备突然断电的目录持久化、Keystore 重置、显式登出时独立 Cookie 清理及并发安全须再审计。
+`NetworkEpoch` 是校园网络代际的唯一传递句柄。`usableEpoch` 是依赖物理快照是否可用的控制器状态。`RouteGate` 的网关证明只是当前 epoch 下的准备缓存，不是网络在线状态。任何新实现不得再引入平级的网络权威、请求执行器或会话代理。
 
-## 被删除或替代的路径
+`AuthSessionImage` 的线性化点是原子 rename。登出墓碑由持久 epoch 生成，可以脱离 Keystore 提交。源码中的身份信封和 Cookie 镜像共享同一文件锁与事务边界。条件撤销只能阻止过期结果复活，不能阻止用户显式登出。
 
-- 直连和 WebVPN 两处无原生绑定的专用探测 Dio。
-- Guard 自己维护的 route hint 及对应过期流程。
-- 生产 `AuthRateLimiter` 自己推进物理 generation 的路径。
-- 隔离登录先写 Cookie 再独立写身份信封的入口，及 preserveSession 独立合并。
-- 通知有调用方 deadline 或取消令牌时绕开共享抓取的分流。
-- Android WorkManager 无快照时继续校园认证和会话写入的机会。
+后台 Engine 通过 GeneratedPluginRegistrant 获取通道。后台结果必须保留五态语义，缺少快照或通道时必须返回可重试结果。前台与后台共享网络工作时不重复消费 deadline。
 
-## 测试证据与复测准入
+## 剩余缺陷与真机缺口
 
-以 `git diff 1f480af9bd85ad4f80720356131c459acf1635d6 HEAD` 获取完整差异。实际命令与计数见随提交的 [验证记录](phase1-neon-verification.md)，包括机器可计数 Flutter JSON、Android JUnit XML、红绿对照及 APK 摘要。测试只用虚拟账号、Mock Transport 或 OS IO 故障注入。
+以下项目没有在真机执行，状态为 **NOT_RUN**。
 
-基线全量 Flutter 有两项失败。旧 CAS 跳转的测试断言比较 caller 与内部 token 实例，候选断言比较始终使用同一跳链令牌，并验证实际取消原因传播和第三跳零发送。旧 CAS 第二项用 resolver 失效模拟切网，候选注入真实 Epoch 替换并断言旧结果结构化退出。两项均保留原意并扩大可验证行为。预览渲染历来默认关闭，单独开启的结果单独保留。历史 Windows 锁文件 `CREATE_NEW` 可在待删除期间返回 errno 5，竞争时采用现有有界重试。
+| 场景 | 原因 | 最低验收证据 |
+|---|---|---|
+| WorkManager 独立 Engine 实际调度 | 当前 `adb devices -l` 无设备 | 后台 Engine attach/detach 日志、通道注册日志和真实网络快照 |
+| Activity 销毁后的后台周期刷新 | 无设备 | 锁屏、切后台、进程存活与恢复后的五态结果 |
+| Android Keystore 失效或重置 | 只用可控后端和故障注入 | 登出、重新登录、Cookie 分域清理的真实设备日志 |
+| Native rename 前后取消窗口 | JVM 测试已通过 | 真实 Android 文件系统、进程终止和重启恢复 |
+| Windows 文件锁竞争 | 当前 Windows 单测通过 | 多进程 Office/杀毒软件抢占下的有界重试记录 |
+| WebVPN 网关 503 或登录 bounce | Mock Transport 已通过 | 真实 CAS、真实 WebVPN、零业务请求和保留主会话 |
+| Headless 一卡通 WebView 退休 | Mock WebView 已通过 | 真实 WebView 销毁、轮询停止和迟到 RPC 零发送 |
+| 跨 Engine、跨 isolate TraceContext | 日志关联测试已通过 | 同一 trace ID 在后台、原生通道和服务端日志中的归并 |
 
-设备复测遵循 Neon D1–D8，包括真实网络出口、VPN、服务端 302/教务 901、会话提交、WebView、公告、诊断和 WorkManager。既有报告中的日间 302 是物理绑定请求所收到的服务器响应，成因仍待设备证据。901 不作为内部控制码，也不触发全局 CAS 登出。
+非阻断既有债务保持原样。`LibraryService` 与 `FeedbackService` 的 2 条 Feature Dio 警告、AGP 弃用警告和历史视觉预览差异没有在本轮扩大处理。
 
-## 回滚
+## 回滚与接管约束
 
-私有分支上的代码回滚可用 `git revert <返工提交>` 创建前向提交。安装过候选并已写入 `auth_session_v3.json` 的设备，直接覆盖旧 APK 会读回旧版会话存储。回装前先用当前版本正常退出账号并保留需要的诊断。无法确认旧会话已撤销时，使用单独测试设备或由维护者在备份后清理 `.dev` 数据，再重新登录；禁止为回滚删除正式包数据。
+原始功能分支、私有远端分支和工作树均保留。回滚可对 Stage A 提交创建前向 `git revert`，不要删除原始分支。回滚已写入新会话镜像的设备时，先正常退出账号并保留诊断，再由维护者决定是否清理测试安装。正式包数据不能为回滚直接删除。
+
+第三轮审计应直接检查 `master` 的最终 SHA、上述反例测试和完整验证报告。若需要网页端立即核对源码，必须先由维护者授权推送到 `private/master`。
