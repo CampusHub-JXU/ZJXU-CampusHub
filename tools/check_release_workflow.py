@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Static guards for the release workflow (single source of truth).
 
-Called from both `.github/workflows/ci.yml` (job `workflow-smoke`) and
-`tools/ci_test.ps1` so the two entry points can no longer drift apart.
+Called by the shared `tools/verify.py --profile full --suite checks` lane.
 Run from anywhere; paths resolve relative to the repository root.
 """
 

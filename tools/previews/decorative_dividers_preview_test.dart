@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,30 +9,26 @@ import 'package:jxu_campus_hub/features/home/models/home_presentation.dart';
 import 'package:jxu_campus_hub/features/home/widgets/home_today_section.dart';
 import 'package:jxu_campus_hub/features/notice/notice_detail_page.dart';
 
-import '../helpers/preview_support.dart';
-import '../helpers/test_setup.dart';
+import '../../test/helpers/preview_support.dart';
+import '../../test/helpers/test_setup.dart';
 
 /// 装饰性分割线改造的专项视觉预览（Issues #56 / #59）。
 ///
 /// 与 `preview_render_test.dart` 分开，避免与 #51 的预览文件互相踩踏。
 /// `flutter test` 默认全部 skip；渲染方式与仓库既有预览一致：
-///   $env:JXU_PREVIEW_RENDER='1';
-///   flutter test --update-goldens test/preview/decorative_dividers_preview_test.dart
+///
+///   flutter test --update-goldens tools/previews/decorative_dividers_preview_test.dart
 /// 产物落在 `preview/render/`（git 忽略，不入库）。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, Future<void> Function(WidgetTester) body) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await resetTestEnvironment();
       await body(tester);
-    }, skip: !renderEnabled);
+    });
   }
 
   HomeTodayCourseRow row(String name, {bool ongoing = false}) =>

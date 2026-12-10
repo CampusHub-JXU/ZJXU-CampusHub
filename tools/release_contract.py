@@ -7,8 +7,15 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+
 from datetime import datetime, timezone
 from pathlib import Path
+
+if __package__:
+    from .ci.verification_evidence import verify as verify_evidence
+else:
+    from ci.verification_evidence import verify as verify_evidence
 
 PUBLIC = 'CampusHub-JXU/ZJXU-CampusHub'
 PRIVATE = 'FHfanshu/JXU-CampusHub'
@@ -25,18 +32,7 @@ CHECKS = REGULAR_CHECKS | {
     'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
 }
-BASE_CI_JOBS = {
-    'Format, Analyze And Diagnostics', 'Update Native Host Tests',
-    'Feedback Worker Tests And Build', 'Telemetry Worker Tests And Check',
-    'Flutter Analyze And Test',
-}
-PUBLIC_CI_JOBS = BASE_CI_JOBS | {
-    'Flutter Test (shard 1/2)', 'Flutter Test (shard 2/2)',
-}
-PRIVATE_CI_JOBS = BASE_CI_JOBS | {
-    'Android Debug APK And Native Tests',
-    *(f'Flutter Test (shard {index}/5)' for index in range(1, 6)),
-}
+
 
 
 def require(condition, message):
@@ -164,18 +160,23 @@ def verify_ci(sha, repo=PUBLIC, branch='main'):
     path = f'repos/{repo}/actions'
     runs = gh_api(f'{path}/workflows/ci.yml/runs?branch={branch}&head_sha={sha}&per_page=100')['workflow_runs']
     runs = [run for run in runs if run['head_sha'] == sha and run['head_branch'] == branch
-            and run['event'] in ('push', 'workflow_dispatch') and run['path'] == '.github/workflows/ci.yml'
+            and run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/ci.yml'
             and run['head_repository']['full_name'] == repo]
     require(bool(runs), f'No {repo}@{branch} CI run for the exact commit')
     run = max(runs, key=lambda result: result['id'])
     require(run['status'] == 'completed' and run['conclusion'] == 'success', 'Latest exact-commit CI did not succeed')
-    jobs = gh_api(f"{path}/runs/{run['id']}/jobs?filter=latest&per_page=100")['jobs']
+    jobs = gh_api(f"{path}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")['jobs']
     require(repo in (PUBLIC, PRIVATE), f'Unknown CI job topology for {repo}')
-    required_jobs = PUBLIC_CI_JOBS if repo == PUBLIC else PRIVATE_CI_JOBS
-    for name in sorted(required_jobs):
-        matches = [job for job in jobs if job['name'] == name]
-        require(len(matches) == 1 and matches[0]['head_sha'] == sha
-                and matches[0]['conclusion'] == 'success', f'Missing successful exact-commit CI job: {name}')
+    gates = [job for job in jobs if job['name'] == 'Verify Gate']
+    require(len(gates) == 1 and gates[0]['head_sha'] == sha and gates[0]['conclusion'] == 'success',
+            'Missing successful exact-commit Verify Gate')
+    with tempfile.TemporaryDirectory() as tmp:
+        artifact = f'verification-evidence-{run["run_attempt"]}'
+        subprocess.run(['gh', 'run', 'download', str(run['id']), '--repo', repo,
+                        '--name', artifact, '--dir', tmp], check=True)
+        evidence = read_json(Path(tmp) / 'verification-evidence.json')
+    require(verify_evidence(evidence, sha, run['id'], run['run_attempt']),
+            'Exact-commit verification evidence rejected')
     print(f'Verified {repo}@{branch} exact-commit CI run {run["id"]} attempt {run["run_attempt"]}')
 
 

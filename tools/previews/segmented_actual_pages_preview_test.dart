@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,9 +11,9 @@ import 'package:jxu_campus_hub/features/library/library_borrows_page.dart';
 import 'package:jxu_campus_hub/features/library/library_session.dart';
 import 'package:jxu_campus_hub/features/library/library_token_reader.dart';
 
-import '../helpers/mock_http_client_adapter.dart';
-import '../helpers/preview_support.dart';
-import '../helpers/test_setup.dart';
+import '../../test/helpers/mock_http_client_adapter.dart';
+import '../../test/helpers/preview_support.dart';
+import '../../test/helpers/test_setup.dart';
 
 /// Issue #51 —— 分段控件外观「调整前后」在**真实页面**上的对比预览。
 ///
@@ -35,12 +33,9 @@ import '../helpers/test_setup.dart';
 /// 与 `preview/render/` 一样是**本地渲染产物**、不随 PR 提交。
 ///
 /// 默认 `flutter test` 整体 skip（零副作用）；渲染：
-///   `$env:JXU_PREVIEW_RENDER=1; flutter test test/preview/segmented_actual_pages_preview_test.dart --update-goldens`
+///   `; flutter test tools/previews/segmented_actual_pages_preview_test.dart --update-goldens`
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
@@ -144,7 +139,6 @@ void main() {
       testWidgets(
         'preview: actual grades page ($variant, ${brightness.name})',
         (tester) async {
-          if (!renderEnabled) return;
           await resetTestEnvironment();
           ZhengfangAuth.instance.debugSetSession(
             active: true,
@@ -157,7 +151,6 @@ void main() {
             themeFor(variant, brightness),
           );
         },
-        skip: !renderEnabled,
       );
     }
   }
@@ -214,7 +207,6 @@ void main() {
       testWidgets(
         'preview: actual library borrows page ($variant, ${brightness.name})',
         (tester) async {
-          if (!renderEnabled) return;
           await seedLibrary();
           await render(
             tester,
@@ -223,7 +215,6 @@ void main() {
             themeFor(variant, brightness),
           );
         },
-        skip: !renderEnabled,
       );
     }
   }

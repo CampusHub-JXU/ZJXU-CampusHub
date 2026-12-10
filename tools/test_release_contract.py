@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import release_contract as contract
+from tools.ci.verification_evidence import REQUIRED, COUNTED, STATUSES
 
 
 class ReleaseContractTest(unittest.TestCase):
@@ -73,49 +74,43 @@ class ReleaseContractTest(unittest.TestCase):
         self.assertNotEqual(first['arm64-v8a']['sha256'], second['arm64-v8a']['sha256'])
         self.assertEqual(first['armeabi-v7a'], second['armeabi-v7a'])
 
-    def test_ci_requires_every_latest_exact_commit_job(self):
-        run = {'head_sha': self.sha, 'head_branch': 'main', 'event': 'push',
+    def test_ci_requires_latest_dispatch_gate_and_complete_exact_evidence(self):
+        run = {'head_sha': self.sha, 'head_branch': 'main', 'event': 'workflow_dispatch',
                'path': '.github/workflows/ci.yml', 'head_repository': {'full_name': contract.PUBLIC},
                'status': 'completed', 'conclusion': 'success', 'id': 12, 'run_attempt': 2}
-        jobs = [{'name': name, 'head_sha': self.sha, 'conclusion': 'success'} for name in contract.PUBLIC_CI_JOBS]
-        with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]):
+        jobs = [{'name': 'Verify Gate', 'head_sha': self.sha, 'conclusion': 'success'}]
+        suites = {name: {'status': 'PASS'} for name in REQUIRED}
+        for name in COUNTED:
+            suites[name]['counts'] = dict.fromkeys(STATUSES, 0) | {'PASS': 1}
+        evidence = {'schema': 1, 'sha': self.sha, 'profile': 'full', 'runId': '12',
+                    'attempt': '2', 'gate': 'PASS', 'suites': suites}
+        with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]) as api, \
+                patch.object(contract.subprocess, 'run') as download, \
+                patch.object(contract, 'read_json', return_value=evidence):
             contract.verify_ci(self.sha)
-        jobs[0]['head_sha'] = 'b' * 40
-        with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]):
-            with self.assertRaisesRegex(ValueError, 'Missing successful exact-commit CI job'):
+        self.assertIn('/runs/12/attempts/2/jobs?', api.call_args_list[1].args[0])
+        self.assertIn('verification-evidence-2', download.call_args.args[0])
+        for event in ('push', 'pull_request'):
+            with self.subTest(event=event), patch.object(contract, 'gh_api', return_value={
+                'workflow_runs': [dict(run, event=event)],
+            }), self.assertRaisesRegex(ValueError, 'No .* exact commit'):
                 contract.verify_ci(self.sha)
         newer = dict(run, id=13, status='in_progress', conclusion=None)
         with patch.object(contract, 'gh_api', return_value={'workflow_runs': [run, newer]}):
             with self.assertRaisesRegex(ValueError, 'Latest exact-commit CI did not succeed'):
                 contract.verify_ci(self.sha)
-        private_run = dict(run, head_branch='master', head_repository={'full_name': contract.PRIVATE})
-        self.assertEqual({
-            name for name in contract.PUBLIC_CI_JOBS if name.startswith('Flutter Test (shard ')
-        }, {'Flutter Test (shard 1/2)', 'Flutter Test (shard 2/2)'})
-        private_jobs = [
-            {'name': name, 'head_sha': self.sha, 'conclusion': 'success'}
-            for name in contract.PRIVATE_CI_JOBS
-        ]
-        with patch.object(contract, 'gh_api',
-                          side_effect=[{'workflow_runs': [private_run]}, {'jobs': private_jobs}]) as api:
-            contract.verify_ci(self.sha, contract.PRIVATE, 'master')
-        self.assertIn(f'repos/{contract.PRIVATE}/actions/workflows/ci.yml/runs?branch=master&head_sha={self.sha}',
-                      api.call_args_list[0].args[0])
-        self.assertEqual({
-            name for name in contract.PRIVATE_CI_JOBS if name.startswith('Flutter Test (shard ')
-        }, {f'Flutter Test (shard {index}/5)' for index in range(1, 6)})
-        for missing in ('Flutter Test (shard 5/5)', 'Android Debug APK And Native Tests'):
-            job = next(job for job in private_jobs if job['name'] == missing)
-            for invalid in (
-                [entry for entry in private_jobs if entry != job],
-                private_jobs + [job],
-                [dict(entry, conclusion='failure') if entry == job else entry
-                 for entry in private_jobs],
-            ):
-                with self.subTest(required=missing), patch.object(
-                    contract, 'gh_api', side_effect=[{'workflow_runs': [private_run]}, {'jobs': invalid}]
-                ), self.assertRaisesRegex(ValueError, re.escape(missing)):
-                    contract.verify_ci(self.sha, contract.PRIVATE, 'master')
+        for invalid in ([], jobs * 2, [dict(jobs[0], head_sha='b' * 40)],
+                        [dict(jobs[0], conclusion='skipped')]):
+            with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': invalid}]), \
+                    self.assertRaisesRegex(ValueError, 'Missing successful exact-commit Verify Gate'):
+                contract.verify_ci(self.sha)
+        for status in ('FAIL', 'SKIP', 'NOT_RUN'):
+            invalid = copy.deepcopy(evidence)
+            invalid['suites']['flutter-1']['counts'][status] = 1
+            with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]), \
+                    patch.object(contract.subprocess, 'run'), patch.object(contract, 'read_json', return_value=invalid), \
+                    self.assertRaisesRegex(ValueError, 'verification evidence rejected'):
+                contract.verify_ci(self.sha)
 
     def test_mandatory_intent_binds_target_and_floors(self):
         baseline = {'schemaVersion': 1, 'releaseTag': 'v1.3.1', 'updatedAt': self.started,

@@ -110,14 +110,14 @@ _PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
 
 def _git_lines(*args: str) -> list[str]:
     out = subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, encoding="utf-8"
     ).stdout
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    return list(filter(None, out.split("\0")))
 
 
 def changed_files(base: str) -> set[str]:
-    files = set(_git_lines("diff", "--name-only", base))
-    files.update(_git_lines("ls-files", "--others", "--exclude-standard"))
+    files = set(_git_lines("diff", "--no-renames", "--name-only", "-z", base, "--"))
+    files.update(_git_lines("ls-files", "--others", "--exclude-standard", "-z"))
     return {f.replace("\\", "/") for f in files}
 
 

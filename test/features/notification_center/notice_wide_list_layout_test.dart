@@ -1,11 +1,7 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/notice/notice_fetch_service.dart';
 import 'package:jxu_campus_hub/core/notice/notice_model.dart';
 import 'package:jxu_campus_hub/core/notice/notice_sync_store.dart';
@@ -13,41 +9,12 @@ import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_typography.dart';
 import 'package:jxu_campus_hub/features/notification_center/notification_center_page.dart';
 import 'package:jxu_campus_hub/features/notification_center/notice_group_section.dart';
-import 'package:jxu_campus_hub/features/sjjx_notice/sjjx_notice_model.dart';
 import 'package:jxu_campus_hub/shared/widgets/plain_list.dart';
 
-import '../helpers/mock_http_client_adapter.dart';
-import '../helpers/preview_support.dart';
-import '../helpers/test_setup.dart';
-
-/// Issue #63 专项：通知中心「无框宽幅列表」的几何回归 + 视觉预览。
-///
-/// 与 `test/preview/preview_render_test.dart` 分开：这里只保留 #63 的新契约。
-///
-/// 1. **几何回归（普通 `flutter test` 即运行）**：在 320/360/412 × 文字缩放
-///    1.0/1.5/2.0 × 深/浅色下渲染真实 `NotificationCenterPage`，断言
-///    分组标题与行标题首字对齐、只有一层页边距、长标题获得更宽的有效行宽、
-///    整行点按区不低于 48dp、且不再出现 `PlainListGroup`。
-///    另用一份**就地重建的 cdf8ecc 旧结构**（`PlainListGroup` + 双层 inset）
-///    在同一视口量出旧标题宽度，给出「同宽下变宽」的明确像素差 —— 不靠肉眼。
-/// 2. **视觉预览（仅 `JXU_PREVIEW_RENDER=1`，`tools/render_previews.ps1`）**：
-///    浅/深色 + 搜索态 + 实践通知 Tab 的整页截图，写入 `preview/render/`
-///    （该目录已被 gitignore，只用于本机人工核对，不提交）。
-///
-/// 说明（诚实边界）：本文件不引入真实校园数据 / 用户截图内容，标题全部是合成
-/// 示例；几何断言是程序化测量，**不等同**于人工视觉评审。
-/// 站内检索「零结果」合成页（结构照博达 VSB `sousuo.jsp`；非真实内容）。
-const String _siteSearchEmptyPage = '''
-<html><body>
-<select id="orderSelect"><option value="1">时间排序：是</option></select>
-<table class=listFrame cellspacing=1></table>
-共有 0 条
-</body></html>
-''';
+import '../../helpers/mock_http_client_adapter.dart';
+import '../../helpers/test_setup.dart';
 
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   const longTitle = '关于2026级学生合成测试通知的课程教学安排相关事项的说明与补充通知（示例）';
   const date = '2026-09-04';
 
@@ -103,18 +70,6 @@ void main() {
         ),
       );
   }
-
-  List<SjjxNotice> practiceNotices(int count) => [
-    for (var i = 0; i < count; i++)
-      SjjxNotice(
-        title: i == 0
-            ? '实践通知合成超长标题示例：关于组织参与各类学科竞赛与创新训练项目的通知（示例）'
-            : '实践通知示例 ${i.toString().padLeft(4, '0')}',
-        url: 'http://sjjx.zjxu.edu.cn/sjjx/detail.aspx?nid=$i',
-        category: const ['学科竞赛', '毕业设计', '实验教学'][i % 3],
-        date: '2026-01-${(i % 28 + 1).toString().padLeft(2, '0')}',
-      ),
-  ];
 
   // ── 旧结构（cdf8ecc）就地重建：仅用于在几何上量出「变宽了多少」 ──────────
 
@@ -290,92 +245,5 @@ void main() {
       }
     }
     NoticeSyncStore.instance.debugReset();
-  });
-
-  // ── 2. 视觉预览（仅 JXU_PREVIEW_RENDER=1） ──────────────────────────────
-
-  void previewTest(String name, Future<void> Function(WidgetTester) body) {
-    testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
-      await resetTestEnvironment();
-      await body(tester);
-    }, skip: !renderEnabled);
-  }
-
-  previewTest('notice_wide_list_light', (tester) async {
-    seedInbox(extra: 6);
-    stubEmptyOlderPages();
-    addTearDown(NoticeSyncStore.instance.debugReset);
-    await pumpPreviewScene(
-      tester,
-      (_) => const NotificationCenterPage(),
-      logicalSize: const Size(412, 904),
-    );
-    await expectPreviewGolden(tester, 'notice_wide_list_light');
-  });
-
-  previewTest('notice_wide_list_dark', (tester) async {
-    seedInbox(extra: 6);
-    stubEmptyOlderPages();
-    addTearDown(NoticeSyncStore.instance.debugReset);
-    await pumpPreviewScene(
-      tester,
-      (_) => const NotificationCenterPage(),
-      brightness: Brightness.dark,
-      logicalSize: const Size(412, 904),
-    );
-    await expectPreviewGolden(tester, 'notice_wide_list_dark');
-  });
-
-  previewTest('notice_wide_list_search_light', (tester) async {
-    seedInbox(extra: 6);
-    stubEmptyOlderPages();
-    addTearDown(NoticeSyncStore.instance.debugReset);
-    // 站内检索：预览环境本来就会屏蔽外网；这里注入一个合成的「零结果」页，
-    // 让 golden 稳定落在「本地最近通知 + 无结果提示」两个无框分区上。
-    CasAuthBroker.debugGetResourceOverride =
-        (
-          url, {
-          dio,
-          needsLogin,
-          cancelToken,
-          Duration? timeout,
-          deadline,
-        }) async => Response(
-          data: utf8.encode(_siteSearchEmptyPage),
-          requestOptions: RequestOptions(path: url),
-          statusCode: 200,
-        );
-    addTearDown(() => CasAuthBroker.debugGetResourceOverride = null);
-    await pumpPreviewScene(
-      tester,
-      (_) => const NotificationCenterPage(),
-      logicalSize: const Size(412, 904),
-    );
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await tester.pump();
-    await tester.enterText(find.byType(TextField).first, '合成');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 700));
-    await tester.pump();
-    await expectPreviewGolden(tester, 'notice_wide_list_search_light');
-  });
-
-  previewTest('notice_wide_list_practice_light', (tester) async {
-    seedInbox();
-    stubEmptyOlderPages();
-    addTearDown(NoticeSyncStore.instance.debugReset);
-    await pumpPreviewScene(
-      tester,
-      (_) => NotificationCenterPage(
-        practiceNoticeLoader: () async => practiceNotices(60),
-      ),
-      logicalSize: const Size(412, 904),
-    );
-    await tester.tap(find.text('实践通知'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 400));
-    await expectPreviewGolden(tester, 'notice_wide_list_practice_light');
   });
 }

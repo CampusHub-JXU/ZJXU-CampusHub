@@ -10,7 +10,7 @@ import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_container.dart';
 import 'package:jxu_campus_hub/shared/widgets/frost_grain.dart';
 
-import '../helpers/preview_support.dart';
+import '../../test/helpers/preview_support.dart';
 
 /// Issue #47 稀疏闪粉的**专用**预览（独立于 `preview_render_test.dart`，
 /// 避免与其它 PR 的预览场景集互相干扰）。
@@ -19,20 +19,18 @@ import '../helpers/preview_support.dart';
 /// 覆盖浅 / 深色 × DPR 1 / 2 / 3，用来人工判断「不再像皮革 / 砂纸」。
 ///
 /// `flutter test` 默认全部 skip；渲染：
-///   $env:JXU_PREVIEW_RENDER=1
-///   flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
+///
+///   flutter test --update-goldens tools/previews/sparse_acrylic_preview_test.dart
 /// 产物写到 `preview/render/sparse_grain/`（已 gitignore）。
 ///
 /// **模型没有图像输入**，本文件只产出可人工审阅的 PNG，不代表任何「看起来像 / 不像
 /// 皮革」的结论——那是维护者的人工视觉 gate。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
   const goldenDir = '../../preview/render/sparse_grain';
   final assetExists = File('assets/textures/frost_grain_peaks.png')
       .existsSync();
 
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
@@ -81,7 +79,6 @@ void main() {
       for (final dpr in const [1.0, 2.0, 3.0]) {
         final dprLabel = dpr.toInt();
         testWidgets('preview: ${name}_${suffix}_dpr$dprLabel', (tester) async {
-          if (!renderEnabled) return;
           if (requireAsset && !assetExists) return;
           await pumpScene(
             tester,
@@ -94,7 +91,7 @@ void main() {
             find.byType(MaterialApp),
             matchesGoldenFile('$goldenDir/${name}_${suffix}_dpr$dprLabel.png'),
           );
-        }, skip: !renderEnabled);
+        });
       }
     }
   }
