@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../auth/auth_failure.dart';
 import '../auth/cas_auth_broker.dart';
 import '../auth/cas_routed_access.dart';
 import '../auth/unified_auth.dart';
@@ -223,7 +224,11 @@ class WebVpnCompat {
       );
     } on RouteFailure catch (failure) {
       return WebVpnGatewayEnsureResult(ready: null, failure: failure);
-    } catch (_) {
+    } catch (error) {
+      if (AuthFailureClassifier.fromTransport(error) ==
+          AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       return WebVpnGatewayEnsureResult(
         ready: null,
         failure: RouteFailure(RouteFailureReason.webVpnGatewayFailed),

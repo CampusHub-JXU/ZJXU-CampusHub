@@ -13,6 +13,7 @@ import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/isolated_auth_session.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
 
 Future<Directory> _tempDir() =>
     Directory.systemTemp.createTemp('auth_op_coordinator_test_');
@@ -411,6 +412,43 @@ void main() {
     gate.complete();
     final first = await firstFuture;
     expect(first.decision, AuthRecoveryDecision.committed);
+  });
+
+  test('local backpressure ends a recovery ticket without retry or failure accounting', () async {
+    await enable();
+    var exchanges = 0;
+    final outcome = await coordinator.runAutomatic<SessionCommitResult?>(
+      domain: AuthRecoveryDomain.cas,
+      account: 'A',
+      exchange: (_, _) async {
+        exchanges++;
+        throw DioException(
+          requestOptions: RequestOptions(),
+          error: const CampusTransportException(
+            kind: CampusTransportErrorKind.localBackpressure,
+            message: 'local queue full',
+          ),
+        );
+      },
+      receiptOf: (value) => value,
+    );
+    expect(exchanges, 1);
+    expect(outcome.decision, AuthRecoveryDecision.busy);
+    expect(
+      AuthFailureClassifier.fromTransport(outcome.error),
+      AuthFailureKind.localBackpressure,
+    );
+    final record = await store.read(AuthRecoveryDomain.cas);
+    expect(record.failureCount, 0);
+    expect(record.activeAttempt, isNull);
+    expect(record.cooldownUntil, isNull);
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.cas,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.proceed,
+    );
   });
 
   test('exchange deadline cancels the token and fails the exchange', () async {

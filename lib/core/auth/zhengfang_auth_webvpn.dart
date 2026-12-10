@@ -353,6 +353,7 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
     bool revokeOnInvalid = true,
     ZhengfangMode? mode,
     String caller = 'unspecified',
+    bool propagateBackpressure = false,
     CancelToken? cancelToken,
   }) async {
     if (!_sessionActive) return false;
@@ -442,6 +443,11 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
       }
       return null;
     } on DioException catch (e) {
+      if (propagateBackpressure &&
+          AuthFailureClassifier.fromTransport(e) ==
+              AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       _logAcademicSessionProbe(
         caller: caller,
         reason: e.type.name,

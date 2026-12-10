@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
@@ -16,6 +17,8 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/android_direct_http_adapter.dart';
+import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
@@ -102,6 +105,54 @@ void main() {
     AcademicAuthGuard.clearRouteStickiness();
     AcademicAuthGuard.debugNow = DateTime.now;
     ConnectModeResolver.instance.debugReset();
+  });
+
+  test('native queue saturation stays local through the academic guard and proxy classification', () async {
+    const student = '2025000001';
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+    var nativeSends = 0;
+    var exchanges = 0;
+    AcademicAuthGuard.debugAutomaticLoginOverride =
+        (_, {String? expectedAccount}) async {
+          exchanges++;
+          return AutomaticLoginOutcome.failed;
+        };
+    final dio = Dio()
+      ..httpClientAdapter = AndroidDirectHttpAdapter(
+        isAndroidProvider: () => true,
+        channelInvoker: (method, _) async {
+          expect(method, 'send');
+          nativeSends++;
+          throw PlatformException(code: 'transport_busy', message: '校园直连队列已满');
+        },
+      );
+    addTearDown(dio.close);
+    final modes = <ZhengfangMode>[];
+    await expectLater(
+      AcademicAuthGuard.guardRoutedQuery<String>(
+        owner: student,
+        authExpiredException: const AcademicAuthExpiredException(),
+        request: (mode) {
+          modes.add(mode);
+          return dio.get<String>('https://jwzx.zjxu.edu.cn/jwglxt/');
+        },
+      ),
+      throwsA(
+        isA<DioException>().having(
+          (e) => (
+            AuthFailureClassifier.fromTransport(e).name,
+            isRouteConnectionFailure(e),
+            shouldRetryWithSystemProxyForError(e, ignoreSystemProxy: true),
+          ),
+          'classifier and route gates',
+          ('localBackpressure', false, false),
+        ),
+      ),
+    );
+    expect(nativeSends, 1);
+    expect(modes, [ZhengfangMode.direct]);
+    expect(exchanges, 0);
+    expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
   });
 
   test(

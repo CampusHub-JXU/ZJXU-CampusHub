@@ -36,6 +36,7 @@ final class TraceContext {
     'cancelled',
     'generation_changed',
     'transport_busy',
+    'replay_blocked',
     'invalid_args',
     'network_unavailable',
     'vpn_policy_blocked',
@@ -76,6 +77,12 @@ final class TraceContext {
     '/api/wap/cas_login_back',
   };
 
+  static const _academicPaths = {
+    '/jwglxt/xtgl/index_initMenu.html',
+    '/jwglxt/kbcx/xskbcx_cxXsKb.html',
+    '/jwglxt/cjcx/cjcx_cxDgXscj.html',
+  };
+
   static String _safeTarget(Uri uri) {
     final host = uri.host.toLowerCase();
     final label = host.split('.').first;
@@ -83,8 +90,11 @@ final class TraceContext {
         host == 'zjxu.edu.cn' ||
         (_hosts.contains(label) && host == '$label.zjxu.edu.cn');
     final path = uri.path.isEmpty ? '/' : uri.path;
+    final knownPath =
+        _paths.contains(path) ||
+        (host == 'jwzx.zjxu.edu.cn' && _academicPaths.contains(path));
     return '${knownHost ? host : '*.zjxu.edu.cn'}'
-        '${_paths.contains(path) ? path : '/<redacted>'}';
+        '${knownPath ? path : '/<redacted>'}';
   }
 
   void record({

@@ -7,6 +7,7 @@ import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
 import '../network/route_gate.dart';
 import '../network/webvpn_compat.dart';
+import 'auth_failure.dart';
 import 'auth_session_persistence.dart';
 import 'cas_auth_broker.dart';
 import 'credential_store.dart';
@@ -250,7 +251,10 @@ class CasRoutedAccess {
     } on TimeoutException {
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     } on DioException catch (error) {
-      if (CancelToken.isCancel(error) && (cancelToken?.isCancelled ?? false)) {
+      if (AuthFailureClassifier.fromTransport(error) ==
+              AuthFailureKind.localBackpressure ||
+          (CancelToken.isCancel(error) &&
+              (cancelToken?.isCancelled ?? false))) {
         rethrow;
       }
       AppLogger.instance.auth(

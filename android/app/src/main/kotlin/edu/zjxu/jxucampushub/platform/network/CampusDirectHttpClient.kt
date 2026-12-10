@@ -12,6 +12,7 @@ import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.Headers
+import okio.BufferedSink
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -151,7 +152,6 @@ class CampusDirectHttpClient(
 
     class Session internal constructor() {
         @Volatile internal var closed = false
-        internal val diagnosticCalls = mutableSetOf<Call>()
         internal val earlyCancels = mutableMapOf<String, Long>()
         internal var rejectUntilNanos: Long? = null
     }
@@ -163,7 +163,17 @@ class CampusDirectHttpClient(
         var cancelled = false
     }
 
+    private class DiagnosticRun(
+        val session: Session,
+        val snapshot: CampusNetworkSnapshot,
+        val complete: (Result<Map<String, Any?>>) -> Unit,
+    ) {
+        var call: Call? = null
+        lateinit var worker: Runnable
+    }
+
     private val stateLock = Any()
+    private val diagnostics = mutableSetOf<DiagnosticRun>()
     private val inFlightCalls = mutableMapOf<CallKey, TaggedCall>()
     private val dispatcher = Dispatcher().apply {
         maxRequests = 64
@@ -244,7 +254,15 @@ class CampusDirectHttpClient(
                     ERROR_NETWORK_UNAVAILABLE, "物理网络对象已失效，等待新网络就绪", snapshot,
                 )
                 val baseClient = getOrCreateClient(handle, snapshot.generation, transport)
+                val wireRequest = buildOkHttpRequest(uri.toString(), request)
+                val canRetry = wireRequest.method in SAFE_RETRY_METHODS
                 val call = baseClient.newBuilder()
+                    .retryOnConnectionFailure(canRetry)
+                    .addNetworkInterceptor { chain ->
+                        // Status follow-ups can bypass retryOnConnectionFailure, including bodyless requests.
+                        if (!canRetry && headersStarted) throw ReplayBlockedException()
+                        chain.proceed(chain.request())
+                    }
                     .dns(object : Dns {
                         override fun lookup(hostname: String): List<InetAddress> {
                             val audit = performLookup(transport, hostname)
@@ -271,7 +289,7 @@ class CampusDirectHttpClient(
                     .connectTimeout(request.connectTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
                     .readTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
                     .writeTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
-                    .build().newCall(buildOkHttpRequest(uri.toString(), request))
+                    .build().newCall(wireRequest)
                 val enqueueNanos = System.nanoTime()
                 val callback = object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
@@ -353,7 +371,7 @@ class CampusDirectHttpClient(
     fun cancelForSession(session: Session) = synchronized(stateLock) {
         session.closed = true
         session.earlyCancels.clear()
-        session.diagnosticCalls.forEach(Call::cancel)
+        diagnostics.filter { it.session === session }.forEach(::removeDiagnostic)
         inFlightCalls.forEach { (key, tagged) ->
             if (key.session === session) tagged.call?.cancel()
         }
@@ -362,13 +380,16 @@ class CampusDirectHttpClient(
     fun retireOlderThan(generation: Long) {
         // A Dart caller can only retire generations the native selector has already left.
         if (generation > selector.currentGeneration) return
-        val retired = synchronized(stateLock) {
+        val (retired, obsoleteDiagnostics) = synchronized(stateLock) {
             inFlightCalls.values.forEach { tagged ->
                 if (tagged.generation < generation) tagged.call?.cancel()
             }
-            cachedSlot?.takeIf { it.generation < generation }?.also { cachedSlot = null }
+            val obsolete = diagnostics.filter { it.snapshot.generation < generation }
+            obsolete.forEach(::removeDiagnostic)
+            cachedSlot?.takeIf { it.generation < generation }?.also { cachedSlot = null } to obsolete
         }
         retired?.client?.connectionPool?.evictAll()
+        obsoleteDiagnostics.forEach { it.complete(Result.failure(staleDiagnostic())) }
     }
 
     fun runDiagnosticsAsync(
@@ -376,14 +397,45 @@ class CampusDirectHttpClient(
         probeUrls: List<String> = DEFAULT_DIAGNOSTIC_TARGETS,
         complete: (Result<Map<String, Any?>>) -> Unit,
     ) {
-        try {
-            diagnosticsExecutor.execute {
-                if (synchronized(stateLock) { session.closed }) return@execute
-                complete(runCatching { runDiagnostics(session, probeUrls) })
+        val run = DiagnosticRun(session, selector.currentSnapshot(), complete)
+        run.worker = Runnable {
+            val result = runCatching { runDiagnostics(run, probeUrls) }
+            val deliver = synchronized(stateLock) { diagnostics.remove(run) }
+            if (deliver) {
+                complete(if (selector.currentGeneration == run.snapshot.generation) result else Result.failure(staleDiagnostic()))
             }
-        } catch (error: RejectedExecutionException) {
-            complete(Result.failure(failure(ERROR_BUSY, "校园诊断队列已满", selector.currentSnapshot())))
         }
+        val rejected = synchronized(stateLock) {
+            if (session.closed) return
+            if (run.snapshot.generation != selector.currentGeneration) {
+                staleDiagnostic()
+            } else {
+                diagnostics.add(run)
+                try {
+                    diagnosticsExecutor.execute(run.worker)
+                    null
+                } catch (_: RejectedExecutionException) {
+                    diagnostics.remove(run)
+                    failure(ERROR_BUSY, "校园诊断队列已满", run.snapshot)
+                }
+            }
+        }
+        if (rejected != null) complete(Result.failure(rejected))
+    }
+
+    // Called under stateLock so retirement and Call registration are mutually exclusive.
+    private fun removeDiagnostic(run: DiagnosticRun) {
+        diagnostics.remove(run)
+        diagnosticsExecutor.remove(run.worker)
+        run.call?.cancel()
+    }
+
+    private fun staleDiagnostic() =
+        failure(ERROR_GENERATION_CHANGED, "诊断期间网络代际已变化", selector.currentSnapshot())
+
+    private fun checkDiagnostic(run: DiagnosticRun) {
+        if (run.session.closed) throw cancelled(run.snapshot)
+        if (run.snapshot.generation != selector.currentGeneration) throw staleDiagnostic()
     }
 
     private fun failure(
@@ -408,33 +460,32 @@ class CampusDirectHttpClient(
      * host+path，不泄露 query/ST/verify/Cookie）。
      */
     private fun runDiagnostics(
-        session: Session,
+        run: DiagnosticRun,
         probeUrls: List<String>,
     ): Map<String, Any?> {
-        val snapshot = selector.currentSnapshot()
+        val snapshot = run.snapshot
         val probes = mutableListOf<Map<String, Any?>>()
 
         for (rawUrl in probeUrls) {
-            if (session.closed) break
+            checkDiagnostic(run)
             val targetUri = parseAndValidateCampusUri(rawUrl)
             probes.add(
                 runSingleDiagnosticProbe(
-                    session = session,
+                    run = run,
                     targetUri = targetUri,
                     routeMode = "native_direct_bound",
-                    snapshot = snapshot,
                 ),
             )
             probes.add(
                 runSingleDiagnosticProbe(
-                    session = session,
+                    run = run,
                     targetUri = targetUri,
                     routeMode = "system_default_route",
-                    snapshot = snapshot,
                 ),
             )
         }
 
+        checkDiagnostic(run)
         return mapOf(
             "snapshot" to snapshot.toChannelMap(),
             "probes" to probes,
@@ -442,11 +493,12 @@ class CampusDirectHttpClient(
     }
 
     private fun runSingleDiagnosticProbe(
-        session: Session,
+        run: DiagnosticRun,
         targetUri: URI,
         routeMode: String,
-        snapshot: CampusNetworkSnapshot,
     ): Map<String, Any?> {
+        checkDiagnostic(run)
+        val snapshot = run.snapshot
         val stopwatchStart = System.nanoTime()
         var dnsSummary = "none"
         var fakeIp = false
@@ -455,7 +507,6 @@ class CampusDirectHttpClient(
         var errorCode: String? = null
         val chain = mutableListOf<Map<String, Any?>>()
 
-        if (session.closed) return emptyMap()
         try {
             val client = if (routeMode == "native_direct_bound") {
                 val handle = snapshot.selectedHandle
@@ -517,8 +568,8 @@ class CampusDirectHttpClient(
                     val req = Request.Builder().url(current.toString()).get().build()
                     val call = client.newCall(req)
                     synchronized(stateLock) {
-                        if (session.closed) throw IOException("Diagnostic session closed")
-                        session.diagnosticCalls.add(call)
+                        checkDiagnostic(run)
+                        run.call = call
                     }
                     try {
                         call.execute().use { resp ->
@@ -529,7 +580,7 @@ class CampusDirectHttpClient(
                             }
                         }
                     } finally {
-                        synchronized(stateLock) { session.diagnosticCalls.remove(call) }
+                        synchronized(stateLock) { run.call = null }
                     }
                 } catch (t: Throwable) {
                     val classified = classifyDiagnosticThrowable(t, snapshot, fakeIp)
@@ -684,7 +735,15 @@ class CampusDirectHttpClient(
                 ByteArray(0).toRequestBody(contentType?.toMediaTypeOrNull())
             else -> null
         }
-        builder.method(upperMethod, requestBody)
+        val body = if (requestBody != null && upperMethod !in SAFE_RETRY_METHODS) {
+            object : RequestBody() {
+                override fun contentType() = requestBody.contentType()
+                override fun contentLength() = requestBody.contentLength()
+                override fun writeTo(sink: BufferedSink) = requestBody.writeTo(sink)
+                override fun isOneShot() = true
+            }
+        } else requestBody
+        builder.method(upperMethod, body)
         return builder.build()
     }
 
@@ -758,6 +817,9 @@ class CampusDirectHttpClient(
                 vpnActive = snapshot.vpnActive,
                 cause = error,
             )
+        }
+        if (error is ReplayBlockedException) {
+            return failure(ERROR_REPLAY_BLOCKED, "请求已发送，已阻止传输层自动重发", snapshot, requestHeadersStarted = true)
         }
         if (looksLikeCleartextBlock(error)) {
             return CampusDirectTransportException(
@@ -858,6 +920,8 @@ class CampusDirectHttpClient(
         return uri
     }
 
+    private class ReplayBlockedException : IOException()
+
     private class FakeIpDetectedException(host: String) :
         IOException("Fake-IP address resolved for $host")
 
@@ -901,6 +965,7 @@ class CampusDirectHttpClient(
     }
 
     companion object {
+        private val SAFE_RETRY_METHODS = setOf("GET", "HEAD", "OPTIONS")
         const val ERROR_VPN_POLICY_BLOCKED = "vpn_policy_blocked"
         const val ERROR_FAKE_IP_DETECTED = "fake_ip_detected"
         const val ERROR_DNS_FAILED = "dns_failed"
@@ -914,6 +979,7 @@ class CampusDirectHttpClient(
         private val EARLY_CANCEL_NANOS = TimeUnit.SECONDS.toNanos(30)
         const val ERROR_CANCELLED = "cancelled"
         const val ERROR_CLEARTEXT_BLOCKED = "cleartext_blocked"
+        const val ERROR_REPLAY_BLOCKED = "replay_blocked"
         const val ERROR_POLICY_BLOCKED_REDIRECT = "blocked_redirect"
         const val MAX_DIAGNOSTIC_HOPS = 4
 

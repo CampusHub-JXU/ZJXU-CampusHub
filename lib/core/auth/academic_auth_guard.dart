@@ -319,7 +319,9 @@ class AcademicAuthGuard {
         if (!current()) throw expired;
         if (!isAuthExpiredResponse(response)) return response;
       } on DioException catch (e) {
-        if (!CancelToken.isCancel(e)) {
+        if (!CancelToken.isCancel(e) &&
+            AuthFailureClassifier.fromTransport(e) !=
+                AuthFailureKind.localBackpressure) {
           _clearRouteIfCurrent(routeKey);
         }
         rethrow;
@@ -335,6 +337,10 @@ class AcademicAuthGuard {
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
+      if (result is AcademicCasSsoFailure &&
+          result.kind == AuthFailureKind.localBackpressure) {
+        throw const AcademicAuthRecoveryPendingException();
+      }
       _clearRouteIfCurrent(routeKey);
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     }
@@ -347,7 +353,9 @@ class AcademicAuthGuard {
       }
       return retry;
     } on DioException catch (e) {
-      if (!CancelToken.isCancel(e)) {
+      if (!CancelToken.isCancel(e) &&
+          AuthFailureClassifier.fromTransport(e) !=
+              AuthFailureKind.localBackpressure) {
         _clearRouteIfCurrent(routeKey);
       }
       rethrow;
@@ -513,7 +521,8 @@ class AcademicAuthGuard {
             !await _leaseIsCurrent(start)) {
           throw expired;
         }
-        if (sso.kind.isRateLimitOrCircuit) {
+        if (sso.kind.isRateLimitOrCircuit ||
+            sso.kind == AuthFailureKind.localBackpressure) {
           throw const AcademicAuthRecoveryPendingException();
         }
         casUnavailable =
@@ -734,10 +743,15 @@ class AcademicAuthGuard {
           await auth.validateSession(
             revokeOnInvalid: false,
             caller: 'academic_guard',
+            propagateBackpressure: true,
           ) ==
           true;
       return ok && _isSessionCurrent(auth, revision);
     } catch (e, s) {
+      if (AuthFailureClassifier.fromTransport(e) ==
+          AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务直连会话校验异常',

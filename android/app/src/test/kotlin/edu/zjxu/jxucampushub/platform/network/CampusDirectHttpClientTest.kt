@@ -602,6 +602,49 @@ class CampusDirectHttpClientTest {
     }
 
     @Test
+    fun `503 retry after zero never resends a non-idempotent POST`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setResponseCode(200))
+            server.start()
+            val selector = CampusNetworkSelector(TestProvider()).apply { start() }
+            val client = CampusDirectHttpClient(
+                selector, allowLoopbackForTests = true,
+                testBoundTransportProvider = { FakeBoundTransport() },
+            )
+            val result = client.send(CampusDirectRequest(
+                "no-replay", "POST", server.url("/submit").toString(), emptyMap(),
+                "a=1".toByteArray(), 3000, 3000,
+            ))
+            assertEquals(1, server.requestCount)
+            assertEquals(503, result.statusCode)
+            assertEquals("a=1", server.takeRequest().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `503 retry after zero never resends a bodyless write`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setResponseCode(200))
+            server.start()
+            val client = CampusDirectHttpClient(
+                CampusNetworkSelector(TestProvider()).apply { start() }, allowLoopbackForTests = true,
+                testBoundTransportProvider = { FakeBoundTransport() },
+            )
+            val result = assertThrows(CampusDirectTransportException::class.java) {
+                client.send(CampusDirectRequest(
+                    "no-replay-bodyless", "DELETE", server.url("/submit").toString(), emptyMap(),
+                    null, 3000, 3000,
+                ))
+            }
+            assertEquals(1, server.requestCount)
+            assertEquals(CampusDirectHttpClient.ERROR_REPLAY_BLOCKED, result.code)
+            assertEquals(true, result.requestHeadersStarted)
+        }
+    }
+
+    @Test
     fun `fake ip after 503 retry follow-up does not classify as fake_ip_detected`() {
         MockWebServer().use { server ->
             server.enqueue(
@@ -637,10 +680,10 @@ class CampusDirectHttpClientTest {
                 client.send(
                     CampusDirectRequest(
                         requestId = "req-fakeip-followup",
-                        method = "POST",
+                        method = "GET",
                         url = followUpUrl,
                         headers = emptyMap(),
-                        body = "a=1".toByteArray(),
+                        body = null,
                         connectTimeoutMs = 3_000,
                         receiveTimeoutMs = 3_000,
                     ),

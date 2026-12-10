@@ -978,6 +978,7 @@ class AcademicCasSsoAdapter {
   }
 
   static String _transportMessageFor(AuthFailureKind kind) => switch (kind) {
+    AuthFailureKind.localBackpressure => '校园直连请求较多，请稍后重试',
     AuthFailureKind.dnsOrConnectionFailed => '教务或认证域名解析/连接失败，请检查网络或直连规则',
     AuthFailureKind.networkUnavailable => '无法连接学校认证或教务服务器，请检查网络连接',
     AuthFailureKind.vpnRouteFailed => '当前 VPN 策略限制或代理阻断了校园直连通道',

@@ -282,7 +282,10 @@ class AuthOperationCoordinator {
     String? account,
     Duration? cooldown,
   }) async {
-    if (kind == AuthFailureKind.staleOperation) return;
+    if (kind == AuthFailureKind.staleOperation ||
+        kind == AuthFailureKind.localBackpressure) {
+      return;
+    }
     final effectiveCooldown =
         cooldown ??
         await _rateLimiter.recordFailure(
@@ -605,15 +608,23 @@ class AuthOperationCoordinator {
         );
       }
 
-      Future<AuthAutomaticOutcome<T>> abortCaller() async {
+      Future<AuthAutomaticOutcome<T>> endWithoutFailure({
+        AuthRecoveryDecision decision = AuthRecoveryDecision.aborted,
+        Object? error,
+        T? value,
+      }) async {
         await _store.clearTicket(domain, ticketId: ticket.id);
         return AuthAutomaticOutcome<T>(
-          decision: AuthRecoveryDecision.aborted,
+          decision: decision,
           ticket: ticket,
+          error: error,
+          value: value,
         );
       }
 
-      if (callerCancelToken?.isCancelled ?? false) return await abortCaller();
+      if (callerCancelToken?.isCancelled ?? false) {
+        return await endWithoutFailure();
+      }
 
       final cancelToken = CancelToken();
       final networkGeneration = _rateLimiter.networkGeneration;
@@ -686,7 +697,7 @@ class AuthOperationCoordinator {
         );
       } on _ExchangeAborted {
         if (abandoned() || staleFailure(AuthFailureKind.timeout)) {
-          return await abortCaller();
+          return await endWithoutFailure();
         }
         final cooldown =
             recoveryCooldown ??
@@ -713,7 +724,7 @@ class AuthOperationCoordinator {
           error: const _ExchangeAborted(),
         );
       } catch (error) {
-        if (abandoned()) return await abortCaller();
+        if (abandoned()) return await endWithoutFailure();
         if (error is AuthRateLimitException) {
           await _store.clearTicket(domain, ticketId: ticket.id);
           if (rethrowExchangeErrors) rethrow;
@@ -726,7 +737,15 @@ class AuthOperationCoordinator {
         final failureKind = deadlineExceeded
             ? AuthFailureKind.timeout
             : AuthFailureClassifier.fromTransport(error);
-        if (staleFailure(failureKind)) return await abortCaller();
+        if (failureKind == AuthFailureKind.localBackpressure) {
+          final busy = await endWithoutFailure(
+            decision: AuthRecoveryDecision.busy,
+            error: error,
+          );
+          if (rethrowExchangeErrors) rethrow;
+          return busy;
+        }
+        if (staleFailure(failureKind)) return await endWithoutFailure();
         final cooldown =
             recoveryCooldown ??
             await _rateLimiter.recordFailure(
@@ -762,7 +781,7 @@ class AuthOperationCoordinator {
         }
       }
 
-      if (abandoned()) return await abortCaller();
+      if (abandoned()) return await endWithoutFailure();
 
       // 唯一提交点是真实 challenge 提交（typed ticket commit）；这里只接受它
       // 产出的真实 receipt，绝不用 bool 代表「已提交」，也不再二次写 metadata。
@@ -779,7 +798,13 @@ class AuthOperationCoordinator {
         final kind = deadlineExceeded
             ? AuthFailureKind.timeout
             : failureOf?.call(value) ?? AuthFailureKind.unknown;
-        if (staleFailure(kind)) return await abortCaller();
+        if (kind == AuthFailureKind.localBackpressure) {
+          return await endWithoutFailure(
+            decision: AuthRecoveryDecision.busy,
+            value: value,
+          );
+        }
+        if (staleFailure(kind)) return await endWithoutFailure();
         final identityFailure = kind == AuthFailureKind.invalidCredentials;
         final cooldown =
             recoveryCooldown ??

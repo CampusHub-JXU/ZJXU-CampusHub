@@ -18,6 +18,181 @@ import '../../helpers/mock_http_client_adapter.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final cancelled = throwsA(
+    isA<DioException>().having((e) => e.type, 'type', DioExceptionType.cancel),
+  );
+
+  test(
+    'force close while buffering cancels the stream before native registration',
+    () async {
+      final listening = Completer<void>();
+      final stopped = Completer<void>();
+      final body = StreamController<Uint8List>(
+        onListen: listening.complete,
+        onCancel: stopped.complete,
+      );
+      final methods = <String>[];
+      final adapter = AndroidDirectHttpAdapter(
+        forceNativeChannelOnTests: true,
+        channelInvoker: (method, _) async => methods.add(method),
+      );
+      final result = expectLater(
+        adapter.fetch(
+          RequestOptions(path: 'https://jwzx.zjxu.edu.cn/', method: 'POST'),
+          body.stream,
+          null,
+        ),
+        cancelled,
+      );
+      await listening.future;
+      adapter.close(force: true);
+      await stopped.future;
+      await result;
+      await body.close();
+      expect(methods, isEmpty);
+    },
+  );
+
+  test(
+    'graceful close drains a native response and blocks new requests',
+    () async {
+      final reply = Completer<Object?>();
+      final calls = <String>[];
+      final adapter = AndroidDirectHttpAdapter(
+        forceNativeChannelOnTests: true,
+        channelInvoker: (method, _) {
+          calls.add(method);
+          return reply.future;
+        },
+      );
+      final options = RequestOptions(path: 'https://jwzx.zjxu.edu.cn/');
+      final admitted = adapter.fetch(options, null, null);
+      adapter.close();
+      await expectLater(adapter.fetch(options, null, null), cancelled);
+      reply.complete({'statusCode': 200});
+      expect((await admitted).statusCode, 200);
+      expect(calls, ['send']);
+    },
+  );
+
+  test('cancelling active Fake-IP fallback closes a late response', () async {
+    final fallbackStarted = Completer<void>();
+    final lateReply = Completer<ResponseBody>();
+    final fallback = _RecordingFallbackAdapter((_, _) {
+      fallbackStarted.complete();
+      return lateReply.future;
+    });
+    final adapter = AndroidDirectHttpAdapter(
+      forceNativeChannelOnTests: true,
+      fakeIpFallbackAdapter: fallback,
+      channelInvoker: (_, _) async => throw _preSendFakeIp(),
+    );
+    addTearDown(adapter.close);
+    final token = CancelToken();
+    final result = expectLater(
+      adapter.fetch(
+        RequestOptions(path: 'https://jwzx.zjxu.edu.cn/', cancelToken: token),
+        null,
+        null,
+      ),
+      cancelled,
+    );
+    await fallbackStarted.future;
+    token.cancel();
+    await result;
+    final responseClosed = Completer<void>();
+    lateReply.complete(
+      ResponseBody.fromString('late', 200, onClose: responseClosed.complete),
+    );
+    await responseClosed.future;
+  });
+
+  for (final fakeIp in [false, true]) {
+    test(
+      'network switch rejects old ${fakeIp ? 'Fake-IP evidence' : 'native response'}',
+      () async {
+        final controller = CampusNetworkController.instance;
+        addTearDown(controller.debugReset);
+        controller.debugIsAndroidOverride = true;
+        var generation = 7;
+        controller.debugChannelInvoker = (_, _) async => {
+          'generation': generation,
+        };
+        await controller.refreshSnapshot();
+        final reply = Completer<Object?>();
+        var fallbackCalls = 0;
+        final adapter = AndroidDirectHttpAdapter(
+          forceNativeChannelOnTests: true,
+          channelInvoker: (_, _) => reply.future,
+          fakeIpFallbackAdapter: _RecordingFallbackAdapter((_, _) async {
+            fallbackCalls++;
+            return ResponseBody.fromString('late', 200);
+          }),
+        );
+        addTearDown(adapter.close);
+        final result = expectLater(
+          adapter.fetch(
+            RequestOptions(path: 'https://jwzx.zjxu.edu.cn/'),
+            null,
+            null,
+          ),
+          throwsA(
+            isA<DioException>().having(
+              (e) => AuthFailureClassifier.fromTransport(e),
+              'kind',
+              AuthFailureKind.staleOperation,
+            ),
+          ),
+        );
+        generation = 8;
+        await controller.refreshSnapshot();
+        if (fakeIp) {
+          reply.completeError(_preSendFakeIp());
+        } else {
+          reply.complete({'statusCode': 200, 'networkGeneration': 7});
+        }
+        await result;
+        expect(fallbackCalls, 0);
+      },
+    );
+  }
+
+  test('force close targets only its registered native request and rejects a late success', () async {
+    final replies = <String, Completer<Object?>>{};
+    final cancelled = <String>[];
+    Future<Object?> invoke(String method, Object? args) async {
+      final id = (args as Map)['requestId'] as String;
+      if (method == 'cancel') {
+        cancelled.add(id);
+        return true;
+      }
+      return (replies[id] = Completer<Object?>()).future;
+    }
+
+    final a = AndroidDirectHttpAdapter(
+      isAndroidProvider: () => true,
+      channelInvoker: invoke,
+    );
+    final b = AndroidDirectHttpAdapter(
+      isAndroidProvider: () => true,
+      channelInvoker: invoke,
+    );
+    final options = RequestOptions(path: 'https://jwzx.zjxu.edu.cn/jwglxt/');
+    final first = a.fetch(options, null, null);
+    final firstResult = expectLater(first, throwsA(isA<DioException>()));
+    final second = b.fetch(options, null, null);
+    final ids = replies.keys.toList();
+    a.close();
+    a.close(force: true);
+    for (final reply in replies.values) {
+      reply.complete({'statusCode': 200});
+    }
+    await firstResult;
+    expect(cancelled, [ids.first]);
+    expect((await second).statusCode, 200);
+    b.close();
+  });
+
   test(
     'concurrent adapters allocate independent IDs and target cancellation',
     () async {
@@ -46,7 +221,16 @@ void main() {
         channelInvoker: invoke,
       );
       final options = RequestOptions(path: 'https://jwzx.zjxu.edu.cn/');
-      final a = first.fetch(options, null, cancel.future);
+      final a = expectLater(
+        first.fetch(options, null, cancel.future),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
       final b = second.fetch(options, null, null);
       cancel.complete();
       try {
@@ -57,12 +241,35 @@ void main() {
         for (final reply in replies) {
           reply.complete({'statusCode': 200});
         }
-        await Future.wait([a, b]);
+        await a;
+        expect((await b).statusCode, 200);
         first.close();
         second.close();
       }
     },
   );
+
+  test('Trace labels only the exact approved academic endpoint', () {
+    const grades = '/jwglxt/cjcx/cjcx_cxDgXscj.html';
+    String target(String url) => TraceContext(
+      requestId: 'test',
+      generation: null,
+      method: 'POST',
+      uri: Uri.parse(url),
+    ).target;
+    expect(
+      target('https://jwzx.zjxu.edu.cn$grades?ticket=secret'),
+      'jwzx.zjxu.edu.cn$grades',
+    );
+    expect(
+      target('https://jwzx.zjxu.edu.cn$grades/secret'),
+      'jwzx.zjxu.edu.cn/<redacted>',
+    );
+    expect(
+      target('https://other.zjxu.edu.cn$grades'),
+      '*.zjxu.edu.cn/<redacted>',
+    );
+  });
 
   test(
     'traces only channel measurements and safe fields, capped at 300',

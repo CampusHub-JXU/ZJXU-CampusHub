@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
@@ -11,6 +12,7 @@ import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
@@ -138,6 +140,44 @@ void main() {
       throwsA(isA<CasAuthExpiredException>()),
     );
   });
+
+  test(
+    'busy gateway neither reprobes direct nor restarts on route invalidation',
+    () async {
+      final resolver = ConnectModeResolver.instance;
+      var directProbes = 0;
+      resolver.directVerdictChecker = (_) async {
+        directProbes++;
+        return RouteVerdict.direct;
+      };
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
+        if (++gatewayCalls == 1) resolver.invalidate();
+        throw DioException(
+          requestOptions: RequestOptions(),
+          error: const CampusTransportException(
+            kind: CampusTransportErrorKind.localBackpressure,
+            message: 'local queue full',
+          ),
+        );
+      };
+      await expectLater(
+        CasRoutedAccess.prepare(
+          service: CasService.physicalTest,
+          targetUrl: 'http://jkjy.zjxu.edu.cn/weixin/main.jsp',
+          preferredMode: ZhengfangMode.webVpn,
+        ),
+        throwsA(
+          isA<DioException>().having(
+            AuthFailureClassifier.fromTransport,
+            'kind',
+            AuthFailureKind.localBackpressure,
+          ),
+        ),
+      );
+      expect(gatewayCalls, 1);
+      expect(directProbes, 0);
+    },
+  );
 
   test('网关失败只重探一次，直连确认可用后返回直连路由', () async {
     const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';

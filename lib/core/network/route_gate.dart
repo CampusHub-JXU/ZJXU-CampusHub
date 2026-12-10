@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
+import '../auth/auth_failure.dart';
 import '../auth/connect_mode_resolver.dart';
 import '../auth/zhengfang_auth.dart';
 import 'cancel_token_x.dart';
@@ -130,8 +131,10 @@ class RouteGate {
             );
           }
           return lease;
-        } catch (_) {
-          if (!pending.token.isCancelled &&
+        } catch (error) {
+          if (AuthFailureClassifier.fromTransport(error) !=
+                  AuthFailureKind.localBackpressure &&
+              !pending.token.isCancelled &&
               activeVersion != _resolver.routeVersion(target)) {
             throw const _RouteChanged();
           }

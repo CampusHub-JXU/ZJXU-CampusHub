@@ -155,7 +155,14 @@ class CampusNetworkController {
     if (raw is Map<Object?, Object?>) {
       final snapRaw = raw['snapshot'];
       if (snapRaw is Map<Object?, Object?>) {
-        _applySnapshot(CampusNetworkSnapshot.fromMap(snapRaw));
+        final diagnosed = CampusNetworkSnapshot.fromMap(snapRaw);
+        if (diagnosed.generation < _generation) {
+          throw PlatformException(
+            code: 'generation_changed',
+            message: '诊断期间网络代际已变化',
+          );
+        }
+        _applySnapshot(diagnosed);
       }
       return raw;
     }

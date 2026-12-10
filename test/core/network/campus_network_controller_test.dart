@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,6 +45,34 @@ void main() {
     expect(controller.generation, 0);
     expect(controller.snapshot.value, isNull);
   });
+
+  test(
+    'diagnostics rejects a response after a newer snapshot was applied',
+    () async {
+      final controller = CampusNetworkController.instance;
+      controller.debugIsAndroidOverride = true;
+      final reply = Completer<Object?>();
+      controller.debugChannelInvoker = (method, _) async =>
+          method == 'runDiagnostics' ? reply.future : {'generation': 2};
+      final result = expectLater(
+        controller.runDiagnostics(),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            'generation_changed',
+          ),
+        ),
+      );
+      await controller.refreshSnapshot();
+      reply.complete({
+        'snapshot': {'generation': 1},
+        'probes': [],
+      });
+      await result;
+      expect(controller.generation, 2);
+    },
+  );
 
   test('Android channel event updates snapshot, adapter generation, and resets network limiter', () async {
     final controller = CampusNetworkController.instance;

@@ -494,6 +494,7 @@ class AuthRateLimiter {
     AuthFailureKind failureKind = AuthFailureKind.unknown,
     int? networkGeneration,
   }) async {
+    if (failureKind == AuthFailureKind.localBackpressure) return Duration.zero;
     if (!serverRateLimited && origin == AuthRequestOrigin.manual) {
       AppLogger.instance.auth(
         LogLevel.info,

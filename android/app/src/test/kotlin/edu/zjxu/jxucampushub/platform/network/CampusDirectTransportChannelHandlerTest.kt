@@ -84,6 +84,7 @@ class CampusDirectTransportChannelHandlerTest {
         private val server: MockWebServer,
         post: (() -> Unit) -> Unit = { it() },
         maxOutstanding: Int = 80,
+        lookup: (Long, String) -> List<InetAddress> = { _, host -> InetAddress.getAllByName(host).toList() },
     ) {
         var networkHandle = 4L
         private val selector = CampusNetworkSelector(object : CampusNetworkProvider {
@@ -97,10 +98,10 @@ class CampusDirectTransportChannelHandlerTest {
         private val client = CampusDirectHttpClient(
             selector,
             allowLoopbackForTests = true,
-            testBoundTransportProvider = {
+            testBoundTransportProvider = { handle ->
                 object : BoundNetworkTransport {
                     override val socketFactory = SocketFactory.getDefault()
-                    override fun lookup(hostname: String) = InetAddress.getAllByName(hostname).toList()
+                    override fun lookup(hostname: String) = lookup(handle, hostname)
                 }
             },
             maxOutstanding = maxOutstanding,
@@ -172,6 +173,66 @@ class CampusDirectTransportChannelHandlerTest {
                     assertFalse(diagnostics.future.isDone)
                     gate.release.countDown()
                     assertEquals(2, ((diagnostics.await() as Map<*, *>)["probes"] as List<*>).size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `switching during diagnostics aborts the probes and leaves business from the new network alive`() {
+        MockWebServer().use { server ->
+            Gate(server, "/diagnostic").use { gate ->
+                Wire().use { wire ->
+                    val fixture = Fixture(server)
+                    fixture.handler.register(wire)
+                    val old = wire.invoke("runDiagnostics")
+                    assertTrue(gate.reached.await(5, SECONDS))
+                    fixture.switchNetwork()
+                    assertEquals("generation_changed", old.await())
+                    assertEquals(200, fixture.send(wire, "/business").status())
+                    assertEquals(2, server.requestCount)
+                    gate.release.countDown()
+                    val current = wire.invoke("runDiagnostics").await() as Map<*, *>
+                    assertEquals(2L, (current["snapshot"] as Map<*, *>)["generation"])
+                    assertEquals(4, server.requestCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `old noncooperative DNS holds same-host slots but leaves control and another host available`() {
+        MockWebServer().use { server ->
+            repeat(12) { server.enqueue(MockResponse().setBody("ok")) }
+            val oldDns = CountDownLatch(10)
+            val release = CountDownLatch(1)
+            val fixture = Fixture(server, lookup = { handle, _ ->
+                if (handle == 4L) {
+                    oldDns.countDown()
+                    check(release.await(20, SECONDS))
+                }
+                listOf(InetAddress.getByName("127.0.0.1"))
+            })
+            Wire().use { wire ->
+                fixture.handler.register(wire)
+                fun sendTo(host: String, id: String) = wire.invoke("send", mapOf(
+                    "requestId" to id, "url" to server.url("/$id").newBuilder().host(host).build().toString(),
+                ))
+                try {
+                    val old = (1..10).map { sendTo("localhost", "old-$it") }
+                    assertTrue(oldDns.await(5, SECONDS))
+                    fixture.switchNetwork()
+                    val current = sendTo("localhost", "new-same-host")
+                    assertEquals(200, sendTo("127.0.0.1", "other").status())
+                    assertEquals(2L, (wire.invoke("getNetworkSnapshot").await() as Map<*, *>)["generation"])
+                    assertFalse(current.future.isDone)
+                    assertEquals(1, server.requestCount)
+                    release.countDown()
+                    old.forEach { assertEquals("generation_changed", it.await()) }
+                    assertEquals(200, current.status())
+                    assertEquals(2, server.requestCount)
+                } finally {
+                    release.countDown()
                 }
             }
         }

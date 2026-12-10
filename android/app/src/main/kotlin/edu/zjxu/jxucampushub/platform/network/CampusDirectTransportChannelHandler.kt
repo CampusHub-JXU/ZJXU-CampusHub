@@ -90,8 +90,20 @@ class CampusDirectTransportChannelHandler internal constructor(
                 result.success(null)
             }
             "runDiagnostics" -> httpClient.runDiagnosticsAsync(session.transport, diagnosticTargets) { response ->
-                response.fold(result::success) { error ->
-                    replyError(result, error, "diagnostics_failed", "诊断执行失败")
+                result.reply { delegate ->
+                    response.fold({ diagnostic ->
+                        val admitted = (diagnostic["snapshot"] as? Map<*, *>)?.get("generation")
+                        val current = selector.currentSnapshot()
+                        if (admitted == current.generation) {
+                            delegate.success(diagnostic)
+                        } else {
+                            val stale = CampusDirectTransportException(
+                                CampusDirectHttpClient.ERROR_GENERATION_CHANGED,
+                                "诊断期间网络代际已变化", current.generation, current.transportType, current.vpnActive,
+                            )
+                            delegate.error(stale.code, stale.message, stale.toDetailsMap())
+                        }
+                    }) { error -> replyError(delegate, error, "diagnostics_failed", "诊断执行失败") }
                 }
             }
             else -> result.notImplemented()
