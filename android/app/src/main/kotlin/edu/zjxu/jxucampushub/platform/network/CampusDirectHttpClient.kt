@@ -4,9 +4,13 @@ import android.net.Network
 import android.system.ErrnoException
 import android.system.OsConstants
 import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
+import okhttp3.Response
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -25,7 +29,9 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
 import java.net.UnknownServiceException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import javax.net.ssl.SSLException
@@ -42,6 +48,7 @@ class CampusDirectTransportException(
     val vpnActive: Boolean,
     val fakeIpDetected: Boolean = false,
     cause: Throwable? = null,
+    val requestHeadersStarted: Boolean? = null,
 ) : IOException(message, cause) {
     fun toDetailsMap(): Map<String, Any?> = mapOf(
         "code" to code,
@@ -49,6 +56,7 @@ class CampusDirectTransportException(
         "transportType" to transportType,
         "vpnActive" to vpnActive,
         "fakeIpDetected" to fakeIpDetected,
+        "requestHeadersStarted" to requestHeadersStarted,
     )
 }
 
@@ -63,6 +71,8 @@ data class CampusDirectRequest(
     val body: ByteArray?,
     val connectTimeoutMs: Int,
     val receiveTimeoutMs: Int,
+    val expectedGeneration: Long? = null,
+    val traceId: String? = null,
 )
 
 /**
@@ -75,6 +85,8 @@ data class CampusDirectResponse(
     val networkGeneration: Long,
     val transportType: String,
     val fakeIpDetected: Boolean,
+    val nativeNetMs: Long,
+    val traceId: String?,
 ) {
     fun toChannelMap(): Map<String, Any?> = mapOf(
         "statusCode" to statusCode,
@@ -83,6 +95,8 @@ data class CampusDirectResponse(
         "networkGeneration" to networkGeneration,
         "transportType" to transportType,
         "fakeIpDetected" to fakeIpDetected,
+        "t_native_net_ms" to nativeNetMs,
+        "traceId" to traceId,
     )
 }
 
@@ -127,6 +141,7 @@ class CampusDirectHttpClient(
     private val allowLoopbackForTests: Boolean = false,
     private val testBoundTransportProvider: ((Long) -> BoundNetworkTransport?)? = null,
     private val systemDefaultClientProvider: (() -> OkHttpClient)? = null,
+    private val maxOutstanding: Int = 80,
 ) {
     private data class ClientSlot(
         val networkHandle: Long,
@@ -134,139 +149,277 @@ class CampusDirectHttpClient(
         val client: OkHttpClient,
     )
 
-    private val clientLock = Any()
-    private val inFlightCalls = ConcurrentHashMap<String, Call>()
+    class Session internal constructor() {
+        @Volatile internal var closed = false
+        internal val diagnosticCalls = mutableSetOf<Call>()
+        internal val earlyCancels = mutableMapOf<String, Long>()
+        internal var rejectUntilNanos: Long? = null
+    }
+
+    private data class CallKey(val session: Session, val requestId: String)
+
+    private class TaggedCall(val generation: Long) {
+        var call: Call? = null
+        var cancelled = false
+    }
+
+    private val stateLock = Any()
+    private val inFlightCalls = mutableMapOf<CallKey, TaggedCall>()
+    private val dispatcher = Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 10
+    }
+    private val preparationExecutor = ThreadPoolExecutor(
+        2, 2, 10L, TimeUnit.SECONDS, ArrayBlockingQueue(maxOutstanding),
+    ).apply { allowCoreThreadTimeOut(true) }
+    private val diagnosticsExecutor = ThreadPoolExecutor(
+        1, 1, 10L, TimeUnit.SECONDS, ArrayBlockingQueue(1),
+    ).apply { allowCoreThreadTimeOut(true) }
     private var cachedSlot: ClientSlot? = null
 
     init {
-        selector.addGenerationListener { snapshot ->
-            evictIfGenerationChanged(snapshot.generation)
-        }
+        selector.addGenerationListener { snapshot -> retireOlderThan(snapshot.generation) }
     }
 
-    fun send(request: CampusDirectRequest): CampusDirectResponse {
-        val uri = parseAndValidateCampusUri(request.url)
+    fun enqueueSend(
+        session: Session,
+        request: CampusDirectRequest,
+        complete: (Result<CampusDirectResponse>) -> Unit,
+    ) {
         val snapshot = selector.currentSnapshot()
-        if (!snapshot.hasPhysicalNetwork || snapshot.selectedHandle == null) {
-            throw CampusDirectTransportException(
-                code = ERROR_NETWORK_UNAVAILABLE,
-                message = "未检测到可用的物理直连网络",
-                generation = snapshot.generation,
-                transportType = snapshot.transportType,
-                vpnActive = snapshot.vpnActive,
-            )
-        }
-        enforceCleartextPolicy(uri, snapshot)
-
-        val boundTransport = resolveBoundTransport(snapshot)
-            ?: throw CampusDirectTransportException(
-                code = ERROR_NETWORK_UNAVAILABLE,
-                message = "物理网络对象已失效，等待新网络就绪",
-                generation = snapshot.generation,
-                transportType = snapshot.transportType,
-                vpnActive = snapshot.vpnActive,
-            )
-
-        val generation = snapshot.generation
-        val baseClient = getOrCreateClient(
-            networkHandle = snapshot.selectedHandle,
-            generation = generation,
-            transport = boundTransport,
-        )
-
-        var fakeIpDetected = false
-        val auditedDns = object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> {
-                val audit = performLookup(boundTransport, hostname)
-                if (audit.fakeIpDetected) {
-                    fakeIpDetected = true
-                    throw FakeIpDetectedException(hostname)
+        val key = CallKey(session, request.requestId)
+        val tagged = TaggedCall(snapshot.generation)
+        val admissionFailure = synchronized(stateLock) {
+            val now = System.nanoTime()
+            session.earlyCancels.values.removeAll { now - it >= 0 }
+            val cancelledEarly = session.earlyCancels.remove(request.requestId) != null
+            val rejectUntil = session.rejectUntilNanos
+            when {
+                session.closed || cancelledEarly -> cancelled(snapshot)
+                request.expectedGeneration != null && request.expectedGeneration != 0L &&
+                    request.expectedGeneration != snapshot.generation ->
+                    generationChanged(selector.currentSnapshot(), requestHeadersStarted = false)
+                key in inFlightCalls -> IllegalArgumentException("Duplicate requestId")
+                (rejectUntil != null && now - rejectUntil < 0) || inFlightCalls.size >= maxOutstanding ->
+                    failure(ERROR_BUSY, "校园直连队列已满", snapshot, requestHeadersStarted = false)
+                else -> {
+                    inFlightCalls[key] = tagged
+                    null
                 }
-                return audit.addresses
             }
         }
+        if (admissionFailure != null) {
+            complete(Result.failure(admissionFailure))
+            return
+        }
 
-        val callClient = baseClient.newBuilder()
-            .dns(auditedDns)
-            .connectTimeout(request.connectTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
-            .writeTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
-            .build()
+        var headersStarted = false
+        var fakeIpDetected = false
+        fun finish(response: Result<CampusDirectResponse>) {
+            val terminal = synchronized(stateLock) {
+                if (inFlightCalls[key] !== tagged) return
+                inFlightCalls.remove(key)
+                when {
+                    tagged.cancelled || session.closed -> Result.failure(cancelled(snapshot, headersStarted))
+                    selector.currentGeneration != tagged.generation ->
+                        Result.failure(generationChanged(selector.currentSnapshot(), headersStarted))
+                    else -> response
+                }
+            }
+            complete(terminal)
+        }
 
-        val okRequest = buildOkHttpRequest(uri.toString(), request)
-        val call = callClient.newCall(okRequest)
-        inFlightCalls[request.requestId] = call
-
-        return try {
-            call.execute().use { response ->
-                val headersMap = response.headers.toMultimap()
-                val bodyBytes = response.body?.bytes() ?: ByteArray(0)
-                CampusDirectResponse(
-                    statusCode = response.code,
-                    headers = headersMap,
-                    body = bodyBytes,
-                    networkGeneration = generation,
-                    transportType = snapshot.transportType,
-                    fakeIpDetected = fakeIpDetected,
+        preparationExecutor.execute {
+            if (synchronized(stateLock) { session.closed || tagged.cancelled || selector.currentGeneration != tagged.generation }) {
+                finish(Result.failure(cancelled(snapshot)))
+                return@execute
+            }
+            try {
+                val uri = parseAndValidateCampusUri(request.url)
+                val handle = snapshot.selectedHandle ?: throw failure(
+                    ERROR_NETWORK_UNAVAILABLE, "未检测到可用的物理直连网络", snapshot,
                 )
+                enforceCleartextPolicy(uri, snapshot)
+                val transport = resolveBoundTransport(snapshot) ?: throw failure(
+                    ERROR_NETWORK_UNAVAILABLE, "物理网络对象已失效，等待新网络就绪", snapshot,
+                )
+                val baseClient = getOrCreateClient(handle, snapshot.generation, transport)
+                val call = baseClient.newBuilder()
+                    .dns(object : Dns {
+                        override fun lookup(hostname: String): List<InetAddress> {
+                            val audit = performLookup(transport, hostname)
+                            if (audit.fakeIpDetected) {
+                                fakeIpDetected = true
+                                throw FakeIpDetectedException(hostname)
+                            }
+                            return audit.addresses
+                        }
+                    })
+                    .addInterceptor { chain ->
+                        // OkHttp's async worker rethrows unchecked exceptions after notifying its callback.
+                        try {
+                            chain.proceed(chain.request())
+                        } catch (error: RuntimeException) {
+                            throw IOException("Native network failed", error)
+                        }
+                    }
+                    .eventListener(object : EventListener() {
+                        override fun requestHeadersStart(call: Call) {
+                            headersStarted = true
+                        }
+                    })
+                    .connectTimeout(request.connectTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
+                    .writeTimeout(request.receiveTimeoutMs.coerceAtLeast(1000).toLong(), TimeUnit.MILLISECONDS)
+                    .build().newCall(buildOkHttpRequest(uri.toString(), request))
+                val enqueueNanos = System.nanoTime()
+                val callback = object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        finish(Result.failure(classifyFailure(
+                            error = e,
+                            snapshot = snapshot,
+                            requestGeneration = snapshot.generation,
+                            fakeIpDetected = fakeIpDetected,
+                            wasCancelled = call.isCanceled(),
+                            requestHeadersStarted = headersStarted,
+                        )))
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - enqueueNanos)
+                        val mapped = try {
+                            response.use {
+                                if (call.isCanceled()) throw IOException("Request cancelled")
+                                CampusDirectResponse(
+                                    statusCode = it.code,
+                                    headers = it.headers.toMultimap(),
+                                    body = it.body?.bytes() ?: ByteArray(0),
+                                    networkGeneration = snapshot.generation,
+                                    transportType = snapshot.transportType,
+                                    fakeIpDetected = false,
+                                    nativeNetMs = elapsedMs,
+                                    traceId = request.traceId,
+                                )
+                            }
+                        } catch (error: IOException) {
+                            onFailure(call, error)
+                            return
+                        } catch (error: RuntimeException) {
+                            onFailure(call, IOException("Native response failed", error))
+                            return
+                        }
+                        finish(Result.success(mapped))
+                    }
+                }
+                val submitted = synchronized(stateLock) {
+                    if (tagged.cancelled || session.closed || selector.currentGeneration != tagged.generation) {
+                        false
+                    } else {
+                        tagged.call = call
+                        call.enqueue(callback)
+                        true
+                    }
+                }
+                if (!submitted) finish(Result.failure(cancelled(snapshot)))
+            } catch (error: SecurityException) {
+                selector.markVpnBypassBlocked(snapshot.generation)
+                finish(Result.failure(failure(ERROR_VPN_POLICY_BLOCKED, "当前系统 VPN 策略禁止应用直连绕行", snapshot)))
+            } catch (error: Exception) {
+                finish(Result.failure(error))
             }
-        } catch (error: IOException) {
-            throw classifyFailure(
-                error = error,
-                snapshot = snapshot,
-                requestGeneration = generation,
-                fakeIpDetected = fakeIpDetected || error is FakeIpDetectedException,
-                wasCancelled = call.isCanceled(),
-            )
-        } catch (security: SecurityException) {
-            selector.markVpnBypassBlocked(generation)
-            throw CampusDirectTransportException(
-                code = ERROR_VPN_POLICY_BLOCKED,
-                message = "当前系统 VPN 策略禁止应用直连绕行",
-                generation = generation,
-                transportType = snapshot.transportType,
-                vpnActive = snapshot.vpnActive,
-                cause = security,
-            )
-        } finally {
-            inFlightCalls.remove(request.requestId, call)
         }
     }
 
-    fun cancel(requestId: String): Boolean {
-        val call = inFlightCalls.remove(requestId) ?: return false
-        call.cancel()
-        return true
+    fun cancel(session: Session, requestId: String): Boolean = synchronized(stateLock) {
+        if (session.closed) return@synchronized false
+        val tagged = inFlightCalls[CallKey(session, requestId)]
+        if (tagged == null) {
+            // shortcut: Match early cancellation for the 30s channel admission window, extend with a registration handshake if callers defer send.
+            val now = System.nanoTime()
+            session.earlyCancels.values.removeAll { now - it >= 0 }
+            val expires = now + EARLY_CANCEL_NANOS
+            if (requestId in session.earlyCancels || session.earlyCancels.size < MAX_EARLY_CANCELS) {
+                session.earlyCancels[requestId] = expires
+            } else {
+                session.rejectUntilNanos = expires
+            }
+            return@synchronized false
+        }
+        tagged.cancelled = true
+        tagged.call?.cancel()
+        true
     }
 
-    fun evictConnections() {
-        val slotToClose: ClientSlot?
-        synchronized(clientLock) {
-            slotToClose = cachedSlot
-            cachedSlot = null
+    fun cancelForSession(session: Session) = synchronized(stateLock) {
+        session.closed = true
+        session.earlyCancels.clear()
+        session.diagnosticCalls.forEach(Call::cancel)
+        inFlightCalls.forEach { (key, tagged) ->
+            if (key.session === session) tagged.call?.cancel()
         }
-        slotToClose?.let { closeClientSlot(it) }
-        for ((_, call) in inFlightCalls) {
-            call.cancel()
-        }
-        inFlightCalls.clear()
     }
+
+    fun retireOlderThan(generation: Long) {
+        // A Dart caller can only retire generations the native selector has already left.
+        if (generation > selector.currentGeneration) return
+        val retired = synchronized(stateLock) {
+            inFlightCalls.values.forEach { tagged ->
+                if (tagged.generation < generation) tagged.call?.cancel()
+            }
+            cachedSlot?.takeIf { it.generation < generation }?.also { cachedSlot = null }
+        }
+        retired?.client?.connectionPool?.evictAll()
+    }
+
+    fun runDiagnosticsAsync(
+        session: Session,
+        probeUrls: List<String> = DEFAULT_DIAGNOSTIC_TARGETS,
+        complete: (Result<Map<String, Any?>>) -> Unit,
+    ) {
+        try {
+            diagnosticsExecutor.execute {
+                if (synchronized(stateLock) { session.closed }) return@execute
+                complete(runCatching { runDiagnostics(session, probeUrls) })
+            }
+        } catch (error: RejectedExecutionException) {
+            complete(Result.failure(failure(ERROR_BUSY, "校园诊断队列已满", selector.currentSnapshot())))
+        }
+    }
+
+    private fun failure(
+        code: String,
+        message: String,
+        snapshot: CampusNetworkSnapshot,
+        requestHeadersStarted: Boolean? = null,
+    ) = CampusDirectTransportException(
+        code, message, snapshot.generation, snapshot.transportType, snapshot.vpnActive,
+        requestHeadersStarted = requestHeadersStarted,
+    )
+
+    private fun cancelled(snapshot: CampusNetworkSnapshot, requestHeadersStarted: Boolean = false) =
+        failure(ERROR_CANCELLED, "请求已取消", snapshot, requestHeadersStarted)
+
+    private fun generationChanged(snapshot: CampusNetworkSnapshot, requestHeadersStarted: Boolean) =
+        failure(ERROR_GENERATION_CHANGED, "底层网络代际已变化", snapshot, requestHeadersStarted)
 
     /**
      * 四组排查与脱敏对比探测：在同一次快照中对比「物理直连绑定」与「系统默认路由」
      * 对 `newca.zjxu.edu.cn` 与 `jwzx.zjxu.edu.cn` 的真实可达性与跳向（仅保留
      * host+path，不泄露 query/ST/verify/Cookie）。
      */
-    fun runDiagnostics(
-        probeUrls: List<String> = DEFAULT_DIAGNOSTIC_TARGETS,
+    private fun runDiagnostics(
+        session: Session,
+        probeUrls: List<String>,
     ): Map<String, Any?> {
         val snapshot = selector.currentSnapshot()
         val probes = mutableListOf<Map<String, Any?>>()
 
         for (rawUrl in probeUrls) {
+            if (session.closed) break
             val targetUri = parseAndValidateCampusUri(rawUrl)
             probes.add(
                 runSingleDiagnosticProbe(
+                    session = session,
                     targetUri = targetUri,
                     routeMode = "native_direct_bound",
                     snapshot = snapshot,
@@ -274,6 +427,7 @@ class CampusDirectHttpClient(
             )
             probes.add(
                 runSingleDiagnosticProbe(
+                    session = session,
                     targetUri = targetUri,
                     routeMode = "system_default_route",
                     snapshot = snapshot,
@@ -288,6 +442,7 @@ class CampusDirectHttpClient(
     }
 
     private fun runSingleDiagnosticProbe(
+        session: Session,
         targetUri: URI,
         routeMode: String,
         snapshot: CampusNetworkSnapshot,
@@ -300,6 +455,7 @@ class CampusDirectHttpClient(
         var errorCode: String? = null
         val chain = mutableListOf<Map<String, Any?>>()
 
+        if (session.closed) return emptyMap()
         try {
             val client = if (routeMode == "native_direct_bound") {
                 val handle = snapshot.selectedHandle
@@ -313,8 +469,7 @@ class CampusDirectHttpClient(
                         vpnActive = snapshot.vpnActive,
                     )
                 }
-                getOrCreateClient(handle, snapshot.generation, transport)
-                    .newBuilder()
+                newBoundClient(transport)
                     .dns(
                         object : Dns {
                             override fun lookup(hostname: String): List<InetAddress> {
@@ -360,12 +515,21 @@ class CampusDirectHttpClient(
                 var rawLocation: String? = null
                 try {
                     val req = Request.Builder().url(current.toString()).get().build()
-                    client.newCall(req).execute().use { resp ->
-                        statusCode = resp.code
-                        rawLocation = resp.header("location")
-                        if (hop == 0 && !rawLocation.isNullOrBlank()) {
-                            redirectTarget = sanitizeLocationForDiagnostics(current, rawLocation)
+                    val call = client.newCall(req)
+                    synchronized(stateLock) {
+                        if (session.closed) throw IOException("Diagnostic session closed")
+                        session.diagnosticCalls.add(call)
+                    }
+                    try {
+                        call.execute().use { resp ->
+                            statusCode = resp.code
+                            rawLocation = resp.header("location")
+                            if (hop == 0 && !rawLocation.isNullOrBlank()) {
+                                redirectTarget = sanitizeLocationForDiagnostics(current, rawLocation)
+                            }
                         }
+                    } finally {
+                        synchronized(stateLock) { session.diagnosticCalls.remove(call) }
                     }
                 } catch (t: Throwable) {
                     val classified = classifyDiagnosticThrowable(t, snapshot, fakeIp)
@@ -467,50 +631,32 @@ class CampusDirectHttpClient(
         generation: Long,
         transport: BoundNetworkTransport,
     ): OkHttpClient {
-        var oldSlotToClose: ClientSlot? = null
-        val client = synchronized(clientLock) {
-            val existing = cachedSlot
-            if (existing != null &&
-                existing.networkHandle == networkHandle &&
-                existing.generation == generation
-            ) {
-                existing.client
-            } else {
-                oldSlotToClose = existing
-                val created = OkHttpClient.Builder()
-                    .proxy(Proxy.NO_PROXY)
-                    .socketFactory(transport.socketFactory)
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .cookieJar(CookieJar.NO_COOKIES)
-                    .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
-                    .build()
-                cachedSlot = ClientSlot(networkHandle, generation, created)
-                created
-            }
+        synchronized(stateLock) {
+            cachedSlot?.let { if (it.networkHandle == networkHandle && it.generation == generation) return it.client }
         }
-        oldSlotToClose?.let { closeClientSlot(it) }
-        return client
+        val created = newBoundClient(transport).dispatcher(dispatcher).build()
+        val previous = synchronized(stateLock) {
+            if (selector.currentGeneration != generation) {
+                throw generationChanged(selector.currentSnapshot(), requestHeadersStarted = false)
+            }
+            val existing = cachedSlot
+            if (existing != null && existing.networkHandle == networkHandle && existing.generation == generation) {
+                return existing.client
+            }
+            cachedSlot = ClientSlot(networkHandle, generation, created)
+            existing
+        }
+        previous?.client?.connectionPool?.evictAll()
+        return created
     }
 
-    private fun evictIfGenerationChanged(newGeneration: Long) {
-        val oldSlot: ClientSlot?
-        synchronized(clientLock) {
-            val existing = cachedSlot
-            if (existing != null && existing.generation != newGeneration) {
-                oldSlot = existing
-                cachedSlot = null
-            } else {
-                oldSlot = null
-            }
-        }
-        oldSlot?.let { closeClientSlot(it) }
-    }
-
-    private fun closeClientSlot(slot: ClientSlot) {
-        runCatching { slot.client.connectionPool.evictAll() }
-        runCatching { slot.client.dispatcher.executorService.shutdown() }
-    }
+    private fun newBoundClient(transport: BoundNetworkTransport) = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .socketFactory(transport.socketFactory)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .cookieJar(CookieJar.NO_COOKIES)
+        .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
 
     private fun buildOkHttpRequest(url: String, request: CampusDirectRequest): Request {
         val builder = Request.Builder().url(url)
@@ -578,6 +724,7 @@ class CampusDirectHttpClient(
         requestGeneration: Long,
         fakeIpDetected: Boolean,
         wasCancelled: Boolean,
+        requestHeadersStarted: Boolean = false,
     ): CampusDirectTransportException {
         if (wasCancelled) {
             return CampusDirectTransportException(
@@ -586,11 +733,11 @@ class CampusDirectHttpClient(
                 generation = requestGeneration,
                 transportType = snapshot.transportType,
                 vpnActive = snapshot.vpnActive,
-                fakeIpDetected = fakeIpDetected,
+                fakeIpDetected = fakeIpDetected && !requestHeadersStarted,
                 cause = error,
             )
         }
-        if (fakeIpDetected || error is FakeIpDetectedException) {
+        if (!requestHeadersStarted && (fakeIpDetected || error is FakeIpDetectedException)) {
             return CampusDirectTransportException(
                 code = ERROR_FAKE_IP_DETECTED,
                 message = "检测到 Fake-IP DNS 污染（198.18.0.0/15 或 fc00::/7），直连物理接口无法访问虚拟代理地址",
@@ -599,6 +746,7 @@ class CampusDirectHttpClient(
                 vpnActive = snapshot.vpnActive,
                 fakeIpDetected = true,
                 cause = error,
+                requestHeadersStarted = false,
             )
         }
         if (selector.currentGeneration != requestGeneration) {
@@ -621,7 +769,7 @@ class CampusDirectHttpClient(
                 cause = error,
             )
         }
-        if (isVpnPolicyBlockedFailure(error, snapshot.vpnActive)) {
+        if (error.cause is SecurityException || isVpnPolicyBlockedFailure(error, snapshot.vpnActive)) {
             selector.markVpnBypassBlocked(requestGeneration)
             return CampusDirectTransportException(
                 code = ERROR_VPN_POLICY_BLOCKED,
@@ -761,6 +909,9 @@ class CampusDirectHttpClient(
         const val ERROR_TLS_FAILED = "tls_failed"
         const val ERROR_TIMEOUT = "timeout"
         const val ERROR_GENERATION_CHANGED = "generation_changed"
+        const val ERROR_BUSY = "transport_busy"
+        private const val MAX_EARLY_CANCELS = 80
+        private val EARLY_CANCEL_NANOS = TimeUnit.SECONDS.toNanos(30)
         const val ERROR_CANCELLED = "cancelled"
         const val ERROR_CLEARTEXT_BLOCKED = "cleartext_blocked"
         const val ERROR_POLICY_BLOCKED_REDIRECT = "blocked_redirect"

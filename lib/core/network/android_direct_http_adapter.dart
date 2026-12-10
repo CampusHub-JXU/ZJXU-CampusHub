@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show HttpClient, Platform;
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -7,6 +8,7 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../logging/request_trace.dart';
 import '../update/mandatory_update_controller.dart';
 import 'campus_network_controller.dart';
 import 'campus_transport_exception.dart';
@@ -26,6 +28,7 @@ typedef CampusChannelInvoker = Future<Object?> Function(
 class AndroidDirectHttpAdapter implements HttpClientAdapter {
   AndroidDirectHttpAdapter({
     HttpClientAdapter? fallbackAdapter,
+    HttpClientAdapter? fakeIpFallbackAdapter,
     this.channelInvoker,
     this.isAndroidProvider,
     this.forceNativeChannelOnTests = false,
@@ -33,19 +36,27 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
            fallbackAdapter ??
            IOHttpClientAdapter(
              createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
-           );
+           ),
+       _fakeIpFallbackAdapter =
+           fakeIpFallbackAdapter ??
+           IOHttpClientAdapter(createHttpClient: () => HttpClient());
 
   static const MethodChannel _channel = MethodChannel(
     CampusNetworkController.channelName,
   );
 
   final HttpClientAdapter _fallbackAdapter;
+  final HttpClientAdapter _fakeIpFallbackAdapter;
   final CampusChannelInvoker? channelInvoker;
   final bool Function()? isAndroidProvider;
   final bool forceNativeChannelOnTests;
 
   bool _pluginMissing = false;
-  int _requestCounter = 0;
+  bool _closed = false;
+  static final _isolateId = Random.secure().nextInt(1 << 32).toRadixString(16);
+  static int _adapterSeq = 0;
+  static int _requestSeq = 0;
+  final int _adapterId = ++_adapterSeq;
 
   static bool isCampusUri(Uri uri) {
     final scheme = uri.scheme.toLowerCase();
@@ -109,11 +120,13 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       bodyBytes = collected.isEmpty ? null : collected;
     }
 
-    final requestId = 'cd-${++_requestCounter}';
+    final requestId = 'cd-$_isolateId-$_adapterId-${++_requestSeq}';
     var finished = false;
+    var cancelled = false;
     if (cancelFuture != null) {
       unawaited(
         cancelFuture.then((_) async {
+          cancelled = true;
           if (finished) return;
           try {
             await _invoke('cancel', {'requestId': requestId});
@@ -146,8 +159,20 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     try {
       final blocked = mandatoryUpdateError(options);
       if (blocked != null) throw blocked;
-      final raw = await _invoke('send', <String, Object?>{
+      if (options.cancelToken?.isCancelled == true) {
+        throw options.cancelToken!.cancelError!;
+      }
+      final generation = CampusNetworkController.instance.generation;
+      final trace = TraceContext(
+        requestId: requestId,
+        generation: generation > 0 ? generation : null,
+        method: options.method,
+        uri: options.uri,
+      );
+      final raw = await _sendNative(trace, <String, Object?>{
         'requestId': requestId,
+        'traceId': trace.traceId,
+        if (generation > 0) 'expectedGeneration': generation,
         'method': options.method,
         'url': options.uri.toString(),
         'headers': headersMap,
@@ -204,6 +229,30 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     } on PlatformException catch (error) {
       finished = true;
       final transportError = _toCampusTransportException(error);
+      final details = error.details;
+      if (transportError.kind == CampusTransportErrorKind.fakeIpDetected &&
+          details is Map<Object?, Object?> &&
+          details['requestHeadersStarted'] == false) {
+        if (cancelled) {
+          throw DioException.requestCancelled(
+            requestOptions: options,
+            reason: options.cancelToken?.cancelError ?? 'Request cancelled',
+          );
+        }
+        if (_closed) {
+          throw DioException.connectionError(
+            requestOptions: options,
+            reason: 'HTTP client adapter closed',
+          );
+        }
+        final blocked = mandatoryUpdateError(options);
+        if (blocked != null) throw blocked;
+        return _fakeIpFallbackAdapter.fetch(
+          options,
+          bodyBytes == null ? null : Stream<Uint8List>.value(bodyBytes),
+          cancelFuture,
+        );
+      }
       throw _wrapDioException(options, transportError);
     } catch (error) {
       finished = true;
@@ -212,9 +261,46 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     }
   }
 
+  Future<Object?> _sendNative(
+    TraceContext trace,
+    Map<String, Object?> arguments,
+  ) async {
+    final elapsed = Stopwatch()..start();
+    Map<Object?, Object?>? envelope;
+    String? errorCode;
+    try {
+      final raw = await _invoke('send', arguments);
+      if (raw is Map<Object?, Object?>) {
+        envelope = raw;
+      } else {
+        errorCode = 'invalid_response';
+      }
+      return raw;
+    } on PlatformException catch (error) {
+      errorCode = error.code;
+      final details = error.details;
+      if (details is Map<Object?, Object?>) envelope = details;
+      rethrow;
+    } on MissingPluginException {
+      errorCode = 'missing_plugin';
+      rethrow;
+    } catch (_) {
+      errorCode = 'channel_failed';
+      rethrow;
+    } finally {
+      trace.record(
+        channelMs: elapsed.elapsedMilliseconds,
+        envelope: envelope,
+        errorCode: errorCode,
+      );
+    }
+  }
+
   @override
   void close({bool force = false}) {
+    _closed = true;
     _fallbackAdapter.close(force: force);
+    _fakeIpFallbackAdapter.close(force: force);
   }
 
   static CampusTransportException _toCampusTransportException(

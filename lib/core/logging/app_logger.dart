@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'request_trace.dart';
+
 enum LogLevel { debug, info, warn, error }
 
 enum LogCategory { auth, network, webview, ui, storage, bootstrap, general }
@@ -489,6 +491,16 @@ class AppLogger {
   Future<String> buildDiagnosticReport({String appVersion = 'unknown'}) async {
     final report = formatDiagnosticReport(appVersion: appVersion);
     final buffer = StringBuffer(report);
+    final traces = TraceContext.formatRecent();
+    if (traces.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln('## 校园直连传输轨迹')
+        ..writeln(
+          '> 通道耗时从 Dart 发送到收到回复。原生耗时从 OkHttp 入队到收到响应头，含排队。两者均不含业务或认证等待。',
+        );
+      _writeLogBlock(buffer, traces);
+    }
     final minimalTrail = await readMinimalDiagnosticTrail();
     if (minimalTrail.isNotEmpty) {
       buffer

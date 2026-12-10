@@ -68,7 +68,8 @@ class MainActivity : FlutterActivity() {
         calendarHandler.register(messenger)
         CourseReminderChannelHandler(this).register(messenger)
         AppUpdateChannelHandler(this, appUpdateManager).register(messenger)
-        CampusDirectTransportChannelHandler.get(applicationContext).register(messenger)
+        // The monitor service may retain this engine through Activity detach and recreation.
+        CampusDirectTransportChannelHandler.get(applicationContext).register(flutterEngine)
         WebViewCookieChannelHandler().register(messenger)
         AppExitInfoChannelHandler(applicationContext).register(messenger)
         ForegroundMonitorService.register(this, flutterEngine)

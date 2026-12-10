@@ -111,6 +111,27 @@ class CampusNetworkSelectorTest {
     }
 
     @Test
+    fun `same network capability completion publishes a snapshot without retiring calls`() {
+        val provider = FakeNetworkProvider().apply {
+            physicalNetworks = listOf(PhysicalNetworkDescriptor(4L, "wifi", false, true, false))
+        }
+        val selector = CampusNetworkSelector(provider).apply { start() }
+        val generations = mutableListOf<Long>()
+        val snapshots = mutableListOf<CampusNetworkSnapshot>()
+        selector.addGenerationListener { generations.add(it.generation) }
+        selector.addSnapshotListener(snapshots::add)
+        provider.physicalNetworks = listOf(provider.physicalNetworks.single().copy(validated = true, hasIpv6 = true))
+        provider.notifyChanged()
+        assertTrue(snapshots.single().validated)
+        assertTrue(snapshots.single().hasIpv6)
+        assertEquals(1L, snapshots.single().generation)
+        assertTrue(generations.isEmpty())
+        provider.vpnState = VpnEnvironmentState(vpnActive = true, defaultNetworkIsVpn = true)
+        provider.notifyChanged()
+        assertEquals(listOf(2L), generations)
+    }
+
+    @Test
     fun `reports vpn_policy_blocked only within the blocked generation while vpn is active`() {
         val provider = FakeNetworkProvider().apply {
             physicalNetworks = listOf(

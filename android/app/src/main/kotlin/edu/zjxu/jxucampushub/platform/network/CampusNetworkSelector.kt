@@ -9,7 +9,6 @@ import android.os.Build
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 物理网络描述（纯值对象，不含敏感信息，便于单测）。
@@ -136,7 +135,7 @@ class AndroidCampusNetworkProvider(context: Context) : CampusNetworkProvider {
 
     override fun registerChangeListener(onChanged: () -> Unit): AutoCloseable {
         val cm = connectivityManager ?: return AutoCloseable { }
-        val callback = object : ConnectivityManager.NetworkCallback() {
+        fun callback() = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = onChanged()
             override fun onLost(network: Network) = onChanged()
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
@@ -145,8 +144,10 @@ class AndroidCampusNetworkProvider(context: Context) : CampusNetworkProvider {
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) =
                 onChanged()
         }
+        val defaultCallback = callback()
+        val physicalCallback = callback()
         val registered = runCatching {
-            cm.registerDefaultNetworkCallback(callback)
+            cm.registerDefaultNetworkCallback(defaultCallback)
             true
         }.getOrDefault(false)
 
@@ -154,14 +155,13 @@ class AndroidCampusNetworkProvider(context: Context) : CampusNetworkProvider {
             val request = android.net.NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
-            cm.registerNetworkCallback(request, callback)
+            cm.registerNetworkCallback(request, physicalCallback)
             true
         }.getOrDefault(false)
 
         return AutoCloseable {
-            if (registered || requestRegistered) {
-                runCatching { cm.unregisterNetworkCallback(callback) }
-            }
+            if (registered) runCatching { cm.unregisterNetworkCallback(defaultCallback) }
+            if (requestRegistered) runCatching { cm.unregisterNetworkCallback(physicalCallback) }
         }
     }
 
@@ -211,17 +211,18 @@ class AndroidCampusNetworkProvider(context: Context) : CampusNetworkProvider {
  * 校园物理直连网络选择器与单调世代控制器。
  *
  * 仅筛选带 `NET_CAPABILITY_INTERNET` + `NET_CAPABILITY_NOT_VPN` 的底层物理网络，
- * 在网络切换/能力变化时推进 [generation] 并通知连接池与 Dart 层废弃旧连接。
+ * 路由变化时推进 [currentGeneration]。同一网络的属性补齐仅更新快照。
  */
 class CampusNetworkSelector(
     private val provider: CampusNetworkProvider,
 ) {
-    private val generationCounter = AtomicLong(1L)
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(CampusNetworkSnapshot) -> Unit>()
+    private val snapshotListeners = CopyOnWriteArrayList<(CampusNetworkSnapshot) -> Unit>()
 
     private var callbackHandle: AutoCloseable? = null
     private var lastSignature: SnapshotSignature? = null
+    @Volatile private var publishedSnapshot: CampusNetworkSnapshot? = null
     private var bypassBlockedGeneration: Long = -1L
 
     private data class SnapshotSignature(
@@ -236,16 +237,24 @@ class CampusNetworkSelector(
         val privateDnsServerName: String?,
     )
 
+    private fun SnapshotSignature.sameRoute(other: SnapshotSignature): Boolean =
+        selectedHandle == other.selectedHandle && transportType == other.transportType &&
+            vpnActive == other.vpnActive && defaultNetworkIsVpn == other.defaultNetworkIsVpn &&
+            privateDnsActive == other.privateDnsActive && privateDnsServerName == other.privateDnsServerName &&
+            !(hasIpv4 && !other.hasIpv4) && !(hasIpv6 && !other.hasIpv6)
+
     val currentGeneration: Long
-        get() = generationCounter.get()
+        get() = publishedSnapshot?.generation ?: 1L
 
     fun start() {
         synchronized(lock) {
             if (callbackHandle != null) return
-            lastSignature = captureSignature()
             callbackHandle = provider.registerChangeListener {
                 onEnvironmentMaybeChanged()
             }
+            val signature = captureSignature()
+            lastSignature = signature
+            publishedSnapshot = buildSnapshotLocked(signature, currentGeneration)
         }
     }
 
@@ -260,6 +269,10 @@ class CampusNetworkSelector(
         listeners.addIfAbsent(listener)
     }
 
+    fun addSnapshotListener(listener: (CampusNetworkSnapshot) -> Unit) {
+        snapshotListeners.addIfAbsent(listener)
+    }
+
     fun removeGenerationListener(listener: (CampusNetworkSnapshot) -> Unit) {
         listeners.remove(listener)
     }
@@ -270,8 +283,9 @@ class CampusNetworkSelector(
      */
     fun markVpnBypassBlocked(forGeneration: Long) {
         synchronized(lock) {
-            if (forGeneration == generationCounter.get()) {
+            if (forGeneration == currentGeneration) {
                 bypassBlockedGeneration = forGeneration
+                lastSignature?.let { publishedSnapshot = buildSnapshotLocked(it, forGeneration) }
             }
         }
     }
@@ -279,55 +293,25 @@ class CampusNetworkSelector(
     fun onEnvironmentMaybeChanged(): CampusNetworkSnapshot {
         val nextSnapshot: CampusNetworkSnapshot
         val changed: Boolean
+        val retired: Boolean
         synchronized(lock) {
-            val selected = selectBestPhysicalNetwork(provider.currentPhysicalNetworks())
-            val vpn = provider.currentVpnState()
-            val signature = SnapshotSignature(
-                selectedHandle = selected?.handle,
-                transportType = selected?.transportType ?: TRANSPORT_NONE,
-                validated = selected?.validated ?: false,
-                vpnActive = vpn.vpnActive,
-                defaultNetworkIsVpn = vpn.defaultNetworkIsVpn,
-                hasIpv4 = selected?.hasIpv4 ?: false,
-                hasIpv6 = selected?.hasIpv6 ?: false,
-                privateDnsActive = selected?.privateDnsActive ?: false,
-                privateDnsServerName = selected?.privateDnsServerName,
-            )
-            if (lastSignature != null && lastSignature != signature) {
-                generationCounter.incrementAndGet()
-                changed = true
-            } else {
-                changed = false
-            }
+            val signature = captureSignature()
+            val previous = lastSignature
+            changed = signature != previous
+            retired = previous != null && !previous.sameRoute(signature)
+            val generation = currentGeneration + if (retired) 1 else 0
             lastSignature = signature
-            nextSnapshot = buildSnapshotLocked(signature, generationCounter.get())
+            nextSnapshot = buildSnapshotLocked(signature, generation)
+            publishedSnapshot = nextSnapshot
         }
-        if (changed) {
-            for (listener in listeners) {
-                runCatching { listener(nextSnapshot) }
-            }
-        }
+        if (retired) listeners.forEach { listener -> runCatching { listener(nextSnapshot) } }
+        if (changed) snapshotListeners.forEach { listener -> runCatching { listener(nextSnapshot) } }
         return nextSnapshot
     }
 
-    fun currentSnapshot(): CampusNetworkSnapshot = synchronized(lock) {
-        val selected = selectBestPhysicalNetwork(provider.currentPhysicalNetworks())
-        val vpn = provider.currentVpnState()
-        val signature = SnapshotSignature(
-            selectedHandle = selected?.handle,
-            transportType = selected?.transportType ?: TRANSPORT_NONE,
-            validated = selected?.validated ?: false,
-            vpnActive = vpn.vpnActive,
-            defaultNetworkIsVpn = vpn.defaultNetworkIsVpn,
-            hasIpv4 = selected?.hasIpv4 ?: false,
-            hasIpv6 = selected?.hasIpv6 ?: false,
-            privateDnsActive = selected?.privateDnsActive ?: false,
-            privateDnsServerName = selected?.privateDnsServerName,
-        )
-        if (lastSignature == null) {
-            lastSignature = signature
-        }
-        buildSnapshotLocked(signature, generationCounter.get())
+    fun currentSnapshot(): CampusNetworkSnapshot = publishedSnapshot ?: synchronized(lock) {
+        val signature = lastSignature ?: captureSignature().also { lastSignature = it }
+        buildSnapshotLocked(signature, currentGeneration).also { publishedSnapshot = it }
     }
 
     fun resolveNetwork(handle: Long): Network? = provider.findNetworkByHandle(handle)

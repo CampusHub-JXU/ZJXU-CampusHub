@@ -131,10 +131,12 @@ class CampusNetworkController {
     return null;
   }
 
-  Future<void> evictConnections() async {
+  Future<void> retireOlderThan(int generation) async {
     if (!_isAndroid) return;
     try {
-      await _invoke<Object?>('evictConnections');
+      await _invoke<Object?>('retireBeforeGeneration', {
+        'generation': generation,
+      });
     } on MissingPluginException {
       // ignore on unsupported hosts
     } catch (error, stackTrace) {
