@@ -92,6 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
+      - name: Free disk space for Android builds
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
@@ -111,17 +116,17 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: python tools/verify.py --profile full --suite android --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-android
+          path: build/verification/android.json
       - run: python tools/verify.py --profile full --suite apk-smoke --expected-sha "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: verification-apk-smoke
           path: build/verification/apk-smoke.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: verification-android
-          path: build/verification/android.json
 
   update-native-tests:
     name: Update Native Host Tests
