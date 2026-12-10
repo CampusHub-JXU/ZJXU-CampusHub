@@ -251,6 +251,16 @@ void main() {
     },
   );
 
+  test('gateway preparation preserves an explicit CAS expiry', () async {
+    CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
+        throw const CasAuthExpiredException();
+
+    await expectLater(
+      CasRoutedAccess.ensureGateway(null, null),
+      throwsA(isA<CasAuthExpiredException>()),
+    );
+  });
+
   test('API 与 WebView 等同一次完整兑换，回调只发送一次', () async {
     const service = CasService.librarySso;
     const target = 'https://libapp.zjxu.edu.cn/library';
