@@ -820,6 +820,9 @@ class AppLogger {
       _pendingMinimalLines.addLast(_PendingMinimalLine(line, coalesceKey));
     }
 
+    if (_minimalLogDir == null) {
+      return;
+    }
     if (flushImmediately) {
       unawaited(flushMinimalDiagnostics());
     } else {
