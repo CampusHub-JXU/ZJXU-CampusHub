@@ -90,6 +90,7 @@ docs/agents/session-databases.md
 .gradle/
 .slim/deepwork/
 packages/**/build/
+/packages/campus_captcha_ocr/pubspec.lock
 packages/**/android/.gradle/
 packages/**/.cxx/
 

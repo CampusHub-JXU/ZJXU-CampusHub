@@ -114,7 +114,7 @@ def flutter_tests(paths, coverage):
     return counts
 
 
-def android_tests(network_only=False):
+def android_gradle():
     flutter_setup()
     flutter = Path(shutil.which('flutter') or shutil.which('flutter.bat') or '').resolve()
     local_config = ROOT / 'android/local.properties'
@@ -126,7 +126,12 @@ def android_tests(network_only=False):
                                 encoding='utf-8')
     gradle = shutil.which('gradle')
     if not gradle:
-        raise ValueError('Install Gradle 9.5.0 and add it to PATH for Android JVM checks')
+        raise ValueError('Install Gradle 9.5.0 and add it to PATH for Android verification')
+    return gradle
+
+
+def android_tests(network_only=False):
+    gradle = android_gradle()
     args = []
     if network_only:
         args = ['--tests', 'edu.zjxu.jxucampushub.platform.network.*']
@@ -144,8 +149,8 @@ def android_tests(network_only=False):
 
 
 def apk_smoke():
-    flutter_setup()
-    run('flutter', 'build', 'apk', '--debug', '--no-pub')
+    gradle = android_gradle()
+    run(gradle, ':app:assembleDebug', '-Ptarget-platform=android-arm,android-arm64,android-x64', cwd=ROOT / 'android')
     with zipfile.ZipFile(ROOT / 'build/app/outputs/flutter-apk/app-debug.apk') as apk:
         required = {f'lib/{abi}/{lib}.so' for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64')
                     for lib in ('libonnxruntime', 'libonnxruntime4j_jni')}
@@ -230,7 +235,7 @@ def run_plan(tasks, report, save):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, choices=('affected', 'full', 'network-fault', 'fast', 'apk-smoke'))
-    parser.add_argument('--suite', choices=LANES[:7], help='Run one required lane of full')
+    parser.add_argument('--suite', choices=(*LANES[:7], 'apk-smoke'), help='Run one required lane of full')
     parser.add_argument('--base', default='HEAD', help='Git baseline for affected and fast')
     parser.add_argument('--expected-sha', help='Require a clean tree at this exact commit')
     parser.add_argument('--shard', type=int, choices=range(1, FLUTTER_SHARDS + 1))
@@ -265,7 +270,7 @@ def main():
     os.chdir(ROOT)
     tasks = {'checks': checks, 'flutter': lambda: flutter_tests(paths, args.coverage),
              'android': android_tests, 'native': native, 'feedback': feedback, 'telemetry': telemetry,
-             'network-fault': network_fault}
+             'network-fault': network_fault, 'apk-smoke': apk_smoke}
     paths = []
     if args.shard is not None:
         paths = partition(discover(Path('test')), FLUTTER_SHARDS)[args.shard - 1]

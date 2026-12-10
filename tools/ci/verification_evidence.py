@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sys
 
-REQUIRED = ('checks', 'android', 'native', 'feedback', 'telemetry', 'network-fault',
+REQUIRED = ('checks', 'android', 'apk-smoke', 'native', 'feedback', 'telemetry', 'network-fault',
             *(f'flutter-{index}' for index in range(1, 6)))
 NEEDS = {'target', 'checks', 'android', 'test', 'update-native-tests',
          'feedback-worker', 'telemetry-worker', 'network-fault'}

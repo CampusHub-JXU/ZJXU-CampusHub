@@ -4,7 +4,7 @@
 
 ## 验证入口
 
-`python tools/verify.py --profile fast|affected|network-fault|full`。本地须安装 Python 3.10+、固定 Flutter SDK、JDK 17、Android SDK 和 Node。YAML 解析依赖 `python -m pip install -r tools/ci/requirements.txt`。全量包含静态与契约检查、OCR 插件分析、Flutter、Android JVM、三套 Kotlin host、两套 Worker 及网络重点回归。`apk-smoke` 是独立本地入口。完整报告输出到 `build/verification/`。
+`python tools/verify.py --profile fast|affected|network-fault|full`。本地须安装 Python 3.10+、固定 Flutter SDK、JDK 17、Android SDK、Gradle 9.5.0 和 Node。YAML 解析依赖 `python -m pip install -r tools/ci/requirements.txt`。全量包含静态与契约检查、OCR 插件分析、Flutter、Android JVM、三套 Kotlin host、两套 Worker、网络重点回归及 Debug APK 的精简 OCR 打包检查。每次手动 Full 都验 APK，以覆盖快进、合并及 squash SHA 并统一两个仓的证据契约。`apk-smoke` 也可单独运行。完整报告输出到 `build/verification/`。
 
 默认测试目录包含通知中心两条真实几何断言。预览渲染器从 `tools/previews/` 显式运行。Flutter 机器事件与 Android JUnit XML 提供用例数。`PASS` 表示实际执行通过；`FAIL` 表示执行失败、退出异常或必选套件不完整；`SKIP` 表示明确跳过；`NOT_RUN` 表示未得到执行证据。Full 要求每个必选套件 `PASS`，Flutter 和 Android 计数不得有失败、跳过或开始后无结论的用例。其余套件记录命令级结论。真机业务与候选签收保有独立证据。
 

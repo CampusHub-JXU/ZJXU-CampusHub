@@ -57,10 +57,10 @@ class VerifyTest(unittest.TestCase):
             evidence = gate.aggregate(root, sha, 1, 1, upstream)
             self.assertTrue(gate.verify(evidence, sha, 1, 1))
             self.assertEqual(gate.aggregate(root, sha, 1, 2, upstream)['gate'], 'FAIL')
-            report.unlink()
+            (root / 'verification-apk-smoke/apk-smoke.json').unlink()
             evidence = gate.aggregate(root, sha, 1, 1, upstream)
             self.assertEqual(evidence['gate'], 'FAIL')
-            self.assertEqual(evidence['suites'][name]['status'], 'NOT_RUN')
+            self.assertEqual(evidence['suites']['apk-smoke']['status'], 'NOT_RUN')
 
 
 if __name__ == '__main__':

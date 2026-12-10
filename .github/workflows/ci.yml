@@ -87,10 +87,10 @@ jobs:
           path: build/verification/flutter.json
 
   android:
-    name: Android JVM Tests
+    name: Android JVM Tests And APK Smoke
     needs: target
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
         with:
@@ -111,6 +111,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: python tools/verify.py --profile full --suite android --expected-sha "$GITHUB_SHA"
+      - run: python tools/verify.py --profile full --suite apk-smoke --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-apk-smoke
+          path: build/verification/apk-smoke.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
