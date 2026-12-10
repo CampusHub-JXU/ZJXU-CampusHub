@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import 'android_direct_http_adapter.dart';
+import 'campus_epoch_interceptor.dart';
 import 'cookie_interceptor.dart';
 import 'network_settings.dart';
 import 'shared_persist_cookie_jar.dart';
@@ -237,6 +238,7 @@ class DioClient {
         validateStatus: (status) => status != null && status < 400,
       ),
     );
+    client.interceptors.add(buildCampusEpochInterceptor());
     client.interceptors.add(
       buildCookieInterceptor(jar, responseOriginOnly: true),
     );

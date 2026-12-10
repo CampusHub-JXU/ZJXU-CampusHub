@@ -20,6 +20,7 @@ import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../core/academic/exam_model.dart';
+import '../../core/network/network_epoch.dart';
 import 'exam_service.dart';
 import '../../shared/widgets/app_app_bar.dart';
 
@@ -230,7 +231,9 @@ class _ExamPageState extends State<ExamPage> {
         setState(() => _refreshFailed = true);
         NetworkErrorToast.show(context, e);
       } else {
-        setState(() => _error = '获取考试信息失败：$e');
+        setState(
+          () => _error = NetworkEpochChanged.from(e)?.message ?? '获取考试信息失败：$e',
+        );
         NetworkErrorToast.show(context, e);
       }
     } finally {

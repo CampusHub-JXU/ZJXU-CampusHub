@@ -16,6 +16,7 @@ import '../logging/app_logger.dart';
 import 'dio_client.dart';
 import 'network_settings.dart';
 import 'proxy_mode.dart';
+import 'network_epoch.dart';
 import 'route_failure.dart';
 import 'route_gate.dart';
 import 'webvpn_routes.dart';
@@ -112,6 +113,7 @@ class WebVpnCompat {
           ? null
           : RouteFailureReason.webVpnGatewayFailed;
     } catch (e) {
+      if (NetworkEpochChanged.from(e) != null) rethrow;
       AppLogger.instance.auth(
         LogLevel.warn,
         'WebVPN 不可达 webvpn.zjxu.edu.cn: ${e is DioException ? e.type : e.runtimeType}',

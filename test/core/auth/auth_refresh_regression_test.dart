@@ -12,6 +12,9 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/campus_query_operation.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/features/grades/grades_service.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
@@ -183,6 +186,75 @@ void main() {
       ExamService.instance.debugReset();
       expect(await ExamService.instance.restoreCache(), isTrue);
       expect(ExamService.instance.cachedExams, isNotNull);
+    },
+  );
+
+  test(
+    'exam real entry discards late success and commits the replacement epoch',
+    () async {
+      final network = CampusNetworkController.instance;
+      addTearDown(network.debugReset);
+      CampusQueryOperation.debugReset();
+      void select(int generation, String type) => network.debugApplySnapshot(
+        CampusNetworkSnapshot.fromMap({
+          'generation': generation,
+          'transportType': type,
+          'hasPhysicalNetwork': true,
+        }),
+        notifyRateLimiter: false,
+      );
+      select(7, 'cellular');
+      final requestEntered = Completer<void>();
+      final oldResponse = Completer<ResponseBody>();
+      final attempts = <int>[];
+      DioClient.instance.dio.httpClientAdapter = MockHttpClientAdapter()
+        ..register('POST', '/jwglxt/kwgl/kscx_cxXsksxxIndex.html', (
+          options,
+        ) async {
+          final epoch = options.extra[NetworkEpoch.requestKey] as NetworkEpoch;
+          attempts.add(epoch.id);
+          if (epoch.id == 7) {
+            requestEntered.complete();
+            return oldResponse.future;
+          }
+          return ResponseBody.fromString(
+            '{"items":[]}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        });
+      var recoveries = 0;
+      AcademicAuthGuard.debugAutomaticLoginReceiptOverride =
+          (domain, {expectedAccount}) {
+            recoveries++;
+            return commitRecovery();
+          };
+      final service = ExamService.instance;
+      final result = service.fetchExams(forceRefresh: true);
+      await requestEntered.future;
+      select(8, 'wifi');
+      oldResponse.complete(
+        ResponseBody.fromString(
+          '{"items":[{"kcmc":"Old epoch"}]}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        ),
+      );
+      expect(await result, isEmpty);
+      expect(service.cachedExams, isEmpty);
+      expect(
+        (await SharedPreferencesPrivateCacheStore(
+          ExamService.cacheKey,
+        ).read())?.payload,
+        isEmpty,
+      );
+      expect(attempts, [7, 8]);
+      expect(recoveries, 0);
+      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
     },
   );
 

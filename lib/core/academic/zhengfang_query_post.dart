@@ -3,12 +3,19 @@ import 'package:dio/dio.dart';
 import '../auth/academic_auth_guard.dart';
 import '../auth/academic_request_identity.dart';
 import '../auth/zhengfang_auth.dart';
+import '../network/campus_query_operation.dart';
+import '../network/network_epoch.dart';
 
 /// [postZhengfangQuery] 的结果：身份版本 receipt + 已通过校验的 `items` 列表。
 class ZhengfangQueryResult {
-  const ZhengfangQueryResult({required this.session, required this.items});
+  const ZhengfangQueryResult({
+    required this.session,
+    required this.items,
+    required this.networkEpoch,
+  });
 
   final AcademicSession session;
+  final NetworkEpoch networkEpoch;
   final List<dynamic> items;
 }
 
@@ -32,6 +39,7 @@ Future<ZhengfangQueryResult> postZhengfangQuery({
   final owner = session.owner;
   final guarded = await AcademicAuthGuard.guardRoutedQuery<Object?>(
     owner: owner,
+    replayOnNetworkChange: true,
     expectedSession: session,
     authExpiredException: authExpiredException,
     request: (mode) => auth
@@ -40,6 +48,7 @@ Future<ZhengfangQueryResult> postZhengfangQuery({
           auth.buildPortalUrl(path, mode: mode),
           queryParameters: {'doType': 'query', 'gnmkdm': gnmkdm, 'su': owner},
           data: formBody,
+          cancelToken: CampusQueryOperation.current?.token,
           options: Options(
             contentType: 'application/x-www-form-urlencoded',
             followRedirects: false,
@@ -68,5 +77,10 @@ Future<ZhengfangQueryResult> postZhengfangQuery({
   if (guarded.response.statusCode != 200 || items is! List) {
     throw unexpectedResponseException;
   }
-  return ZhengfangQueryResult(session: settledSession, items: items);
+  guarded.networkEpoch.check();
+  return ZhengfangQueryResult(
+    session: settledSession,
+    items: items,
+    networkEpoch: guarded.networkEpoch,
+  );
 }

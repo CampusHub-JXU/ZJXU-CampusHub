@@ -4,7 +4,10 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 
+import '../network/campus_epoch_interceptor.dart';
+import '../network/campus_network_controller.dart';
 import '../network/cookie_interceptor.dart';
+import '../network/network_epoch.dart';
 import '../network/proxy_fallback.dart';
 
 /// 一次验证码事务的**隔离网络会话**：独立内存 [CookieJar] + 冻结的 [Dio]。
@@ -24,7 +27,8 @@ import '../network/proxy_fallback.dart';
 class IsolatedAuthSession {
   IsolatedAuthSession._(
     this._sourceJar,
-    this._seed, {
+    this._seed,
+    this.networkEpoch, {
     required _TransactionCookieJar sessionJar,
     required Dio client,
     required Dio templateDio,
@@ -34,6 +38,7 @@ class IsolatedAuthSession {
        _template = templateDio,
        _fallbackAdapter = fallback;
 
+  final NetworkEpoch networkEpoch;
   final _TransactionCookieJar _jar;
   final CookieJar _sourceJar;
 
@@ -108,6 +113,8 @@ class IsolatedAuthSession {
     required Dio template,
     HttpClientAdapter? fallbackAdapter,
   }) async {
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     final jar = _TransactionCookieJar();
     // DefaultCookieJar 和 PersistCookieJar 都公开实际存储的 scope。读取 Cookie
     // 请求视图只用于筛选，不能由当前请求 URI 推回无 Path Cookie 的存储路径。
@@ -142,7 +149,9 @@ class IsolatedAuthSession {
       }
     }
 
+    network.check();
     final dio = Dio(cloneBaseOptions(template));
+    dio.interceptors.add(buildCampusEpochInterceptor());
     dio.interceptors.add(buildCookieInterceptor(jar, responseOriginOnly: true));
     // 冻结 adapter：复用 template 当前 adapter，不因后续代理模式切换而变。
     // 共享引用，禁止对本 Dio 调用 close(force:true)（会关闭共享 adapter）。
@@ -151,6 +160,7 @@ class IsolatedAuthSession {
     return IsolatedAuthSession._(
       sourceJar,
       seed,
+      network,
       sessionJar: jar,
       client: dio,
       templateDio: template,
@@ -165,22 +175,25 @@ class IsolatedAuthSession {
     required Future<Response<T>> Function(Dio dio, CancelToken token) request,
     CancelToken? cancelToken,
     Duration? requestTimeout,
-  }) => sendWithSystemProxyFallback<T>(
-    primary: _dio,
-    createFallback: () => createSystemProxyFallbackDio(
-      template: _template,
-      jar: _jar,
-      adapterOverride: _fallbackAdapter,
-      responseOriginOnly: true,
+  }) => networkEpoch.run(
+    () => sendWithSystemProxyFallback<T>(
+      primary: _dio,
+      createFallback: () => createSystemProxyFallbackDio(
+        template: _template,
+        jar: _jar,
+        adapterOverride: _fallbackAdapter,
+        responseOriginOnly: true,
+      ),
+      label: label,
+      request: request,
+      cancelToken: cancelToken,
+      timeout: requestTimeout,
     ),
-    label: label,
-    request: request,
-    cancelToken: cancelToken,
-    timeout: requestTimeout,
   );
 
   /// 把实际响应写入按原顺序合并回共享 [DefaultCookieJar]（成功提交时调用）。
   Future<void> commitTo(CookieJar target) async {
+    networkEpoch.check();
     final destination = target as DefaultCookieJar;
     // 同一 jar 的 seed 已存在，重放会复活事务期间被其它请求删除的 Cookie。
     // 向另一 jar 提交时仍保留原有的快照转移语义。
@@ -188,12 +201,14 @@ class IsolatedAuthSession {
       for (final (uri, entry) in _seed) {
         if (entry.isExpired()) continue;
         await destination.loadForRequest(uri);
+        networkEpoch.check();
         await destination.saveFromResponse(uri, [_cookieForReplay(entry)]);
       }
     }
     for (final (uri, entries) in _jar.responses) {
       // PersistCookieJar 按 host 延迟加载，saveFromResponse 本身不会先加载。
       await destination.loadForRequest(uri);
+      networkEpoch.check();
       final cookies = entries.map(_cookieForReplay).toList();
       await destination.saveFromResponse(uri, [
         ..._supersededCookies(destination, uri, cookies),

@@ -206,7 +206,10 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
         CredentialSessionDomain.academic,
         account: expected,
         epoch: expectedEpoch,
+        network: NetworkEpoch.scoped,
       );
+    } on NetworkEpochChanged {
+      rethrow;
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,

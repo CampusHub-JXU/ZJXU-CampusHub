@@ -81,6 +81,7 @@ final class TraceContext {
     '/jwglxt/xtgl/index_initMenu.html',
     '/jwglxt/kbcx/xskbcx_cxXsKb.html',
     '/jwglxt/cjcx/cjcx_cxDgXscj.html',
+    '/jwglxt/kwgl/kscx_cxXsksxxIndex.html',
   };
 
   static String _safeTarget(Uri uri) {
@@ -111,6 +112,7 @@ final class TraceContext {
       'traceId': traceId,
       'requestId': requestId,
       'epochId': observedGeneration is int ? observedGeneration : generation,
+      if (generation != null) 'expectedEpochId': generation,
       'epochSource': observedGeneration is int
           ? 'native'
           : generation == null

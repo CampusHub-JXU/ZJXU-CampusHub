@@ -1,16 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 import '../network/network_settings.dart';
 import '../network/proxy_mode.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
-import 'auth_operation_coordinator.dart';
 import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
@@ -33,9 +32,7 @@ class ConnectModeResolver {
   final Map<String, Future<ZhengfangMode>> _inflight = {};
   final Map<String, Future<RouteVerdict>> _directInflight = {};
   final Map<String, int> _observations = {};
-  int _generation = 0;
-  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
-  bool _started = false;
+  int _revision = 0;
 
   /// 直连探测钩子（默认 jwzx），测试可注入。
   @visibleForTesting
@@ -52,38 +49,20 @@ class ConnectModeResolver {
   @visibleForTesting
   Future<RouteVerdict> Function(Uri target)? directVerdictChecker;
 
-  /// 开始监听网络变化以失效缓存。在 App 启动时调用一次即可。
-  void start() {
-    if (_started) return;
-    _started = true;
-    try {
-      _connectivitySub = Connectivity().onConnectivityChanged.listen((_) {
-        invalidate();
-        if (!Platform.isAndroid) {
-          AuthOperationCoordinator.instance.onNetworkChanged(_generation);
-        }
-      }, onError: (_) => invalidate());
-    } catch (e, s) {
-      AppLogger.instance.network(
-        LogLevel.warn,
-        '连接模式监听网络变化失败',
-        error: e,
-        stackTrace: s,
-      );
-    }
-  }
-
   /// 失效缓存的探测结果，并丢弃进行中的旧探测回写资格。
   void invalidate() {
-    _generation++;
+    _revision++;
     _cache.clear();
     _inflight.clear();
     _directInflight.clear();
     _observations.clear();
   }
 
-  (int, int) routeVersion(Uri target) =>
-      (_generation, _observations[target.origin] ?? 0);
+  (NetworkEpoch, int, int) routeVersion(Uri target) => (
+    CampusNetworkController.instance.epoch,
+    _revision,
+    _observations[target.origin] ?? 0,
+  );
 
   bool hasCachedMode(Uri target) {
     final cached = _cache[target.origin];
@@ -101,6 +80,7 @@ class ConnectModeResolver {
   }
 
   void _recordObservedMode(Uri target, ZhengfangMode mode) {
+    CampusNetworkController.instance.operationEpoch.check();
     final origin = target.origin;
     final previous = _cache[origin];
     if (previous == null ||
@@ -175,9 +155,13 @@ class ConnectModeResolver {
     }
   }
 
-  Future<ZhengfangMode> _select(Uri target, (int, int) version) async {
+  Future<ZhengfangMode> _select(
+    Uri target,
+    (NetworkEpoch, int, int) version,
+  ) async {
     final verdict = await probeDirect(target);
-    if (version.$1 != _generation) {
+    version.$1.check();
+    if (version.$2 != _revision) {
       throw RouteFailure(RouteFailureReason.connectionFailed);
     }
     final ZhengfangMode mode;
@@ -199,7 +183,8 @@ class ConnectModeResolver {
       }
       mode = ZhengfangMode.webVpn;
     }
-    if (version.$1 != _generation) {
+    version.$1.check();
+    if (version.$2 != _revision) {
       throw RouteFailure(RouteFailureReason.connectionFailed);
     }
     if (routeVersion(target) == version &&
@@ -222,11 +207,13 @@ class ConnectModeResolver {
     final origin = target.origin;
     final existing = _directInflight[origin];
     if (existing != null) return existing;
-    final generation = _generation;
-    final future = _probeDirect(target).then(
-      (verdict) =>
-          generation == _generation ? verdict : RouteVerdict.unreachable,
-    );
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
+    final revision = _revision;
+    final future = _probeDirect(target, epoch).then((verdict) {
+      epoch.check();
+      return revision == _revision ? verdict : RouteVerdict.unreachable;
+    });
     _directInflight[origin] = future;
     try {
       return await future;
@@ -237,7 +224,7 @@ class ConnectModeResolver {
     }
   }
 
-  Future<RouteVerdict> _probeDirect(Uri target) async {
+  Future<RouteVerdict> _probeDirect(Uri target, NetworkEpoch epoch) async {
     final verdictCheck = directVerdictChecker;
     if (verdictCheck != null) return verdictCheck(target);
     final academicCheck = directReachabilityChecker;
@@ -258,6 +245,7 @@ class ConnectModeResolver {
     final requestUri = target.removeFragment();
 
     final token = CancelToken();
+    final detach = epoch.cancelOnRetirement(token);
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 5),
@@ -335,6 +323,7 @@ class ConnectModeResolver {
       );
       return RouteVerdict.unreachable;
     } finally {
+      detach();
       if (!token.isCancelled) {
         token.cancel('connect-mode probe closed');
       }
@@ -421,9 +410,6 @@ class ConnectModeResolver {
   @visibleForTesting
   void debugReset() {
     invalidate();
-    _connectivitySub?.cancel();
-    _connectivitySub = null;
-    _started = false;
     directReachabilityChecker = null;
     webVpnReachabilityChecker = null;
     targetDirectReachabilityChecker = null;

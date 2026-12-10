@@ -1,6 +1,6 @@
 # CampusHub Network & Transport Architecture
 
-日期：2026-12-06（对应分支 `refactor/core-auth-network`）
+更新：2026-12-10。Phase 1 切网复审后的实施范围和验收记录见 [NetworkEpoch 决策记录](recovery/phase1-network-epoch-adr.md)。
 
 ## 一、校内与外部传输层隔离
 
@@ -20,7 +20,7 @@ CampusHub 将网络传输显式拆分为两类域，不共享进程级代理切�
 1. **`CampusNetworkSelector`**（`android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/network/CampusNetworkSelector.kt`）
    - 基于 `ConnectivityManager` 探测当前满足 `NET_CAPABILITY_INTERNET` 且携带 `NET_CAPABILITY_NOT_VPN` 的物理网络。
    - 优先级：已验证 Wi-Fi > Ethernet > 蜂窝网络。
-   - 暴露单调递增的路由世代号 `generation`、IPv4/IPv6 能力、Private DNS 状态，以及系统/VPN 策略受限状态（如 `vpn_policy_blocked`）。
+   - 在 Android 进程内发布单调递增的 `generation`。进程随机标识仅用于区分持久化的短网络退避，诊断导出不包含它。快照还包含 IPv4/IPv6 能力、Private DNS 状态，以及系统/VPN 策略受限状态（如 `vpn_policy_blocked`）。
    - **严禁调用 `bindProcessToNetwork`**，确保外部 AI 请求、更新下载与其他插件不受影响。
 
 2. **`CampusDirectHttpClient`**（`android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/network/CampusDirectHttpClient.kt`）
@@ -37,8 +37,15 @@ CampusHub 将网络传输显式拆分为两类域，不共享进程级代理切�
    - MethodChannel `edu.zjxu.jxucampushub/campus_network` 运行在 `messenger.makeBackgroundTaskQueue()` 上，采用单例 + 引用安全注册，兼容 `MainActivity` 与 `ForegroundMonitorService` 复用引擎，不阻塞 UI 主线程。
 
 4. **Dart 适配层**
-   - `CampusNetworkController`（`lib/core/network/campus_network_controller.dart`）：订阅原生世代快照，向 `AcademicCasSsoAdapter.networkGenerationProvider` 同步 `generation`，并在切网时调用 `AuthRateLimiter.instance.onNetworkChanged(next.generation)` 仅重置网络类退避（不重置服务端限流与身份安全锁）。
+   - `CampusNetworkController`（`lib/core/network/campus_network_controller.dart`）：消费原生世代快照并维护当前代际句柄，在切网时撤销旧 `NetworkEpoch` 的提交资格，再通知认证协调器迁移短网络退避。服务端退避、已触发的自动熔断及身份安全锁跨代保留。
    - `AndroidDirectHttpAdapter`（`lib/core/network/android_direct_http_adapter.dart`）：在 Android 上仅拦截 `*.zjxu.edu.cn`，通过通道转发并映射为 `CampusTransportException`；非 Android 或 `MissingPluginException` 显式降级到 `IOHttpClientAdapter`。
+
+### 2.2 Phase 1 网络切换契约
+
+- Android 的物理代际由原生选择器发布。Dart 控制器只接纳更新的快照，Dio、路由租约、认证、缓存和诊断使用同一个句柄。Android 前台刷新也使用该快照判断物理网络变化。
+- 原生发现 `expectedGeneration` 不一致时拒绝发送，返回结构化 `generation_changed`。应用根据快照确认后续代际，旧请求、回调和诊断结果均失去提交资格。
+- 只有显式声明只读的业务入口可等待可用快照并重放一次。网络等待及业务发送共用同一总时限，认证恢复和路由改道分别受限。普通 POST、一次性票据兑换和验证码不会因切网重放。
+- 校园路由状态依赖本次物理代际和 origin。会话有效性仍依据账号、身份修订、持久会话版本以及实际服务证据。`generation_changed`、本地背压和服务器状态码各自保持原义。
 
 ---
 

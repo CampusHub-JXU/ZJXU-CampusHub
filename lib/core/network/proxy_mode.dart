@@ -6,6 +6,7 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 
 import 'android_direct_http_adapter.dart';
+import 'campus_epoch_interceptor.dart';
 
 /// Applies Dart HttpClient proxy policy. Default is DIRECT.
 ///
@@ -13,6 +14,7 @@ import 'android_direct_http_adapter.dart';
 /// [HttpClient.findProxyFromEnvironment] (HTTP_PROXY / HTTPS_PROXY / NO_PROXY).
 /// This is not a phone-VPN bypass and does not read Android Wi-Fi proxy.
 void applyProxyModeToDio(Dio dio, {required bool ignoreSystemProxy}) {
+  dio.interceptors.insert(0, buildCampusEpochInterceptor());
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) {

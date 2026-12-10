@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/notice/notice_detail.dart';
 import '../../core/notice/notice_fetch_service.dart';
+import '../../core/network/campus_network_controller.dart';
 import '../../core/notice/notice_model.dart';
 import '../../core/notice/notice_relevance.dart';
 import '../../core/notice/notice_sync_service.dart';
@@ -315,9 +316,13 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       _loadingMore = true;
       _loadMoreFailed = false;
     });
-    final result = await NoticeService.instance.fetchNoticesRaw(page: page);
+    final network = CampusNetworkController.instance.operationEpoch;
+    final result = await NoticeService.instance.fetchNoticesRaw(
+      page: page,
+      source: NoticeFetchSource.notificationCenter,
+    );
     if (!mounted || epoch != _olderEpoch) return;
-    switch (result.status) {
+    switch (network.isCurrent ? result.status : NoticeFetchStatus.unavailable) {
       case NoticeFetchStatus.ok:
         final seen = <String>{
           for (final n in _notices) n.id,

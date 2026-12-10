@@ -10,6 +10,7 @@ import '../auth/auth_file_lock.dart';
 import '../auth/zhengfang_auth.dart';
 import '../logging/app_logger.dart';
 import '../storage/atomic_json_file.dart';
+import '../network/network_epoch.dart';
 import 'notice_model.dart';
 
 /// 未读摘要：主 isolate 侧红点与新通知块共享的 [ValueListenable] 载荷。
@@ -317,9 +318,11 @@ class NoticeSyncStore {
   /// 裁剪联动：收件箱超出容量裁最旧时，被裁条目同步移出未读与待播报
   /// （已不在收件箱的条目不再弹窗、不再计入红点）。
   Future<NoticeSyncCommitResult> commitSync(NoticeSyncCommit commit) {
+    final network = NetworkEpoch.scoped;
     return _withLock(() async {
       final file = await _stateFile();
       var state = await _readStateLocked(file);
+      network?.check();
 
       final acceptedFresh = <Notice>[];
       final acceptedBaseline = <Notice>[];
@@ -413,7 +416,7 @@ class NoticeSyncStore {
             ? commit.now
             : state.lastSuccessfulSyncAt,
       );
-      await _writeStateLocked(file, state);
+      await _writeStateLocked(file, state, beforeReplace: network?.check);
       _applyStateLocked(state);
       return NoticeSyncCommitResult(
         acceptedFresh: acceptedFresh,
@@ -665,7 +668,11 @@ class NoticeSyncStore {
     );
   }
 
-  Future<void> _writeStateLocked(File file, NoticeSyncSnapshot state) async {
+  Future<void> _writeStateLocked(
+    File file,
+    NoticeSyncSnapshot state, {
+    void Function()? beforeReplace,
+  }) async {
     final encoded = <String, dynamic>{
       'v': _schemaVersion,
       'snapshotIds': state.snapshotIds.map(
@@ -680,7 +687,7 @@ class NoticeSyncStore {
       'lastAttemptAt': state.lastAttemptAt?.toIso8601String(),
       'lastSuccessfulSyncAt': state.lastSuccessfulSyncAt?.toIso8601String(),
     };
-    await AtomicJsonFile.write(file, encoded);
+    await AtomicJsonFile.write(file, encoded, beforeReplace: beforeReplace);
   }
 }
 

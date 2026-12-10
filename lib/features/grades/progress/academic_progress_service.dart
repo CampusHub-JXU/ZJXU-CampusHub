@@ -89,6 +89,7 @@ class AcademicProgressService {
         run.session,
       );
       final session = index.session!;
+      run.acceptNetworkEpoch(index.networkEpoch);
       final html = index.response.data;
       if (index.response.statusCode != 200 || html == null) {
         throw const AcademicProgressRequestException('学业情况页面响应异常');
@@ -101,10 +102,9 @@ class AcademicProgressService {
       final courses = <String, List<AcademicProgressCourse>>{};
       for (final leaf in page.roots.expand((r) => r.leaves)) {
         if (!leaf.needsCourses) continue;
-        courses[leaf.id] = await _fetchCourses(
-          leaf,
-          page.queryParams,
-          session: session,
+        index.networkEpoch.check();
+        courses[leaf.id] = await index.networkEpoch.run(
+          () => _fetchCourses(leaf, page.queryParams, session: session),
         );
       }
       final report = AcademicProgressReport(

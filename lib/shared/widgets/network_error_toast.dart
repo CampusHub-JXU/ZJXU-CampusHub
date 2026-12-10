@@ -7,6 +7,7 @@ import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/maintenance_window.dart';
 import '../../core/network/route_failure.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/changxing/changxing_exceptions.dart';
 
 /// 统一网络异常 Toast 提示（PRD FR-3）。
@@ -53,7 +54,8 @@ class NetworkErrorToast {
   /// `proxyConflict` 是用户本机环境冲突，与学校系统维护无关，不追加。
   static String resolveMessage(NetworkErrorKind kind, {DateTime? now}) {
     final message = _messageOf(kind);
-    if (kind == NetworkErrorKind.proxyConflict ||
+    if (kind == NetworkErrorKind.networkChanged ||
+        kind == NetworkErrorKind.proxyConflict ||
         kind == NetworkErrorKind.routeConnectionFailed ||
         kind == NetworkErrorKind.unknownRedirect) {
       return message;
@@ -64,6 +66,9 @@ class NetworkErrorToast {
   /// 将异常分类为 [NetworkErrorKind]，便于测试与复用。
   static NetworkErrorKind classify(Object? error) {
     if (error == null) return NetworkErrorKind.generic;
+    if (NetworkEpochChanged.from(error) != null) {
+      return NetworkErrorKind.networkChanged;
+    }
 
     if (error is RouteFailure) {
       return switch (error.reason) {
@@ -124,6 +129,8 @@ class NetworkErrorToast {
 
   static String _messageOf(NetworkErrorKind kind) {
     switch (kind) {
+      case NetworkErrorKind.networkChanged:
+        return '网络刚刚切换，请在连接稳定后重试';
       case NetworkErrorKind.network:
         return '网络异常，请检查网络连接或切换 WLAN/流量后重试';
       case NetworkErrorKind.proxyConflict:
@@ -168,6 +175,7 @@ enum NetworkErrorKind {
   /// WebVPN 网关不可用。
   webVpnUnavailable,
 
+  networkChanged,
   routeConnectionFailed,
   routeWebVpnGatewayFailed,
   unknownRedirect,

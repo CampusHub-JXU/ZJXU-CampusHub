@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../network/campus_network_diagnostics.dart';
 import 'request_trace.dart';
 
 enum LogLevel { debug, info, warn, error }
@@ -491,6 +492,13 @@ class AppLogger {
   Future<String> buildDiagnosticReport({String appVersion = 'unknown'}) async {
     final report = formatDiagnosticReport(appVersion: appVersion);
     final buffer = StringBuffer(report);
+    final diagnosticFailures = CampusDiagnosticFailure.formatRecent();
+    if (diagnosticFailures.isNotEmpty) {
+      buffer
+        ..writeln('## 校园直连诊断异常')
+        ..writeln(diagnosticFailures)
+        ..writeln();
+    }
     final traces = TraceContext.formatRecent();
     if (traces.isNotEmpty) {
       buffer

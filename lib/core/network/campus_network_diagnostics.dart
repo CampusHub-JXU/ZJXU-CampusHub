@@ -1,3 +1,5 @@
+import 'dart:collection';
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -101,6 +103,78 @@ class CampusDiagnosticHop {
       '$target status=${statusCode ?? '-'} error=${errorCode ?? '-'}';
 }
 
+/// Export only fields defined by the platform contract. Never interpolate
+/// opaque platform messages, URLs, stack source paths or unknown detail values.
+final class CampusDiagnosticFailure {
+  CampusDiagnosticFailure._(this.record);
+
+  final Map<String, Object?> record;
+  static final _recent = Queue<CampusDiagnosticFailure>();
+  static const _messages = {
+    'generation_changed': '诊断期间网络代际已变化',
+    'transport_busy': '校园诊断队列已满',
+    'cancelled': '诊断已取消',
+    'diagnostics_failed': '原生诊断执行失败',
+    'invalid_args': '诊断参数无效',
+  };
+
+  static CampusDiagnosticFailure capture(
+    PlatformException error,
+    StackTrace stack,
+    int attempted,
+    int observed,
+  ) {
+    final code = _messages.containsKey(error.code)
+        ? error.code
+        : 'platform_error';
+    final details = error.details;
+    final safe = <String, Object?>{};
+    if (details is Map) {
+      for (final key in ['generation', 'attemptedGeneration']) {
+        if (details[key] case final int value when value >= 0) {
+          safe[key] = value;
+        }
+      }
+      for (final key in [
+        'vpnActive',
+        'requestHeadersStarted',
+        'fakeIpDetected',
+      ]) {
+        if (details[key] case final bool value) safe[key] = value;
+      }
+      const transports = {'wifi', 'cellular', 'ethernet', 'none', 'other'};
+      if (transports.contains(details['transportType'])) {
+        safe['transportType'] = details['transportType'];
+      }
+    }
+    final frames =
+        RegExp(r'package:jxu_campus_hub/[a-zA-Z0-9_./-]+\.dart:\d+(?::\d+)?')
+            .allMatches(stack.toString())
+            .take(12)
+            .map((match) => match.group(0))
+            .toList();
+    final failure = CampusDiagnosticFailure._(
+      Map.unmodifiable({
+        'code': code,
+        'message': _messages[code] ?? '平台诊断失败',
+        'details': safe,
+        'attemptedEpoch': safe['attemptedGeneration'] ?? attempted,
+        'observedEpoch': safe['generation'] ?? observed,
+        'stack': frames,
+      }),
+    );
+    if (_recent.length == 24) _recent.removeFirst();
+    _recent.addLast(failure);
+    return failure;
+  }
+
+  static String formatRecent() =>
+      _recent.map((failure) => failure.toString()).join('\n');
+
+  @override
+  String toString() => jsonEncode(record);
+}
+
 /// 校园网络直连与代理排查报告（可直接展示并复制给维护者）。
 @immutable
 class CampusNetworkDiagnosticsReport {
@@ -110,6 +184,7 @@ class CampusNetworkDiagnosticsReport {
     required this.snapshot,
     required this.probes,
     this.note,
+    this.failure,
   });
 
   final DateTime generatedAt;
@@ -117,6 +192,7 @@ class CampusNetworkDiagnosticsReport {
   final CampusNetworkSnapshot? snapshot;
   final List<CampusDiagnosticProbe> probes;
   final String? note;
+  final CampusDiagnosticFailure? failure;
 
   /// 输出纯文本脱敏排查报告（绝不含凭据、Cookie、ST/verify、学号或 query 串）。
   String formatReport() {
@@ -145,6 +221,7 @@ class CampusNetworkDiagnosticsReport {
     if (note != null && note!.trim().isNotEmpty) {
       buf.writeln('note=${note!.trim()}');
     }
+    if (failure case final error?) buf.writeln('diagnosticError=$error');
     for (final probe in probes) {
       buf.writeln(
         'probe target=${probe.target} route=${probe.routeMode} '
@@ -173,6 +250,8 @@ class CampusNetworkDiagnostics {
   }) async {
     final isAndroid = isAndroidOverride ?? Platform.isAndroid;
     final now = DateTime.now();
+    final controller = CampusNetworkController.instance;
+    final attempted = controller.generation;
     if (!isAndroid) {
       return CampusNetworkDiagnosticsReport(
         generatedAt: now,
@@ -225,6 +304,21 @@ class CampusNetworkDiagnostics {
         snapshot: CampusNetworkController.instance.snapshot.value,
         probes: const [],
         note: '当前运行环境未注册原生直连通道，已降级为标准直连。',
+      );
+    } on PlatformException catch (error, stack) {
+      final failure = CampusDiagnosticFailure.capture(
+        error,
+        stack,
+        attempted,
+        controller.generation,
+      );
+      return CampusNetworkDiagnosticsReport(
+        generatedAt: now,
+        platformSupported: true,
+        snapshot: controller.snapshot.value,
+        probes: const [],
+        note: error.code == 'generation_changed' ? '网络已切换，可重新探测' : '校园直连诊断未完成',
+        failure: failure,
       );
     } catch (error) {
       return CampusNetworkDiagnosticsReport(

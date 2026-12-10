@@ -100,6 +100,7 @@ class CampusDirectTransportChannelHandler internal constructor(
                             val stale = CampusDirectTransportException(
                                 CampusDirectHttpClient.ERROR_GENERATION_CHANGED,
                                 "诊断期间网络代际已变化", current.generation, current.transportType, current.vpnActive,
+                                attemptedGeneration = (admitted as? Number)?.toLong(),
                             )
                             delegate.error(stale.code, stale.message, stale.toDetailsMap())
                         }
@@ -164,6 +165,7 @@ class CampusDirectTransportChannelHandler internal constructor(
                             CampusDirectHttpClient.ERROR_GENERATION_CHANGED,
                             "底层网络代际已变化", current.generation, current.transportType, current.vpnActive,
                             requestHeadersStarted = success != null,
+                            attemptedGeneration = generation,
                         )
                         delegate.error(stale.code, stale.message, stale.toDetailsMap())
                     }

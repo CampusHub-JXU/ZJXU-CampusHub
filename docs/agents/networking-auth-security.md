@@ -35,6 +35,13 @@
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
 - release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），「设置 → 关于与诊断 → 复制登录诊断日志」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
 
+## 网络代际与认证提交
+
+- Android 业务入口复用 `CampusNetworkController.operationEpoch`。同一次认证挑战、CAS 跳转链和路由租约持有同一 `NetworkEpoch`。异步写入前在现有会话锁内核验；切网错误按 `NetworkEpochChanged` 返回。
+- 网络短退避绑定原生进程与代际。服务端 `Retry-After`、已开熔断、身份锁、已验证 Cookie 和账号状态随原有安全契约保留。只有当前代际真实业务证据才可启动登录恢复。
+- 显式只读业务入口可使用 `CampusQueryOperation` 的有界恢复。登录请求、验证码、票据兑换和其他可能产生写入的请求沿用其原发送契约。原生 Fake-IP 回退必须有 `requestHeadersStarted=false`。
+- “已发旧请求”与“旧结果可以写入”是独立判断。原生或 IO 通道已发送的操作可能结束，但 Dart 会拦截迟到结果。详见 [NetworkEpoch 决策记录](../recovery/phase1-network-epoch-adr.md)。
+
 ## 教务 H5 入口（`AcademicWebEntryPreparer` / `AcademicWebEntryPage`）
 
 - **受信入口白名单**：只接受 `https://jwzx.zjxu.edu.cn/jwglxt/xtgl/index_initMenu.html` 且 `jsdm` ∈ {xs, query}；拒绝非 https、非精确 origin/host、非精确 path、带 userInfo / fragment / ticket、`jsdm` 缺失或越权、其它 query、非 443 端口的 URL（`AcademicWebEntryPreparer.trustedEntryUrl` / `isTrustedEntryUrl`）。入口是固定常量，不接受任意 URL。

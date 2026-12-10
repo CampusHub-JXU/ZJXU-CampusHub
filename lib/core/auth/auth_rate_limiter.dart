@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
+import '../network/network_epoch.dart';
 import 'auth_failure.dart';
 import 'auth_file_lock.dart';
 import 'auth_recovery_state_store.dart';
@@ -89,6 +90,7 @@ class _RateLimitBucketState {
     this.lastReason = '',
     this.lastFailureKind = AuthFailureKind.unknown,
     this.networkGeneration,
+    this.networkAuthority,
   });
 
   int failures;
@@ -99,6 +101,7 @@ class _RateLimitBucketState {
   String lastReason;
   AuthFailureKind lastFailureKind;
   int? networkGeneration;
+  String? networkAuthority;
 
   Map<String, dynamic> toJson() => {
     'failures': failures,
@@ -107,6 +110,7 @@ class _RateLimitBucketState {
     'lastReason': lastReason,
     'lastFailureKind': lastFailureKind.name,
     if (networkGeneration != null) 'networkGeneration': networkGeneration,
+    if (networkAuthority != null) 'networkAuthority': networkAuthority,
   };
 
   factory _RateLimitBucketState.fromJson(Map<String, dynamic> json) {
@@ -123,6 +127,10 @@ class _RateLimitBucketState {
       lastReason: lastReason is String ? lastReason : '',
       lastFailureKind: _parseKind(kindName),
       networkGeneration: netGen is int ? netGen : null,
+      networkAuthority: switch (json['networkAuthority']) {
+        final String value => value,
+        _ => null,
+      },
     );
   }
 
@@ -190,6 +198,7 @@ class AuthRateLimiter {
       <(String, AuthRequestOrigin, int?, String, Type), Future<dynamic>>{};
   Future<void> _ioChain = Future<void>.value();
   int? _networkGeneration;
+  String? _networkAuthority;
   int? get networkGeneration => _networkGeneration;
 
   static String bucketKey(AuthRecoveryDomain domain, {String? account}) {
@@ -416,13 +425,13 @@ class AuthRateLimiter {
     String? account,
     AuthRequestOrigin origin = AuthRequestOrigin.automatic,
   }) async {
+    final epoch = NetworkEpoch.scoped;
+    epoch?.check();
     final keys = _keysToCheck(domain, account: account, origin: origin);
     if (debugDisableFilePersistence) return _checkKeysSync(keys);
-    final generation = _networkGeneration;
     final persistedBuckets = await _readPersistedBuckets();
-    if (generation != _networkGeneration) {
-      return check(domain, account: account, origin: origin);
-    }
+    epoch?.check();
+    final generation = _networkGeneration;
     if (persistedBuckets == null) return _checkKeysSync(keys);
     for (final key in keys) {
       final existing = _buckets[key];
@@ -432,6 +441,13 @@ class AuthRateLimiter {
         continue;
       }
       final persisted = _RateLimitBucketState.fromJson(value);
+      if (_networkAuthority != null &&
+          _isResettableNetworkFailure(key, persisted) &&
+          (persisted.networkAuthority != _networkAuthority ||
+              persisted.networkGeneration != generation)) {
+        if (existing?.hasMonotonic == false) _buckets.remove(key);
+        continue;
+      }
       final persistedWait = _remainingFromBucket(persisted);
       final existingWait = existing == null
           ? Duration.zero
@@ -544,6 +560,7 @@ class AuthRateLimiter {
     bucket.lastReason = reason;
     bucket.lastFailureKind = effectiveKind;
     bucket.networkGeneration = networkFailure ? generation : null;
+    bucket.networkAuthority = networkFailure ? _networkAuthority : null;
 
     AppLogger.instance.auth(
       LogLevel.warn,
@@ -567,12 +584,10 @@ class AuthRateLimiter {
     }
     _networkGeneration = newGeneration;
     bool isOldNetworkFailure(String key, _RateLimitBucketState bucket) =>
-        (key.startsWith('network:') ||
-            (!key.startsWith('server_rl:') &&
-                bucket.failures == 1 &&
-                bucket.lastFailureKind.isNetworkRelated)) &&
-        !bucket.circuitOpen &&
-        bucket.networkGeneration != newGeneration;
+        _isResettableNetworkFailure(key, bucket) &&
+        (bucket.networkGeneration != newGeneration ||
+            (_networkAuthority != null &&
+                bucket.networkAuthority != _networkAuthority));
     _buckets.removeWhere(isOldNetworkFailure);
     if (!debugDisableFilePersistence) {
       await _deletePersistedBuckets(
@@ -581,6 +596,23 @@ class AuthRateLimiter {
             isOldNetworkFailure(key, _RateLimitBucketState.fromJson(value)),
       );
     }
+  }
+
+  bool _isResettableNetworkFailure(String key, _RateLimitBucketState bucket) =>
+      !bucket.circuitOpen &&
+      (key.startsWith('network:') ||
+          (!key.startsWith('server_rl:') &&
+              bucket.failures == 1 &&
+              bucket.lastFailureKind.isNetworkRelated));
+
+  void observeNetworkAuthority(String? authority) {
+    if (authority == null || authority == _networkAuthority) return;
+    _networkAuthority = authority;
+    _buckets.removeWhere(
+      (key, bucket) =>
+          _isResettableNetworkFailure(key, bucket) &&
+          bucket.networkAuthority != authority,
+    );
   }
 
   void initializeNetworkGeneration(int generation) {
@@ -660,6 +692,7 @@ class AuthRateLimiter {
     _buckets.clear();
     _inflight.clear();
     _networkGeneration = null;
+    _networkAuthority = null;
     _ioChain = Future<void>.value();
     debugDirectoryProvider = null;
     debugDisableFilePersistence = false;

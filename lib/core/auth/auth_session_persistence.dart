@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
+import '../network/network_epoch.dart';
 import 'auth_file_lock.dart';
 import 'background_auth_context.dart';
 import 'credential_store.dart';
@@ -156,6 +157,7 @@ class AuthSessionPersistence {
     account: account,
     expectedEpoch: expectedEpoch,
     merge: () => session.commitTo(target),
+    network: session.networkEpoch,
   );
 
   Future<SessionCommitResult?> _commitLocked(
@@ -163,14 +165,18 @@ class AuthSessionPersistence {
     required String account,
     required int expectedEpoch,
     Future<void> Function()? merge,
+    NetworkEpoch? network,
   }) {
+    final epoch = network ?? NetworkEpoch.scoped;
     return _serialize<SessionCommitResult?>(domain, () async {
       return _withDomainFileLock<SessionCommitResult?>(
         domain,
         () => _withCookieLockForMutation(() async {
           final current = await _backend.read(domain);
           if (current.epoch != expectedEpoch) return null;
+          epoch?.check();
           if (merge != null) await merge();
+          epoch?.check();
           final committedEpoch = expectedEpoch + 1;
           await _backend.write(
             domain,
@@ -195,6 +201,7 @@ class AuthSessionPersistence {
     CredentialSessionDomain domain, {
     required String account,
     required int epoch,
+    NetworkEpoch? network,
   }) {
     final background = BackgroundAuthContext.current;
     return _serialize<bool>(domain, () async {
@@ -205,6 +212,7 @@ class AuthSessionPersistence {
           if (!current.active) return false;
           if (current.account != account) return false;
           if (current.epoch != epoch) return false;
+          network?.check();
           await _backend.write(
             domain,
             CredentialSessionEnvelope(epoch: epoch + 1),

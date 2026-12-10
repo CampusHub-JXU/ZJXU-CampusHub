@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import java.net.Inet4Address
 import java.net.Inet6Address
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -61,8 +62,13 @@ data class CampusNetworkSnapshot(
     val vpnBypassPolicyStatus: String,
     internal val selectedHandle: Long?,
 ) {
+    private companion object {
+        val processEpochId: String = UUID.randomUUID().toString()
+    }
+
     fun toChannelMap(): Map<String, Any?> = mapOf(
         "generation" to generation,
+        "processEpochId" to processEpochId,
         "hasPhysicalNetwork" to hasPhysicalNetwork,
         "transportType" to transportType,
         "validated" to validated,

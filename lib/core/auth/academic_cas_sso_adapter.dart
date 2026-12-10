@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
@@ -97,8 +98,11 @@ class AcademicCasSsoAdapter {
     '?service=${Uri.encodeComponent(CasService.academic.serviceUrl)}',
   );
 
-  /// 提供当前网络代次（由 Phase 4 Android 直连控制器注入；默认 0）。
-  int Function() networkGenerationProvider = () => 0;
+  int get networkGeneration => networkGenerationProvider();
+
+  @visibleForTesting
+  int Function() networkGenerationProvider = () =>
+      CampusNetworkController.instance.generation;
 
   /// 测试注入：替换整条 SSO 执行（保留 single-flight 测试能力）。
   @visibleForTesting
@@ -253,11 +257,14 @@ class AcademicCasSsoAdapter {
     );
     final casRevision = unified.sessionRevision;
     final academicRevision = zhengfang.sessionRevision;
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     final networkGeneration = networkGenerationProvider();
     final brokerNetworkGeneration = CasAuthBroker.networkGeneration;
     bool isCasCurrent() =>
         unified.verifiedAccount == casAccount &&
         unified.sessionRevision == casRevision &&
+        epoch.isCurrent &&
         networkGenerationProvider() == networkGeneration &&
         CasAuthBroker.networkGeneration == brokerNetworkGeneration;
     if (cancelToken?.isCancelled ?? false) return stale;
@@ -317,6 +324,7 @@ class AcademicCasSsoAdapter {
 
     final flight = _flights.putIfAbsent(key, () {
       final created = _CasSsoFlight(commitContract);
+      final detach = epoch.cancelOnRetirement(created.token);
       final deadline = DateTime.now().add(defaultBudget);
       final seenTickets = <String>{};
       final sentAcademicCallbacks = <String>{};
@@ -337,14 +345,17 @@ class AcademicCasSsoAdapter {
         expectedAcademicSession: expectedAcademicSession,
         cancelToken: created.token,
       );
-      created.future =
-          (() async {
+      created.future = epoch
+          .run(() async {
             try {
               return await exchange(useWebVpn);
             } on _AcademicProxyRequired {
+              epoch.check();
               return exchange(true);
             }
-          })().whenComplete(() {
+          })
+          .whenComplete(() {
+            detach();
             created.settled = true;
             if (identical(_flights[key], created)) _flights.remove(key);
           });
@@ -994,6 +1005,7 @@ class AcademicCasSsoAdapter {
     }
     _flights.clear();
     debugEstablishOverride = null;
-    networkGenerationProvider = () => 0;
+    networkGenerationProvider = () =>
+        CampusNetworkController.instance.generation;
   }
 }

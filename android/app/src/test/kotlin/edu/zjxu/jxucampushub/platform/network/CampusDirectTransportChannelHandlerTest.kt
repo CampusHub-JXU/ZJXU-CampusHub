@@ -35,6 +35,7 @@ class CampusDirectTransportChannelHandlerTest {
         class Reply {
             val future = CompletableFuture<Any?>()
             val count = AtomicInteger()
+            var errorDetails: Any? = null
             fun await(): Any? = future.get(5, SECONDS)
             fun status(): Int = (await() as Map<*, *>)["statusCode"] as Int
         }
@@ -70,6 +71,7 @@ class CampusDirectTransportChannelHandlerTest {
                     reply.future.complete(try {
                         codec.decodeEnvelope(checkNotNull(envelope).apply { flip() })
                     } catch (error: FlutterException) {
+                        reply.errorDetails = error.details
                         error.code
                     })
                 }
@@ -189,6 +191,9 @@ class CampusDirectTransportChannelHandlerTest {
                     assertTrue(gate.reached.await(5, SECONDS))
                     fixture.switchNetwork()
                     assertEquals("generation_changed", old.await())
+                    val details = old.errorDetails as Map<*, *>
+                    assertEquals(1L, details["attemptedGeneration"])
+                    assertEquals(2L, details["generation"])
                     assertEquals(200, fixture.send(wire, "/business").status())
                     assertEquals(2, server.requestCount)
                     gate.release.countDown()

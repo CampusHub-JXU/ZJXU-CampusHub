@@ -11,6 +11,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../core/async/run_isolated.dart';
 import '../core/logging/app_logger.dart';
+import '../core/network/campus_network_controller.dart';
 import '../core/notice/notice_sync_service.dart';
 import '../core/notice/notice_sync_store.dart';
 import '../core/notification/background_task_service.dart';
@@ -40,6 +41,7 @@ void appBackgroundTaskDispatcher() {
     if (await MandatoryUpdateController.instance.shouldBlockBackgroundWork()) {
       return true;
     }
+    await CampusNetworkController.instance.start();
     if (task == campusWidgetRefresh) {
       try {
         return await CampusWidgetBackground.instance.run();

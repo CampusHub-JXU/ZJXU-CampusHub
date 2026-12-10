@@ -5,11 +5,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../async/refresh_backoff.dart';
 import '../auth/academic_request_identity.dart';
 import '../auth/zhengfang_auth.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 import '../system_surface/campus_data_change_bus.dart';
 import 'private_cache_store.dart';
 
 class PrivateCacheRun {
-  const PrivateCacheRun._(this.session, this.scope);
+  PrivateCacheRun._(this.session, this.scope, this._networkEpoch);
+
+  NetworkEpoch _networkEpoch;
+
+  void acceptNetworkEpoch(NetworkEpoch epoch) {
+    epoch.check();
+    _networkEpoch = epoch;
+  }
 
   final AcademicSession session;
   final String? scope;
@@ -52,6 +61,7 @@ class PrivateOwnerCache<T extends Object> {
     String? scope,
     bool force,
     bool scheduled,
+    NetworkEpoch network,
     Future<T> future,
   })?
   _inFlight;
@@ -214,14 +224,17 @@ class PrivateOwnerCache<T extends Object> {
         scope = resolvedScope;
       }
 
+      final network = CampusNetworkController.instance.operationEpoch;
+      network.check();
       final existing = _inFlight;
       if (existing != null &&
+          existing.network == network &&
           existing.session == session &&
           existing.scope == scope &&
           (!forceRefresh || existing.force || existing.scheduled)) {
         result = existing.future;
       } else {
-        final retryScope = (session, scope);
+        final retryScope = (network, session, scope);
         final deferred = forceRefresh ? null : _retry.recentFailure(retryScope);
         if (deferred != null) {
           Error.throwWithStackTrace(
@@ -232,7 +245,7 @@ class PrivateOwnerCache<T extends Object> {
         final generation = ++_generation;
         final future =
             _run(
-              PrivateCacheRun._(session, scope),
+              PrivateCacheRun._(session, scope, network),
               generation: generation,
               authExpired: authExpired,
               identityChanged: identityChanged,
@@ -244,6 +257,8 @@ class PrivateOwnerCache<T extends Object> {
               },
               onError: (Object error, StackTrace stack) {
                 if (generation == _generation &&
+                    network.isCurrent &&
+                    NetworkEpochChanged.from(error) == null &&
                     isAcademicIdentityCurrent(session) &&
                     scope == _currentScope?.call()) {
                   _retry.failed(retryScope, (error: error, stack: stack));
@@ -256,6 +271,7 @@ class PrivateOwnerCache<T extends Object> {
           scope: scope,
           force: forceRefresh,
           scheduled: scheduled,
+          network: network,
           future: future,
         );
         result = future.whenComplete(() {
@@ -279,6 +295,8 @@ class PrivateOwnerCache<T extends Object> {
     required Future<PrivateCacheFetched<T>> Function(PrivateCacheRun run) fetch,
   }) async {
     final fetched = await fetch(run);
+    final network = run._networkEpoch;
+    network.check();
     final session = fetched.session;
     if (session.owner != run.owner ||
         !isAcademicIdentityCurrent(session) ||
@@ -289,21 +307,26 @@ class PrivateOwnerCache<T extends Object> {
     final value = fetched.value;
     final savedAt = DateTime.now();
     final committed = await withCurrentAcademicSession(session, () async {
+      network.check();
       if (_generation != generation || run.scope != _currentScope?.call()) {
         return false;
       }
-      await onPersist?.call(session, value);
-      await _store.write(
-        PrivateCacheEnvelope(
-          owner: run.owner,
-          scope: run.scope,
-          epoch: session.epoch,
-          updatedAt: savedAt,
-          payload: _encode(value),
+      await network.run(() async => onPersist?.call(session, value));
+      network.check();
+      await network.run(
+        () => _store.write(
+          PrivateCacheEnvelope(
+            owner: run.owner,
+            scope: run.scope,
+            epoch: session.epoch,
+            updatedAt: savedAt,
+            payload: _encode(value),
+          ),
         ),
       );
       return true;
     });
+    network.check();
     if (committed == null) throw authExpired();
     if (run.scope != _currentScope?.call()) throw identityChanged();
     if (committed &&

@@ -50,6 +50,7 @@ class CampusDirectTransportException(
     val fakeIpDetected: Boolean = false,
     cause: Throwable? = null,
     val requestHeadersStarted: Boolean? = null,
+    val attemptedGeneration: Long? = null,
 ) : IOException(message, cause) {
     fun toDetailsMap(): Map<String, Any?> = mapOf(
         "code" to code,
@@ -58,6 +59,7 @@ class CampusDirectTransportException(
         "vpnActive" to vpnActive,
         "fakeIpDetected" to fakeIpDetected,
         "requestHeadersStarted" to requestHeadersStarted,
+        "attemptedGeneration" to attemptedGeneration,
     )
 }
 
@@ -389,7 +391,7 @@ class CampusDirectHttpClient(
             cachedSlot?.takeIf { it.generation < generation }?.also { cachedSlot = null } to obsolete
         }
         retired?.client?.connectionPool?.evictAll()
-        obsoleteDiagnostics.forEach { it.complete(Result.failure(staleDiagnostic())) }
+        obsoleteDiagnostics.forEach { it.complete(Result.failure(staleDiagnostic(it))) }
     }
 
     fun runDiagnosticsAsync(
@@ -402,13 +404,13 @@ class CampusDirectHttpClient(
             val result = runCatching { runDiagnostics(run, probeUrls) }
             val deliver = synchronized(stateLock) { diagnostics.remove(run) }
             if (deliver) {
-                complete(if (selector.currentGeneration == run.snapshot.generation) result else Result.failure(staleDiagnostic()))
+                complete(if (selector.currentGeneration == run.snapshot.generation) result else Result.failure(staleDiagnostic(run)))
             }
         }
         val rejected = synchronized(stateLock) {
             if (session.closed) return
             if (run.snapshot.generation != selector.currentGeneration) {
-                staleDiagnostic()
+                staleDiagnostic(run)
             } else {
                 diagnostics.add(run)
                 try {
@@ -430,12 +432,18 @@ class CampusDirectHttpClient(
         run.call?.cancel()
     }
 
-    private fun staleDiagnostic() =
-        failure(ERROR_GENERATION_CHANGED, "诊断期间网络代际已变化", selector.currentSnapshot())
+    private fun staleDiagnostic(run: DiagnosticRun): CampusDirectTransportException {
+        val current = selector.currentSnapshot()
+        return CampusDirectTransportException(
+            ERROR_GENERATION_CHANGED, "诊断期间网络代际已变化",
+            current.generation, current.transportType, current.vpnActive,
+            attemptedGeneration = run.snapshot.generation,
+        )
+    }
 
     private fun checkDiagnostic(run: DiagnosticRun) {
         if (run.session.closed) throw cancelled(run.snapshot)
-        if (run.snapshot.generation != selector.currentGeneration) throw staleDiagnostic()
+        if (run.snapshot.generation != selector.currentGeneration) throw staleDiagnostic(run)
     }
 
     private fun failure(

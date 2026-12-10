@@ -8,6 +8,7 @@ import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/academic_request_identity.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/semester/current_term_resolver.dart';
 import '../../core/semester/schedule_term_context.dart';
@@ -134,6 +135,7 @@ class ExamService {
           '考试响应异常，保留上次成功数据',
         ),
       );
+      run.acceptNetworkEpoch(query.networkEpoch);
       final exams =
           query.items
               .cast<Map<String, dynamic>>()
@@ -152,6 +154,7 @@ class ExamService {
         automaticLoginPaused: e.automaticLoginPaused,
       );
     } on DioException catch (e) {
+      if (NetworkEpochChanged.from(e) case final change?) throw change;
       throw ExamRequestException('获取考试信息失败：${e.message}');
     }
   }

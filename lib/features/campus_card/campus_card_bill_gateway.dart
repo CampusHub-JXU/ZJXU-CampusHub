@@ -10,10 +10,26 @@ import '../../core/auth/credential_store.dart';
 import '../../core/auth/login_page_detection.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/network/campus_network_controller.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/network/webvpn_routes.dart';
 import 'campus_card_service.dart';
 
 enum CampusCardBillLoadOutcome { ready, intermediate, authFailure, errorPage }
+
+final class _BillSession {
+  _BillSession(this.key, this.epoch);
+
+  final (String?, int, int) key;
+  final NetworkEpoch epoch;
+  late final Future<InAppWebViewController> ready;
+  Future<CampusCardBillRawPayload>? fetch;
+  Future<void>? launch;
+  CampusCardBillRawPayload? latestPayload;
+  HeadlessInAppWebView? webview;
+  String? proxyBase;
+  void Function()? unsubscribe;
+}
 
 /// 移动大厅「校园卡账单」（FineReport 决策报表）取数网关。
 ///
@@ -42,12 +58,7 @@ class CampusCardBillGateway {
   /// 两个图表 widget：三餐消费饼图、近七日消费统计。
   static const chartWidgets = <String>['CHART0', 'CHART1'];
 
-  HeadlessInAppWebView? _webview;
-  InAppWebViewController? _controller;
-  Future<void>? _starting;
-  int _generation = 0;
-  String? _proxyBase;
-  (String?, int, int)? _boundSessionKey;
+  _BillSession? _session;
 
   Future<(String?, int, int)> _captureSessionKey({
     String? expectedAccount,
@@ -70,65 +81,55 @@ class CampusCardBillGateway {
   @visibleForTesting
   Future<String> Function()? debugUrlPreparer;
 
-  /// 测试/探测用：拿到就绪后的页面控制器（页面上下文可执行任意 JS）。
   @visibleForTesting
-  Future<InAppWebViewController> debugReadyController() => _ensureReady();
+  Future<InAppWebViewController> debugReadyController() async {
+    final session = await _getSession();
+    final controller = await session.ready;
+    _checkSession(session);
+    return controller;
+  }
 
   @visibleForTesting
   void debugReset() {
-    _generation++;
-    _controller = null;
-    _starting = null;
-    _proxyBase = null;
-    _boundSessionKey = null;
-    final webview = _webview;
-    _webview = null;
-    webview?.dispose();
+    unawaited(invalidate());
     debugUrlPreparer = null;
   }
 
-  /// 抓一次账单：返回原始 widget 响应（解析在
-  /// `CampusCardConsumptionSummary.parseRaw` 里，纯函数、可单测）。
   Future<CampusCardBillRawPayload> fetch({
     String? expectedAccount,
     int? expectedRevision,
     int? expectedDurableEpoch,
   }) async {
-    final sessionKey = await _captureSessionKey(
+    final session = await _getSession(
       expectedAccount: expectedAccount,
       expectedRevision: expectedRevision,
       expectedDurableEpoch: expectedDurableEpoch,
     );
-    final controller = await _ensureReady(expectedKey: sessionKey);
-    if (_boundSessionKey != sessionKey ||
-        UnifiedAuthService.instance.currentAccount != sessionKey.$1 ||
-        UnifiedAuthService.instance.sessionRevision != sessionKey.$2) {
-      await invalidate();
-      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
+    _checkSession(session);
+    final active = session.fetch;
+    if (active != null) return active;
+    final fetch = session.epoch.run(() => _fetchOwned(session));
+    session.fetch = fetch;
+    try {
+      return await fetch;
+    } finally {
+      session.fetch = null;
     }
-    final base = _proxyBase;
+  }
+
+  Future<CampusCardBillRawPayload> _fetchOwned(_BillSession session) async {
+    final controller = await session.ready;
+    _checkSession(session);
+    final base = session.proxyBase;
     if (base == null) throw const CampusCardBillException('账单页面地址不可用');
-    final rawPayload = await _evaluateBillFetch(controller, base);
-    if (_boundSessionKey != sessionKey ||
-        UnifiedAuthService.instance.currentAccount != sessionKey.$1 ||
-        UnifiedAuthService.instance.sessionRevision != sessionKey.$2) {
-      await invalidate();
-      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
-    }
-    final firstBody = rawPayload.widgets.values.isEmpty
-        ? ''
-        : rawPayload.widgets.values.first;
-    if (firstBody.trimLeft().startsWith('<')) {
-      final preview = firstBody.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final snippet = preview.length > 160
-          ? preview.substring(0, 160)
-          : preview;
-      AppLogger.instance.network(LogLevel.warn, '校园卡账单响应异常 | snippet=$snippet');
-    }
-    return rawPayload;
+    final payload = await _evaluateBillFetch(session, controller, base);
+    _checkSession(session);
+    session.latestPayload = payload;
+    return payload;
   }
 
   Future<CampusCardBillRawPayload> _evaluateBillFetch(
+    _BillSession session,
     InAppWebViewController controller,
     String base,
   ) async {
@@ -144,16 +145,18 @@ class CampusCardBillGateway {
         }
       }
     } catch (_) {}
+    _checkSession(session);
     await controller.evaluateJavascript(
       source: _script(base, fallbackSid: fallbackSid),
     );
     final deadline = DateTime.now().add(_rpcTimeout);
     while (true) {
       if (DateTime.now().isAfter(deadline)) {
-        await invalidate();
+        await _disposeOwned(session);
         throw const CampusCardBillException('账单数据加载超时，请稍后重试');
       }
       await Future<void>.delayed(const Duration(milliseconds: 150));
+      _checkSession(session);
       Object? raw;
       try {
         raw = await controller
@@ -162,6 +165,7 @@ class CampusCardBillGateway {
       } catch (_) {
         continue;
       }
+      _checkSession(session);
       final payload = _unwrap(raw);
       if (payload.isEmpty) continue;
       final decoded = jsonDecode(payload);
@@ -175,7 +179,7 @@ class CampusCardBillGateway {
       if (decoded['hasSid'] != true) {
         AppLogger.instance.network(
           LogLevel.warn,
-          '校园卡账单未取到 sessionID | href=${decoded['href']} '
+          '校园卡账单未取到 sessionID | '
           'hasFr=${decoded['hasFr']} fallbackSid=${fallbackSid.isNotEmpty}',
         );
       }
@@ -203,45 +207,57 @@ class CampusCardBillGateway {
     return text;
   }
 
-  Future<InAppWebViewController> _ensureReady({
-    (String?, int, int)? expectedKey,
-  }) async {
-    final key = expectedKey ?? await _captureSessionKey();
-    if (_boundSessionKey != null && _boundSessionKey != key) {
-      await invalidate();
-    }
-    final active = _starting;
-    if (active != null) {
-      await active;
-      if (_boundSessionKey == key) {
-        final controller = _controller;
-        if (controller != null) return controller;
-      } else {
-        await invalidate();
-      }
-    }
-    if (_boundSessionKey == key) {
-      final existing = _controller;
-      if (existing != null) return existing;
-    } else if (_controller != null || _webview != null) {
-      await invalidate();
-    }
-    final starting = _start(key);
-    _starting = starting;
-    try {
-      await starting;
-    } finally {
-      if (identical(_starting, starting)) _starting = null;
-    }
-    if (_boundSessionKey != key) {
-      await invalidate();
+  bool _owns(_BillSession session) =>
+      identical(_session, session) &&
+      session.epoch.isCurrent &&
+      _identityMatches(session.key);
+
+  bool _identityMatches((String?, int, int) key) {
+    final auth = UnifiedAuthService.instance;
+    return auth.currentAccount == key.$1 && auth.sessionRevision == key.$2;
+  }
+
+  void _checkSession(_BillSession session) {
+    session.epoch.check();
+    if (!_owns(session)) {
       throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
     }
-    final controller = _controller;
-    if (controller == null) {
-      throw const CampusCardBillException('账单页面会话不可用，请重试');
+  }
+
+  Future<_BillSession> _getSession({
+    String? expectedAccount,
+    int? expectedRevision,
+    int? expectedDurableEpoch,
+  }) async {
+    final epoch = NetworkEpoch.scoped ?? CampusNetworkController.instance.epoch;
+    final key = await _captureSessionKey(
+      expectedAccount: expectedAccount,
+      expectedRevision: expectedRevision,
+      expectedDurableEpoch: expectedDurableEpoch,
+    );
+    epoch.check();
+    if (!_identityMatches(key)) {
+      throw const CampusCardBillAuthException('统一认证会话已变更，请重试');
     }
-    return controller;
+    final existing = _session;
+    if (existing != null && existing.key == key && existing.epoch == epoch) {
+      return existing;
+    }
+    if (existing != null) unawaited(_disposeOwned(existing));
+    final session = _BillSession(key, epoch);
+    _session = session;
+    session.unsubscribe = epoch.onRetirement(
+      (_) => unawaited(_disposeOwned(session)),
+    );
+    session.ready = epoch.run(() async {
+      try {
+        return await _start(session);
+      } catch (_) {
+        await _disposeOwned(session);
+        rethrow;
+      }
+    });
+    return session;
   }
 
   static final _webVpnFormPathPattern = RegExp(
@@ -314,9 +330,7 @@ class CampusCardBillGateway {
     return CampusCardBillLoadOutcome.errorPage;
   }
 
-  Future<void> _start((String?, int, int) sessionKey) async {
-    _boundSessionKey = sessionKey;
-    final generation = _generation;
+  Future<InAppWebViewController> _start(_BillSession session) async {
     final String url;
     try {
       url =
@@ -327,13 +341,13 @@ class CampusCardBillGateway {
     } on TimeoutException {
       throw const CampusCardBillException('校园卡网关暂时无法连接，请稍后重试');
     }
+    _checkSession(session);
     final index = url.indexOf('/webroot/decision');
-    _proxyBase = index <= 0 ? null : url.substring(0, index);
+    session.proxyBase = index <= 0 ? null : url.substring(0, index);
     AppLogger.instance.network(LogLevel.info, '校园卡账单：加载移动大厅页面');
 
     final ready = Completer<void>();
-    HeadlessInAppWebView? webview;
-    webview = HeadlessInAppWebView(
+    final webview = HeadlessInAppWebView(
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         domStorageEnabled: true,
@@ -341,12 +355,8 @@ class CampusCardBillGateway {
         thirdPartyCookiesEnabled: true,
         transparentBackground: true,
       ),
-      onWebViewCreated: (controller) {
-        if (generation != _generation) return;
-        _controller = controller;
-      },
       onLoadStop: (controller, uri) async {
-        if (generation != _generation || ready.isCompleted) return;
+        if (!_owns(session) || ready.isCompleted) return;
         final reported = uri?.toString().trim() ?? '';
         var loadedUrl = reported;
         if (loadedUrl.isEmpty) {
@@ -354,13 +364,13 @@ class CampusCardBillGateway {
             loadedUrl = (await controller.getUrl())?.toString().trim() ?? '';
           } catch (_) {}
         }
-        if (generation != _generation || ready.isCompleted) return;
+        if (!_owns(session) || ready.isCompleted) return;
         final outcome = classifyLoadedUrl(loadedUrl);
         switch (outcome) {
           case CampusCardBillLoadOutcome.ready:
             final formIdx = loadedUrl.indexOf('/webroot/decision');
             if (formIdx > 0) {
-              _proxyBase = loadedUrl.substring(0, formIdx);
+              session.proxyBase = loadedUrl.substring(0, formIdx);
             }
             if (!ready.isCompleted) ready.complete();
           case CampusCardBillLoadOutcome.intermediate:
@@ -380,12 +390,12 @@ class CampusCardBillGateway {
         }
       },
       onReceivedError: (controller, request, error) {
-        if (generation != _generation || ready.isCompleted) return;
+        if (!_owns(session) || ready.isCompleted) return;
         if (request.isForMainFrame != true) return;
         ready.completeError(const CampusCardBillException('账单页面加载失败，请稍后重试'));
       },
       onReceivedHttpError: (controller, request, errorResponse) {
-        if (generation != _generation || ready.isCompleted) return;
+        if (!_owns(session) || ready.isCompleted) return;
         if (request.isForMainFrame != true) return;
         final status = errorResponse.statusCode ?? 0;
         if (status == 401 || status == 403) {
@@ -397,54 +407,61 @@ class CampusCardBillGateway {
         }
       },
     );
-    if (generation != _generation) {
-      throw const CampusCardBillException('账单页面会话已被新会话取代，请重试');
-    }
-    _webview = webview;
+    session.webview = webview;
     try {
-      await webview.run();
+      await (session.launch = webview.run());
     } catch (_) {
-      await _disposeOwned(generation);
+      _checkSession(session);
       throw const CampusCardBillException('账单页面启动失败，请重试');
     }
+    _checkSession(session);
     final controller = webview.webViewController;
     if (controller == null) {
-      await _disposeOwned(generation);
       throw const CampusCardBillException('账单页面启动失败，请重试');
     }
+    final unsubscribe = session.epoch.onRetirement((change) {
+      if (!ready.isCompleted) ready.completeError(change);
+    });
     try {
-      await controller.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
-      await ready.future.timeout(_originTimeout);
+      await Future.wait<void>([
+        ready.future.timeout(_originTimeout),
+        controller.loadUrl(urlRequest: URLRequest(url: WebUri(url))),
+      ], eagerError: true);
     } on TimeoutException {
-      await _disposeOwned(generation);
       throw const CampusCardBillException('账单页面加载超时，请稍后重试');
-    } catch (_) {
-      await _disposeOwned(generation);
-      rethrow;
+    } finally {
+      unsubscribe();
     }
-    if (generation != _generation) {
-      throw const CampusCardBillException('账单页面会话已被新会话取代，请重试');
-    }
+    _checkSession(session);
     AppLogger.instance.network(LogLevel.info, '校园卡账单：页面就绪');
+    return controller;
   }
 
-  Future<void> _disposeOwned(int generation) async {
-    if (generation != _generation) return;
-    await invalidate();
+  Future<void> _disposeOwned(_BillSession session) async {
+    if (!identical(_session, session)) return;
+    _session = null;
+    session.unsubscribe?.call();
+    try {
+      await session.launch;
+    } catch (_) {
+      // The platform may have created the WebView before failing launch.
+    }
+    try {
+      await session.webview?.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> invalidateFor(CampusCardBillRawPayload payload) async {
+    final session = _session;
+    if (session != null && identical(session.latestPayload, payload)) {
+      await _disposeOwned(session);
+    }
   }
 
   /// 丢弃当前页面会话（下次 [fetch] 重新经 CAS / WebVPN 建会话）。
   Future<void> invalidate() async {
-    _generation++;
-    _controller = null;
-    _starting = null;
-    _proxyBase = null;
-    _boundSessionKey = null;
-    final webview = _webview;
-    _webview = null;
-    try {
-      await webview?.dispose();
-    } catch (_) {}
+    final session = _session;
+    if (session != null) await _disposeOwned(session);
   }
 
   /// 页面上下文批量拉取：五个 widget + 两个图表，一次 evaluate 完成。

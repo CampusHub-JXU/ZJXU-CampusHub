@@ -94,6 +94,7 @@ class ScheduleRemoteSource {
     try {
       guarded = await AcademicAuthGuard.guardRoutedQuery<dynamic>(
         owner: studentId,
+        replayOnNetworkChange: true,
         authExpiredException: const ScheduleAuthExpiredException(),
         request: (mode) => _postScheduleQuery(
           mode: mode,
@@ -116,13 +117,17 @@ class ScheduleRemoteSource {
         !isScheduleIdentityCurrent(studentId, guarded.revision)) {
       throw const ScheduleAuthExpiredException();
     }
+    guarded.networkEpoch.check();
     final main = _parseScheduleCourses(guarded.response);
-    final labs = await _loadLabSchedule(
-      studentId: studentId,
-      revision: guarded.revision,
-      year: year,
-      term: term,
+    final labs = await guarded.networkEpoch.run(
+      () => _loadLabSchedule(
+        studentId: studentId,
+        revision: guarded.revision,
+        year: year,
+        term: term,
+      ),
     );
+    guarded.networkEpoch.check();
     if (!isScheduleIdentityCurrent(studentId, guarded.revision)) {
       throw const ScheduleAuthExpiredException();
     }

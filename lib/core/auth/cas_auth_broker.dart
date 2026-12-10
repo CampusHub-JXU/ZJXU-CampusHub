@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../network/campus_network_controller.dart';
+import '../network/campus_query_operation.dart';
+import '../network/network_epoch.dart';
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
 import '../network/proxy_fallback.dart';
@@ -17,7 +19,6 @@ import 'auth_failure.dart';
 import 'auth_rate_limiter.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
-import 'connect_mode_resolver.dart';
 import 'credential_store.dart';
 import 'login_page_detection.dart' as login_detection;
 import 'unified_auth.dart';
@@ -203,7 +204,7 @@ class CasSession {
   }
 }
 
-typedef _CasIdentity = (String?, int, (int, int));
+typedef _CasIdentity = (String?, int, NetworkEpoch);
 typedef _ExchangeKey = (String, bool?, _CasIdentity, int);
 
 class _ExchangeFlight {
@@ -225,10 +226,8 @@ class CasAuthBroker {
     return (auth.verifiedAccount, auth.sessionRevision, networkGeneration);
   }
 
-  static (int, int) get networkGeneration => (
-    CampusNetworkController.instance.generation,
-    ConnectModeResolver.instance.routeVersion(_casLogin).$1,
-  );
+  static NetworkEpoch get networkGeneration =>
+      CampusNetworkController.instance.epoch;
 
   static final _casLogin = Uri.https('newca.zjxu.edu.cn', '/cas/login');
 
@@ -283,9 +282,12 @@ class CasAuthBroker {
     if (identity.$1 == null) {
       return const CasSessionResult.inactive(stage: 'identity_missing');
     }
+    final network = identity.$3;
+    network.check();
     final persistence = AuthSessionPersistence.instance;
     final epoch = await persistence.readEpoch(CredentialSessionDomain.unified);
     cancelToken.throwIfCancelled();
+    network.check();
     if (_identity() != identity) {
       return CasSessionResult.unknown(
         error: TimeoutException('认证交换期间会话或网络已变化'),
@@ -305,7 +307,7 @@ class CasAuthBroker {
     final flight = _exchanges.putIfAbsent(key, () {
       final created = _ExchangeFlight();
       final auth = UnifiedAuthService.instance;
-      final network = CampusNetworkController.instance.snapshot;
+      final detach = network.cancelOnRetirement(created.token);
       void cancelStale() {
         if (_identity() != identity && !created.token.isCancelled) {
           created.token.cancel('CAS exchange identity or network changed');
@@ -313,26 +315,29 @@ class CasAuthBroker {
       }
 
       auth.addListener(cancelStale);
-      network.addListener(cancelStale);
       Future<void> checkCurrent() async {
         final currentEpoch = await persistence.readEpoch(
           CredentialSessionDomain.unified,
         );
+        network.check();
         created.token.throwIfCancelled();
         if (_identity() != identity || currentEpoch != epoch) {
           throw TimeoutException('认证交换期间会话或网络已变化');
         }
       }
 
-      created.future =
-          _exchangeDetailed(
-            serviceUrl,
-            useWebVpn: useWebVpn,
-            token: created.token,
-            checkCurrent: checkCurrent,
-          ).whenComplete(() {
+      created.future = network
+          .run(
+            () => _exchangeDetailed(
+              serviceUrl,
+              useWebVpn: useWebVpn,
+              token: created.token,
+              checkCurrent: checkCurrent,
+            ),
+          )
+          .whenComplete(() {
             auth.removeListener(cancelStale);
-            network.removeListener(cancelStale);
+            detach();
             if (identical(_exchanges[key], created)) _exchanges.remove(key);
           });
       return created;
@@ -353,6 +358,7 @@ class CasAuthBroker {
           cancelToken.whenCancel.then<CasSessionResult>((error) => throw error),
         if (timeout != null) timeout.future,
       ]);
+      network.check();
       cancelToken.throwIfCancelled();
       if (handoffToWebView &&
           result.error is MobileHallWebViewSsoRequiredException) {
@@ -575,7 +581,10 @@ class CasAuthBroker {
     bool gatewayExchange = false,
     bool? useWebVpn,
   }) async {
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     if (dio == null) await DioClient.instance.ensureInitialized();
+    epoch.check();
     final client = dio ?? DioClient.instance.unifiedAuthDio;
     final resource = Uri.parse(resourceUrl);
     final expectedService = serviceExchange
@@ -600,7 +609,18 @@ class CasAuthBroker {
     final budgetEnds = deadline != null && deadline.isBefore(localDeadline)
         ? deadline
         : localDeadline;
-    final token = cancelToken ?? CancelToken();
+    final token = CancelToken();
+    var settled = false;
+    cancelToken.throwIfCancelled();
+    void cancel(DioException error) {
+      if (!settled) token.cancel(error.error ?? error);
+    }
+
+    final queryToken = CampusQueryOperation.current?.token;
+    queryToken.throwIfCancelled();
+    unawaited(cancelToken?.whenCancel.then(cancel));
+    unawaited(queryToken?.whenCancel.then(cancel));
+    final detach = epoch.cancelOnRetirement(token);
     Timer? budgetTimer;
     if (!token.isCancelled) {
       final remaining = budgetEnds.difference(DateTime.now());
@@ -614,7 +634,9 @@ class CasAuthBroker {
     }
     try {
       for (var hop = 0; hop < 16; hop++) {
+        epoch.check();
         if (checkCurrent != null) await checkCurrent();
+        epoch.check();
         token.throwIfCancelled();
         // WebVPN 的 CAS 代理域（无论 /http/ 还是 /https/ 前缀）都没有 newca 的
         // SSO Cookie；回到真实 CAS 域，保留网关提供的 service 参数，再由其
@@ -678,18 +700,20 @@ class CasAuthBroker {
         Future<Response<List<int>>> getHop(
           Dio transport,
           CancelToken requestToken,
-        ) => transport.getUri<List<int>>(
-          current,
-          cancelToken: requestToken,
-          options: Options(
-            responseType: ResponseType.bytes,
-            followRedirects: false,
-            validateStatus: (status) =>
-                status != null &&
-                ((status >= 200 && status < 400) ||
-                    (serviceExchange &&
-                        hop == 0 &&
-                        (status == 401 || status == 901))),
+        ) => epoch.run(
+          () => transport.getUri<List<int>>(
+            current,
+            cancelToken: requestToken,
+            options: Options(
+              responseType: ResponseType.bytes,
+              followRedirects: false,
+              validateStatus: (status) =>
+                  status != null &&
+                  ((status >= 200 && status < 400) ||
+                      (serviceExchange &&
+                          hop == 0 &&
+                          (status == 401 || status == 901))),
+            ),
           ),
         );
         final Response<List<int>> response;
@@ -708,6 +732,8 @@ class CasAuthBroker {
                 )
               : await getHop(client, token);
         } on DioException catch (error) {
+          if (NetworkEpochChanged.from(error) case final change?) throw change;
+          epoch.check();
           if (issuing || gatewayExchange || current.host == WebVpnRoutes.host) {
             await AuthRateLimiter.instance.enforceResponseRateLimit(
               error.response,
@@ -719,8 +745,10 @@ class CasAuthBroker {
           }
           rethrow;
         }
+        epoch.check();
         token.throwIfCancelled();
         if (checkCurrent != null) await checkCurrent();
+        epoch.check();
         final status = response.statusCode ?? 0;
         final location = response.headers.value('location');
         if (expectedService != null &&
@@ -881,6 +909,7 @@ class CasAuthBroker {
         if (expectedService != null) {
           final saved = await DioClient.instance.unifiedAuthCookieJar
               .loadForRequest(current);
+          epoch.check();
           final hasSessionEvidence = saved.any(
             (cookie) =>
                 cookie.value.isNotEmpty &&
@@ -911,6 +940,8 @@ class CasAuthBroker {
       }
       throw StateError('认证重定向次数超限');
     } finally {
+      settled = true;
+      detach();
       budgetTimer?.cancel();
     }
   }

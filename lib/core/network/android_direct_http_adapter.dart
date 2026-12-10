@@ -12,6 +12,7 @@ import '../logging/request_trace.dart';
 import '../update/mandatory_update_controller.dart';
 import 'campus_network_controller.dart';
 import 'campus_transport_exception.dart';
+import 'network_epoch.dart';
 
 typedef CampusChannelInvoker = Future<Object?> Function(
   String method,
@@ -114,7 +115,10 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     }
 
     final requestId = 'cd-$_isolateId-$_adapterId-${++_requestSeq}';
-    final request = _NativeRequest(options);
+    final epoch =
+        options.extra[NetworkEpoch.requestKey] as NetworkEpoch? ??
+        CampusNetworkController.instance.operationEpoch;
+    final request = _NativeRequest(options, epoch);
     _pending[requestId] = request;
     final cancellation = cancelFuture ?? token?.whenCancel;
     void Function()? onCancel = () => _cancel(requestId, request);
@@ -123,6 +127,8 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     }
     try {
       return await _fetchNative(requestId, request, requestStream);
+    } on NetworkEpochChanged catch (change) {
+      throw _wrapDioException(options, change);
     } finally {
       onCancel = null;
       _pending.remove(requestId);
@@ -178,7 +184,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     request.check();
     final blocked = mandatoryUpdateError(options);
     if (blocked != null) throw blocked;
-    final generation = CampusNetworkController.instance.generation;
+    final generation = request.epoch.id;
     final trace = TraceContext(
       requestId: requestId,
       generation: generation > 0 ? generation : null,
@@ -207,8 +213,11 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       return _fallback(request, _fallbackAdapter, bodyBytes, generation);
     } on PlatformException catch (error) {
       request.sent = false;
+      final transportError = _toCampusTransportException(error, generation);
+      if (transportError is NetworkEpochChanged) {
+        throw _wrapDioException(options, transportError);
+      }
       request.check();
-      final transportError = _toCampusTransportException(error);
       final details = error.details;
       if (transportError.kind == CampusTransportErrorKind.fakeIpDetected &&
           details is Map<Object?, Object?> &&
@@ -278,30 +287,37 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     _checkGeneration(options, generation);
     final blocked = mandatoryUpdateError(options);
     if (blocked != null) throw blocked;
-    return request.untilCancelled(
-      adapter
-          .fetch(
-            options,
-            body == null ? null : Stream<Uint8List>.value(body),
-            request.cancelled.future,
-          )
-          .then((response) async {
-            try {
-              request.check();
-              _checkGeneration(options, generation);
-              return response;
-            } catch (_) {
+    final detach = request.epoch.onRetirement((_) {
+      if (!request.cancelled.isCompleted) request.cancelled.complete();
+    });
+    try {
+      return await request.untilCancelled(
+        adapter
+            .fetch(
+              options,
+              body == null ? null : Stream<Uint8List>.value(body),
+              request.cancelled.future,
+            )
+            .then((response) async {
               try {
-                await response.stream.listen(null).cancel();
-              } finally {
-                // Dio never sees this response to run the adapter's close hook.
-                // ignore: invalid_use_of_internal_member
-                response.close();
+                request.check();
+                _checkGeneration(options, generation);
+                return response;
+              } catch (_) {
+                try {
+                  await response.stream.listen(null).cancel();
+                } finally {
+                  // Dio never sees this response to run the adapter's close hook.
+                  // ignore: invalid_use_of_internal_member
+                  response.close();
+                }
+                rethrow;
               }
-              rethrow;
-            }
-          }),
-    );
+            }),
+      );
+    } finally {
+      detach();
+    }
   }
 
   static DioException _closedError(RequestOptions options) =>
@@ -315,12 +331,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     if (generation > 0 && now > generation) {
       throw _wrapDioException(
         options,
-        CampusTransportException(
-          kind: CampusTransportErrorKind.networkChanged,
-          message: '底层网络代际已变化',
-          networkGeneration: now,
-          detail: 'generation_changed',
-        ),
+        NetworkEpochChanged(attempted: generation, observed: now),
       );
     }
   }
@@ -388,12 +399,24 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
 
   static CampusTransportException _toCampusTransportException(
     PlatformException error,
+    int attemptedGeneration,
   ) {
     final details = error.details is Map<Object?, Object?>
         ? error.details as Map<Object?, Object?>
         : const <Object?, Object?>{};
     final generation = (details['generation'] as num?)?.toInt();
     final transportType = details['transportType']?.toString();
+    if (error.code == 'generation_changed') {
+      final sent = details['requestHeadersStarted'];
+      return NetworkEpochChanged(
+        attempted:
+            (details['attemptedGeneration'] as num?)?.toInt() ??
+            attemptedGeneration,
+        observed: generation ?? CampusNetworkController.instance.generation,
+        requestHeadersStarted: sent is bool ? sent : null,
+        routeMode: transportType,
+      );
+    }
 
     final kind = switch (error.code) {
       'vpn_policy_blocked' => CampusTransportErrorKind.vpnPolicyBlocked,
@@ -406,7 +429,6 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       'tls_failed' => CampusTransportErrorKind.tlsFailed,
       'cleartext_blocked' => CampusTransportErrorKind.cleartextBlocked,
       'timeout' => CampusTransportErrorKind.timeout,
-      'generation_changed' => CampusTransportErrorKind.networkChanged,
       'cancelled' => CampusTransportErrorKind.cancelled,
       _ => CampusTransportErrorKind.connectFailed,
     };
@@ -436,6 +458,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
         requestOptions: options,
         error: error,
       ),
+      CampusTransportErrorKind.networkChanged ||
       CampusTransportErrorKind.localBackpressure ||
       CampusTransportErrorKind.replayBlocked => DioException(
         requestOptions: options,
@@ -459,15 +482,18 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
 }
 
 final class _NativeRequest {
-  _NativeRequest(this.options);
+  _NativeRequest(this.options, this.epoch);
 
   final RequestOptions options;
+  final NetworkEpoch epoch;
   final cancelled = Completer<void>();
   bool sent = false;
 
   void check() {
     final error = options.cancelToken?.cancelError;
     if (error != null) throw error;
+    // Unknown admission may be resolved by the first native reply.
+    if (epoch.id != 0) epoch.check();
     if (cancelled.isCompleted) throw _cancelError;
   }
 
@@ -478,6 +504,9 @@ final class _NativeRequest {
 
   Future<T> untilCancelled<T>(Future<T> operation) => Future.any([
     operation,
-    cancelled.future.then<T>((_) => throw _cancelError),
+    cancelled.future.then<T>((_) {
+      check();
+      throw _cancelError;
+    }),
   ]);
 }

@@ -6,6 +6,8 @@ import '../auth/auth_failure.dart';
 import '../auth/connect_mode_resolver.dart';
 import '../auth/zhengfang_auth.dart';
 import 'cancel_token_x.dart';
+import 'campus_network_controller.dart';
+import 'network_epoch.dart';
 import 'route_failure.dart';
 
 class RouteLease {
@@ -39,7 +41,7 @@ class RouteGate {
 
   final ConnectModeResolver _resolver;
   final Duration leaseTtl;
-  final _tails = <String, Future<void>>{};
+  final _tails = <(String, NetworkEpoch), Future<void>>{};
   final _leases = <(String, Object?, ZhengfangMode?), _CachedRouteLease>{};
   final _flights = <Object, _RouteFlight>{};
 
@@ -55,8 +57,12 @@ class RouteGate {
     bool allowReverseFallback = true,
     CancelToken? cancelToken,
     DateTime? deadline,
+    bool retryRouteRevision = true,
   }) async {
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     final origin = target.origin;
+    final queueKey = (origin, epoch);
     final leaseKey = (
       origin,
       (scope, prepareWebVpn != null, allowReverseFallback),
@@ -65,7 +71,7 @@ class RouteGate {
     final version = _resolver.routeVersion(target);
     final cached = _leases[leaseKey];
     cancelToken?.throwIfCancelled();
-    if (_tails[origin] == null &&
+    if (_tails[queueKey] == null &&
         cached != null &&
         cached.version == version &&
         cached.lease.sessionRevision == sessionRevision &&
@@ -78,82 +84,92 @@ class RouteGate {
     var flight = _flights[flightKey];
     if (flight == null || flight.token.isCancelled) {
       final pending = _RouteFlight();
-      final previous = _tails[origin] ?? Future<void>.value();
-      pending.future = previous.then((_) async {
-        pending.token.throwIfCancelled();
-        final sharedDeadline = DateTime.now().add(const Duration(seconds: 20));
-        final timer = Timer(const Duration(seconds: 20), () {
-          pending.token.cancel('route preparation timed out');
-        });
-        final activeVersion = _resolver.routeVersion(target);
-        try {
-          ZhengfangMode mode;
-          var didFallback = false;
-          try {
-            mode = preferredMode == ZhengfangMode.direct
-                ? await _requireDirect(target)
-                : preferredMode ??
-                      await (resolveMode?.call() ??
-                          _resolver.resolveOrThrow(target));
-            pending.token.throwIfCancelled();
-            if (mode == ZhengfangMode.webVpn && prepareWebVpn != null) {
-              await prepareWebVpn(pending.token, sharedDeadline);
-            }
-          } on RouteFailure catch (error) {
-            pending.token.throwIfCancelled();
-            if (!allowReverseFallback ||
-                error.reason != RouteFailureReason.webVpnGatewayFailed ||
-                await _resolver.probeDirect(target) != RouteVerdict.direct) {
-              rethrow;
-            }
-            mode = ZhengfangMode.direct;
-            didFallback = true;
-          }
+      final detach = epoch.cancelOnRetirement(pending.token);
+      final previous = _tails[queueKey] ?? Future<void>.value();
+      pending.future = previous.then(
+        (_) => epoch.run(() async {
+          epoch.check();
           pending.token.throwIfCancelled();
-          if (activeVersion != _resolver.routeVersion(target)) {
-            throw const _RouteChanged();
-          }
-          if (mode == ZhengfangMode.direct &&
-              (didFallback || preferredMode == mode)) {
-            _resolver.markDirectReachable(target);
-          }
-          final lease = RouteLease._(
-            mode,
-            settledSessionRevision?.call() ?? sessionRevision,
-            didFallback,
-            settledSessionEpoch?.call(),
+          final sharedDeadline = DateTime.now().add(
+            const Duration(seconds: 20),
           );
-          if (preferredMode != null || _resolver.hasCachedMode(target)) {
-            _leases[leaseKey] = _CachedRouteLease(
-              lease,
-              _resolver.routeVersion(target),
-              DateTime.now().add(leaseTtl),
+          final timer = Timer(const Duration(seconds: 20), () {
+            pending.token.cancel('route preparation timed out');
+          });
+          final activeVersion = _resolver.routeVersion(target);
+          try {
+            ZhengfangMode mode;
+            var didFallback = false;
+            try {
+              mode = preferredMode == ZhengfangMode.direct
+                  ? await _requireDirect(target)
+                  : preferredMode ??
+                        await (resolveMode?.call() ??
+                            _resolver.resolveOrThrow(target));
+              epoch.check();
+              pending.token.throwIfCancelled();
+              if (mode == ZhengfangMode.webVpn && prepareWebVpn != null) {
+                await prepareWebVpn(pending.token, sharedDeadline);
+              }
+            } on RouteFailure catch (error) {
+              pending.token.throwIfCancelled();
+              if (!allowReverseFallback ||
+                  error.reason != RouteFailureReason.webVpnGatewayFailed ||
+                  await _resolver.probeDirect(target) != RouteVerdict.direct) {
+                rethrow;
+              }
+              mode = ZhengfangMode.direct;
+              didFallback = true;
+            }
+            epoch.check();
+            pending.token.throwIfCancelled();
+            if (activeVersion != _resolver.routeVersion(target)) {
+              throw const _RouteChanged();
+            }
+            if (mode == ZhengfangMode.direct &&
+                (didFallback || preferredMode == mode)) {
+              _resolver.markDirectReachable(target);
+            }
+            final lease = RouteLease._(
+              mode,
+              settledSessionRevision?.call() ?? sessionRevision,
+              didFallback,
+              settledSessionEpoch?.call(),
             );
+            if (preferredMode != null || _resolver.hasCachedMode(target)) {
+              _leases[leaseKey] = _CachedRouteLease(
+                lease,
+                _resolver.routeVersion(target),
+                DateTime.now().add(leaseTtl),
+              );
+            }
+            return lease;
+          } catch (error) {
+            epoch.check();
+            if (AuthFailureClassifier.fromTransport(error) !=
+                    AuthFailureKind.localBackpressure &&
+                !pending.token.isCancelled &&
+                activeVersion != _resolver.routeVersion(target)) {
+              throw const _RouteChanged();
+            }
+            rethrow;
+          } finally {
+            timer.cancel();
           }
-          return lease;
-        } catch (error) {
-          if (AuthFailureClassifier.fromTransport(error) !=
-                  AuthFailureKind.localBackpressure &&
-              !pending.token.isCancelled &&
-              activeVersion != _resolver.routeVersion(target)) {
-            throw const _RouteChanged();
-          }
-          rethrow;
-        } finally {
-          timer.cancel();
-        }
-      });
+        }),
+      );
       late final Future<void> tail;
       void finish() {
+        detach();
         if (identical(_flights[flightKey], pending)) _flights.remove(flightKey);
-        if (identical(_tails[origin], tail)) _tails.remove(origin);
+        if (identical(_tails[queueKey], tail)) _tails.remove(queueKey);
       }
 
       tail = pending.future.then<void>(
         (_) => finish(),
         onError: (Object _) => finish(),
       );
-      _tails[origin] = tail;
+      _tails[queueKey] = tail;
       flight = _flights[flightKey] = pending;
     }
 
@@ -172,12 +188,21 @@ class RouteGate {
           );
         });
       }
-      return await Future.any([
+      final ifRetired = active.token.whenCancel.then<RouteLease>(
+        (error) => throw NetworkEpochChanged.from(error) ?? error,
+      );
+      final lease = await Future.any([
         active.future,
+        ifRetired,
         ?ifCancelled,
         if (ifExpired != null) ifExpired.future,
       ]);
+      epoch.check();
+      return lease;
     } on _RouteChanged {
+      if (!retryRouteRevision) {
+        throw RouteFailure(RouteFailureReason.connectionFailed);
+      }
       return acquire(
         target,
         scope: scope,
@@ -190,6 +215,7 @@ class RouteGate {
         allowReverseFallback: allowReverseFallback,
         cancelToken: cancelToken,
         deadline: deadline,
+        retryRouteRevision: false,
       );
     } finally {
       deadlineTimer?.cancel();
@@ -237,6 +263,6 @@ class _CachedRouteLease {
   const _CachedRouteLease(this.lease, this.version, this.expiresAt);
 
   final RouteLease lease;
-  final (int, int) version;
+  final (NetworkEpoch, int, int) version;
   final DateTime expiresAt;
 }

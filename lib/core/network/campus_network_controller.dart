@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:io';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../auth/academic_cas_sso_adapter.dart';
 import '../auth/auth_operation_coordinator.dart';
 import '../auth/auth_rate_limiter.dart';
 import '../auth/connect_mode_resolver.dart';
 import '../logging/app_logger.dart';
+import 'network_epoch.dart';
 
 /// 脱敏后的 Android 校园直连网络快照。
 @immutable
@@ -24,11 +27,13 @@ class CampusNetworkSnapshot {
     required this.privateDnsActive,
     required this.privateDnsServerName,
     required this.vpnBypassPolicyStatus,
+    this.processEpochId,
   });
 
   factory CampusNetworkSnapshot.fromMap(Map<Object?, Object?> map) {
     return CampusNetworkSnapshot(
       generation: (map['generation'] as num?)?.toInt() ?? 0,
+      processEpochId: map['processEpochId'] as String?,
       hasPhysicalNetwork: map['hasPhysicalNetwork'] == true,
       transportType: map['transportType']?.toString() ?? 'none',
       validated: map['validated'] == true,
@@ -44,6 +49,7 @@ class CampusNetworkSnapshot {
   }
 
   final int generation;
+  final String? processEpochId;
   final bool hasPhysicalNetwork;
   final String transportType;
   final bool validated;
@@ -76,10 +82,13 @@ class CampusNetworkController {
   final ValueNotifier<CampusNetworkSnapshot?> snapshot =
       ValueNotifier<CampusNetworkSnapshot?>(null);
 
-  int _generation = 0;
+  NetworkEpoch _epoch = NetworkEpoch(0);
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
   bool _started = false;
 
-  int get generation => _generation;
+  NetworkEpoch get epoch => _epoch;
+  NetworkEpoch get operationEpoch => NetworkEpoch.scoped ?? epoch;
+  int get generation => epoch.id;
 
   @visibleForTesting
   bool? debugIsAndroidOverride;
@@ -99,11 +108,17 @@ class CampusNetworkController {
   }
 
   Future<void> start() async {
-    AcademicCasSsoAdapter.instance.networkGenerationProvider = () =>
-        _generation;
     if (!_started) {
       _started = true;
       _channel.setMethodCallHandler(_onMethodCall);
+      if (!_isAndroid) {
+        _connectivity = Connectivity().onConnectivityChanged
+            .distinct(listEquals)
+            .listen(
+              (_) => _publishEpoch(generation + 1),
+              onError: (Object _, StackTrace _) {},
+            );
+      }
     }
     if (!_isAndroid) return;
     await refreshSnapshot();
@@ -116,7 +131,7 @@ class CampusNetworkController {
       if (raw is Map<Object?, Object?>) {
         final next = CampusNetworkSnapshot.fromMap(raw);
         _applySnapshot(next);
-        return next;
+        return snapshot.value;
       }
     } on MissingPluginException {
       // 非宿主 / 测试环境下无原生通道时静默降级。
@@ -129,6 +144,45 @@ class CampusNetworkController {
       );
     }
     return null;
+  }
+
+  /// Read native state when a reply wins the race against its snapshot event.
+  /// Await the first usable replacement within the original operation budget.
+  Future<NetworkEpoch?> usableAfter(
+    NetworkEpoch previous,
+    Duration remaining,
+  ) async {
+    if (remaining <= Duration.zero) return null;
+    final ready = Completer<NetworkEpoch?>();
+    void notify() {
+      final observed = epoch;
+      final network = snapshot.value;
+      if (observed.id > previous.id &&
+          network?.generation == observed.id &&
+          network!.hasPhysicalNetwork &&
+          !ready.isCompleted) {
+        ready.complete(observed);
+      }
+    }
+
+    snapshot.addListener(notify);
+    final timer = Timer(remaining, () {
+      if (!ready.isCompleted) ready.complete(null);
+    });
+    try {
+      notify();
+      if (!ready.isCompleted) unawaited(refreshSnapshot());
+      final replacement = await ready.future;
+      if (replacement != null &&
+          !replacement.isCurrent &&
+          snapshot.value?.hasPhysicalNetwork == true) {
+        return epoch;
+      }
+      return replacement;
+    } finally {
+      timer.cancel();
+      snapshot.removeListener(notify);
+    }
   }
 
   Future<void> retireOlderThan(int generation) async {
@@ -156,10 +210,14 @@ class CampusNetworkController {
       final snapRaw = raw['snapshot'];
       if (snapRaw is Map<Object?, Object?>) {
         final diagnosed = CampusNetworkSnapshot.fromMap(snapRaw);
-        if (diagnosed.generation < _generation) {
+        if (diagnosed.generation < generation) {
           throw PlatformException(
             code: 'generation_changed',
             message: '诊断期间网络代际已变化',
+            details: {
+              'generation': generation,
+              'attemptedGeneration': diagnosed.generation,
+            },
           );
         }
         _applySnapshot(diagnosed);
@@ -184,21 +242,35 @@ class CampusNetworkController {
     CampusNetworkSnapshot next, {
     bool isNetworkEvent = false,
   }) {
-    final prevGen = _generation;
+    final prevGen = generation;
     if (next.generation < prevGen) return;
-    _generation = next.generation;
+    if (next.generation > prevGen) {
+      AuthRateLimiter.instance.observeNetworkAuthority(next.processEpochId);
+      _publishEpoch(
+        next.generation,
+        initialize: prevGen == 0 && !isNetworkEvent,
+      );
+    }
     if (next.generation > prevGen && (prevGen > 0 || isNetworkEvent)) {
       AppLogger.instance.network(
         LogLevel.info,
         '校园物理网络变化 gen=$prevGen->${next.generation} '
         'transport=${next.transportType} vpnActive=${next.vpnActive}',
       );
-      ConnectModeResolver.instance.invalidate();
-      AuthOperationCoordinator.instance.onNetworkChanged(next.generation);
-    } else if (next.generation > 0) {
-      AuthRateLimiter.instance.initializeNetworkGeneration(next.generation);
     }
     snapshot.value = next;
+  }
+
+  void _publishEpoch(int next, {bool initialize = false}) {
+    final old = _epoch;
+    _epoch = NetworkEpoch(next);
+    old.retire(next);
+    ConnectModeResolver.instance.invalidate();
+    if (initialize) {
+      AuthRateLimiter.instance.initializeNetworkGeneration(next);
+    } else {
+      AuthOperationCoordinator.instance.onNetworkChanged(next);
+    }
   }
 
   @visibleForTesting
@@ -215,8 +287,10 @@ class CampusNetworkController {
     }
     debugIsAndroidOverride = null;
     debugChannelInvoker = null;
-    _generation = 0;
+    unawaited(_connectivity?.cancel());
+    _connectivity = null;
+    _epoch.retire(0);
+    _epoch = NetworkEpoch(0);
     snapshot.value = null;
-    AcademicCasSsoAdapter.instance.networkGenerationProvider = () => 0;
   }
 }

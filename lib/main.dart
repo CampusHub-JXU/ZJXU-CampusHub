@@ -15,7 +15,6 @@ import 'app/routes.dart';
 import 'core/academic/schedule_model.dart';
 import 'core/auth/auth_session_persistence.dart';
 import 'core/auth/background_session_gate.dart';
-import 'core/auth/connect_mode_resolver.dart';
 import 'core/auth/credential_store.dart';
 import 'core/auth/unified_auth.dart';
 import 'core/auth/zhengfang_auth.dart';
@@ -90,7 +89,6 @@ void _ensurePreUiNetworkStarted() {
   if (_preUiNetworkStarted) return;
   _preUiNetworkStarted = true;
   unawaited(CampusNetworkController.instance.start());
-  ConnectModeResolver.instance.start();
   // 全局 WebView 直连：与 Dart 的 ignoreSystemProxy 保持一致（默认开启），
   // 即使系统开了代理，本 App 的 WebView 也直连。
   WebViewDirectRoute.instance.startGlobal();

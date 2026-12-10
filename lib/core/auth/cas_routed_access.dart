@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
+import '../network/network_epoch.dart';
 import '../network/route_gate.dart';
 import '../network/webvpn_compat.dart';
 import 'auth_failure.dart';
@@ -194,7 +195,7 @@ class CasRoutedAccess {
     }
   }
 
-  static Future<(String?, int, int, (int, int))> _routeIdentity() async {
+  static Future<(String?, int, int, NetworkEpoch)> _routeIdentity() async {
     final auth = UnifiedAuthService.instance;
     final epoch = await AuthSessionPersistence.instance.readEpoch(
       CredentialSessionDomain.unified,
@@ -208,7 +209,7 @@ class CasRoutedAccess {
   }
 
   static Future<void> _requireCurrent(
-    (String?, int, int, (int, int)) identity,
+    (String?, int, int, NetworkEpoch) identity,
   ) async {
     final current = await _routeIdentity();
     if (current != identity) {
