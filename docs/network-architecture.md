@@ -26,7 +26,7 @@ CampusHub 将网络传输显式拆分为两类域，不共享进程级代理切�
 2. **`CampusDirectHttpClient`**（`android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/network/CampusDirectHttpClient.kt`）
    - 使用 OkHttp按 `(networkHandle, generation)` 绑定独立传输客户端：
      - `.proxy(Proxy.NO_PROXY)` 显式禁用应用层代理；
-     - `Dns` 委托目标 `Network.getAllByName`，并检测 Proxy Fake-IP（`198.18.0.0/15`、`fc00::/7`），命中则抛出类型化 `fake_ip_detected` 而不是静默污染请求；
+     - `Dns` 委托目标 `Network.getAllByName`，并检测 Proxy Fake-IP（`198.18.0.0/15`、`fc00::/7`），命中则抛出类型化 `fake_ip_detected`。原生显式报告 `requestHeadersStarted=false` 且当前代际、取消状态和强更门禁允许时，Dart 才用原请求体走一次系统 VPN/代理路径；
      - `socketFactory(network.socketFactory)` 将实际 TCP/TLS Socket 绑定到所选物理网卡；
      - **保持完整 TLS、SNI 与系统证书链校验**（不降低安全等级）；
      - `followRedirects(false)` 与 `CookieJar.NO_COOKIES`，由 Dart 侧 `AcademicCasSsoAdapter` / `PersistCookieJar` 显式控制重定向跳数与双 Jar 隔离；

@@ -54,7 +54,7 @@ Agent 应当主动完成一个短循环：
 ## 快速验证预算
 
 - 小型 UI / Dart 改动：对本次变更文件做 dart format；运行影响范围的 analyzer（或 Dart MCP diagnostics），Hot Reload + 设备实际操作与截图。
-- 修改业务逻辑：在上述基础上运行直接相关的测试，优先 python tools/test_affected.py 或单个 flutter test test/path/to/file_test.dart。
+- 修改业务逻辑：在上述基础上运行直接相关的测试，优先 `python tools/verify.py --profile affected`。
 - 改动架构、依赖、原生通道、构建脚本：检查对应代码路径和构建/测试，不扩大到无关模块。
 - 发版、Flutter SDK 升级、重大跨模块重构：运行项目完整 CI 和发布级验证，见 build-and-run.md、sdk-upgrade.md。
 - 不要每轮强制 flutter analyze 全仓、flutter test 全量、APK 重打包、Coverage 或额外 reviewer 子代理。仅在必要时使用这些工具。
