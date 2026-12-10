@@ -132,3 +132,31 @@
 
 - 真实校园网 / VPN / WebView / WorkManager 真机验收仍为 `NOT_RUN`（无设备）。
 - Phase 1/2 联合 Go 与后续架构决策待 Neon 网页端复核。
+
+## 后续修复：登出快照用例在 CI 的确定性失败（`705d65cd`）
+
+本提交（`c1b490d7`）的云端 Verify Gate 在 shard 4 失败，且 `65e58893` 上
+重跑两次同样败于同一条既有用例
+`my_page_test` · 「a failed logout step is reported honestly with retry while
+later steps still run」（889/1、918/1，其余 10 个 job 全绿）。异常正文在
+CI 日志管线上不可达（verify.py 只转发 `error` 事件，pub get 与
+“Test failed” 之间无任何输出），因此按项目既有规则定位并修复：
+
+- 根因一：`initLogoutStage` 用真实 `Directory.systemTemp` 临时目录驱动
+  `AuthRecoveryStateStore` 落盘，`_settleLogout` 再用 `runAsync` + 真实
+  20ms 延时去赌磁盘 IO 在预算内完成——正是 `docs/agents/testing.md` 明文
+  禁止的负载敏感模式（本地 Windows 全过、Linux CI 必挂）。
+- 根因二：登出重试路径经 `WebViewCookieBridge.flush` 挂 5s 超时定时器，
+  `pumpAndSettle` 不推进纯定时器，收尾时报「A Timer is still pending」。
+
+修复：`AuthRecoveryStateStore` 增加 `debugDisableFileLock` 测试缝（与
+`AuthSessionPersistence` 同款，生产恒 false）；测试改用
+`InMemoryFileIo` + `debugDisableFileLock`，`_settleLogout` 去掉
+`runAsync` 改纯假时钟 `pump`；`InMemoryFileIo` 补齐
+`File.rename/renameSync` 以支持 `AtomicJsonFile` 的临时文件 + rename
+发布；注入 `WebViewCookieBridge.debugBackendOverride` 替身消除残留定时器。
+`my_page_test.dart` 45 项由 17s 降至 7s，且不再依赖机器负载。
+
+验证（`705d65cd`，full profile）：checks / flutter 4420 / android 53 /
+native / feedback / telemetry / network-fault 1041 / apk-smoke 全 PASS，
+报告 `build/verification/stage-b-final-705d65cd5614e3492320ea655bbd157e71ed68ea.json`。
