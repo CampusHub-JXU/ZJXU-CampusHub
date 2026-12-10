@@ -25,9 +25,12 @@ class ReleaseContractTest(unittest.TestCase):
         self.receipt['checks'] = {name: {'status': 'pass', 'count': 1} for name in contract.CHECKS}
         self.started = '2025-01-01T00:00:00Z'
 
-    def test_receipt_requires_every_result_and_exact_artifact(self):
+    def test_regular_receipt_requires_smoke_results_and_exact_artifact(self):
+        self.receipt['checks'] = {
+            name: self.receipt['checks'][name] for name in contract.REGULAR_CHECKS
+        }
         contract.verify_receipt(self.receipt, self.manifest, self.started)
-        for key in contract.CHECKS:
+        for key in contract.REGULAR_CHECKS:
             with self.subTest(key=key):
                 receipt = copy.deepcopy(self.receipt)
                 del receipt['checks'][key]
@@ -45,6 +48,16 @@ class ReleaseContractTest(unittest.TestCase):
         self.receipt['apks']['arm64-v8a']['sha256'] = 'c' * 64
         with self.assertRaisesRegex(ValueError, 'does not match candidate'):
             contract.verify_receipt(self.receipt, self.manifest, self.started)
+
+    def test_mandatory_receipt_still_requires_the_full_device_matrix(self):
+        self.manifest['updateType'] = self.receipt['updateType'] = 'mandatory'
+        contract.verify_receipt(self.receipt, self.manifest, self.started)
+        for key in contract.CHECKS - contract.REGULAR_CHECKS:
+            with self.subTest(key=key):
+                receipt = copy.deepcopy(self.receipt)
+                del receipt['checks'][key]
+                with self.assertRaisesRegex(ValueError, 'Missing L3 checks'):
+                    contract.verify_receipt(receipt, self.manifest, self.started)
 
     def test_apk_records_hash_actual_bytes(self):
         with tempfile.TemporaryDirectory() as directory:

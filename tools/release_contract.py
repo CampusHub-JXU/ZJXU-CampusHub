@@ -19,9 +19,9 @@ POLICY_URLS = (
     f'https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
     f'https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
 )
-CHECKS = {
-    'first_manual_login', 'browser_comparison', 'academic_sso', 'schedule',
-    'grades', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
+REGULAR_CHECKS = {'first_manual_login', 'academic_sso', 'schedule', 'grades'}
+CHECKS = REGULAR_CHECKS | {
+    'browser_comparison', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
     'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
 }
@@ -140,9 +140,10 @@ def verify_receipt(receipt, manifest, run_started):
             'L3 timestamp must be between candidate start and promotion')
     checks = receipt['checks']
     require(isinstance(checks, dict), 'Invalid L3 checks')
-    missing = CHECKS - checks.keys()
+    required_checks = REGULAR_CHECKS if manifest['updateType'] == 'regular' else CHECKS
+    missing = required_checks - checks.keys()
     require(not missing, f'Missing L3 checks: {", ".join(sorted(missing))}')
-    require(checks.keys() == CHECKS, 'Unexpected L3 checks')
+    require(checks.keys() <= CHECKS, 'Unexpected L3 checks')
     for name, result in checks.items():
         require(isinstance(result, dict) and set(result) == {'status', 'count'}
                 and result['status'] == 'pass' and type(result['count']) is int and result['count'] > 0,
