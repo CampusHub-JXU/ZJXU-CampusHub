@@ -139,8 +139,7 @@ flutter test test/shared/widgets/frost_grain_test.dart
 flutter test test/structure/sparse_grain_asset_test.dart
 
 # 预览（产物写到 preview/render/sparse_grain/，已 gitignore）
-$env:JXU_PREVIEW_RENDER='1'
-flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
+flutter test --update-goldens tools/previews/sparse_acrylic_preview_test.dart
 ```
 
 守卫（`test/structure/sparse_grain_asset_test.dart`）：pubspec 必须注册

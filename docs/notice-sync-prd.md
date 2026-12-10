@@ -314,7 +314,7 @@ reload 后统一通知未读摘要监听者。
 7. **首页红点与新通知块**：未读摘要 ValueListenable + bento tile 角标 +
    EventBanner 下方新通知轻量行。
 8. **全量验证**：`flutter analyze`；相关单测；完整套件 `--concurrency=1`
-   （`tools/ci_test.ps1 -SkipFullTest` / `tools/test_diagnostics.py`）；
+   （`python tools/verify.py --profile affected` / `tools/test_diagnostics.py`）；
    `import_layering_test.dart` 作为验收项。
 9. **文档同步**：AGENTS.md 与 `docs/agents/project-structure.md` 登记
    `core/notice/` 新模块、notice feature 缩减、分层白名单条目移除。

@@ -1,16 +1,6 @@
 name: Publish Update Policy
 
-# Repairs or re-publishes the mandatory-update policy for an already released
-# tag without rebuilding anything. The client reads update-policy.json from the
-# R2 bucket root first, so a policy that only exists in the repository never
-# takes effect. Use this when a release finished but the floor did not move.
-#
-# Always dry-run first (dry_run defaults to true): it resolves the tag, checks
-# the floors against that tag's versionCode and confirms both APKs are already
-# downloadable, then stops without writing to R2.
-#
-# The policy proposal comes from private master. The public tag supplies the
-# version of the already published APKs.
+# A separate approval controls changing policy for an already published, signed release.
 
 on:
   workflow_dispatch:
@@ -18,6 +8,10 @@ on:
       tag:
         description: 已发布的目标 tag（vX.Y.Z）
         required: true
+        type: string
+      promotion_run_id:
+        description: Promote Release run ID for raising a floor
+        required: false
         type: string
       dry_run:
         description: 只校验不写入 R2
@@ -39,11 +33,12 @@ jobs:
     # mirror carries the same file for tree parity but has no secrets, so it
     # stays disabled there and can never half-run.
     if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master' && vars.POLICY_PUBLISH_ENABLED == 'true'
-    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","jxu-release"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     environment: ${{ inputs.dry_run && 'policy-check' || 'production-policy' }}
     env:
       INPUT_TAG: ${{ github.event.inputs.tag || '' }}
-      DRY_RUN: ${{ github.event.inputs.dry_run || 'true' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      PROMOTION_RUN_ID: ${{ inputs.promotion_run_id }}
       PUBLIC_GH_OWNER: CampusHub-JXU
       PUBLIC_GH_REPO: ZJXU-CampusHub
     steps:
@@ -76,6 +71,7 @@ jobs:
         env:
           TAG: ${{ env.INPUT_TAG }}
           GH_TOKEN: ${{ github.token }}
+          MANDATORY_APPROVED: ${{ vars.MANDATORY_RELEASE_APPROVED_TAG }}
           POLICY_FILE: _pipeline/update-policy.json
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
@@ -89,8 +85,14 @@ jobs:
         run: |
           set -euo pipefail
           set +x
-          python3 _pipeline/tools/release_contract.py private-ci "${GITHUB_SHA}"
+          python3 _pipeline/tools/release_contract.py stage-source "${TAG}" "$(git rev-parse HEAD)" "${GITHUB_SHA}"
           bash "_pipeline/tools/sync_update_policy.sh"
+
+      - name: Mark the policy target as latest after client read-back
+        if: ${{ !inputs.dry_run && inputs.promotion_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: gh release edit "$INPUT_TAG" --repo "$PUBLIC_GH_OWNER/$PUBLIC_GH_REPO" --latest
 
       - name: Report
         if: always()

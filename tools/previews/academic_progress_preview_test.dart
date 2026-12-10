@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,8 +14,7 @@ import '../../test/helpers/test_setup.dart';
 /// Issue 53 学业进度页面（主修 GPA + 培养方案 Graph）预览。
 ///
 /// 单独成文件，避免与 `preview_render_test.dart`（#74 可能改动的场景集）
-/// 产生编辑冲突。默认在普通 `flutter test` 中整体 skip；由
-/// flutter test --update-goldens <本文件>`
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 /// 渲染到 `preview/render/`（该目录已 gitignore）。
 ///
 /// 全部为合成 fixture，无真实学号 / 课程 / 用户数据。

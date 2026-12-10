@@ -155,7 +155,7 @@ flutter build apk --profile --dart-define=JXU_PERF_DIAGNOSTICS=true
   节流、复制 / 导出、采集中禁用导出且停止后导出的是当前运行、失败提示、360dp + 2× 字号。
 - `test/features/settings/about_diagnostic_entry_test.dart` — 入口开关一致性。
 - `test/app/performance_diagnostics_route_test.dart` — 路由注册 + 默认 fail closed。
-- `test/preview/performance_diagnostics_preview_test.dart` — 预览渲染（默认 skip）。
+- `tools/previews/performance_diagnostics_preview_test.dart` — 预览渲染（显式运行预览）。
 
 ## 11. 2026-11 滚动与高刷优化
 

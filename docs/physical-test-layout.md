@@ -76,8 +76,8 @@
   `总分 · 等级`、`结果 · 得分 · 等级` 单串断言反向守住不得回归），并新增：
   最新学年主读数 + 历年可达、缺失值占位、非数字 / 长单位原样、同学年重复不丢、
   换号重置选中、360/textScale2 无溢出。
-- `test/features/physical_test/physical_test_preview_test.dart`：本地预览入口，
-  `flutter test` 默认 skip；`JXU_PREVIEW_RENDER=1 flutter test --update-goldens`
+- `tools/previews/physical_test_preview_test.dart`：本地预览入口，
+  `flutter test tools/previews/ --update-goldens`
   产出 `preview/render/physical_test_*.png`（亮 / 暗 + 边界形态）。
 
 ## 7. 人工 gate（未完成 / 由维护者复核）

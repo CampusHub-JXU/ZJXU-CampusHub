@@ -79,7 +79,7 @@
   既有「行值档」断言原样保留。
 * 认证回归：`changxing_jiada_page_test.dart` **原样未改**，CAS / 会话恢复 / 登出 /
   A→B 切换 / 迟到响应丢弃全部通过。
-* 视觉预览：`test/preview/preview_render_test.dart` 新增
+* 视觉预览：`tools/previews/preview_render_test.dart` 新增
   `page_changxing_dashboard_{light,dark,empty_light,edge_light}` 四个合成数据场景
   （合成姓名 / 学号 / 手机号均为占位值，**不含任何真实账号信息**），经
   `tools/render_previews.ps1` 渲染（产物在 gitignore 的 `preview/render/`）。

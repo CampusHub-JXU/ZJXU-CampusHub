@@ -39,7 +39,7 @@ python tools/test_diagnostics.py --list-checks
 ```powershell
 python tools/test_diagnostics.py --self-test
 python tools/test_diagnostics.py
-.\tools\ci_test.ps1 -SkipFullTest
+python tools/verify.py --profile affected
 ```
 
 新增检查应优先选择低误报规则。已有代码中的历史风险先用 `warning` 暴露；只有确定会导致

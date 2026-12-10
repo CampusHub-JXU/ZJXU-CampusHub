@@ -19,7 +19,7 @@
 | `test/features/settings/calendar_legacy_cleanup_ui_test.dart` | 新流程 UI 测试 |
 | `test/features/settings/calendar_sync_settings_test.dart` | Android-only 开关 / 目标日历 / 扫描确认回归 |
 | `test/helpers/fake_calendar_sync_native.dart` | 共享假 `MethodChannel`（只读发现 + 写入方法） |
-| `test/preview/calendar_legacy_cleanup_preview_test.dart` | 预览渲染（默认 skip，`JXU_PREVIEW_RENDER=1` 才渲染） |
+| `tools/previews/calendar_legacy_cleanup_preview_test.dart` | 预览渲染（显式运行预览） |
 
 UI 只调 core 门面，不读取课表、不生成事件、不碰原生通道细节（测试经
 `MethodChannel('edu.zjxu.jxucampushub/calendar_sync')` 注入假实现）。

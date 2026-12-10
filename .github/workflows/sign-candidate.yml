@@ -1,0 +1,103 @@
+name: Sign Release Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+      public_commit_sha:
+        description: Full audited SHA from public main
+        required: true
+        type: string
+      build_run_id:
+        description: Successful Build Release Candidate run with unsigned APKs
+        required: true
+        type: string
+      update_type:
+        description: Device acceptance scope
+        type: choice
+        default: regular
+        options: [regular, mandatory]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+  PUBLIC_COMMIT_SHA: ${{ inputs.public_commit_sha }}
+  ORT_MINIMAL_LIB_MAX_KIB: '6144'
+  EXPECTED_RELEASE_CERT_SHA256: 751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980
+
+jobs:
+  sign:
+    if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: release-candidate
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact public source
+        uses: actions/checkout@v5
+        with:
+          repository: CampusHub-JXU/ZJXU-CampusHub
+          ref: ${{ inputs.public_commit_sha }}
+          persist-credentials: false
+      - name: Check out private orchestration
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: _pipeline
+          persist-credentials: false
+      - name: Verify Exact-SHA evidence and release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 _pipeline/tools/release_contract.py stage-source "$RELEASE_TAG" "$PUBLIC_COMMIT_SHA" "$GITHUB_SHA"
+      - name: Verify and stage unsigned candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+        run: |
+          python3 _pipeline/tools/release_contract.py download-stage unsigned "$BUILD_RUN_ID" "$GITHUB_SHA" build/app/outputs/flutter-apk
+          python3 _pipeline/tools/release_contract.py verify-unsigned "$RELEASE_TAG" "$PUBLIC_COMMIT_SHA" build/app/outputs/flutter-apk
+      - name: Sign verified APK bytes
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: jxucampushub
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          test -n "$KEYSTORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+          test -s "$key"
+          bin="$(dirname "$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)")"
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            "$bin/zipalign" -f -P 16 4 "$apk" "${apk}.aligned"
+            "$bin/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" "${apk}.aligned"
+            rm -f "${apk}.aligned" "${apk}.idsig"
+          done
+      - name: Verify signatures and manifest
+        env:
+          UPDATE_TYPE: ${{ inputs.update_type }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+        run: |
+          bash _pipeline/tools/ci/verify_release_signatures.sh
+          bash _pipeline/tools/ci/verify_ort_apks.sh
+          aapt="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          python3 _pipeline/tools/release_contract.py candidate "$RELEASE_TAG" "$GITHUB_RUN_ID" \
+            "$PUBLIC_COMMIT_SHA" build/app/outputs/flutter-apk "$aapt" "$UPDATE_TYPE" _pipeline/update-policy.json "$BUILD_RUN_ID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-candidate-${{ github.run_attempt }}
+          path: |
+            build/app/outputs/flutter-apk/app-*-release.apk
+            build/app/outputs/flutter-apk/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14

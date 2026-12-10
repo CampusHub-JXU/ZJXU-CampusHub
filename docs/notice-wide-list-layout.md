@@ -54,7 +54,7 @@
 | 标题行数上限 | 2 | **3** | 长标题多一行 |
 | 整行最小点按高度 | 未显式约束 | **≥ 48dp** | 明确 |
 
-> 旧值由 `test/preview/notice_wide_list_preview_test.dart` 内**就地重建的
+> 旧值由 `tools/previews/notice_wide_list_preview_test.dart` 内**就地重建的
 > cdf8ecc 结构**在同一视口量出，非估算；新值由真实 `NotificationCenterPage`
 > 量出。两者断言为 `newWidth - oldWidth ≥ 40dp`。
 
@@ -84,7 +84,7 @@
 |---|---|
 | `test/features/notification_center/notice_group_section_test.dart`（新增） | 分组无 `PlainListGroup`、header 语义、单层边距、`leadingGap` 对齐 |
 | `test/features/notification_center/campus_notice_site_search_test.dart`（新增） | 站内搜索 4 个状态（加载成功 / 零结果 / 认证失效 / 不可用）树内均无 `PlainListGroup` |
-| `test/preview/notice_wide_list_preview_test.dart`（新增，本文件） | before/after 宽度几何；320/360/412 × 1.0/1.5/2.0 × 深/浅色下的对齐 / 无溢出 / 点按区；浅深 / 搜索 / 实践 Tab 预览截图 |
+| `tools/previews/notice_wide_list_preview_test.dart`（新增，本文件） | before/after 宽度几何；320/360/412 × 1.0/1.5/2.0 × 深/浅色下的对齐 / 无溢出 / 点按区；浅深 / 搜索 / 实践 Tab 预览截图 |
 | `test/features/notification_center/practice_notice_list_view_test.dart`（更新） | 行标题 `maxLines` 断言改为 `NoticeListMetrics.titleMaxLines`（2 → 3），其余懒加载用例不变 |
 | `practice_notice_list_perf_test.dart` / `notification_center_practice_tab_test.dart` / `notification_center_page_test.dart` | **未改写**，作为 #64 / 校园公告回归基线继续通过 |
 
@@ -97,7 +97,7 @@
 - `preview/render/notice_wide_list_search_light.png`
 - `preview/render/notice_wide_list_practice_light.png`
 
-生成：`$env:FLUTTER_ROOT='D:\flutter'; $env:JXU_PREVIEW_RENDER='1'; flutter test test/preview/notice_wide_list_preview_test.dart --update-goldens`。
+生成：`$env:FLUTTER_ROOT='D:\flutter'; flutter test tools/previews/notice_wide_list_preview_test.dart --update-goldens`。
 
 ## 7. 未完成 / 局限（诚实边界）
 

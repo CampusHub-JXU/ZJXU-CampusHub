@@ -1,26 +1,23 @@
-name: Release To Public GitHub
+name: Promote Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       public_commit_sha:
         description: 公开仓库 CampusHub-JXU/ZJXU-CampusHub 已审核 main 的 40 位 Commit SHA（正式发布必填）
-        required: false
+        required: true
         type: string
       tag:
-        description: 指定要发布的 tag（vX.Y.Z），留空时按触发 ref 推断
-        required: false
+        description: 指定要发布的 tag（vX.Y.Z）
+        required: true
         type: string
       base_tags:
         description: 用于生成增量补丁的历史 tag（空格分隔；留空自动取最近 3 个）
         required: false
         type: string
       candidate_run_id:
-        description: 留空生成候选包，填写成功的私有候选运行 ID 以提升同一批 APK
-        required: false
+        description: Sign Release Candidate 的成功运行 ID
+        required: true
         type: string
       update_type:
         description: 普通更新 regular 或经批准的强制更新 mandatory
@@ -36,11 +33,9 @@ concurrency:
 
 jobs:
   release:
-    if: >-
-      github.repository == 'FHfanshu/JXU-CampusHub' &&
-      (github.event_name == 'push' || github.ref == 'refs/heads/master')
-    runs-on: ${{ vars.RELEASE_SELF_HOSTED == 'true' && fromJSON(format('["self-hosted","jxu-release","{0}"]', vars.RELEASE_RUNNER_LABEL || 'jxu-release')) || 'ubuntu-latest' }}
-    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_run_id != '' && 'production-release' || 'release-candidate' }}
+    if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production-release
     permissions:
       actions: read
       contents: read
@@ -48,10 +43,9 @@ jobs:
       INPUT_PUBLIC_COMMIT_SHA: ${{ inputs.public_commit_sha || '' }}
       INPUT_TAG: ${{ inputs.tag || '' }}
       INPUT_BASE_TAGS: ${{ inputs.base_tags || '' }}
-      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id || '' }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       UPDATE_TYPE: ${{ inputs.update_type || 'regular' }}
       POLICY_FILE: _pipeline/update-policy.json
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_run_id != '' && 'false' || 'true' }}
       PUBLIC_GH_OWNER: CampusHub-JXU
       PUBLIC_GH_REPO: ZJXU-CampusHub
       PUBLIC_TARGET_BRANCH: main
@@ -59,25 +53,6 @@ jobs:
       HDIFFPATCH_VERSION: v5.1.3
       HDIFFPATCH_SHA256: 628963bf2ee9108a97260fa5eef44acd9ec94369b76090a957c9182b3abbb558
     steps:
-      - name: Validate secrets
-        if: env.DRY_RUN == 'true'
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          set +x
-          missing=()
-          [ -n "${KEYSTORE_BASE64}" ] || missing+=(RELEASE_KEYSTORE_BASE64)
-          [ -n "${KEYSTORE_PASSWORD}" ] || missing+=(RELEASE_KEYSTORE_PASSWORD)
-          [ -n "${KEY_PASSWORD}" ] || missing+=(RELEASE_KEY_PASSWORD)
-          if [ "${#missing[@]}" -ne 0 ]; then
-            echo "Missing required release secrets: ${missing[*]}" >&2
-            exit 1
-          fi
-
       - name: Resolve and verify public commit SHA
         shell: bash
         env:
@@ -86,17 +61,12 @@ jobs:
           set -euo pipefail
           public_repo="${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}"
           main_sha="$(gh api "repos/${public_repo}/git/ref/heads/${PUBLIC_TARGET_BRANCH}" -q '.object.sha')"
-          release_tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          release_tag="${INPUT_TAG}"
           if ! [[ "${release_tag}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Release tag must match vX.Y.Z" >&2
             exit 1
           fi
-          if [ "${GITHUB_EVENT_NAME}" = push ]; then
-            test "${GITHUB_SHA}" = "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/master" -q '.object.sha')"
-            target_sha="$(gh api "repos/${public_repo}/commits/refs/tags/${release_tag}" -q '.sha')"
-          else
-            target_sha="${INPUT_PUBLIC_COMMIT_SHA}"
-          fi
+          target_sha="${INPUT_PUBLIC_COMMIT_SHA}"
           [[ "${target_sha}" =~ ^[0-9a-f]{40}$ && "${main_sha}" =~ ^[0-9a-f]{40}$ ]]
           compare_status="$(gh api "repos/${public_repo}/compare/${target_sha}...${main_sha}" -q '.status')"
           [[ "${compare_status}" == ahead || "${compare_status}" == identical ]]
@@ -132,194 +102,24 @@ jobs:
           python3 _pipeline/tools/release_contract.py private-ci "${GITHUB_SHA}"
           python3 _pipeline/tools/release_contract.py baseline "${RELEASE_TAG}"
 
-      - name: Decode release keystore
-        if: env.DRY_RUN == 'true'
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          set +x
-          umask 077
-          echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
-          test -s "${RUNNER_TEMP}/release.jks"
-          echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
-          echo "KEY_ALIAS=jxucampushub" >> "${GITHUB_ENV}"
-
-      - name: Set up Java
-        if: env.DRY_RUN == 'true'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-          # 自托管 runner 本机已有 Gradle 缓存，上传缓存只会拖慢收尾。
-          cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' && 'gradle' || '' }}
-
-      - name: Set up Flutter
-        if: env.DRY_RUN == 'true'
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.0'
-          cache: ${{ vars.RELEASE_SELF_HOSTED != 'true' }}
-
-      - name: Install dependencies
-        if: env.DRY_RUN == 'true'
-        run: flutter pub get
-
-      - name: Build split APKs (arm64-v8a + armeabi-v7a)
-        if: env.DRY_RUN == 'true'
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: >-
-          flutter build apk --release --split-per-abi
-          --target-platform android-arm64,android-arm
-          --obfuscate --split-debug-info="${RUNNER_TEMP}/dart-symbols"
-
-      # Keep matching symbols in the private source repository only.
-      - name: Archive Dart release symbols
-        if: env.DRY_RUN == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dart-symbols-${{ env.RELEASE_TAG }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/dart-symbols/*.symbols
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Download private candidate from the trusted workflow
-        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "${CANDIDATE_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
-          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CANDIDATE_RUN_ID}")"
-          jq -e --arg repo "${GITHUB_REPOSITORY}" '
-            .head_repository.full_name == $repo and
-            .path == ".github/workflows/release-to-public-github.yml" and
-            .status == "completed" and .conclusion == "success"
-          ' <<<"${run}" >/dev/null
-          candidate_sha="$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<<"${run}")"
-          if [ "${candidate_sha}" != "${GITHUB_SHA}" ]; then
-            # A regular release may reuse its tested APKs after a tooling-only change.
-            # The manifest still binds the exact public build, update intent and APK bytes.
-            test "${UPDATE_TYPE}" = 'regular'
-            jq -e '.event == "workflow_dispatch" and .head_branch == "master"' <<<"${run}" >/dev/null
-            compare_status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${candidate_sha}...${GITHUB_SHA}" -q '.status')"
-            test "${compare_status}" = 'ahead'
-          fi
-          attempt="$(jq -er '.run_attempt' <<<"${run}")"
-          started="$(jq -er '.run_started_at' <<<"${run}")"
           apk_dir="build/app/outputs/flutter-apk"
-          rm -f "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk" "${apk_dir}/release-manifest.json"
-          gh run download "${CANDIDATE_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
-            --name "signed-candidate-${attempt}" --dir "${apk_dir}"
-          echo "CANDIDATE_STARTED_AT=${started}" >> "${GITHUB_ENV}"
+          python3 _pipeline/tools/release_contract.py download-stage signed "${CANDIDATE_RUN_ID}" "${GITHUB_SHA}" "${apk_dir}"
 
       - name: Verify release APK signatures
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk_dir="build/app/outputs/flutter-apk"
-          apksigner="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
-          if [ -z "${apksigner}" ]; then
-            echo "Unable to locate apksigner" >&2
-            exit 1
-          fi
-
-          for apk in "${apk_dir}/app-arm64-v8a-release.apk" "${apk_dir}/app-armeabi-v7a-release.apk"; do
-            if [ ! -f "${apk}" ]; then
-              echo "Missing expected release APK: ${apk}" >&2
-              exit 1
-            fi
-            signer_digest="$("${apksigner}" verify --print-certs "${apk}" \
-              | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*//p' \
-              | head -n 1 \
-              | tr '[:upper:]' '[:lower:]')"
-            if [ "${signer_digest}" != "${EXPECTED_RELEASE_CERT_SHA256}" ]; then
-              echo "Unexpected signer certificate for ${apk}" >&2
-              exit 1
-            fi
-            echo "Verified release signer for $(basename "${apk}")"
-          done
+        run: bash _pipeline/tools/ci/verify_release_signatures.sh
 
       - name: Verify ONNX Runtime JNI classes survive R8
-        shell: bash
         env:
-          # Ceiling for the self-built minimal libonnxruntime.so (uncompressed,
-          # per ABI). Minimal build: arm64 ~2.9 MiB, armv7 ~1.6 MiB; the official
-          # full 1.30.0 runtime is ~31 MiB on arm64. Raise only with a new model.
           ORT_MINIMAL_LIB_MAX_KIB: "6144"
-        run: |
-          set -euo pipefail
-          apk_dir="build/app/outputs/flutter-apk"
-          jni_classes="TensorInfo OnnxTensor OnnxValue OrtException SequenceInfo MapInfo OnnxMap OnnxSequence OnnxSparseTensor OnnxModelMetadata NodeInfo"
-          max_ort_lib_bytes=$((ORT_MINIMAL_LIB_MAX_KIB * 1024))
-          for abi in arm64-v8a armeabi-v7a; do
-            apk="${apk_dir}/app-${abi}-release.apk"
-            if [ ! -f "${apk}" ]; then
-              echo "Missing expected release APK: ${apk}" >&2
-              exit 1
-            fi
-            dex_dir="$(mktemp -d)"
-            unzip -o -q "${apk}" 'classes*.dex' -d "${dex_dir}"
-            if ! grep -a -q 'Lai/onnxruntime/TensorInfo;' "${dex_dir}"/classes*.dex; then
-              echo "R8 removed ai.onnxruntime.TensorInfo from $(basename "${apk}"); captcha OCR would SIGABRT at runtime." >&2
-              rm -rf "${dex_dir}"
-              exit 1
-            fi
-            for cls in ${jni_classes}; do
-              if ! grep -a -q "Lai/onnxruntime/${cls};" "${dex_dir}"/classes*.dex; then
-                echo "R8 removed ai.onnxruntime.${cls} from $(basename "${apk}"); ORT JNI resolves it by name." >&2
-                rm -rf "${dex_dir}"
-                exit 1
-              fi
-            done
-            rm -rf "${dex_dir}"
-            listing="$(unzip -l "${apk}")"
-            for entry in "lib/${abi}/libonnxruntime.so" "lib/${abi}/libonnxruntime4j_jni.so" "assets/captcha_ocr/common_old_alnum.ort" "assets/captcha_ocr/charset_alnum.txt"; do
-              if ! grep -q " ${entry}\$" <<<"${listing}"; then
-                echo "Missing ${entry} in $(basename "${apk}"); captcha OCR cannot load." >&2
-                exit 1
-              fi
-            done
-            if grep -q "assets/captcha_ocr/common_old\.onnx\$" <<<"${listing}"; then
-              echo "$(basename "${apk}") still ships common_old.onnx; the minimal ORT can only load the .ort model." >&2
-              exit 1
-            fi
-            ort_lib_bytes="$(awk -v e="lib/${abi}/libonnxruntime.so" '$4 == e { print $1 }' <<<"${listing}")"
-            if [ "${ort_lib_bytes}" -gt "${max_ort_lib_bytes}" ]; then
-              echo "lib/${abi}/libonnxruntime.so is ${ort_lib_bytes} bytes (> ${max_ort_lib_bytes}); the full ONNX Runtime came back instead of the minimal build." >&2
-              exit 1
-            fi
-            echo "ONNX Runtime JNI classes, minimal native libs (${ort_lib_bytes} bytes) and .ort model present in $(basename "${apk}")"
-          done
-
-      - name: Record candidate identities and hashes
-        if: env.DRY_RUN == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          aapt="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          test -x "${aapt}"
-          python3 _pipeline/tools/release_contract.py candidate "${RELEASE_TAG}" "${GITHUB_RUN_ID}" \
-            "${PUBLIC_COMMIT_SHA}" build/app/outputs/flutter-apk "${aapt}" "${UPDATE_TYPE}" "${POLICY_FILE}"
-
-      - name: Archive signed candidate for local L3
-        if: env.DRY_RUN == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: signed-candidate-${{ github.run_attempt }}
-          path: |
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/release-manifest.json
-          if-no-files-found: error
-          retention-days: 14
+        run: bash _pipeline/tools/ci/verify_ort_apks.sh
 
       - name: Verify trusted local L3 receipt and exact candidate APKs
-        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           L3_RELEASE_RECEIPT: ${{ secrets.L3_RELEASE_RECEIPT }}
@@ -333,24 +133,10 @@ jobs:
             "${CANDIDATE_STARTED_AT}"
 
       - name: Verify live mandatory update policy before release
-        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          MANDATORY_APPROVED: ${{ vars.MANDATORY_RELEASE_APPROVED_TAG }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          set -euo pipefail
-          if [ "${UPDATE_TYPE}" = mandatory ]; then
-            test "${MANDATORY_APPROVED}" = "${RELEASE_TAG}"
-            command -v aws >/dev/null
-            test -n "${R2_ACCOUNT_ID}" && test -n "${R2_BUCKET}" &&
-              test -n "${AWS_ACCESS_KEY_ID}" && test -n "${AWS_SECRET_ACCESS_KEY}" || exit 1
-          fi
-          python3 _pipeline/tools/release_contract.py live "${RELEASE_TAG}" "${UPDATE_TYPE}" "${POLICY_FILE}"
+        run: python3 _pipeline/tools/release_contract.py live "${RELEASE_TAG}" "${UPDATE_TYPE}" "${POLICY_FILE}"
 
       - name: Prepare release metadata
         shell: bash
@@ -419,7 +205,6 @@ jobs:
           } >> "${GITHUB_ENV}"
 
       - name: Ensure tag exists in public repository
-        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
@@ -453,7 +238,6 @@ jobs:
           fi
 
       - name: Publish GitHub release to public repository
-        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
@@ -496,6 +280,15 @@ jobs:
           {
             echo "PUBLIC_RELEASE_URL=https://github.com/${public_repo}/releases/tag/${RELEASE_TAG}"
           } >> "${GITHUB_ENV}"
+
+      - name: Archive authorization for a later policy operation
+        if: env.UPDATE_TYPE == 'mandatory'
+        uses: actions/upload-artifact@v4
+        with:
+          name: policy-authorization-${{ github.run_attempt }}
+          path: build/app/outputs/flutter-apk/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14
 
       # Delta generation is fully independent of the full-APK release: the
       # release above is already published, and every delta step is
@@ -578,7 +371,6 @@ jobs:
           echo "Generated delta assets: ${delta_assets}"
 
       - name: Publish delta assets to GitHub release
-        if: env.DRY_RUN != 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -597,7 +389,6 @@ jobs:
           echo "Published delta assets to ${public_repo}@${RELEASE_TAG}"
 
       - name: Verify published delta assets
-        if: env.DRY_RUN != 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -640,7 +431,6 @@ jobs:
       # Best-effort Cloudflare R2 mirror of the SAME signed APKs and verified
       # delta patches/manifest that were published to the public GitHub release.
       - name: Upload APKs to Cloudflare R2 (best effort)
-        if: env.DRY_RUN != 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -784,7 +574,6 @@ jobs:
           echo "Cloudflare R2 mirror uploaded and verified for ${RELEASE_TAG}"
 
       - name: Reconcile R2 mirror marker on public release
-        if: env.DRY_RUN != 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -833,33 +622,8 @@ jobs:
             echo "No ${marker_name} on the release (R2 status: ${r2_status})"
           fi
 
-      - name: Apply and verify target mandatory policy
-        if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'
-        shell: bash
-        env:
-          TAG: ${{ env.RELEASE_TAG }}
-          GH_TOKEN: ${{ github.token }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_EC2_METADATA_DISABLED: 'true'
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-        run: |
-          set -euo pipefail
-          bash _pipeline/tools/sync_update_policy.sh
-
-      - name: Mark verified mandatory release as latest
-        if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
-        run: gh release edit "${RELEASE_TAG}" --repo "${PUBLIC_GH_OWNER}/${PUBLIC_GH_REPO}" --latest
-
       - name: Prune old R2 versions (best effort)
-        if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'
+        if: env.R2_STATUS == 'uploaded'
         continue-on-error: true
         shell: bash
         env:
@@ -936,37 +700,24 @@ jobs:
             echo "- Tag: ${RELEASE_TAG}"
             echo "- Audited public commit SHA: ${PUBLIC_COMMIT_SHA}"
             echo "- Update type: ${UPDATE_TYPE}"
-            echo "- Dry run: ${DRY_RUN}"
-            if [ "${DRY_RUN}" = "true" ]; then
-              echo "- Public GitHub release: skipped"
-              echo "- Public GitHub APKs & deltas: skipped"
-              echo "- Cloudflare R2 mirror: skipped (dry run)"
-              echo "- R2 marker r2-mirror.json: not published (dry run)"
-            else
-              echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
-              echo "- APKs: arm64-v8a, armeabi-v7a"
-              echo "- Delta assets: ${DELTA_ASSETS:-none}"
-              case "${R2_STATUS:-}" in
-                uploaded) echo "- Cloudflare R2 mirror: uploaded and verified (${RELEASE_TAG}/JXU-CampusHub-${RELEASE_TAG}-<abi>.apk + deltas)" ;;
-                skipped) echo "- Cloudflare R2 mirror: skipped (${R2_REASON:-no reason recorded})" ;;
-                failed) echo "- Cloudflare R2 mirror: failed (${R2_REASON:-no reason recorded}); GitHub release unaffected" ;;
-                *) echo "- Cloudflare R2 mirror: not run" ;;
-              esac
-              if [ "${R2_STATUS:-}" = "uploaded" ]; then
-                echo "- R2 retention: pruned ${R2_PRUNED:-0} old object(s), keeping the newest ${R2_KEEP_VERSIONS:-5} versions"
-              fi
-              case "${R2_MARKER:-}" in
-                published) echo "- R2 marker r2-mirror.json: published" ;;
-                removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;
-                absent) echo "- R2 marker r2-mirror.json: not published" ;;
-                failed) echo "- R2 marker r2-mirror.json: publish failed; GitHub release unaffected" ;;
-                remove-failed) echo "- R2 marker r2-mirror.json: stale marker could not be removed (check the release manually)" ;;
-                *) echo "- R2 marker r2-mirror.json: not run" ;;
-              esac
+            echo "- Public GitHub release: ${PUBLIC_RELEASE_URL}"
+            echo "- APKs: arm64-v8a, armeabi-v7a"
+            echo "- Delta assets: ${DELTA_ASSETS:-none}"
+            case "${R2_STATUS:-}" in
+              uploaded) echo "- Cloudflare R2 mirror: uploaded and verified (${RELEASE_TAG}/JXU-CampusHub-${RELEASE_TAG}-<abi>.apk + deltas)" ;;
+              skipped) echo "- Cloudflare R2 mirror: skipped (${R2_REASON:-no reason recorded})" ;;
+              failed) echo "- Cloudflare R2 mirror: failed (${R2_REASON:-no reason recorded}); GitHub release unaffected" ;;
+              *) echo "- Cloudflare R2 mirror: not run" ;;
+            esac
+            if [ "${R2_STATUS:-}" = "uploaded" ]; then
+              echo "- R2 retention: pruned ${R2_PRUNED:-0} old object(s), keeping the newest ${R2_KEEP_VERSIONS:-5} versions"
             fi
+            case "${R2_MARKER:-}" in
+              published) echo "- R2 marker r2-mirror.json: published" ;;
+              removed) echo "- R2 marker r2-mirror.json: not published (stale marker removed)" ;;
+              absent) echo "- R2 marker r2-mirror.json: not published" ;;
+              failed) echo "- R2 marker r2-mirror.json: publish failed; GitHub release unaffected" ;;
+              remove-failed) echo "- R2 marker r2-mirror.json: stale marker could not be removed (check the release manually)" ;;
+              *) echo "- R2 marker r2-mirror.json: not run" ;;
+            esac
           } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Remove decoded keystore
-        if: always() && env.DRY_RUN == 'true'
-        shell: bash
-        run: rm -f "${RUNNER_TEMP}/release.jks"

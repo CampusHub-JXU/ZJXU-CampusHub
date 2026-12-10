@@ -59,7 +59,7 @@ Widget Test（断言 `selected`、key）不受影响。
 
 ## 5. 预览
 
-`test/preview/preview_render_test.dart` 新增 `segmented_controls_light` /
+`tools/previews/preview_render_test.dart` 新增 `segmented_controls_light` /
 `segmented_controls_dark` 场景，复刻成绩页 / 图书馆 / 外观 / 填充方式 / 调课
 各调用点的配置，用于「调整前后」审阅；同时可复用 `page_appearance_*`、
 `page_personalization_*` 场景（它们含分段控件）。渲染命令：
@@ -68,7 +68,7 @@ Widget Test（断言 `selected`、key）不受影响。
 ## 5.1 真实页面「调整前后」预览（本 Issue 验收证据）
 
 `segmented_controls_*` 是**复刻配置的合成场景**；Issue #51 另要求真实页面
-对比。`test/preview/segmented_actual_pages_preview_test.dart`（新增，与
+对比。`tools/previews/segmented_actual_pages_preview_test.dart`（新增，与
 `preview_render_test.dart` 同款 opt-in：`JXU_PREVIEW_RENDER=1` +
 `--update-goldens`，默认 `flutter test` 8 个用例全部 skip、零副作用）**直接
 渲染真实页面类**：
@@ -85,7 +85,7 @@ Widget Test（断言 `selected`、key）不受影响。
 * `after`：当前 `AppThemeBuilder`（含本次主题级 `segmentedButtonTheme`）。
 
 命令：
-`$env:JXU_PREVIEW_RENDER=1; flutter test test/preview/segmented_actual_pages_preview_test.dart --update-goldens`
+`$env:JXU_PREVIEW_RENDER=1; flutter test tools/previews/segmented_actual_pages_preview_test.dart --update-goldens`
 产物落在被 gitignore 的 `output/issue51/raw/segmented-actual/{before,after}/`，
 **不随 PR 提交**。
 

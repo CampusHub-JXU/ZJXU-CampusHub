@@ -21,7 +21,7 @@
 | `lib/features/library/library_login_help.dart` | **新增** feature-local 说明弹层（`LibraryLoginHelp.show` + `LibraryLoginHelpSheet`），纯文案 |
 | `test/features/library/library_page_test.dart` | 文案条件化断言、真实页面 help 开/关、未登录原生兜底态 |
 | `test/features/library/library_login_help_test.dart` | **新增**弹层文案 / 开关 / 窄屏缩放的独立测试 |
-| `test/preview/library_login_help_preview_test.dart` | **新增**可选预览渲染（默认 skip） |
+| `tools/previews/library_login_help_preview_test.dart` | **新增**可选预览渲染（显式运行预览） |
 
 ### 2.1 文案（唯一来源，勿在别处复制）
 

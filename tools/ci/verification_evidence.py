@@ -7,6 +7,8 @@ import sys
 
 REQUIRED = ('checks', 'android', 'native', 'feedback', 'telemetry', 'network-fault',
             *(f'flutter-{index}' for index in range(1, 6)))
+NEEDS = {'target', 'checks', 'android', 'test', 'update-native-tests',
+         'feedback-worker', 'telemetry-worker', 'network-fault'}
 COUNTED = ('android', 'network-fault', *(f'flutter-{index}' for index in range(1, 6)))
 STATUSES = ('PASS', 'FAIL', 'SKIP', 'NOT_RUN')
 
@@ -17,7 +19,7 @@ def successful(suite, result):
     if suite not in COUNTED:
         return True
     counts = result.get('counts', {})
-    return (set(counts) == set(STATUSES) and all(type(value) is int for value in counts.values())
+    return (isinstance(counts, dict) and set(counts) == set(STATUSES) and all(type(value) is int for value in counts.values())
             and counts['PASS'] > 0 and all(counts[status] == 0 for status in STATUSES[1:]))
 
 
@@ -52,7 +54,7 @@ def aggregate(root, sha, run_id, attempt, needs):
         elif paths:
             outcome = {'status': 'FAIL', 'reason': 'Duplicate verification reports'}
         evidence['suites'][name] = outcome
-    if (len(needs) == 8 and all(job.get('result') == 'success' for job in needs.values())
+    if (set(needs) == NEEDS and all(job.get('result') == 'success' for job in needs.values())
             and all(successful(name, result) for name, result in evidence['suites'].items())):
         evidence['gate'] = 'PASS'
     return evidence

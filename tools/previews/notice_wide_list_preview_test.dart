@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';

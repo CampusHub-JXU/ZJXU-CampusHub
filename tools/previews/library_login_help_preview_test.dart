@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,10 +12,8 @@ import '../../test/helpers/preview_support.dart';
 
 /// 图书馆登录说明弹层预览（Issue 54）。
 ///
-/// 仅在 `（`tools/render_previews.ps1` +
-/// `flutter test --update-goldens tools/previews/`）下渲染为
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 /// `preview/render/library_login_help_<brightness>.png`；普通 `flutter test`
-/// 整体 skip，零副作用。
 void main() {
   setUpAll(() async {
     await setUpPreviewEnvironment();

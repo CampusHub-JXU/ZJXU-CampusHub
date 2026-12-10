@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,7 +35,7 @@ import '../../test/helpers/test_setup.dart';
 /// 输出到被 gitignore 的 `output/issue51/raw/segmented-actual/{before,after}/`，
 /// 与 `preview/render/` 一样是**本地渲染产物**、不随 PR 提交。
 ///
-/// 默认 `flutter test` 整体 skip（零副作用）；渲染：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///   `; flutter test tools/previews/segmented_actual_pages_preview_test.dart --update-goldens`
 void main() {
   setUpAll(() async {

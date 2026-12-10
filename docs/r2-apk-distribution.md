@@ -11,7 +11,7 @@
 
 ## 1. 它做了什么（以及不做什么）
 
-文件：`.github/workflows/release-to-public-github.yml`，在「Publish GitHub release to
+文件：`.github/workflows/release-promote.yml`，在「Publish GitHub release to
 public repository」之后新增两步，随后是原有的汇总步骤：
 
 | 顺序 | 步骤 | 作用 |

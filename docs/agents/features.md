@@ -289,7 +289,7 @@ Reusable read-through caching lives in `lib/core/cache/` (`CachePolicy` + `Cache
 | `lib/shared/widgets/login_parts.dart`（`RememberAccountTile` / `CaptchaRow`） | 教务与统一认证登录组件共用的「记住账号」行与验证码行；登录错误提示直接用 `AppBanner(tone: error)` |
 | `lib/features/changxing_jiada/changxing_form_support.dart` | 畅行嘉大三张表单共用的选区、附件上传、加载 / 提交包装与提示 |
 | `lib/core/update/apk_update_controller.dart`（`ApkUpdateController` / `ApkUpdateState` / `ApkUpdateRequest`） | 应用内受管 APK 更新 Dart 契约（通道 `.../app_update`）：只投影原生权威状态，不下载 / 不计时 / 不合成进度；可信资产 URL 校验、摘要规范化与请求 idempotency key。原生实现与安全 gate 见 `@docs/agents/platform-channels.md`「In-App Update」与 `docs/in-app-update.md` |
-| `tools/check_release_workflow.py` | 发布 workflow 静态守卫单一来源，被 `.github/workflows/ci.yml`（`workflow-smoke`）与 `tools/ci_test.ps1` 共同调用 |
+| `tools/check_release_workflow.py` | 发布 workflow 静态守卫单一来源，被 `tools/verify.py --profile full --suite checks` 调用 |
 
 ---
 

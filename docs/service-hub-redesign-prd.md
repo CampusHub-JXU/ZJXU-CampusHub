@@ -188,7 +188,7 @@ MVP 采用“随 App 打包静态资源”。实现时可以保留开发期调�
 1. 在 App 仓库根目录运行 `.\tools\sync_shuati_pwa.ps1`；如 PWA 依赖未安装，运行 `.\tools\sync_shuati_pwa.ps1 -Install`。
 2. 本地联调 release 时使用 `.\tools\flutter_with_shuati_pwa.ps1 run --release`，它会先构建并同步 sibling `..\shuatipwa`，再调用 Flutter。
 3. 检查 `assets/shuatipwa/` 与 `assets/shuatipwa/embed_manifest.json` 的 diff。
-4. 运行 `flutter test test/features/shuati/shuati_asset_service_test.dart` 与 `.\tools\ci_test.ps1 -SkipFullTest`。
+4. 运行 `flutter test test/features/shuati/shuati_asset_service_test.dart` 与 `python tools/verify.py --profile affected`。
 5. 发布 workflow 会 checkout `FHfanshu/shuatipwa`、构建并同步后再 `flutter build apk --release`；手动触发时可通过 `shuati_pwa_ref` 指定 PWA branch/tag/commit。
 6. 若 `FHfanshu/shuatipwa` 为私有仓库，CI 需要配置 `SHUATI_PWA_REPO_TOKEN`。
 7. 发布前至少构建一次 APK，并确认 APK 内包含 `assets/flutter_assets/assets/shuatipwa/`。

@@ -255,7 +255,7 @@ lib/shared/widgets/refresh_status_line.dart
 
 ### 5.4 测试
 - 新增 `test/features/settings/personalization_page_test.dart`：各开关 Key（`Key('personalization_acrylic')` 等）切换写回控制器；Shader 关闭时三滑条不存在；无壁纸时「移除壁纸」不存在；填充分段 → `backgroundFit` 映射；预览随滚动收缩到 120（读 `RenderBox` 高度）；360 宽 1.3× 无溢出。
-- 预览渲染：`test/preview/preview_render_test.dart` 增加个性化页场景，跑 `tools/render_previews.ps1`。
+- 预览渲染：`tools/previews/preview_render_test.dart` 增加个性化页场景，跑 `tools/render_previews.ps1`。
 
 ### 5.5 验收
 - 滑动时预览平滑收缩；三场景切换无网络请求；开关与滑条即时反映在预览。

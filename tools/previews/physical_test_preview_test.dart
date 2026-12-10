@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_model.dart';
@@ -9,7 +12,7 @@ import '../../test/helpers/test_setup.dart';
 /// 体测成绩页视觉预览（本地、按需）：只渲染 [PhysicalTestPage] 的合成脱敏状态，
 /// 产出亮 / 暗两种手机尺寸截图，供维护者肉眼比对总分是否一眼可见、单项是否拥挤。
 ///
-/// `flutter test` 默认整体 skip，零副作用；由手动入口运行：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///
 ///   flutter test --update-goldens tools/previews/physical_test_preview_test.dart
 ///

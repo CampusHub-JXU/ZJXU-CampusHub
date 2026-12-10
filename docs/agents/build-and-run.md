@@ -8,10 +8,10 @@
 
 Run commands at repo root: `<repository-root>`
 
-> **Shell 环境提醒**：Windows 下运行本仓库的 `.ps1` 脚本（如 `tools\ci_test.ps1`、`tools\flutter_run_clean.ps1`）时，必须使用 **PowerShell 7（`pwsh`）**，不要使用系统自带的 Windows PowerShell 5.1（`powershell.exe`），两者在编码、语法与模块兼容性上存在差异。
+> **Shell 环境提醒**：Windows 下运行本仓库的 `.ps1` 脚本（如 `tools\flutter_run_clean.ps1`）时，必须使用 **PowerShell 7（`pwsh`）**，不要使用系统自带的 Windows PowerShell 5.1（`powershell.exe`），两者在编码、语法与模块兼容性上存在差异。
 >
 > ```bash
-> pwsh -File .\tools\ci_test.ps1 -SkipFullTest
+> python tools/verify.py --profile affected
 > pwsh -File .\tools\flutter_run_clean.ps1 -OnlyAppLogs
 > ```
 
@@ -108,18 +108,7 @@ When actively editing the PWA source locally, use `tools/flutter_with_shuati_pwa
 
 ### Release Automation Workflow (agent-driven)
 
-**自托管发版 runner（2026-11-09 在 Laptop 上重建并跑通 dry-run；重建步骤见 `docs/local-github-runner.md`）**：**默认走托管 `ubuntu-latest`**，本机 runner 只作 Actions 分钟数耗尽后的 fallback——那时把仓库变量 `RELEASE_SELF_HOSTED` 置 `true`，release workflow 改跑 WSL 发行版 `jxu-runner`（`C:\WSL\jxu-runner`，root，runner 在 `/opt/actions-runner`，名称 `jxu-laptop-wsl`、标签 `jxu-release`；旧机为 `D:\WSL\jxu-runner` / `jxu-wsl`），跑完置回 `false`。机器依赖：apt 的 git / jq / zip / unzip / openjdk-17、gh、pwsh、AWS CLI v2、`/opt/android-sdk`（cmdline-tools + build-tools 36）；`/opt/actions-runner/.env` 提供 `ANDROID_SDK_ROOT` 与代理，`/root/.gradle/gradle.properties` 配 Gradle 代理。网络：本机 mirrored 模式起不来（`0x8007054f`，非管理员 + Tailscale/TUN），实际用 NAT + 宿主网关代理——`/usr/local/bin/jxu-net.sh` 开机把网关写入 `/etc/hosts` 的 `winhost` 并生成 `winhost:7890` 代理变量，`.env` 与 Gradle 都用 `winhost`（NAT 直连 GitHub 只有十几 KB/s）。WSL 在最后一个客户端断开后会回收发行版，故用 systemd 服务 `jxu-actions-runner.service`（`/etc/wsl.conf` 的 `[boot] systemd=true`，`ExecStartPre` 重跑 `jxu-net.sh`）加 Windows 计划任务 `JXU Actions Runner`（`wsl -d jxu-runner -u root -- bash -c "systemctl start jxu-actions-runner; exec sleep infinity"`）保活；只有临时调试才前台 `./run.sh`。job 结束时 `Remove decoded keystore` 步骤删除解出的签名文件。另需 runner 本机配置（不进仓库）：root 的 `git config --global safe.directory '*'`（否则 Flutter SDK 目录属主不同，`flutter pub get` 报 dubious ownership）；`/root/.gradle/init.d/mirror.gradle` 把 Google / Maven Central / Gradle 插件门户换成阿里云镜像并在 `gradle.properties` 用 `nonProxyHosts` 直连 `*.aliyun.com`（经代理并发下载时 TLS 握手常被中断，Gradle 不重试这类错误）。PWA 步骤的 `npm ci` 走代理会 `ECONNRESET`，runner 的 `/root/.npmrc` 固定 `registry=https://registry.npmmirror.com/` + `fetch-retries=6`、60s 超时、`maxsockets=4`（只在本机，不进仓库）。自托管时 `setup-java` / `flutter-action` / `setup-node` 的缓存关闭，避免收尾把 Flutter SDK 上传到 GitHub 缓存（家宽上行要十几分钟）。
-
-完整发版闭环（代理可自动执行的顺序，2026-09-08 沉淀）：
-
-1. **提交前审查**：`git status` + `git diff`（按 `lib/`、`test/`、docs/workflows 分组读 diff，确认改动意图与本次发布相符）。
-2. **跑测试**：`flutter analyze`，然后 `.\tools\ci_test.ps1 -SkipFullTest`（结构性改动跑 `python tools\test_diagnostics.py`）；发布级回归用 `-WithCoverage`。
-3. **原子化 commit**：按改动主题拆分 commit（feat/fix/refactor/docs/chore 分开），一条主题一个 commit，不要把功能改动和版本 bump 混在一个 commit 里。
-4. **push**：先 push 功能 commit，确认远端与 CI（若触发）通过后再发版。
-5. **bump version**：改 `pubspec.yaml` 的 `version: X.Y.Z+<buildNumber+1>`，`chore(release): bump version to X.Y.Z+B` 单独 commit；同步更新 AGENTS.md 顶部 Version 快照。
-6. **打 tag**：`git tag vX.Y.Z`（tag 名必须与 `versionName` 一致，见上方 Release Safety），单独 push：`git push && git push origin vX.Y.Z`。
-7. **触发 release workflow**：push tag 即触发 `.github/workflows/release-to-public-github.yml`（构建 + apksigner 验签 + 上传 GitHub Release）。
-8. **监控直到 APK 产出**：用 `gh run list --workflow=release-to-public-github.yml` / `gh run watch <run-id>` 跟踪到 completion；失败时看 `gh run view <run-id> --log-failed`。成功后 `gh release view vX.Y.Z` 确认 APK 资产已挂上，用户手机端（应用内更新检查 / Release 页）可见新版本才算闭环。
+候选构建、签名、L3 真机签收、正式发布和强更策略按[发布架构](../release-architecture.md)推进。先在公开 `main` 和私有 `master` 的目标提交各完成一次 `Verify`，再按同一个版本和公开 SHA 顺序手动运行各阶段。
 
 ### Lint / Analyze
 ```bash
@@ -186,19 +175,19 @@ python tools/test_affected.py --base origin/main # 整个分支相对 main 的�
 .\tools\render_previews.ps1                     # 渲染全部视觉预览场景到 preview/render/
 .\tools\render_previews.ps1 -Filter page_home   # 只渲染名字匹配的场景（省编译后的渲染时间）
 ```
-`test/preview/preview_render_test.dart` 是视觉预览场景集（共用组件画廊、关键页面离线真实状态、玻璃材质/顶栏毛玻璃诊断场景）。普通 `flutter test` 下这些场景整体 skip；仅当 `JXU_PREVIEW_RENDER=1`（由脚本设置）配合 `--update-goldens` 时输出 PNG 到 `preview/render/`（已 gitignore）。玻璃/视觉相关改动后应重渲染并检查产物，作为跨页面视觉一致性的验收基准。预览环境垫片（本机中文字体注册、外发网络屏蔽、按钮主题字体补丁）在 `test/helpers/preview_support.dart`——注意 FontLoader 依赖真实事件循环，只能在 `setUpAll` 中调用，不能放进 `testWidgets`（FakeAsync 区会永久挂起）。
+视觉渲染器位于 `tools/previews/`。命令将图片写到 `preview/render/`，默认回归套件只发现 `test/` 下的用例。预览环境在 `test/helpers/preview_support.dart`。
 
 ### Local CI / Diagnostics
-```powershell
-.\tools\ci_test.ps1 -SkipFullTest       # 快速回归：workflow、排障、格式、analyze、重点测试
-.\tools\ci_test.ps1 -WithCoverage       # 完整本地 CI：含 flutter test --coverage（默认并发）
-python tools\test_diagnostics.py        # 结构性排障报告
-python tools\test_diagnostics.py --list-checks
-python tools\check_release_workflow.py   # 发布 workflow 静态守卫（单一来源；ci.yml 的 workflow-smoke 与 ci_test.ps1 共同调用）
-```
-`tools/test_diagnostics.py` 会输出 `build/test_diagnostics/test_diagnostics.md` 与 `.json`，并覆盖路由/功能入口一致性、命名、超大文件、feature 测试缺口、feature 层直接 `Dio()`、绕过 `AppLogger` 等结构性风险。CI 默认 `--fail-on error`，warning 用于集中暴露待治理风险，不应被忽略。
 
-GitHub CI（`.github/workflows/ci.yml`）的 job：`checks`（格式 / analyze / 排障）、`test`（3 个 runner 按文件轮流分片并行跑全量测试）、`update-native-tests`（「Update Native Host Tests」：先用 `tools/update_native_tests/ci/` 把 Kotlin 编译器 jar 拉进 Gradle 缓存，再跑 `tools/update_native_tests/run.py`）、`flutter-test`（沿用旧名「Flutter Analyze And Test」，汇总 `checks` / `test` / `update-native-tests` 结果，供分支保护引用）、`workflow-smoke`。push / PR 不收集覆盖率（`--coverage` 实测慢约 75%）；需要 lcov 时手动触发 workflow 勾选 `with_coverage`，每个分片上传 `coverage-lcov-shard-N`。
+```sh
+python -m pip install -r tools/ci/requirements.txt
+python tools/verify.py --profile affected
+python tools/verify.py --profile network-fault
+python tools/verify.py --profile full
+python tools/verify.py --profile apk-smoke
+```
+
+云端手动入口与本地共用上述命令。详见 [CI 架构与迁移](../ci-full-refactor.md)。
 
 ### Build
 ```bash

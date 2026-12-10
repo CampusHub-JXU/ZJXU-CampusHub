@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,8 +54,7 @@ import '../../test/helpers/credential_store_test_ext.dart';
 
 /// 视觉预览渲染（预渲染脚本）。
 ///
-/// `flutter test` 默认运行时全部 skip（零副作用）；由
-/// `tools/render_previews.ps1` 设置 ` 并配合
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 /// `flutter test --update-goldens tools/previews/preview_render_test.dart`
 /// 把每个场景渲染为 `preview/render/*.png`。
 ///

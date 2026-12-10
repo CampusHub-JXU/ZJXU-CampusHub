@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -15,7 +18,7 @@ import '../../test/helpers/test_setup.dart';
 /// 装饰性分割线改造的专项视觉预览（Issues #56 / #59）。
 ///
 /// 与 `preview_render_test.dart` 分开，避免与 #51 的预览文件互相踩踏。
-/// `flutter test` 默认全部 skip；渲染方式与仓库既有预览一致：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///
 ///   flutter test --update-goldens tools/previews/decorative_dividers_preview_test.dart
 /// 产物落在 `preview/render/`（git 忽略，不入库）。

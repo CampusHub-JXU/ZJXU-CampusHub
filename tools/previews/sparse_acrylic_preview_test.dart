@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +21,7 @@ import '../../test/helpers/preview_support.dart';
 /// 渲染的是真实组件（`AppTileSurface` / `AppAppBar` / `GlassContainer`），
 /// 覆盖浅 / 深色 × DPR 1 / 2 / 3，用来人工判断「不再像皮革 / 砂纸」。
 ///
-/// `flutter test` 默认全部 skip；渲染：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///
 ///   flutter test --update-goldens tools/previews/sparse_acrylic_preview_test.dart
 /// 产物写到 `preview/render/sparse_grain/`（已 gitignore）。

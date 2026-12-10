@@ -17,7 +17,17 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // Register first so test-owned teardown runs before the suite directory is removed.
   tearDownAll(() async {
     IOOverrides.global = previous;
-    await isolatedTemp.delete(recursive: true);
+    try {
+      await isolatedTemp.delete(recursive: true);
+    } on PathNotFoundException {
+      return;
+    } on PathAccessException catch (error) {
+      // flutter_tester can still hold an SQLite handle at suite teardown on Windows.
+      if (!Platform.isWindows || error.osError?.errorCode != 32) rethrow;
+      stderr.writeln(
+        'Temporary test directory still busy: ${isolatedTemp.path}',
+      );
+    }
   });
   await testMain();
 }

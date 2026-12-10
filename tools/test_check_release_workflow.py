@@ -35,15 +35,8 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
     def test_current_workflow_passes(self) -> None:
         self.assertEqual(guard.check(REAL), [])
 
-    def test_r2_step_must_skip_dry_runs(self) -> None:
-        anchor = "      - name: Upload APKs to Cloudflare R2 (best effort)\n        if: env.DRY_RUN != 'true'\n"
-        self.assertRejected(
-            _mutate(anchor, "      - name: Upload APKs to Cloudflare R2 (best effort)\n"),
-            "not skipped for dry runs",
-        )
-
     def test_r2_step_must_not_block_release(self) -> None:
-        anchor = "        if: env.DRY_RUN != 'true'\n        continue-on-error: true\n        shell: bash\n        env:\n          R2_ACCOUNT_ID"
+        anchor = "        continue-on-error: true\n        shell: bash\n        env:\n          R2_ACCOUNT_ID"
         self.assertRejected(
             _mutate(anchor, anchor.replace("        continue-on-error: true\n", "")),
             "continue-on-error",
@@ -58,9 +51,18 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
                 )
 
     def test_only_mandatory_promotion_can_publish_policy(self) -> None:
-        self.assertRejected(REAL + '\n# tools/sync_update_policy.sh\n', 'Only mandatory promotion')
+        self.assertRejected(REAL + '\n# tools/sync_update_policy.sh\n', 'cannot build, sign or publish policy')
         self.assertRejected(_mutate('release_contract.py private-ci', 'true'), 'exact-commit private CI')
         self.assertRejected(_mutate(' --latest=false', ''), 'latest only after policy read-back')
+
+    def test_candidate_jobs_cannot_cross_stage_boundaries(self) -> None:
+        for file, stage, unsafe in (
+            ('candidate-build.yml', 'build', 'secrets.RELEASE_KEYSTORE_BASE64'),
+            ('sign-candidate.yml', 'sign', 'flutter build apk'),
+        ):
+            text = (guard.WORKFLOW.parent / file).read_text(encoding='utf-8')
+            self.assertEqual(guard.check_stage(text, stage), [])
+            self.assertTrue(guard.check_stage(text + '\n' + unsafe, stage))
 
     def test_repair_workflow_defaults_to_dry_run(self) -> None:
         policy_workflow = guard.POLICY_WORKFLOW.read_text(encoding="utf-8")
@@ -155,7 +157,7 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
 
     def test_aws_cli_outside_r2_step_is_rejected(self) -> None:
         self.assertRejected(
-            _mutate("          missing=()\n", "          aws s3 ls\n          missing=()\n"),
+            _mutate('          test "$(git rev-parse HEAD)"', '          aws s3 ls\n          test "$(git rev-parse HEAD)"'),
             "Only the R2 steps may call the aws CLI",
         )
 
@@ -188,7 +190,7 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
 
     def test_prune_requires_uploaded_status(self) -> None:
         self.assertRejected(
-            _mutate("if: env.DRY_RUN != 'true' && env.R2_STATUS == 'uploaded'", "if: env.DRY_RUN != 'true'"),
+            _mutate("if: env.R2_STATUS == 'uploaded'", "if: true"),
             "only run when R2_STATUS is uploaded",
         )
 

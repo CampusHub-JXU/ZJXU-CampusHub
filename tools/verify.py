@@ -25,11 +25,10 @@ FLUTTER_SHARDS = 5
 LANES = ('checks', 'flutter', 'android', 'native', 'feedback', 'telemetry', 'network-fault', 'fast', 'apk-smoke')
 
 
-def run(*command, cwd=ROOT):
+def run(*command, cwd=ROOT, check=True):
     print(f'> {subprocess.list2cmdline(command)}', flush=True)
     executable = shutil.which(command[0]) or command[0]
-    env = os.environ.copy()
-    subprocess.run([executable, *command[1:]], cwd=cwd, env=env, check=True)
+    return subprocess.run([executable, *command[1:]], cwd=cwd, check=check).returncode
 
 
 def git(*args):
@@ -55,7 +54,9 @@ def checks():
     run(PYTHON, '-m', 'unittest', 'tools/test_release_contract.py',
         'tools/ci/test_verify.py', 'tools/ci/test_plan_flutter_shards.py',
         'tools/apk_delta/test_generate_deltas.py')
-    if (ROOT / '.github/workflows/release-to-public-github.yml').is_file():
+    if os.environ.get('GITHUB_REPOSITORY') == 'CampusHub-JXU/ZJXU-CampusHub':
+        run(PYTHON, 'tools/release_contract.py', 'public-policy-sync')
+    if (ROOT / '.github/workflows/release-promote.yml').is_file():
         run(PYTHON, 'tools/check_release_workflow.py')
         run(PYTHON, '-m', 'unittest', 'tools/test_check_release_workflow.py')
     else:
@@ -113,22 +114,33 @@ def flutter_tests(paths, coverage):
     return counts
 
 
-def android_tests(network_only=False, setup=True):
-    if setup:
-        flutter_setup()
-    wrapper = 'gradlew.bat' if os.name == 'nt' else 'gradlew'
+def android_tests(network_only=False):
+    flutter_setup()
+    flutter = Path(shutil.which('flutter') or shutil.which('flutter.bat') or '').resolve()
+    local_config = ROOT / 'android/local.properties'
+    sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    if not local_config.exists():
+        if not sdk:
+            raise ValueError('Set ANDROID_HOME to the Android SDK or configure android/local.properties')
+        local_config.write_text(f'flutter.sdk={flutter.parents[1].as_posix()}\nsdk.dir={Path(sdk).as_posix()}\n',
+                                encoding='utf-8')
+    gradle = shutil.which('gradle')
+    if not gradle:
+        raise ValueError('Install Gradle 9.5.0 and add it to PATH for Android JVM checks')
     args = []
     if network_only:
         args = ['--tests', 'edu.zjxu.jxucampushub.platform.network.*']
-    run(str(ROOT / 'android' / wrapper), ':app:testDebugUnitTest', *args, cwd=ROOT / 'android')
     results = ROOT / 'build/app/test-results/testDebugUnitTest'
+    for stale in results.glob('TEST-*.xml'):
+        stale.unlink()
+    code = run(gradle, ':app:testDebugUnitTest', *args, cwd=ROOT / 'android', check=False)
     counts = Counter()
     for path in results.glob('TEST-*.xml'):
         suite = ElementTree.parse(path).getroot()
         failed = int(suite.get('failures', '0')) + int(suite.get('errors', '0'))
         skipped = int(suite.get('skipped', '0'))
         counts.update(PASS=int(suite.attrib['tests']) - failed - skipped, FAIL=failed, SKIP=skipped)
-    return dict(counts, complete=bool(sum(counts.values())))
+    return dict(counts, complete=code == 0 and bool(sum(counts.values())))
 
 
 def apk_smoke():
@@ -143,11 +155,22 @@ def apk_smoke():
             raise ValueError(f'Debug APK missing {", ".join(sorted(missing))}')
 
 
+def kotlin_compiler_cached():
+    import re
+
+    settings = (ROOT / 'android/settings.gradle.kts').read_text(encoding='utf-8')
+    version = re.search(r'id\("org.jetbrains.kotlin.android"\) version "([^"]+)"', settings)[1]
+    home = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+    return any((home / 'caches/modules-2/files-2.1/org.jetbrains.kotlin' /
+                'kotlin-compiler-embeddable' / version).glob('*/*.jar'))
+
+
 def native():
     gradle = shutil.which('gradle') or str(ROOT / 'android' / (
         'gradlew.bat' if os.name == 'nt' else 'gradlew'))
-    run(gradle, '-p', 'tools/update_native_tests/ci', '--no-daemon', '--console=plain',
-        '-q', 'resolveUpdateNativeTestDeps')
+    if os.environ.get('CI') == 'true' or not kotlin_compiler_cached():
+        run(gradle, '-p', 'tools/update_native_tests/ci', '--no-daemon', '--console=plain',
+            '-q', 'resolveUpdateNativeTestDeps')
     for suite in ('update', 'calendar', 'widget'):
         run(PYTHON, f'tools/{suite}_native_tests/run.py')
 
@@ -177,7 +200,8 @@ def fast(base):
 
 def network_fault():
     # Keep directory discovery aligned with Phase 1 without enumerating its new files.
-    return flutter_tests(['test/core/network', 'test/core/auth'], False)
+    return flutter_tests(['test/core/network', 'test/core/auth', 'test/features/grades',
+                          'test/features/exam', 'test/features/schedule'], False)
 
 
 def run_plan(tasks, report, save):

@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,8 +14,7 @@ import '../../test/helpers/preview_support.dart';
 
 /// 应用内更新弹窗的视觉预览（独立于 preview_render_test.dart）。
 ///
-/// `flutter test` 默认全部 skip（零副作用）；渲染时设 `
-/// 并配合 `--update-goldens` 把每个状态写成 `preview/render/*.png`：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///
 ///
 ///   flutter test tools/previews/update_dialog_preview_test.dart --update-goldens

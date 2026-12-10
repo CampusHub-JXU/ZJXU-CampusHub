@@ -1,0 +1,92 @@
+name: Build Release Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+      public_commit_sha:
+        description: Full audited SHA from public main
+        required: true
+        type: string
+      verify_only:
+        description: Validate quality evidence and release inputs without building
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+  PUBLIC_COMMIT_SHA: ${{ inputs.public_commit_sha }}
+  ORT_MINIMAL_LIB_MAX_KIB: '6144'
+
+jobs:
+  build:
+    if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact public source
+        uses: actions/checkout@v5
+        with:
+          repository: CampusHub-JXU/ZJXU-CampusHub
+          ref: ${{ inputs.public_commit_sha }}
+          persist-credentials: false
+      - name: Check out private orchestration
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: _pipeline
+          persist-credentials: false
+      - name: Verify Exact-SHA evidence and release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 _pipeline/tools/release_contract.py stage-source "$RELEASE_TAG" "$PUBLIC_COMMIT_SHA" "$GITHUB_SHA"
+      - uses: actions/setup-java@v5
+        if: ${{ !inputs.verify_only }}
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        if: ${{ !inputs.verify_only }}
+        with:
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Use upstream Gradle on hosted runners
+        if: ${{ !inputs.verify_only }}
+        run: sed -i 's@mirrors.cloud.tencent.com/gradle/@services.gradle.org/distributions/@' android/gradle/wrapper/gradle-wrapper.properties
+      - name: Build unsigned release with no signing credentials
+        if: ${{ !inputs.verify_only }}
+        env:
+          JXU_UNSIGNED_CANDIDATE: 'true'
+        run: |
+          flutter pub get
+          flutter build apk --release --no-pub --split-per-abi --target-platform android-arm64,android-arm \
+            --obfuscate --split-debug-info="$RUNNER_TEMP/dart-symbols"
+      - name: Verify ORT and record input digests
+        if: ${{ !inputs.verify_only }}
+        run: |
+          bash _pipeline/tools/ci/verify_ort_apks.sh
+          python3 _pipeline/tools/release_contract.py unsigned-manifest "$RELEASE_TAG" "$PUBLIC_COMMIT_SHA" \
+            build/app/outputs/flutter-apk
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.verify_only }}
+        with:
+          name: unsigned-candidate-${{ github.run_attempt }}
+          path: |
+            build/app/outputs/flutter-apk/app-*-release.apk
+            build/app/outputs/flutter-apk/unsigned-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.verify_only }}
+        with:
+          name: dart-symbols-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dart-symbols/*.symbols
+          if-no-files-found: error
+          retention-days: 90

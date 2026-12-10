@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = ROOT / ".github" / "workflows" / "release-to-public-github.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "release-promote.yml"
 POLICY_WORKFLOW = ROOT / ".github" / "workflows" / "publish-update-policy.yml"
 APP_GRADLE = ROOT / "android" / "app" / "build.gradle.kts"
 
@@ -23,14 +23,6 @@ REQUIRED = [
     (r"gh release upload", "Release workflow does not upload an APK to a GitHub release"),
     (r"Release tag must match vX\.Y\.Z", "Release workflow does not validate the release tag format"),
     (r"EXPECTED_RELEASE_CERT_SHA256:", "Release workflow does not pin the expected release certificate"),
-    (r"apksigner.*verify --print-certs", "Release workflow does not verify the APK signing certificate"),
-    (r"Missing required release secrets", "Release workflow does not guard required release secrets"),
-    (r"R8 removed ai\.onnxruntime\.TensorInfo", "Release workflow lost the ORT R8 dex gate"),
-    (r"jni_classes=\"TensorInfo OnnxTensor OnnxValue OrtException SequenceInfo MapInfo OnnxMap OnnxSequence "
-     r"OnnxSparseTensor OnnxModelMetadata NodeInfo\"",
-     "Release workflow lost the full ORT JNI class list in the dex gate"),
-    (r"lib/\$\{abi\}/libonnxruntime4j_jni\.so", "Release workflow no longer checks the ORT JNI library is packaged"),
-    (r"assets/captcha_ocr/common_old_alnum\.ort", "Release workflow no longer checks the .ort captcha model is packaged"),
     (r"ORT_MINIMAL_LIB_MAX_KIB:\s*\"\d+\"", "Release workflow lost the minimal ORT native size ceiling"),
     (r"public_commit_sha", "Release workflow does not accept audited public_commit_sha"),
     (r"repository:\s*CampusHub-JXU/ZJXU-CampusHub", "Release workflow does not checkout CampusHub-JXU/ZJXU-CampusHub"),
@@ -108,8 +100,6 @@ def check_r2_mirror(content: str) -> list[str]:
     # Dry runs must have zero R2 / marker side effects, and neither step may
     # be able to block the GitHub release.
     for label, body in (("R2 upload", upload), ("R2 marker", marker)):
-        if not re.search(r"^        if: env\.DRY_RUN != 'true'\s*$", body, re.MULTILINE):
-            errors.append(f"{label} step is not skipped for dry runs (if: env.DRY_RUN != 'true')")
         if not re.search(r"^        continue-on-error: true\s*$", body, re.MULTILINE):
             errors.append(f"{label} step must be continue-on-error so it can never block the GitHub release")
 
@@ -152,8 +142,8 @@ def check_r2_mirror(content: str) -> list[str]:
         errors.append("R2 step must not use recursive/glob uploads")
     if re.search(r"RELEASE_BODY|release\.jks|KEYSTORE|shuatipwa|flutter\s+build|gradlew|apksigner", upload):
         errors.append("R2 step must not touch anything other than the already-built APK files")
-    if len(re.findall(r"flutter build apk", content)) != 1:
-        errors.append("Release workflow must build the APKs exactly once (R2 mirror must reuse them)")
+    if re.search(r"flutter\s+build|gradlew|apksigner\s+sign|sync_update_policy\.sh", content):
+        errors.append("Promotion consumes signed APKs and cannot build, sign or publish policy")
     for name, body in steps:
         if name not in (R2_UPLOAD_STEP, R2_PRUNE_STEP) and re.search(
             r"(?m)^\s*(?:if ! )?aws\s", body
@@ -168,7 +158,7 @@ def check_r2_mirror(content: str) -> list[str]:
         prune = bodies[R2_PRUNE_STEP]
         if names.index(R2_PRUNE_STEP) < marker_at or names.index(R2_PRUNE_STEP) > summary_at:
             errors.append("R2 prune step must run after the marker step and before the summary")
-        if "env.DRY_RUN != 'true'" not in prune or "env.R2_STATUS == 'uploaded'" not in prune:
+        if "env.R2_STATUS == 'uploaded'" not in prune:
             errors.append("R2 prune must be skipped for dry runs and only run when R2_STATUS is uploaded")
         if not re.search(r"^        continue-on-error: true\s*$", prune, re.MULTILINE):
             errors.append("R2 prune must be continue-on-error so it can never block the release")
@@ -254,19 +244,10 @@ def check_delta_pipeline(content: str) -> list[str]:
     if not re.search(r"^        continue-on-error: true\s*$", verify, re.MULTILINE):
         errors.append("Delta verify step must be continue-on-error so it can never block the release")
 
-    # Delta publish is a separate step that uploads exactly DELTA_ASSETS and
-    # never runs in dry runs.
-    if not re.search(r"^        if: env\.DRY_RUN != 'true'\s*$", publish_delta, re.MULTILINE):
-        errors.append("Delta publish step must be skipped for dry runs (if: env.DRY_RUN != 'true')")
     if "gh release upload" not in publish_delta or "${DELTA_ASSETS}" not in publish_delta:
         errors.append("Delta publish step must upload ${DELTA_ASSETS} with gh release upload")
     if "--clobber" not in publish_delta:
         errors.append("Delta publish step must upload with --clobber")
-
-    # Delta generation still runs in dry runs (it validates the pipeline) but
-    # must never publish anything there.
-    if "if: env.DRY_RUN" in generate:
-        errors.append("Delta generation step must run in dry runs to validate the pipeline")
 
     # Base tag selection must prefer the newest semver tags.
     if "sort -V -r" not in generate:
@@ -296,23 +277,19 @@ def check_promotion(content: str) -> list[str]:
     first_write = list(steps).index("Ensure tag exists in public repository") if "Ensure tag exists in public repository" in steps else -1
     for name, command in (
         ("Verify exact-commit CI and baseline policy", "release_contract.py ci"),
-        ("Download private candidate from the trusted workflow", "gh run download"),
+        ("Download private candidate from the trusted workflow", "release_contract.py download-stage signed"),
+        ("Verify release APK signatures", "verify_release_signatures.sh"),
+        ("Verify ONNX Runtime JNI classes survive R8", "verify_ort_apks.sh"),
         ("Verify trusted local L3 receipt and exact candidate APKs", "release_contract.py promote"),
         ("Verify live mandatory update policy before release", "release_contract.py live"),
     ):
         if (name not in steps or command not in steps[name] or "continue-on-error" in steps[name]
-                or not 0 <= list(steps).index(name) < first_write):
+                or re.search(r"(?m)^        if:", steps[name]) or not 0 <= list(steps).index(name) < first_write):
             errors.append(f"Mandatory gate missing or bypassed: {name}")
-    for name in ("Ensure tag exists in public repository", PUBLISH_STEP, DELTA_PUBLISH_STEP):
-        if "if: env.DRY_RUN != 'true'" not in steps.get(name, ""):
-            errors.append(f"Candidate run can write via {name}")
-    policy = steps.get("Apply and verify target mandatory policy", "")
-    if ("if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'" not in policy
-            or "sync_update_policy.sh" not in policy or "continue-on-error" in policy
-            or content.count("sync_update_policy.sh") != 1
-            or R2_UPLOAD_STEP not in steps
-            or list(steps).index(R2_UPLOAD_STEP) >= list(steps).index("Apply and verify target mandatory policy")):
-        errors.append("Only mandatory promotion may apply policy after APK staging")
+    if not re.search(r"(?m)^    environment: production-release$", content):
+        errors.append("Promotion requires the production-release environment")
+    if not re.search(r"(?m)^          name: policy-authorization-", content):
+        errors.append("Promotion must bind policy authorization to its own attempt")
     for env_key, secret in R2_SECRET_ENV:
         expected = "${{ secrets." + secret + " }}"
         for value in re.findall(rf"^          {env_key}:[ \t]*(.*)$", content, re.MULTILINE):
@@ -320,11 +297,7 @@ def check_promotion(content: str) -> list[str]:
                 errors.append(f"Release step must set {env_key} from {expected} (no literals)")
     if "release_contract.py private-ci" not in steps.get("Verify exact-commit CI and baseline policy", ""):
         errors.append("Release must verify exact-commit private CI")
-    latest = "Mark verified mandatory release as latest"
-    if ("--latest=false" not in steps.get(PUBLISH_STEP, "") or not policy or latest not in steps
-            or list(steps).index(latest) <= list(steps).index("Apply and verify target mandatory policy")
-            or "if: env.DRY_RUN != 'true' && env.UPDATE_TYPE == 'mandatory'" not in steps[latest]
-            or "--latest" not in steps[latest]):
+    if "--latest=false" not in steps.get(PUBLISH_STEP, ""):
         errors.append("Mandatory release may become latest only after policy read-back")
     if "secrets.L3_RELEASE_RECEIPT" not in content or '--draft=false' not in steps.get(PUBLISH_STEP, ''):
         errors.append("Promotion must use the protected L3 receipt and stage APKs in a draft")
@@ -385,6 +358,26 @@ def check_policy_workflow_text(text: str) -> list[str]:
     return errors
 
 
+def check_stage(content: str, stage: str) -> list[str]:
+    errors = []
+    if any(trigger in content for trigger in ("\n  push:", "\n  pull_request:", "\n  schedule:")):
+        errors.append(f"{stage} requires manual dispatch")
+    if ("github.ref == 'refs/heads/master'" not in content or "release_contract.py stage-source" not in content
+            or "continue-on-error" in content):
+        errors.append(f"{stage} must bind source and tooling to protected exact-SHA evidence")
+    if re.search(r"gh release (create|edit|upload)|aws s3|sync_update_policy\.sh|PUBLIC_REPO_TOKEN", content):
+        errors.append(f"{stage} cannot publish or access a distribution credential")
+    if stage == 'build':
+        if ('secrets.' in content or 'JXU_UNSIGNED_CANDIDATE' not in content
+                or len(re.findall(r"flutter build apk", content)) != 1):
+            errors.append("Build must produce unsigned APKs without signing credentials")
+    elif ('environment: release-candidate' not in content or 'verify-unsigned' not in content
+          or 'download-stage unsigned' not in content or 'verify_release_signatures.sh' not in content
+          or re.search(r"flutter\s+build|gradlew", content)):
+        errors.append("Signing must verify and sign the unsigned artifact under the protected environment")
+    return errors
+
+
 def main() -> int:
     if not WORKFLOW.is_file():
         print(f"Missing release workflow: {WORKFLOW}", file=sys.stderr)
@@ -392,6 +385,8 @@ def main() -> int:
     content = WORKFLOW.read_text(encoding="utf-8")
     errors: list[str] = check(content)
     errors.extend(check_policy_workflow())
+    for file, stage in (("candidate-build.yml", "build"), ("sign-candidate.yml", "sign")):
+        errors.extend(check_stage((WORKFLOW.parent / file).read_text(encoding="utf-8"), stage))
     if not APP_GRADLE.is_file() or "Release signing is required" not in APP_GRADLE.read_text(encoding="utf-8"):
         errors.append("android/app/build.gradle.kts lost the release signing guard")
     if errors:

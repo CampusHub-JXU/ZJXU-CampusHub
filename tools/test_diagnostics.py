@@ -333,6 +333,27 @@ def check_feature_network_discipline(repo: RepoView) -> list[DiagnosticIssue]:
     return issues
 
 
+def check_campus_transport_bypass(repo: RepoView) -> list[DiagnosticIssue]:
+    # shortcut: uses a file-level heuristic; promote to an error after call sites are resolved.
+    issues = []
+    for top in ('lib/core', 'lib/features'):
+        for path in repo.dart_files(top):
+            name = repo.relative(path).as_posix()
+            if name in {'lib/core/network/dio_client.dart', 'lib/core/network/proxy_mode.dart'}:
+                continue
+            source = path.read_text(encoding='utf-8')
+            dio = re.search(r"\bDio\s*\(", source)
+            if (dio and 'zjxu.edu.cn' in source
+                    and re.search(r"\bapplyProxyModeToDio\s*\(", source)):
+                issues.append(DiagnosticIssue(
+                    'warning', 'campus_transport_bypass',
+                    'Direct Dio construction and proxy routing appear in the same file.',
+                    repo.relative(path), line_number(source, dio.start()),
+                    'Verify campus calls use the shared campus transport.',
+                ))
+    return issues
+
+
 def check_debug_output_discipline(repo: RepoView) -> list[DiagnosticIssue]:
     issues: list[DiagnosticIssue] = []
     pattern = re.compile(r"\bdebugPrint\s*\(")
@@ -389,6 +410,12 @@ CHECKS: tuple[DiagnosticCheck, ...] = (
         "Feature networking stays centralized",
         "Flags direct Dio construction inside lib/features.",
         check_feature_network_discipline,
+    ),
+    DiagnosticCheck(
+        'campus_transport_bypass',
+        'Campus transport bypass candidates',
+        'Reports direct Dio construction next to proxy routing in core and features.',
+        check_campus_transport_bypass,
     ),
     DiagnosticCheck(
         "debug_output_discipline",

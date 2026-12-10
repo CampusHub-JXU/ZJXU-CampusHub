@@ -1,3 +1,6 @@
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming;
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +14,7 @@ import '../../test/helpers/test_setup.dart';
 
 /// 「性能诊断」页视觉预览（预渲染脚本专用）。
 ///
-/// `flutter test` 默认整体 skip（零副作用）；由 `tools/render_previews.ps1`
-/// 设置 ` 并配合
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 /// `flutter test --update-goldens tools/previews/performance_diagnostics_preview_test.dart`
 /// 渲染到 `preview/render/`。
 ///

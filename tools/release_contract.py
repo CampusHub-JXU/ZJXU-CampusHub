@@ -96,6 +96,10 @@ def apk_records(directory, tag, code, aapt):
     return records
 
 
+def policy_digest(policy):
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
+
+
 def update_intent(tag, code, update_type, proposal_path):
     require(update_type in ('regular', 'mandatory'), 'Invalid updateType')
     baseline = read_json('update-policy.json')
@@ -114,16 +118,82 @@ def update_intent(tag, code, update_type, proposal_path):
                 'Mandatory update must raise a floor')
     return {'updateType': update_type, 'minFloor': policy['minSupportedVersionCode'],
             'minFloorByAbi': policy['minSupportedVersionCodeByAbi'],
-            'policySha256': hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()}
+            'policySha256': policy_digest(policy)}
 
 
-def candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path):
+def candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path, build_run_id):
     require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'Invalid candidate run ID')
     require(bool(re.fullmatch(r'[0-9a-f]{40}', sha)), 'Invalid public commit SHA')
+    require(bool(re.fullmatch(r'[1-9]\d*', build_run_id)), 'Invalid build run ID')
     code = version(tag)
-    return {'schema': 1, 'candidateRunId': run_id, 'publicCommitSha': sha, 'tag': tag,
+    return {'schema': 2, 'candidateRunId': run_id, 'buildRunId': build_run_id, 'publicCommitSha': sha, 'tag': tag,
             **update_intent(tag, code, update_type, proposal_path),
             'apks': apk_records(directory, tag, code, aapt)}
+
+
+def unsigned_manifest(tag, sha, directory):
+    version(tag)
+    require(bool(re.fullmatch(r'[0-9a-f]{40}', sha)), 'Invalid public commit SHA')
+    apks = {}
+    for abi in ABIS:
+        with (Path(directory) / f'app-{abi}-release.apk').open('rb') as stream:
+            apks[abi] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return {'schema': 1, 'tag': tag, 'publicCommitSha': sha, 'apks': apks}
+
+
+def stage_source(tag, public_sha, private_sha):
+    verify_public_tree()
+    actual = subprocess.check_output(['git', 'rev-parse', 'HEAD'], encoding='utf-8').strip()
+    require(actual == public_sha, 'Public checkout differs from requested SHA')
+    require(bool(re.fullmatch(r'[0-9a-f]{40}', public_sha)), 'Invalid public commit SHA')
+    tip = gh_api(f'repos/{PUBLIC}/git/ref/heads/main')['object']['sha']
+    comparison = gh_api(f'repos/{PUBLIC}/compare/{public_sha}...{tip}')['status']
+    require(comparison in ('ahead', 'identical'), 'Public source is outside main history')
+    verify_ci(public_sha)
+    verify_ci(private_sha, PRIVATE, 'master')
+    check_policy(read_json('update-policy.json'), tag, version(tag))
+
+
+def verify_policy_authorization(run_id, tag, sha, proposal, release):
+    require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'A verified mandatory promotion run ID is required')
+    run = gh_api(f'repos/{PRIVATE}/actions/runs/{run_id}')
+    require(run['head_repository']['full_name'] == PRIVATE and run['head_branch'] == 'master'
+            and run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/release-promote.yml'
+            and run['status'] == 'completed' and run['conclusion'] == 'success', 'Untrusted policy authorization run')
+    verify_ci(run['head_sha'], PRIVATE, 'master')
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['gh', 'run', 'download', run_id, '--repo', PRIVATE,
+                        '--name', f'policy-authorization-{run["run_attempt"]}', '--dir', tmp], check=True)
+        manifest = read_json(Path(tmp) / 'release-manifest.json')
+    require(manifest['schema'] == 2 and manifest['tag'] == tag and manifest['publicCommitSha'] == sha
+            and manifest['updateType'] == 'mandatory' and manifest['policySha256'] == policy_digest(proposal),
+            'Policy differs from the promoted mandatory candidate')
+    for abi in ABIS:
+        require(manifest['apks'][abi]['sha256'] == release[f'JXU-CampusHub-{tag}-{abi}.apk'],
+                'Published APK differs from mandatory policy authorization')
+
+
+def download_stage(stage, run_id, sha, directory):
+    require(stage in ('unsigned', 'signed'), 'Unknown candidate stage')
+    require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'Invalid candidate stage run ID')
+    path = 'candidate-build.yml' if stage == 'unsigned' else 'sign-candidate.yml'
+    run = gh_api(f'repos/{PRIVATE}/actions/runs/{run_id}')
+    require(run['head_repository']['full_name'] == PRIVATE and run['head_branch'] == 'master'
+            and run['head_sha'] == sha and run['event'] == 'workflow_dispatch'
+            and run['path'] == f'.github/workflows/{path}' and run['status'] == 'completed'
+            and run['conclusion'] == 'success', f'Untrusted {stage} candidate run')
+    destination = Path(directory)
+    destination.mkdir(parents=True, exist_ok=True)
+    require(not any(destination.iterdir()), 'Candidate destination must be empty')
+    subprocess.run(['gh', 'run', 'download', run_id, '--repo', PRIVATE,
+                    '--name', f'{stage}-candidate-{run["run_attempt"]}', '--dir', str(destination)], check=True)
+    expected = {f'app-{abi}-release.apk' for abi in ABIS} | {
+        'unsigned-manifest.json' if stage == 'unsigned' else 'release-manifest.json'}
+    require({entry.name for entry in destination.iterdir()} == expected, f'Unexpected {stage} candidate contents')
+    if stage == 'signed':
+        utc(run['run_started_at'])
+        with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env_file:
+            print(f'CANDIDATE_STARTED_AT={run["run_started_at"]}', file=env_file)
 
 
 def verify_receipt(receipt, manifest, run_started):
@@ -250,6 +320,18 @@ def main():
         verify_ci(tag)
     elif mode == 'private-ci':
         verify_ci(tag, PRIVATE, 'master')
+    elif mode == 'stage-source':
+        stage_source(tag, *args)
+    elif mode == 'download-stage':
+        download_stage(tag, *args)
+    elif mode in ('unsigned-manifest', 'verify-unsigned'):
+        sha, directory = args
+        manifest = unsigned_manifest(tag, sha, directory)
+        path = Path(directory) / 'unsigned-manifest.json'
+        if mode == 'unsigned-manifest':
+            path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        else:
+            require(read_json(path) == manifest, 'Unsigned candidate bytes differ from manifest')
     elif mode == 'baseline':
         check_policy(read_json('update-policy.json'), tag, version(tag))
     elif mode == 'live':
@@ -268,17 +350,26 @@ def main():
             live = parse_policy(public_json(url))
             require(proposal == live or utc(proposal['updatedAt']) > utc(live['updatedAt']),
                     'Policy updatedAt must advance for a changed policy')
-            if os.environ.get('UPDATE_TYPE') != 'mandatory' and url == POLICY_URLS[0]:
-                require(proposal['minSupportedVersionCode'] <= live['minSupportedVersionCode'] and all(
-                    proposal['minSupportedVersionCodeByAbi'][abi] <= live['minSupportedVersionCodeByAbi'][abi]
-                    for abi in ABIS), 'Raising floors requires a mandatory candidate and L3 promotion')
+            if url == POLICY_URLS[0]:
+                raising = proposal['minSupportedVersionCode'] > live['minSupportedVersionCode'] or any(
+                    proposal['minSupportedVersionCodeByAbi'][abi] > live['minSupportedVersionCodeByAbi'][abi]
+                    for abi in ABIS)
+                if raising:
+                    require(os.environ.get('MANDATORY_APPROVED') == tag,
+                            'Raising floors requires the protected approval for this tag')
         release = gh_api(f'repos/{PUBLIC}/releases/tags/{tag}')
-        for name, digest in released_apks(release, tag).items():
+        digests = released_apks(release, tag)
+        if raising or os.environ.get('PROMOTION_RUN_ID'):
+            require(os.environ.get('MANDATORY_APPROVED') == tag, 'Missing protected approval for the tag')
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], encoding='utf-8').strip()
+            verify_policy_authorization(os.environ.get('PROMOTION_RUN_ID', ''), tag, sha, proposal, digests)
+        for name, digest in digests.items():
             print(f'{digest}  {name}')
     else:
         run_id, sha, directory, aapt, update_type, proposal_path = args[:6]
-        manifest = candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path)
         path = Path(directory) / 'release-manifest.json'
+        build_run_id = args[6] if mode == 'candidate' else read_json(path)['buildRunId']
+        manifest = candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path, build_run_id)
         if mode == 'candidate':
             path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         else:
