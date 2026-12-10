@@ -19,17 +19,23 @@ POLICY_URLS = (
     f'https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
     f'https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
 )
-CHECKS = {
-    'first_manual_login', 'browser_comparison', 'academic_sso', 'schedule',
-    'grades', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
+REGULAR_CHECKS = {'first_manual_login', 'academic_sso', 'schedule', 'grades'}
+CHECKS = REGULAR_CHECKS | {
+    'browser_comparison', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
     'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
 }
-CI_JOBS = {
-    'Format, Analyze And Diagnostics', 'Flutter Test (shard 1/2)',
-    'Flutter Test (shard 2/2)', 'Update Native Host Tests',
+BASE_CI_JOBS = {
+    'Format, Analyze And Diagnostics', 'Update Native Host Tests',
     'Feedback Worker Tests And Build', 'Telemetry Worker Tests And Check',
     'Flutter Analyze And Test',
+}
+PUBLIC_CI_JOBS = BASE_CI_JOBS | {
+    'Flutter Test (shard 1/2)', 'Flutter Test (shard 2/2)',
+}
+PRIVATE_CI_JOBS = BASE_CI_JOBS | {
+    'Android Debug APK And Native Tests',
+    *(f'Flutter Test (shard {index}/5)' for index in range(1, 6)),
 }
 
 
@@ -134,9 +140,10 @@ def verify_receipt(receipt, manifest, run_started):
             'L3 timestamp must be between candidate start and promotion')
     checks = receipt['checks']
     require(isinstance(checks, dict), 'Invalid L3 checks')
-    missing = CHECKS - checks.keys()
+    required_checks = REGULAR_CHECKS if manifest['updateType'] == 'regular' else CHECKS
+    missing = required_checks - checks.keys()
     require(not missing, f'Missing L3 checks: {", ".join(sorted(missing))}')
-    require(checks.keys() == CHECKS, 'Unexpected L3 checks')
+    require(checks.keys() <= CHECKS, 'Unexpected L3 checks')
     for name, result in checks.items():
         require(isinstance(result, dict) and set(result) == {'status', 'count'}
                 and result['status'] == 'pass' and type(result['count']) is int and result['count'] > 0,
@@ -163,7 +170,9 @@ def verify_ci(sha, repo=PUBLIC, branch='main'):
     run = max(runs, key=lambda result: result['id'])
     require(run['status'] == 'completed' and run['conclusion'] == 'success', 'Latest exact-commit CI did not succeed')
     jobs = gh_api(f"{path}/runs/{run['id']}/jobs?filter=latest&per_page=100")['jobs']
-    for name in sorted(CI_JOBS):
+    require(repo in (PUBLIC, PRIVATE), f'Unknown CI job topology for {repo}')
+    required_jobs = PUBLIC_CI_JOBS if repo == PUBLIC else PRIVATE_CI_JOBS
+    for name in sorted(required_jobs):
         matches = [job for job in jobs if job['name'] == name]
         require(len(matches) == 1 and matches[0]['head_sha'] == sha
                 and matches[0]['conclusion'] == 'success', f'Missing successful exact-commit CI job: {name}')

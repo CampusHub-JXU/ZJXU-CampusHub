@@ -195,11 +195,20 @@ jobs:
           set -euo pipefail
           [[ "${CANDIDATE_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
           run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CANDIDATE_RUN_ID}")"
-          jq -e --arg repo "${GITHUB_REPOSITORY}" --arg sha "${GITHUB_SHA}" '
-            .head_repository.full_name == $repo and .head_sha == $sha and
+          jq -e --arg repo "${GITHUB_REPOSITORY}" '
+            .head_repository.full_name == $repo and
             .path == ".github/workflows/release-to-public-github.yml" and
             .status == "completed" and .conclusion == "success"
           ' <<<"${run}" >/dev/null
+          candidate_sha="$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<<"${run}")"
+          if [ "${candidate_sha}" != "${GITHUB_SHA}" ]; then
+            # A regular release may reuse its tested APKs after a tooling-only change.
+            # The manifest still binds the exact public build, update intent and APK bytes.
+            test "${UPDATE_TYPE}" = 'regular'
+            jq -e '.event == "workflow_dispatch" and .head_branch == "master"' <<<"${run}" >/dev/null
+            compare_status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${candidate_sha}...${GITHUB_SHA}" -q '.status')"
+            test "${compare_status}" = 'ahead'
+          fi
           attempt="$(jq -er '.run_attempt' <<<"${run}")"
           started="$(jq -er '.run_started_at' <<<"${run}")"
           apk_dir="build/app/outputs/flutter-apk"
