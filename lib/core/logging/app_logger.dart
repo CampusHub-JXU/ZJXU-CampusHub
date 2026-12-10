@@ -289,6 +289,7 @@ class AppLogger {
 
   Directory? _logDir;
   Directory? _minimalLogDir;
+  bool get minimalDiagnosticsReady => _minimalLogDir != null;
   SharedPreferences? _prefs;
   bool _initialized = false;
 

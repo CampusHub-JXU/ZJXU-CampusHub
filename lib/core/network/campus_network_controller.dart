@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dio/dio.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import '../auth/auth_rate_limiter.dart';
 import '../auth/connect_mode_resolver.dart';
 import '../logging/app_logger.dart';
 import 'network_epoch.dart';
+import 'route_gate.dart';
 
 /// 脱敏后的 Android 校园直连网络快照。
 @immutable
@@ -64,13 +66,8 @@ class CampusNetworkSnapshot {
   bool get isBypassBlocked => vpnBypassPolicyStatus == 'vpn_policy_blocked';
 }
 
-/// 校园直连传输通道与网络世代控制器。
-///
-/// 职责：
-/// - 订阅原生 `edu.zjxu.jxucampushub/campus_network` 通道的 `onNetworkGenerationChanged`；
-/// - 向 [AcademicCasSsoAdapter] 提供当前 `networkGeneration`；
-/// - 网络变化时通过 [AuthRateLimiter.onNetworkChanged] 仅重置网络类退避；
-/// - 在非 Android 平台或测试未注册通道时优雅降级为 no-op。
+/// Projects authoritative Android snapshots into per-operation handles.
+/// A native refusal can withdraw an old handle before the replacement is ready.
 class CampusNetworkController {
   CampusNetworkController._();
 
@@ -83,12 +80,14 @@ class CampusNetworkController {
       ValueNotifier<CampusNetworkSnapshot?>(null);
 
   NetworkEpoch _epoch = NetworkEpoch(0);
+  int _observedGeneration = 0;
+  bool _nativeChannelMissing = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
   bool _started = false;
 
   NetworkEpoch get epoch => _epoch;
   NetworkEpoch get operationEpoch => NetworkEpoch.scoped ?? epoch;
-  int get generation => epoch.id;
+  int get generation => _observedGeneration;
 
   @visibleForTesting
   bool? debugIsAndroidOverride;
@@ -97,7 +96,17 @@ class CampusNetworkController {
   Future<Object?> Function(String method, Object? arguments)?
   debugChannelInvoker;
 
-  bool get _isAndroid => debugIsAndroidOverride ?? Platform.isAndroid;
+  bool get usesAndroidTransport => debugIsAndroidOverride ?? Platform.isAndroid;
+  bool get _isAndroid => usesAndroidTransport;
+
+  /// A native refusal can precede its snapshot broadcast. Retire the old
+  /// handle immediately. Only a full snapshot can admit work on the new one.
+  void observeNativeGeneration(int generation) {
+    if (generation <= _observedGeneration) return;
+    _observedGeneration = generation;
+    _epoch.retire(generation);
+    if (snapshot.value != null) snapshot.value = null;
+  }
 
   Future<T?> _invoke<T>(String method, [Object? arguments]) async {
     final hook = debugChannelInvoker;
@@ -129,12 +138,13 @@ class CampusNetworkController {
     try {
       final raw = await _invoke<Object?>('getNetworkSnapshot');
       if (raw is Map<Object?, Object?>) {
+        _nativeChannelMissing = false;
         final next = CampusNetworkSnapshot.fromMap(raw);
         _applySnapshot(next);
         return snapshot.value;
       }
     } on MissingPluginException {
-      // 非宿主 / 测试环境下无原生通道时静默降级。
+      if (snapshot.value == null) _nativeChannelMissing = true;
     } catch (error, stackTrace) {
       AppLogger.instance.network(
         LogLevel.warn,
@@ -150,16 +160,30 @@ class CampusNetworkController {
   /// Await the first usable replacement within the original operation budget.
   Future<NetworkEpoch?> usableAfter(
     NetworkEpoch previous,
-    Duration remaining,
-  ) async {
-    if (remaining <= Duration.zero) return null;
+    Duration remaining, {
+    CancelToken? cancelToken,
+  }) async {
+    if (remaining <= Duration.zero || cancelToken?.isCancelled == true) {
+      return null;
+    }
+    if (snapshot.value == null && (!_isAndroid || _nativeChannelMissing)) {
+      return !_isAndroid && epoch.id > previous.id && epoch.isCurrent
+          ? epoch
+          : null;
+    }
     final ready = Completer<NetworkEpoch?>();
+    unawaited(
+      cancelToken?.whenCancel.then((_) {
+        if (!ready.isCompleted) ready.complete(null);
+      }),
+    );
     void notify() {
       final observed = epoch;
       final network = snapshot.value;
       if (observed.id > previous.id &&
           network?.generation == observed.id &&
           network!.hasPhysicalNetwork &&
+          observed.isCurrent &&
           !ready.isCompleted) {
         ready.complete(observed);
       }
@@ -171,10 +195,19 @@ class CampusNetworkController {
     });
     try {
       notify();
-      if (!ready.isCompleted) unawaited(refreshSnapshot());
+      if (!ready.isCompleted) {
+        unawaited(
+          refreshSnapshot().then((_) {
+            if (_nativeChannelMissing && !ready.isCompleted) {
+              ready.complete(null);
+            }
+          }),
+        );
+      }
       final replacement = await ready.future;
       if (replacement != null &&
           !replacement.isCurrent &&
+          epoch.isCurrent &&
           snapshot.value?.hasPhysicalNetwork == true) {
         return epoch;
       }
@@ -203,9 +236,40 @@ class CampusNetworkController {
     }
   }
 
+  Future<void> publishSessionImage(
+    String temporaryName,
+    NetworkEpoch epoch,
+  ) async {
+    epoch.check();
+    try {
+      await _invoke<Object?>('publishSessionImage', {
+        'temporaryName': temporaryName,
+        'expectedGeneration': epoch.id,
+      });
+    } on PlatformException catch (error) {
+      observeChannelError(error);
+      epoch.check();
+      rethrow;
+    }
+  }
+
+  void observeChannelError(PlatformException error) {
+    final details = error.details;
+    if (error.code == 'generation_changed' && details is Map) {
+      final generation = details['generation'];
+      if (generation is int) observeNativeGeneration(generation);
+    }
+  }
+
   Future<Map<Object?, Object?>?> runDiagnostics() async {
     if (!_isAndroid) return null;
-    final raw = await _invoke<Object?>('runDiagnostics');
+    final Object? raw;
+    try {
+      raw = await _invoke<Object?>('runDiagnostics');
+    } on PlatformException catch (error) {
+      observeChannelError(error);
+      rethrow;
+    }
     if (raw is Map<Object?, Object?>) {
       final snapRaw = raw['snapshot'];
       if (snapRaw is Map<Object?, Object?>) {
@@ -242,8 +306,17 @@ class CampusNetworkController {
     CampusNetworkSnapshot next, {
     bool isNetworkEvent = false,
   }) {
-    final prevGen = generation;
-    if (next.generation < prevGen) return;
+    if (next.generation < _observedGeneration) return;
+    // A queued same-generation read may precede a policy-blocked broadcast.
+    // Native only clears this sticky policy flag on a generation transition.
+    final current = snapshot.value;
+    if (current?.generation == next.generation &&
+        current!.isBypassBlocked &&
+        !next.isBypassBlocked) {
+      return;
+    }
+    _nativeChannelMissing = false;
+    final prevGen = epoch.id;
     if (next.generation > prevGen) {
       AuthRateLimiter.instance.observeNetworkAuthority(next.processEpochId);
       _publishEpoch(
@@ -263,14 +336,12 @@ class CampusNetworkController {
 
   void _publishEpoch(int next, {bool initialize = false}) {
     final old = _epoch;
+    _observedGeneration = next;
     _epoch = NetworkEpoch(next);
     old.retire(next);
     ConnectModeResolver.instance.invalidate();
-    if (initialize) {
-      AuthRateLimiter.instance.initializeNetworkGeneration(next);
-    } else {
-      AuthOperationCoordinator.instance.onNetworkChanged(next);
-    }
+    RouteGate.instance.invalidateAll();
+    if (!initialize) AuthOperationCoordinator.instance.onNetworkChanged(next);
   }
 
   @visibleForTesting
@@ -291,6 +362,8 @@ class CampusNetworkController {
     _connectivity = null;
     _epoch.retire(0);
     _epoch = NetworkEpoch(0);
+    _observedGeneration = 0;
+    _nativeChannelMissing = false;
     snapshot.value = null;
   }
 }

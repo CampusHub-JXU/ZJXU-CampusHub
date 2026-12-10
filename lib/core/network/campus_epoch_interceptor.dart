@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'android_direct_http_adapter.dart';
@@ -16,12 +18,29 @@ Interceptor buildCampusEpochInterceptor() => InterceptorsWrapper(
         return handler.reject(_stale(options, error));
       }
       final operation = CampusQueryOperation.current;
-      options.cancelToken ??= operation?.token;
-      if (operation?.token.isCancelled == true) {
+      final caller = options.cancelToken;
+      if (operation != null) {
+        if (caller == null || identical(caller, operation.token)) {
+          options.cancelToken = operation.token;
+        } else {
+          final combined = CancelToken();
+          void forward(DioException error) =>
+              combined.cancel(error.error ?? error);
+          for (final token in [caller, operation.token]) {
+            if (token.cancelError case final error?) {
+              forward(error);
+            } else {
+              unawaited(token.whenCancel.then(forward));
+            }
+          }
+          options.cancelToken = combined;
+        }
+      }
+      if (options.cancelToken?.isCancelled == true) {
         return handler.reject(
           DioException.requestCancelled(
             requestOptions: options,
-            reason: operation!.token.cancelError,
+            reason: options.cancelToken!.cancelError!.error,
           ),
         );
       }

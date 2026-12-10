@@ -190,6 +190,100 @@ void main() {
   );
 
   test(
+    'exam route and real CAS exchange preserve native-first retirement',
+    () async {
+      final network = CampusNetworkController.instance;
+      network.debugIsAndroidOverride = true;
+      addTearDown(network.debugReset);
+      CampusQueryOperation.debugReset();
+      final snapshot = <String, Object>{
+        'generation': 7,
+        'transportType': 'cellular',
+        'hasPhysicalNetwork': true,
+      };
+      network.debugApplySnapshot(CampusNetworkSnapshot.fromMap(snapshot));
+      ConnectModeResolver.instance.debugReset();
+      DioClient.instance.applyProxyMode();
+      AuthRateLimiter.instance.debugDisableFilePersistence = true;
+      addTearDown(AuthRateLimiter.instance.debugReset);
+      final auth = UnifiedAuthService.instance;
+      auth.debugSetSession(active: true, account: 'AUDIT_A');
+      await CredentialStore.instance.saveUnifiedAuthSession('AUDIT_A');
+      final before = await AuthSessionPersistence.instance.readEpoch(
+        CredentialSessionDomain.unified,
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel(CampusNetworkController.channelName);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final sent = <(int, String)>[];
+      var retiredBeforeSnapshot = false;
+      var authHops = 0;
+      final old = network.epoch;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getNetworkSnapshot') {
+          retiredBeforeSnapshot =
+              !old.isCurrent && network.snapshot.value == null;
+          return {...snapshot, 'generation': 8, 'transportType': 'wifi'};
+        }
+        if (call.method == 'cancel') return true;
+        expect(call.method, 'send');
+        final args = call.arguments as Map;
+        final uri = Uri.parse(args['url'] as String);
+        final generation = args['expectedGeneration'] as int;
+        if (uri.path == '/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html') {
+          return {
+            'statusCode': 200,
+            'networkGeneration': generation,
+            'body': Uint8List(0),
+          };
+        }
+        sent.add((generation, uri.host));
+        if (uri.host == 'webvpn.zjxu.edu.cn' ||
+            uri.host == 'newca.zjxu.edu.cn') {
+          authHops++;
+          throw PlatformException(
+            code: 'generation_changed',
+            details: {
+              'attemptedGeneration': 7,
+              'generation': 8,
+              'requestHeadersStarted': true,
+            },
+          );
+        }
+        expect(uri.path, '/jwglxt/kwgl/kscx_cxXsksxxIndex.html');
+        return {
+          'statusCode': generation == 7 ? 302 : 200,
+          'networkGeneration': generation,
+          'headers': generation == 7
+              ? {
+                  'location': ['https://webvpn.zjxu.edu.cn/login'],
+                }
+              : {
+                  'content-type': ['application/json'],
+                },
+          'body': Uint8List.fromList('{"items":[]}'.codeUnits),
+        };
+      });
+      final result = await ExamService.instance.fetchExams(forceRefresh: true);
+      expect(result, isEmpty);
+      expect(retiredBeforeSnapshot, isTrue);
+      expect(authHops, 1);
+      expect(sent.first, (7, 'jwzx.zjxu.edu.cn'));
+      expect(sent.last, (8, 'jwzx.zjxu.edu.cn'));
+      expect(sent, hasLength(3));
+      expect(auth.isLoggedIn, isTrue);
+      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+      expect(
+        await AuthSessionPersistence.instance.readEpoch(
+          CredentialSessionDomain.unified,
+        ),
+        before,
+      );
+    },
+  );
+
+  test(
     'exam real entry discards late success and commits the replacement epoch',
     () async {
       final network = CampusNetworkController.instance;

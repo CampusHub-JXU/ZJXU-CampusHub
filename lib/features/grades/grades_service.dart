@@ -183,6 +183,17 @@ class GradesService {
     String studentId,
     GradeEntry grade, {
     bool forceRefresh = false,
+    CancelToken? cancelToken,
+  }) => CampusQueryOperation.read(
+    () => _fetchGradeDetail(studentId, grade, forceRefresh: forceRefresh),
+    clock: AcademicAuthGuard.now,
+    cancelToken: cancelToken,
+  );
+
+  Future<GradeDetailResult> _fetchGradeDetail(
+    String studentId,
+    GradeEntry grade, {
+    required bool forceRefresh,
   }) async {
     final owner = studentId.trim();
     final identity = currentAcademicIdentity;
@@ -271,6 +282,8 @@ class GradesService {
               unavailableReason: '教务系统未公开该课程的分项成绩占比',
             )
           : GradeDetailResult(items: List.unmodifiable(items));
+      guarded.networkEpoch.check();
+      CampusQueryOperation.current?.check();
       _detailCache['$owner|${settledSession.revision}|$xnm|$xqm|$jxbId|${grade.courseName}'] =
           result;
       return result;

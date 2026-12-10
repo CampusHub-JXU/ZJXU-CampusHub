@@ -2,6 +2,8 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
+import 'cancel_token_x.dart';
+import 'campus_query_operation.dart';
 import 'network_epoch.dart';
 import 'shared_persist_cookie_jar.dart';
 
@@ -35,8 +37,19 @@ class _SharedCookieManager extends _ResponseOriginCookieManager {
     final version = _versions[response.requestOptions];
     if (version == null) return;
     await jar.withLock(() async {
-      if (version == await jar.requestVersion()) {
+      if (version != await jar.requestVersion()) return;
+      final options = response.requestOptions;
+      final epoch = options.extra[NetworkEpoch.requestKey] as NetworkEpoch?;
+      if (CampusQueryOperation.current case final operation?) {
+        jar.requirePublication(operation.check);
+      }
+      if (options.cancelToken case final token?) {
+        jar.requirePublication(token.throwIfCancelled);
+      }
+      if (epoch == null) {
         await super.saveCookies(response);
+      } else {
+        await epoch.run(() => super.saveCookies(response));
       }
     });
   }

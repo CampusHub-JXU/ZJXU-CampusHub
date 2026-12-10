@@ -149,7 +149,13 @@ class CampusNetworkSelectorTest {
         selector.start()
         val gen1 = selector.currentGeneration
 
+        val snapshots = mutableListOf<CampusNetworkSnapshot>()
+        selector.addSnapshotListener(snapshots::add)
         selector.markVpnBypassBlocked(gen1)
+        assertEquals(CampusNetworkSelector.BYPASS_POLICY_BLOCKED, snapshots.single().vpnBypassPolicyStatus)
+        assertEquals(gen1, snapshots.single().generation)
+        selector.markVpnBypassBlocked(gen1)
+        assertEquals(1, snapshots.size)
         assertEquals(
             CampusNetworkSelector.BYPASS_POLICY_BLOCKED,
             selector.currentSnapshot().vpnBypassPolicyStatus,
@@ -170,6 +176,24 @@ class CampusNetworkSelectorTest {
             CampusNetworkSelector.BYPASS_AVAILABLE,
             selector.currentSnapshot().vpnBypassPolicyStatus,
         )
+    }
+
+    @Test
+    fun `a retired generation cannot publish a session image`() {
+        val provider = FakeNetworkProvider().apply {
+            physicalNetworks = listOf(PhysicalNetworkDescriptor(10L, "wifi", true, true, false))
+        }
+        val selector = CampusNetworkSelector(provider).apply { start() }
+        val previous = selector.currentGeneration
+        provider.physicalNetworks = listOf(PhysicalNetworkDescriptor(20L, "cellular", true, true, false))
+        var publishes = 0
+        val refusal = runCatching { selector.publishForGeneration(previous) { publishes++ } }.exceptionOrNull()
+            as CampusDirectTransportException
+        assertEquals(CampusDirectHttpClient.ERROR_GENERATION_CHANGED, refusal.code)
+        assertEquals(previous, refusal.toDetailsMap()["attemptedGeneration"])
+        assertEquals(0, publishes)
+        selector.publishForGeneration(previous + 1) { publishes++ }
+        assertEquals(1, publishes)
     }
 
     @Test

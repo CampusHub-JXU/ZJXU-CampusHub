@@ -13,6 +13,8 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
@@ -576,6 +578,8 @@ void main() {
   test('持久 epoch 或网络代次变化后拒绝旧兑换并开启新 flight', () async {
     final auth = UnifiedAuthService.instance;
     final store = AuthSessionPersistence.instance;
+    final controller = CampusNetworkController.instance;
+    addTearDown(controller.debugReset);
     const domain = CredentialSessionDomain.unified;
     for (final changeEpoch in [true, false]) {
       final firstStarted = Completer<void>();
@@ -603,11 +607,20 @@ void main() {
           expectedEpoch: await store.readEpoch(domain),
         );
       } else {
-        ConnectModeResolver.instance.invalidate();
+        controller.debugApplySnapshot(
+          CampusNetworkSnapshot.fromMap({
+            'generation': controller.generation + 1,
+            'hasPhysicalNetwork': true,
+          }),
+          notifyRateLimiter: false,
+        );
       }
+      final oldResult = changeEpoch
+          ? expectLater(oldFlight, completion(CasSessionStatus.unknown))
+          : expectLater(oldFlight, throwsA(isA<NetworkEpochChanged>()));
       expect(await ensure(), CasSessionStatus.active);
       firstResult.complete(true);
-      expect(await oldFlight, CasSessionStatus.unknown);
+      await oldResult;
       expect(validations, 2);
     }
   });

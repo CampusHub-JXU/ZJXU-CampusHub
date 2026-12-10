@@ -506,11 +506,13 @@ void main() {
 
   test('caller cancel token stops later hops', () async {
     final cancelToken = CancelToken();
+    late CancelToken hopToken;
     var hops = 0;
     final adapter = MockHttpClientAdapter()
       ..register('GET', '/list.jsp', (options) async {
         hops++;
-        expect(options.cancelToken, same(cancelToken));
+        hopToken = options.cancelToken!;
+        expect(hopToken.isCancelled, isFalse);
         return ResponseBody.fromString(
           '',
           302,
@@ -523,8 +525,12 @@ void main() {
         options,
       ) async {
         hops++;
-        expect(options.cancelToken, same(cancelToken));
+        final requestToken = options.cancelToken!;
+        expect(requestToken, same(hopToken));
+        expect(requestToken.isCancelled, isFalse);
         cancelToken.cancel('stop after callback');
+        final cancellation = await requestToken.whenCancel;
+        expect(cancellation.error, 'stop after callback');
         return ResponseBody.fromString(
           '',
           302,

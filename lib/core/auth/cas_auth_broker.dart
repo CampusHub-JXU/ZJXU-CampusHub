@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Cookie;
 
 import 'package:dio/dio.dart';
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/foundation.dart';
 
 import '../network/campus_network_controller.dart';
@@ -12,6 +13,8 @@ import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
 import '../network/proxy_fallback.dart';
 import '../network/route_failure.dart';
+import '../network/shared_persist_cookie_jar.dart';
+import 'isolated_auth_session.dart';
 import '../network/webvpn_compat.dart';
 import '../network/webvpn_routes.dart';
 import 'academic_cas_sso_adapter.dart';
@@ -157,10 +160,13 @@ class CasSession {
     DateTime? deadline,
   }) async {
     final auth = UnifiedAuthService.instance;
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     try {
       if (restoreFromStore) {
         await auth.restoreSession(syncWebViewCookies: false);
       }
+      network.check();
       cancelToken.throwIfCancelled();
       if (!auth.isLoggedIn) {
         return const CasSessionResult.inactive(stage: 'session_check');
@@ -182,6 +188,7 @@ class CasSession {
       }
       return result;
     } on DioException catch (error, stackTrace) {
+      network.allowFailureTranslation(error, stackTrace);
       if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
       return CasSessionResult.unknown(
         error: error,
@@ -195,6 +202,7 @@ class CasSession {
         stage: 'ensure_expired',
       );
     } catch (error, stackTrace) {
+      network.allowFailureTranslation(error, stackTrace);
       return CasSessionResult.unknown(
         error: error,
         stackTrace: stackTrace,
@@ -447,6 +455,21 @@ class CasAuthBroker {
           throw StateError('CAS 服务地址无效');
         }
         stage = gateway ? 'gateway_exchange' : 'service_exchange';
+        if (gateway) await DioClient.instance.ensureInitialized();
+        final shared = gateway ? DioClient.instance.unifiedAuthCookieJar : null;
+        final persistence = AuthSessionPersistence.instance;
+        final sessionRevision = shared is SharedPersistCookieJar
+            ? await persistence.read(CredentialSessionDomain.unified)
+            : null;
+        final isolated =
+            sessionRevision?.active == true &&
+                sessionRevision?.account == account
+            ? await IsolatedAuthSession.create(
+                sourceJar: shared!,
+                seedUris: [_casLogin, service],
+                template: DioClient.instance.unifiedAuthDio,
+              )
+            : null;
         await _getResource(
           gateway
               ? serviceUrl
@@ -456,10 +479,24 @@ class CasAuthBroker {
           cancelToken: token,
           needsLogin: gateway ? webVpnGatewayResponseNeedsLogin : null,
           checkCurrent: checkCurrent,
+          isolated: isolated,
           serviceExchange: !gateway,
           gatewayExchange: gateway,
           useWebVpn: useWebVpn,
         );
+        if (isolated != null) {
+          await checkCurrent();
+          final published = await persistence.commitWithIsolatedSession(
+            CredentialSessionDomain.unified,
+            account: account!,
+            expectedEpoch: sessionRevision!.epoch,
+            session: isolated,
+            target: shared!,
+            preserveRevision: true,
+            cancelToken: token,
+          );
+          if (published == null) throw StateError('网关会话已被替换');
+        }
       }
       stage = 'postcheck';
       await checkCurrent();
@@ -577,6 +614,7 @@ class CasAuthBroker {
     DateTime? deadline,
     bool Function(Uri)? stopAtRedirect,
     Future<void> Function()? checkCurrent,
+    IsolatedAuthSession? isolated,
     bool serviceExchange = false,
     bool gatewayExchange = false,
     bool? useWebVpn,
@@ -586,6 +624,9 @@ class CasAuthBroker {
     if (dio == null) await DioClient.instance.ensureInitialized();
     epoch.check();
     final client = dio ?? DioClient.instance.unifiedAuthDio;
+    Future<List<Cookie>> cookiesAt(Uri uri) =>
+        isolated?.cookiesForRequest(uri) ??
+        DioClient.instance.unifiedAuthCookieJar.loadForRequest(uri);
     final resource = Uri.parse(resourceUrl);
     final expectedService = serviceExchange
         ? Uri.parse(resource.queryParameters['service']!)
@@ -718,7 +759,13 @@ class CasAuthBroker {
         );
         final Response<List<int>> response;
         try {
-          response = serviceExchange && hop == 0
+          response = isolated != null
+              ? await isolated.send<List<int>>(
+                  label: 'WebVPN gateway',
+                  request: getHop,
+                  cancelToken: token,
+                )
+              : serviceExchange && hop == 0
               ? await sendWithSystemProxyFallback(
                   primary: client,
                   createFallback: () => createSystemProxyFallbackDio(
@@ -789,9 +836,10 @@ class CasAuthBroker {
               !_isWebVpnProxiedCasLoginUri(next) &&
               (next.path.startsWith('/http/') ||
                   next.path.startsWith('/https/')) &&
-              await _hasSavedCookie(
-                current,
-                requiredPrefix: 'wengine_vpn_ticket',
+              (await cookiesAt(current)).any(
+                (cookie) =>
+                    cookie.name.startsWith('wengine_vpn_ticket') &&
+                    cookie.value.isNotEmpty,
               )) {
             return response;
           }
@@ -907,8 +955,7 @@ class CasAuthBroker {
           throw const CasAuthExpiredException();
         }
         if (expectedService != null) {
-          final saved = await DioClient.instance.unifiedAuthCookieJar
-              .loadForRequest(current);
+          final saved = await cookiesAt(current);
           epoch.check();
           final hasSessionEvidence = saved.any(
             (cookie) =>
@@ -1066,19 +1113,6 @@ class CasAuthBroker {
         continue;
       }
     }
-  }
-
-  static Future<bool> _hasSavedCookie(
-    Uri uri, {
-    required String requiredPrefix,
-  }) async {
-    final saved = await DioClient.instance.unifiedAuthCookieJar.loadForRequest(
-      uri,
-    );
-    return saved.any(
-      (entry) =>
-          entry.name.startsWith(requiredPrefix) && entry.value.isNotEmpty,
-    );
   }
 
   static bool _isWebVpnProxiedCasLoginUri(Uri uri) {

@@ -60,6 +60,9 @@ class AtomicJsonFile {
     File target,
     Object? json, {
     void Function()? beforeReplace,
+    Future<void> Function()? beforePublish,
+    bool synchronousReplace = false,
+    Future<void> Function(File temporary)? publish,
   }) async {
     final tmp = File(
       '${target.path}.${DateTime.now().microsecondsSinceEpoch}'
@@ -67,8 +70,15 @@ class AtomicJsonFile {
     );
     try {
       await tmp.writeAsString(jsonEncode(json), flush: true);
+      await beforePublish?.call();
       beforeReplace?.call();
-      await tmp.rename(target.path);
+      if (publish != null) {
+        await publish(tmp);
+      } else if (synchronousReplace) {
+        tmp.renameSync(target.path);
+      } else {
+        await tmp.rename(target.path);
+      }
     } catch (_) {
       try {
         if (await tmp.exists()) await tmp.delete();

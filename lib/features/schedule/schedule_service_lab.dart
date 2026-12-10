@@ -90,7 +90,9 @@ extension on ScheduleRemoteSource {
         }
         if (page == pages) return rowsRead == rows ? courses : null;
       }
-    } on DioException {
+    } on DioException catch (error, stack) {
+      NetworkEpoch.scoped?.allowFailureTranslation(error, stack);
+      CampusQueryOperation.current?.check();
       return null;
     } on FormatException {
       return null;

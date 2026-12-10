@@ -523,6 +523,7 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
                 expectedEpoch: context.expectedEpoch,
                 session: context.session,
                 target: _cookieJar,
+                cancelToken: cancelToken,
               )
             : await AuthOperationCoordinator.instance
                   .commitIsolatedSessionForTicket(

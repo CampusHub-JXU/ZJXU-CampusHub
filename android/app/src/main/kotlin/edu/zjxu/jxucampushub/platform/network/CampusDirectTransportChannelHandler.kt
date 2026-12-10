@@ -3,6 +3,16 @@ package edu.zjxu.jxucampushub.platform.network
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.system.Os
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.io.File
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -16,6 +26,7 @@ class CampusDirectTransportChannelHandler internal constructor(
     private val httpClient: CampusDirectHttpClient,
     private val postToMain: (() -> Unit) -> Unit,
     private val diagnosticTargets: List<String> = CampusDirectHttpClient.DEFAULT_DIAGNOSTIC_TARGETS,
+    private val applicationFiles: File? = null,
 ) {
     private class EngineSession(val channel: MethodChannel) {
         val transport = CampusDirectHttpClient.Session()
@@ -83,6 +94,34 @@ class CampusDirectTransportChannelHandler internal constructor(
                 result.success(requestId != null && isValidRequestId(requestId) && httpClient.cancel(session.transport, requestId))
             }
             "getNetworkSnapshot" -> result.success(selector.currentSnapshot().toChannelMap())
+            "sealSessionEnvelope", "openSessionEnvelope" -> {
+                val domain = call.argument<String>("domain")
+                val value = call.argument<String>("value")
+                require(domain in setOf("session/unified", "session/academic") && value != null && value.length <= 4096)
+                try {
+                    val seal = call.method == "sealSessionEnvelope"
+                    result.success(transformEnvelope(requireNotNull(domain), value, seal))
+                } catch (error: Exception) {
+                    result.error("session_envelope_failed", "会话密钥不可用", null)
+                }
+            }
+            "publishSessionImage" -> {
+                val dir = requireNotNull(applicationFiles)
+                val name = call.argument<String>("temporaryName")
+                val expected = call.argument<Number>("expectedGeneration")?.toLong()
+                require(name != null && SESSION_TEMP_FILE.matches(name) && expected != null && expected > 0)
+                val source = File(dir, name)
+                val destination = File(dir, "auth_session_v3.json")
+                try {
+                    selector.publishForGeneration(expected) {
+                        check(!session.detached.get())
+                        Os.rename(source.path, destination.path)
+                    }
+                    result.success(null)
+                } catch (error: Exception) {
+                    replyError(result, error, "session_publish_failed", "会话状态未能提交")
+                }
+            }
             "retireBeforeGeneration" -> {
                 val generation = call.argument<Number>("generation")?.toLong()
                 require(generation != null && generation in 1..selector.currentGeneration)
@@ -176,6 +215,33 @@ class CampusDirectTransportChannelHandler internal constructor(
         }
     }
 
+    private fun transformEnvelope(domain: String, value: String, seal: Boolean): String {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(SESSION_KEY_ALIAS, null) as? SecretKey
+        val key = existing ?: run {
+            check(seal)
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(
+                    SESSION_KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build())
+            }.generateKey()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val aad = domain.toByteArray(Charsets.UTF_8)
+        if (seal) {
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            cipher.updateAAD(aad)
+            return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        }
+        val bytes = Base64.decode(value, Base64.NO_WRAP)
+        require(bytes.size >= 28)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+        cipher.updateAAD(aad)
+        return cipher.doFinal(bytes, 12, bytes.size - 12).toString(Charsets.UTF_8)
+    }
+
     private fun isValidRequestId(id: String?): Boolean = id != null && id.length <= 128 && id.isNotBlank()
 
     private fun replyError(result: MethodChannel.Result, error: Throwable, code: String, message: String) {
@@ -187,7 +253,10 @@ class CampusDirectTransportChannelHandler internal constructor(
     }
 
     companion object {
+        private const val SESSION_KEY_ALIAS = "campus_auth_session_image_v3"
         const val CHANNEL_NAME = "edu.zjxu.jxucampushub/campus_network"
+
+        private val SESSION_TEMP_FILE = Regex("auth_session_v3\\.json\\.[0-9]+-[0-9]+\\.tmp")
 
         @Volatile
         private var instance: CampusDirectTransportChannelHandler? = null
@@ -198,7 +267,7 @@ class CampusDirectTransportChannelHandler internal constructor(
                 val handler = Handler(Looper.getMainLooper())
                 CampusDirectTransportChannelHandler(selector, CampusDirectHttpClient(selector), { action ->
                     handler.post { action() }
-                }).also { instance = it }
+                }, applicationFiles = context.applicationContext.filesDir).also { instance = it }
             }
         }
     }

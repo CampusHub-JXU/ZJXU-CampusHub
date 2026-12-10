@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show HttpClient, Platform;
+import 'dart:io' show HttpClient;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -72,7 +72,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
   bool get _isAndroid {
     final override = isAndroidProvider;
     if (override != null) return override();
-    return Platform.isAndroid;
+    return CampusNetworkController.instance.usesAndroidTransport;
   }
 
   static DioException? mandatoryUpdateError(RequestOptions options) {
@@ -87,7 +87,6 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
   }
 
   bool _shouldUseNative(Uri uri) {
-    if (_pluginMissing) return false;
     if (!isCampusUri(uri)) return false;
     if (forceNativeChannelOnTests) return true;
     return _isAndroid;
@@ -111,7 +110,9 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     if (!_shouldUseNative(options.uri)) {
       final blocked = mandatoryUpdateError(options);
       if (blocked != null) throw blocked;
-      return _fallbackAdapter.fetch(options, requestStream, cancelFuture);
+      if (!isCampusUri(options.uri)) {
+        return _fallbackAdapter.fetch(options, requestStream, cancelFuture);
+      }
     }
 
     final requestId = 'cd-$_isolateId-$_adapterId-${++_requestSeq}';
@@ -119,6 +120,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
         options.extra[NetworkEpoch.requestKey] as NetworkEpoch? ??
         CampusNetworkController.instance.operationEpoch;
     final request = _NativeRequest(options, epoch);
+    final native = _shouldUseNative(options.uri) && !_pluginMissing;
     _pending[requestId] = request;
     final cancellation = cancelFuture ?? token?.whenCancel;
     void Function()? onCancel = () => _cancel(requestId, request);
@@ -126,6 +128,14 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       unawaited(cancellation.then<void>((_) => onCancel?.call()));
     }
     try {
+      if (!native) {
+        return await _fallback(
+          request,
+          _fallbackAdapter,
+          requestStream,
+          epoch.id,
+        );
+      }
       return await _fetchNative(requestId, request, requestStream);
     } on NetworkEpochChanged catch (change) {
       throw _wrapDioException(options, change);
@@ -210,7 +220,12 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     } on MissingPluginException {
       request.sent = false;
       _pluginMissing = true;
-      return _fallback(request, _fallbackAdapter, bodyBytes, generation);
+      return _fallback(
+        request,
+        _fallbackAdapter,
+        bodyBytes == null ? null : Stream.value(bodyBytes),
+        generation,
+      );
     } on PlatformException catch (error) {
       request.sent = false;
       final transportError = _toCampusTransportException(error, generation);
@@ -225,7 +240,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
         return _fallback(
           request,
           _fakeIpFallbackAdapter,
-          bodyBytes,
+          bodyBytes == null ? null : Stream.value(bodyBytes),
           transportError.networkGeneration ?? generation,
         );
       }
@@ -278,7 +293,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
   Future<ResponseBody> _fallback(
     _NativeRequest request,
     HttpClientAdapter adapter,
-    Uint8List? body,
+    Stream<Uint8List>? body,
     int generation,
   ) async {
     final options = request.options;
@@ -292,28 +307,24 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
     });
     try {
       return await request.untilCancelled(
-        adapter
-            .fetch(
-              options,
-              body == null ? null : Stream<Uint8List>.value(body),
-              request.cancelled.future,
-            )
-            .then((response) async {
-              try {
-                request.check();
-                _checkGeneration(options, generation);
-                return response;
-              } catch (_) {
-                try {
-                  await response.stream.listen(null).cancel();
-                } finally {
-                  // Dio never sees this response to run the adapter's close hook.
-                  // ignore: invalid_use_of_internal_member
-                  response.close();
-                }
-                rethrow;
-              }
-            }),
+        adapter.fetch(options, body, request.cancelled.future).then((
+          response,
+        ) async {
+          try {
+            request.check();
+            _checkGeneration(options, generation);
+            return response;
+          } catch (_) {
+            try {
+              await response.stream.listen(null).cancel();
+            } finally {
+              // Dio never sees this response to run the adapter's close hook.
+              // ignore: invalid_use_of_internal_member
+              response.close();
+            }
+            rethrow;
+          }
+        }),
       );
     } finally {
       detach();
@@ -371,6 +382,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       errorCode = error.code;
       final details = error.details;
       if (details is Map<Object?, Object?>) envelope = details;
+      CampusNetworkController.instance.observeChannelError(error);
       rethrow;
     } on MissingPluginException {
       errorCode = 'missing_plugin';

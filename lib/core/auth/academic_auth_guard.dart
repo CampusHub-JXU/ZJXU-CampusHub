@@ -14,6 +14,7 @@ import 'academic_request_identity.dart';
 import 'auth_failure.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
+import 'connect_mode_resolver.dart';
 import 'automatic_login.dart';
 import 'cas_auth_broker.dart';
 import 'credential_store.dart';
@@ -98,11 +99,14 @@ class AcademicAuthGuard {
 
   static final _recoveries = <Object, Future<_RecoveryLease>>{};
   static final _routeDecisions = <Object, Future<RouteFailureReason?>>{};
-  static const Duration _directToWebVpnStickyTtl = Duration(minutes: 3);
-  static ({Object key, ZhengfangMode mode, DateTime expiresAt})? _routeHint;
+  static final _academicRoute = Uri.parse(
+    ZhengfangAuth.directAcademicServiceUrl,
+  );
+  static final _routes = ConnectModeResolver.instance;
 
   @visibleForTesting
   static DateTime Function() debugNow = DateTime.now;
+  static DateTime now() => debugNow();
 
   static Object _stickyNetworkKey() => (
     AcademicCasSsoAdapter.instance.networkGeneration,
@@ -110,12 +114,12 @@ class AcademicAuthGuard {
   );
 
   static void _clearRouteIfCurrent(Object key) {
-    if (_routeHint?.key == key) _routeHint = null;
+    _routes.forgetObservation(_academicRoute, owner: key);
   }
 
   /// 清除直连改道 WebVPN 的路由粘性缓存（如网络切换或测试重置）。
   static void clearRouteStickiness() {
-    _routeHint = null;
+    _routes.forgetObservation(_academicRoute);
   }
 
   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
@@ -271,13 +275,11 @@ class AcademicAuthGuard {
       if (!dispatchStillCurrent()) throw expired;
       if (failure != null) throw RouteFailure(failure);
     }
-    final hint = _routeHint;
-    final mode =
-        hint != null &&
-            hint.key == routeKey &&
-            debugNow().isBefore(hint.expiresAt)
-        ? hint.mode
-        : null;
+    final mode = _routes.observedMode(
+      _academicRoute,
+      owner: routeKey,
+      now: debugNow(),
+    );
     if (mode != ZhengfangMode.webVpn) {
       // One read-only query observes the route. Waiters still fetch their own data.
       final decision = mode == null && pending == null
@@ -299,22 +301,25 @@ class AcademicAuthGuard {
           if (decision != null &&
               first.statusCode == 200 &&
               !isAuthExpiredResponse(first)) {
-            _routeHint = (
-              key: routeKey,
-              mode: ZhengfangMode.direct,
-              expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+            _routes.recordBusinessMode(
+              _academicRoute,
+              ZhengfangMode.direct,
+              routeKey,
+              debugNow(),
             );
           }
           return first;
         }
         if (current()) {
-          _routeHint = (
-            key: routeKey,
-            mode: ZhengfangMode.webVpn,
-            expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+          _routes.recordBusinessMode(
+            _academicRoute,
+            ZhengfangMode.webVpn,
+            routeKey,
+            debugNow(),
           );
         }
-      } on DioException catch (error) {
+      } on DioException catch (error, stack) {
+        epoch.allowFailureTranslation(error, stack);
         if (isRouteConnectionFailure(error)) {
           routeFailure = RouteFailureReason.connectionFailed;
         } else if (error.response?.statusCode == 429 ||
@@ -344,7 +349,8 @@ class AcademicAuthGuard {
         );
         if (!current()) throw expired;
         if (!isAuthExpiredResponse(response)) return response;
-      } on DioException catch (e) {
+      } on DioException catch (e, stack) {
+        epoch.allowFailureTranslation(e, stack);
         if (!CancelToken.isCancel(e) &&
             AuthFailureClassifier.fromTransport(e) !=
                 AuthFailureKind.localBackpressure) {
@@ -384,7 +390,8 @@ class AcademicAuthGuard {
         throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       }
       return retry;
-    } on DioException catch (e) {
+    } on DioException catch (e, stack) {
+      epoch.allowFailureTranslation(e, stack);
       if (!CancelToken.isCancel(e) &&
           AuthFailureClassifier.fromTransport(e) !=
               AuthFailureKind.localBackpressure) {
@@ -701,6 +708,10 @@ class AcademicAuthGuard {
         academicSession: academicSession,
       );
     } catch (error, stackTrace) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        error,
+        stackTrace,
+      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '静默自动登录执行异常（${domain.wireName}）',
@@ -737,6 +748,10 @@ class AcademicAuthGuard {
         academicSession: expectedSession,
       );
     } catch (error, stackTrace) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        error,
+        stackTrace,
+      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '静默自动登录执行异常',
@@ -805,6 +820,10 @@ class AcademicAuthGuard {
           true;
       return ok && _isSessionCurrent(auth, revision);
     } catch (e, s) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        e,
+        s,
+      );
       if (AuthFailureClassifier.fromTransport(e) ==
           AuthFailureKind.localBackpressure) {
         rethrow;

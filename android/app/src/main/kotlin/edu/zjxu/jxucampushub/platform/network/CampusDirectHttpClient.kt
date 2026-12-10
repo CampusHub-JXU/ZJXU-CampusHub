@@ -210,7 +210,7 @@ class CampusDirectHttpClient(
                 session.closed || cancelledEarly -> cancelled(snapshot)
                 request.expectedGeneration != null && request.expectedGeneration != 0L &&
                     request.expectedGeneration != snapshot.generation ->
-                    generationChanged(selector.currentSnapshot(), requestHeadersStarted = false)
+                    generationChanged(selector.currentSnapshot(), request.expectedGeneration, requestHeadersStarted = false)
                 key in inFlightCalls -> IllegalArgumentException("Duplicate requestId")
                 (rejectUntil != null && now - rejectUntil < 0) || inFlightCalls.size >= maxOutstanding ->
                     failure(ERROR_BUSY, "校园直连队列已满", snapshot, requestHeadersStarted = false)
@@ -234,7 +234,7 @@ class CampusDirectHttpClient(
                 when {
                     tagged.cancelled || session.closed -> Result.failure(cancelled(snapshot, headersStarted))
                     selector.currentGeneration != tagged.generation ->
-                        Result.failure(generationChanged(selector.currentSnapshot(), headersStarted))
+                        Result.failure(generationChanged(selector.currentSnapshot(), tagged.generation, headersStarted))
                     else -> response
                 }
             }
@@ -459,8 +459,11 @@ class CampusDirectHttpClient(
     private fun cancelled(snapshot: CampusNetworkSnapshot, requestHeadersStarted: Boolean = false) =
         failure(ERROR_CANCELLED, "请求已取消", snapshot, requestHeadersStarted)
 
-    private fun generationChanged(snapshot: CampusNetworkSnapshot, requestHeadersStarted: Boolean) =
-        failure(ERROR_GENERATION_CHANGED, "底层网络代际已变化", snapshot, requestHeadersStarted)
+    private fun generationChanged(snapshot: CampusNetworkSnapshot, attempted: Long, requestHeadersStarted: Boolean) =
+        CampusDirectTransportException(
+            ERROR_GENERATION_CHANGED, "底层网络代际已变化", snapshot.generation, snapshot.transportType, snapshot.vpnActive,
+            requestHeadersStarted = requestHeadersStarted, attemptedGeneration = attempted,
+        )
 
     /**
      * 四组排查与脱敏对比探测：在同一次快照中对比「物理直连绑定」与「系统默认路由」
@@ -696,7 +699,7 @@ class CampusDirectHttpClient(
         val created = newBoundClient(transport).dispatcher(dispatcher).build()
         val previous = synchronized(stateLock) {
             if (selector.currentGeneration != generation) {
-                throw generationChanged(selector.currentSnapshot(), requestHeadersStarted = false)
+                throw generationChanged(selector.currentSnapshot(), generation, requestHeadersStarted = false)
             }
             val existing = cachedSlot
             if (existing != null && existing.networkHandle == networkHandle && existing.generation == generation) {

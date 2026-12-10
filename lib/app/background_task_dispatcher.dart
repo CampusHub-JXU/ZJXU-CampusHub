@@ -41,7 +41,14 @@ void appBackgroundTaskDispatcher() {
     if (await MandatoryUpdateController.instance.shouldBlockBackgroundWork()) {
       return true;
     }
-    await CampusNetworkController.instance.start();
+    final network = CampusNetworkController.instance;
+    await network.start();
+    if (network.usesAndroidTransport && network.snapshot.value == null) {
+      // WorkManager may create an engine without the CampusHub native plugin.
+      // Yield to the foreground/monitor host. The isolated engine has no
+      // physical routing proof or access to the sealed session envelope.
+      return true;
+    }
     if (task == campusWidgetRefresh) {
       try {
         return await CampusWidgetBackground.instance.run();

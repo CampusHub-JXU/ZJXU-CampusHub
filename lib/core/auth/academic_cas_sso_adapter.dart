@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
+import '../network/campus_query_operation.dart';
 import '../network/dio_client.dart';
 import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
@@ -291,12 +292,14 @@ class AcademicCasSsoAdapter {
         kind: error.failureKind,
         rateLimit: error,
       );
-    } catch (_) {
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       return const AcademicCasSsoFailure(
         '暂时无法读取认证状态，请重试',
         kind: AuthFailureKind.protocolParseError,
       );
     }
+    epoch.check();
     if (!isCasCurrent() ||
         zhengfang.sessionRevision != academicRevision ||
         (cancelToken?.isCancelled ?? false)) {
@@ -325,7 +328,10 @@ class AcademicCasSsoAdapter {
     final flight = _flights.putIfAbsent(key, () {
       final created = _CasSsoFlight(commitContract);
       final detach = epoch.cancelOnRetirement(created.token);
-      final deadline = DateTime.now().add(defaultBudget);
+      final ownDeadline = DateTime.now().add(defaultBudget);
+      final deadline =
+          CampusQueryOperation.current?.limitDeadline(ownDeadline) ??
+          ownDeadline;
       final seenTickets = <String>{};
       final sentAcademicCallbacks = <String>{};
       Future<AcademicCasSsoResult> exchange(bool proxy) => _execute(
@@ -423,6 +429,7 @@ class AcademicCasSsoAdapter {
       }
     }
     final result = await waiter.future;
+    epoch.check();
     if (result is AcademicCasSsoSuccess && !isCasCurrent()) return stale;
     if (result is AcademicCasSsoSuccess && syncWebViewCookies && !automatic) {
       unawaited(zhengfang.syncCookiesToWebViewForMode(result.selectedMode));
@@ -453,7 +460,17 @@ class AcademicCasSsoAdapter {
       }
     });
 
-    bool isStale() => cancelToken.isCancelled || !isIdentityCurrent();
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    CampusQueryOperation.current?.record(
+      'authenticate',
+      domain: 'academic',
+      generation: epoch.id,
+    );
+    bool isStale() {
+      epoch.check();
+      return cancelToken.isCancelled || !isIdentityCurrent();
+    }
+
     Future<bool> isCasEpochStale() async {
       final current = await AuthSessionPersistence.instance.readEpoch(
         CredentialSessionDomain.unified,
@@ -580,7 +597,8 @@ class AcademicCasSsoAdapter {
                 ? (callbackRequest ??= getHop(dio, token))
                 : getHop(dio, token),
           );
-        } on DioException catch (error) {
+        } on DioException catch (error, stack) {
+          epoch.allowFailureTranslation(error, stack);
           if (CancelToken.isCancel(error) || isStale()) {
             return const AcademicCasSsoFailure(
               '教务认证已取消',
@@ -845,17 +863,23 @@ class AcademicCasSsoAdapter {
             kind: AuthFailureKind.staleOperation,
           );
         }
-        commitResult = await withCurrentAcademicSession(
-          expectedAcademicSession,
-          () async {
-            if (isStale()) return null;
-            await academicSession.commitTo(targetJar);
-            return SessionCommitResult(
+        if (isStale()) {
+          return const AcademicCasSsoFailure(
+            '认证状态已变化，请重试',
+            kind: AuthFailureKind.staleOperation,
+          );
+        }
+        commitResult = await AuthSessionPersistence.instance
+            .commitWithIsolatedSession(
+              CredentialSessionDomain.academic,
               account: verifiedStudentId,
-              epoch: expectedEpoch,
+              expectedEpoch: expectedEpoch,
+              session: academicSession,
+              target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
+              preserveRevision: true,
+              cancelToken: cancelToken,
             );
-          },
-        );
       } else if (recoveryTicket != null) {
         commitResult = await AuthOperationCoordinator.instance
             .commitIsolatedSessionForTicket(
@@ -864,6 +888,7 @@ class AcademicCasSsoAdapter {
               sessionDomain: CredentialSessionDomain.academic,
               session: academicSession,
               target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
             );
       } else {
         commitResult = await AuthSessionPersistence.instance
@@ -873,6 +898,8 @@ class AcademicCasSsoAdapter {
               expectedEpoch: expectedEpoch,
               session: academicSession,
               target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
+              cancelToken: cancelToken,
             );
       }
       if (commitResult == null) {
@@ -912,12 +939,14 @@ class AcademicCasSsoAdapter {
       );
     } on _AcademicProxyRequired {
       rethrow;
-    } on RouteFailure catch (error) {
+    } on RouteFailure catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       return AcademicCasSsoFailure(
         error.toString(),
         kind: AuthFailureKind.vpnRouteFailed,
       );
-    } on DioException catch (error) {
+    } on DioException catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       if (CancelToken.isCancel(error) || isStale()) {
         return const AcademicCasSsoFailure(
           '教务认证已取消',
@@ -926,7 +955,8 @@ class AcademicCasSsoAdapter {
       }
       final kind = AuthFailureClassifier.fromTransport(error);
       return AcademicCasSsoFailure(_transportMessageFor(kind), kind: kind);
-    } catch (error) {
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务 CAS 单点登录异常: ${error.runtimeType}',

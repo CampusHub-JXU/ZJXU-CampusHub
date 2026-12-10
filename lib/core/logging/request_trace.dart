@@ -1,6 +1,8 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import '../network/campus_query_operation.dart';
+
 /// Native transport attempt only. Channel elapsed includes native preparation,
 /// queueing, response body reads and platform reply delivery.
 final class TraceContext {
@@ -19,7 +21,8 @@ final class TraceContext {
   final String method;
   final String target;
 
-  String get traceId => requestId;
+  final CampusQueryOperation? _operation = CampusQueryOperation.current;
+  String get traceId => _operation?.traceId ?? requestId;
 
   static const _capacity = 300;
   static final _entries = Queue<Map<String, Object?>>();
@@ -111,6 +114,7 @@ final class TraceContext {
     _entries.addLast({
       'traceId': traceId,
       'requestId': requestId,
+      if (_operation case final operation?) 'replay': operation.attempt,
       'epochId': observedGeneration is int ? observedGeneration : generation,
       if (generation != null) 'expectedEpochId': generation,
       'epochSource': observedGeneration is int

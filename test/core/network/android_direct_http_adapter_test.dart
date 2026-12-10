@@ -17,6 +17,7 @@ import '../../helpers/mock_http_client_adapter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  tearDown(CampusNetworkController.instance.debugReset);
 
   final cancelled = throwsA(
     isA<DioException>().having((e) => e.type, 'type', DioExceptionType.cancel),

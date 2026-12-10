@@ -5,9 +5,10 @@ import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
+import '../network/campus_query_operation.dart';
 import '../network/network_epoch.dart';
-import '../network/network_settings.dart';
-import '../network/proxy_mode.dart';
+import '../network/dio_client.dart';
+import 'auth_failure.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'unified_auth.dart';
@@ -28,7 +29,7 @@ class ConnectModeResolver {
   static const _probeTimeout = Duration(seconds: 6);
   static const _webVpnHost = 'webvpn.zjxu.edu.cn';
 
-  final Map<String, (ZhengfangMode, DateTime)> _cache = {};
+  final Map<String, _RouteObservation> _cache = {};
   final Map<String, Future<ZhengfangMode>> _inflight = {};
   final Map<String, Future<RouteVerdict>> _directInflight = {};
   final Map<String, int> _observations = {};
@@ -65,8 +66,25 @@ class ConnectModeResolver {
   );
 
   bool hasCachedMode(Uri target) {
+    return observedMode(target) != null;
+  }
+
+  ZhengfangMode? observedMode(Uri target, {Object? owner, DateTime? now}) {
     final cached = _cache[target.origin];
-    return cached != null && DateTime.now().difference(cached.$2) < _cacheTtl;
+    if (cached == null ||
+        !cached.epoch.isCurrent ||
+        (owner != null && owner != cached.owner) ||
+        !(now ?? DateTime.now()).isBefore(cached.expiry)) {
+      return null;
+    }
+    return cached.mode;
+  }
+
+  void forgetObservation(Uri target, {Object? owner}) {
+    final origin = target.origin;
+    if (owner != null && _cache[origin]?.owner != owner) return;
+    _cache.remove(origin);
+    _observations.update(origin, (revision) => revision + 1, ifAbsent: () => 1);
   }
 
   /// 业务响应已经证实出口被改道，不再重复发一条直连探测。
@@ -79,12 +97,29 @@ class ConnectModeResolver {
     _recordObservedMode(target, ZhengfangMode.direct);
   }
 
-  void _recordObservedMode(Uri target, ZhengfangMode mode) {
+  void recordBusinessMode(
+    Uri target,
+    ZhengfangMode mode,
+    Object owner,
+    DateTime now,
+  ) => _recordObservedMode(
+    target,
+    mode,
+    owner: owner,
+    expires: now.add(const Duration(minutes: 3)),
+  );
+
+  void _recordObservedMode(
+    Uri target,
+    ZhengfangMode mode, {
+    Object? owner,
+    DateTime? expires,
+  }) {
     CampusNetworkController.instance.operationEpoch.check();
     final origin = target.origin;
     final previous = _cache[origin];
     if (previous == null ||
-        previous.$1 != mode ||
+        previous.mode != mode ||
         _inflight.containsKey(origin)) {
       _observations.update(
         origin,
@@ -92,7 +127,12 @@ class ConnectModeResolver {
         ifAbsent: () => 1,
       );
     }
-    _cache[origin] = (mode, DateTime.now());
+    _cache[origin] = _RouteObservation(
+      mode,
+      CampusNetworkController.instance.operationEpoch,
+      expires ?? DateTime.now().add(_cacheTtl),
+      owner,
+    );
     _inflight.remove(origin);
   }
 
@@ -136,11 +176,9 @@ class ConnectModeResolver {
     final key = target.origin;
     final existing = _inflight[key];
     if (existing != null) return existing;
-    final cached = _cache[key];
-    if (!forceRefresh &&
-        cached != null &&
-        DateTime.now().difference(cached.$2) < _cacheTtl) {
-      return cached.$1;
+    if (!forceRefresh) {
+      final cached = observedMode(target);
+      if (cached != null) return cached;
     }
 
     final version = routeVersion(target);
@@ -187,9 +225,14 @@ class ConnectModeResolver {
     if (version.$2 != _revision) {
       throw RouteFailure(RouteFailureReason.connectionFailed);
     }
+    CampusQueryOperation.current?.record(
+      'route',
+      status: mode.name,
+      generation: version.$1.id,
+    );
     if (routeVersion(target) == version &&
         verdict != RouteVerdict.unknownRedirect) {
-      final lastMode = _cache[target.origin]?.$1;
+      final lastMode = _cache[target.origin]?.mode;
       if (lastMode != null && lastMode != mode) {
         _observations.update(
           target.origin,
@@ -197,7 +240,12 @@ class ConnectModeResolver {
           ifAbsent: () => 1,
         );
       }
-      _cache[target.origin] = (mode, DateTime.now());
+      _cache[target.origin] = _RouteObservation(
+        mode,
+        version.$1,
+        DateTime.now().add(_cacheTtl),
+        null,
+      );
     }
     return mode;
   }
@@ -246,7 +294,7 @@ class ConnectModeResolver {
 
     final token = CancelToken();
     final detach = epoch.cancelOnRetirement(token);
-    final dio = Dio(
+    final dio = DioClient.instance.createCampusProbe(
       BaseOptions(
         connectTimeout: const Duration(seconds: 5),
         receiveTimeout: const Duration(seconds: 5),
@@ -255,10 +303,6 @@ class ConnectModeResolver {
         maxRedirects: 0,
         validateStatus: (status) => status != null && status < 1000,
       ),
-    );
-    applyProxyModeToDio(
-      dio,
-      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
     );
 
     try {
@@ -310,13 +354,19 @@ class ConnectModeResolver {
         '${verdict.name} (${response.statusCode}$redirectHost)',
       );
       return verdict;
-    } on DioException catch (e) {
+    } on DioException catch (e, stack) {
+      epoch.allowFailureTranslation(e, stack);
+      if (AuthFailureClassifier.fromTransport(e) ==
+          AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '目标直连探测失败 ${requestUri.origin}: ${e.type}',
       );
       return RouteVerdict.unreachable;
-    } catch (e) {
+    } catch (e, stack) {
+      epoch.allowFailureTranslation(e, stack);
       AppLogger.instance.auth(
         LogLevel.warn,
         '目标直连探测失败 ${requestUri.origin}: ${e.runtimeType}',
@@ -344,6 +394,7 @@ class ConnectModeResolver {
   }) {
     if (statusCode >= 200 && statusCode < 300 ||
         statusCode == 304 ||
+        (statusCode == 901 && requestUri.host == 'jwzx.zjxu.edu.cn') ||
         statusCode >= 400 && statusCode < 600) {
       return RouteVerdict.direct;
     }
@@ -415,4 +466,12 @@ class ConnectModeResolver {
     targetDirectReachabilityChecker = null;
     directVerdictChecker = null;
   }
+}
+
+final class _RouteObservation {
+  const _RouteObservation(this.mode, this.epoch, this.expiry, this.owner);
+  final ZhengfangMode mode;
+  final NetworkEpoch epoch;
+  final DateTime expiry;
+  final Object? owner;
 }

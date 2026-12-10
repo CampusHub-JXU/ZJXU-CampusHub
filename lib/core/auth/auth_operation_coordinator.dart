@@ -204,8 +204,6 @@ class AuthOperationCoordinator {
   }
 
   void onNetworkChanged(int generation) {
-    final previous = _rateLimiter.networkGeneration;
-    if (previous != null && generation <= previous) return;
     final priorRecovery = _networkRecovery;
     final limiterRecovery = _rateLimiter.onNetworkChanged(generation);
     for (final exchange in _activeExchanges.values) {
@@ -495,6 +493,7 @@ class AuthOperationCoordinator {
     required CredentialSessionDomain sessionDomain,
     required IsolatedAuthSession session,
     required CookieJar target,
+    int? expectedUnifiedEpoch,
   }) async {
     if (_manualHolders.containsKey(ticket.domain)) return null;
     if (_sessionDomainFor(ticket.domain) != sessionDomain) return null;
@@ -514,6 +513,8 @@ class AuthOperationCoordinator {
               expectedEpoch: expectedSessionEpoch,
               session: session,
               target: target,
+              expectedUnifiedEpoch: expectedUnifiedEpoch,
+              cancelToken: exchange?.token,
             ),
     );
   }

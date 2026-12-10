@@ -26,6 +26,15 @@ final class NetworkEpoch {
     if (_change case final change?) throw change;
   }
 
+  /// Exception translation boundaries may translate a business failure only
+  /// while the operation still owns its epoch. Preserve native send evidence.
+  void allowFailureTranslation(Object error, StackTrace stackTrace) {
+    if (NetworkEpochChanged.from(error) case final change?) {
+      Error.throwWithStackTrace(change, stackTrace);
+    }
+    check();
+  }
+
   void retire(int observed) {
     if (!isCurrent) return;
     final change = NetworkEpochChanged(attempted: id, observed: observed);

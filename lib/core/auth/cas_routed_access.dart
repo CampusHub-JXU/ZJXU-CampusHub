@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
 import '../network/route_failure.dart';
+import '../network/campus_network_controller.dart';
 import '../network/network_epoch.dart';
 import '../network/route_gate.dart';
 import '../network/webvpn_compat.dart';
@@ -212,8 +213,9 @@ class CasRoutedAccess {
     (String?, int, int, NetworkEpoch) identity,
   ) async {
     final current = await _routeIdentity();
+    identity.$4.check();
     if (current != identity) {
-      throw TimeoutException('认证会话或网络已变化，请重试');
+      throw TimeoutException('认证会话已变化，请重试');
     }
   }
 
@@ -230,6 +232,8 @@ class CasRoutedAccess {
     bool rethrowAuthExpired = false,
   }) async {
     final hook = debugGatewayEnsurer;
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     try {
       if (hook != null) {
         await hook(cancelToken, deadline);
@@ -251,7 +255,8 @@ class CasRoutedAccess {
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     } on TimeoutException {
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
-    } on DioException catch (error) {
+    } on DioException catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       if (AuthFailureClassifier.fromTransport(error) ==
               AuthFailureKind.localBackpressure ||
           (CancelToken.isCancel(error) &&

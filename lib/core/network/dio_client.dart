@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
+import '../auth/auth_session_persistence.dart';
 import 'android_direct_http_adapter.dart';
 import 'campus_epoch_interceptor.dart';
 import 'cookie_interceptor.dart';
@@ -84,9 +85,17 @@ class DioClient {
     final unifiedAuthCookieDir = await _resolveCookieDirectoryPath(
       _unifiedAuthCookieFolderName,
     );
-    PersistCookieJar createJar(String directory) => debugUseMemoryCookieStorage
-        ? PersistCookieJar(storage: _InMemoryCookieStorage())
-        : SharedPersistCookieJar(directory);
+    PersistCookieJar createJar(String directory) {
+      if (debugUseMemoryCookieStorage) {
+        return PersistCookieJar(storage: _InMemoryCookieStorage());
+      }
+      if (debugCookieDirectoryPathProvider != null &&
+          !AuthSessionPersistence.instance.hasFixtureDirectory) {
+        return PersistCookieJar(storage: FileStorage(directory));
+      }
+      return SharedPersistCookieJar(directory);
+    }
+
     _zhengfangCookieJar = createJar(zhengfangCookieDir);
     _unifiedAuthCookieJar = createJar(unifiedAuthCookieDir);
     _zhengfangDio = _createDio(
@@ -202,10 +211,15 @@ class DioClient {
     AppLogger.instance.network(LogLevel.info, '教务请求基础地址已更新为: $baseUrl');
   }
 
-  void _applyProxyMode(Dio client) {
-    final previous = client.httpClientAdapter;
+  /// Same physical binding, proxy policy and epoch interceptor as business
+  /// requests, with no Cookie jar or business/authentication interceptors.
+  Dio createCampusProbe(BaseOptions options) => Dio(options)
+    ..httpClientAdapter = _createAdapter()
+    ..interceptors.add(buildCampusEpochInterceptor());
+
+  HttpClientAdapter _createAdapter() {
     final ignoreSystemProxy = NetworkSettings.instance.ignoreSystemProxy.value;
-    client.httpClientAdapter = AndroidDirectHttpAdapter(
+    return AndroidDirectHttpAdapter(
       fallbackAdapter: IOHttpClientAdapter(
         createHttpClient: () {
           final httpClient = HttpClient();
@@ -216,10 +230,13 @@ class DioClient {
         },
       ),
     );
-    if (!identical(previous, client.httpClientAdapter)) {
-      // Close idle sockets only. force:true would abort in-flight requests.
-      previous.close();
-    }
+  }
+
+  void _applyProxyMode(Dio client) {
+    final previous = client.httpClientAdapter;
+    client.httpClientAdapter = _createAdapter();
+    // A proxy setting change allows in-flight requests to drain.
+    previous.close();
   }
 
   Dio _createDio({required PersistCookieJar jar, required String baseUrl}) {

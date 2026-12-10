@@ -288,11 +288,28 @@ class CampusNetworkSelector(
      * 被系统策略阻断时，在同一网络世代内标记状态并如实暴露给诊断与错误分类。
      */
     fun markVpnBypassBlocked(forGeneration: Long) {
+        val next = synchronized(lock) {
+            if (forGeneration != currentGeneration || bypassBlockedGeneration == forGeneration) return
+            val signature = lastSignature ?: return
+            bypassBlockedGeneration = forGeneration
+            buildSnapshotLocked(signature, forGeneration).also { publishedSnapshot = it }
+        }
+        snapshotListeners.forEach { listener -> runCatching { listener(next) } }
+    }
+
+    /** The file replacement and generation transition share the selector lock. */
+    fun publishForGeneration(expected: Long, publish: () -> Unit) {
+        onEnvironmentMaybeChanged()
         synchronized(lock) {
-            if (forGeneration == currentGeneration) {
-                bypassBlockedGeneration = forGeneration
-                lastSignature?.let { publishedSnapshot = buildSnapshotLocked(it, forGeneration) }
+            val snapshot = currentSnapshot()
+            if (expected != snapshot.generation) {
+                throw CampusDirectTransportException(
+                    CampusDirectHttpClient.ERROR_GENERATION_CHANGED, "提交期间底层网络代际已变化",
+                    snapshot.generation, snapshot.transportType, snapshot.vpnActive,
+                    attemptedGeneration = expected,
+                )
             }
+            publish()
         }
     }
 

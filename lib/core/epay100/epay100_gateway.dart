@@ -7,6 +7,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../auth/unified_auth.dart';
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 
 part 'epay100_gateway_scripts.dart';
 
@@ -198,6 +200,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   Future<void>? _callTail;
   Future<void>? _inFlightCall;
   Future<void>? _invalidating;
+  void Function()? _detachNetwork;
 
   /// 会话代号：每次作废会话时递增。上一代会话的迟到回调（onWebViewCreated /
   /// onLoadStop / 启动收尾）据此丢弃，否则会覆盖新会话的 controller，或者把
@@ -227,6 +230,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
 
   Future<void> _invalidateAfterCalls() async {
     // 立即同步作废当前代次与控制器，避免在途 RPC 重入 _ensureReady 时互等死锁。
+    _detachNetwork?.call();
+    _detachNetwork = null;
     _generation++;
     _controller = null;
     _starting = null;
@@ -245,6 +250,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   }
 
   Future<void> _invalidateInternal() async {
+    _detachNetwork?.call();
+    _detachNetwork = null;
     _generation++;
     _controller = null;
     _boundAccount = null;
@@ -277,6 +284,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     _callTail = null;
     _inFlightCall = null;
     _invalidating = null;
+    _detachNetwork?.call();
+    _detachNetwork = null;
     _generation++;
     _needsFullReset = false;
     _boundAccount = null;
@@ -356,6 +365,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
   /// 错误重试前）的统一守卫：epoch 或账号任一变化即拒绝，确保排队的
   /// RPC 不会发给新账号、旧会话的迟到结果不会被采用。
   void _ensureOperationSession(_OperationIdentity identity, String method) {
+    identity.network.check();
     if (!identity.established) {
       _establishOperationIdentity(identity);
       return;
@@ -379,10 +389,16 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     // 入队时未登录（冷启动）的操作先标记「未固定」，待会话启动完成、
     // restoreSession 正常建立身份后采样一次，其后不再重采样。
     final auth = UnifiedAuthService.instance;
-    final identity = _OperationIdentity(_authEpoch, auth.currentAccount);
+    final network = CampusNetworkController.instance.operationEpoch;
+    final identity = _OperationIdentity(
+      _authEpoch,
+      auth.currentAccount,
+      network,
+    );
     final previous = _callTail;
     final gate = previous ?? Future<void>.value();
     final operation = gate.then<String>((_) {
+      network.check();
       final running = _callInternal(method, data, identity);
       final inFlight = running.then<void>(
         (_) {},
@@ -415,7 +431,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     await _checkBackgroundUsageGuard();
     final InAppWebViewController controller;
     try {
-      controller = await _ensureReady();
+      controller = await _ensureReady(identity.network);
     } on EpayGatewayException {
       if (identity.established) {
         _ensureOperationSession(identity, method);
@@ -508,7 +524,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       depth,
       giveUp: action.giveUp ?? const EpaySessionUnavailableException(),
     );
-    await _ensureReady();
+    await _ensureReady(identity.network);
     _ensureOperationSession(identity, method);
     return _callInternal(method, data, identity, depth: depth + 1);
   }
@@ -613,7 +629,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
 
   // ── 内部：会话启动 ──────────────────────────────────────────────────────
 
-  Future<InAppWebViewController> _ensureReady() async {
+  Future<InAppWebViewController> _ensureReady(NetworkEpoch network) async {
+    network.check();
     final activeStart = _starting;
     if (activeStart != null) {
       try {
@@ -629,7 +646,12 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
 
     final existing = _controller;
     if (existing != null) return existing;
-    final starting = _start();
+    final owner = _generation;
+    _detachNetwork?.call();
+    _detachNetwork = network.onRetirement((_) {
+      if (_generation == owner) unawaited(invalidate());
+    });
+    final starting = _start(network);
     _starting = starting;
     try {
       await starting;
@@ -638,6 +660,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       rethrow;
     }
     if (identical(_starting, starting)) _starting = null;
+    network.check();
     final controller = _controller;
     if (controller == null) {
       throw const EpaySessionUnavailableException();
@@ -645,9 +668,10 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     return controller;
   }
 
-  Future<void> _start() async {
-    await _checkBackgroundUsageGuard();
+  Future<void> _start(NetworkEpoch network) async {
     final generation = _generation;
+    await _checkBackgroundUsageGuard();
+    network.check();
     _startupAuthChanged = false;
     AppLogger.instance.network(LogLevel.info, '一卡通网关：启动隐藏 WebView 会话');
 
@@ -655,6 +679,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     final startupGate = debugStartupGate;
     if (startupGate != null) {
       await startupGate.future;
+      network.check();
       if (generation != _generation) {
         throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
       }
@@ -675,6 +700,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
         // 启动等待期间发生外部登录态变化：不得把变更后的账号绑进本次会话。
         throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
       }
+      network.check();
       _boundAccount = auth.currentAccount;
       _boundSessionRevision = auth.sessionRevision;
 
@@ -684,7 +710,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       if (_startupAuthChanged) {
         throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
       }
-    } catch (e) {
+    } catch (e, stack) {
+      network.allowFailureTranslation(e, stack);
       if (e is EpaySessionUnavailableException) rethrow;
       if (e is EpayGatewayException) rethrow;
       AppLogger.instance.network(LogLevel.warn, '一卡通网关：同步统一认证 Cookie 失败: $e');
@@ -731,6 +758,7 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       },
     );
 
+    network.check();
     if (generation != _generation) {
       throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
     }
@@ -739,13 +767,15 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
       await _checkBackgroundUsageGuard();
       await webview.run();
       await _checkBackgroundUsageGuard();
-    } catch (_) {
+    } catch (error, stack) {
       await _disposeOwnedWebView(generation);
+      network.allowFailureTranslation(error, stack);
       throw const EpayGatewayException('一卡通会话启动失败，请重试');
     }
     if (generation != _generation) {
       // 启动期间会话已被取代：这个 WebView 已经没人持有，就地销毁别泄漏。
       unawaited(_safeDispose(webview));
+      network.check();
       throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
     }
     final controller = webview.webViewController;
@@ -819,6 +849,8 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
         ready.completeError(const EpayGatewayException('一卡通网关会话初始化超时，请重试'));
       }
     });
+    final retired = Completer<NetworkEpochChanged>();
+    final detach = network.onRetirement(retired.complete);
     final tokenPoller = Timer.periodic(
       const Duration(milliseconds: 300),
       (_) => unawaited(checkToken()),
@@ -829,7 +861,11 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
         urlRequest: URLRequest(url: WebUri(rechargeUrl)),
       );
       await checkToken();
-      await ready.future;
+      await Future.any<void>([
+        ready.future,
+        retired.future.then<void>((error) => throw error),
+      ]);
+      network.check();
       if (generation != _generation) {
         throw const EpayGatewayException('一卡通会话已被新会话取代，请重试');
       }
@@ -840,10 +876,12 @@ class HeadlessEpay100Gateway implements Epay100Gateway {
     } on EpaySessionUnavailableException {
       await _disposeOwnedWebView(generation);
       rethrow;
-    } catch (e) {
+    } catch (e, stack) {
       await _disposeOwnedWebView(generation);
-      throw EpayGatewayException('一卡通会话启动失败: $e');
+      network.allowFailureTranslation(e, stack);
+      throw const EpayGatewayException('一卡通会话启动失败，请重试');
     } finally {
+      detach();
       tokenPoller.cancel();
       readyTimer.cancel();
     }
@@ -925,7 +963,10 @@ class EpayReadyProbe {
 /// 完成后允许固定一次）。启动、等待 origin、发送、响应处理与错误重试前
 /// 都用同一份身份复核；递归重试沿用，不重采样。
 class _OperationIdentity {
-  _OperationIdentity(this.epoch, this.account) : established = account != null;
+  _OperationIdentity(this.epoch, this.account, this.network)
+    : established = account != null;
+
+  final NetworkEpoch network;
 
   String? account;
   int epoch;

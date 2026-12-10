@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -129,7 +131,7 @@ class NoticeService {
   NoticeService._();
   static final NoticeService instance = NoticeService._();
 
-  final _inFlight = <(NetworkEpoch, int, int), Future<NoticeFetchResult>>{};
+  final _inFlight = <(NetworkEpoch, int, int), _NoticeFlight>{};
   (NetworkEpoch, int, int)? _pageCount;
 
   Dio? _noticeDio;
@@ -146,23 +148,54 @@ class NoticeService {
     CancelToken? cancelToken,
     DateTime? deadline,
     NoticeFetchSource source = NoticeFetchSource.unspecified,
-  }) {
+  }) async {
+    if (cancelToken?.isCancelled == true ||
+        (deadline != null && !deadline.isAfter(DateTime.now()))) {
+      return const NoticeFetchResult.unavailable();
+    }
     final epoch = CampusNetworkController.instance.operationEpoch;
     final revision = UnifiedAuthService.instance.sessionRevision;
     final key = (epoch, revision, page);
-    final share = cancelToken == null && deadline == null;
-    final active = share ? _inFlight[key] : null;
+    final active = _inFlight[key];
     AppLogger.instance.network(
       LogLevel.info,
       '通知公告请求 | source=${source.name} page=$page epoch=${epoch.id} joined=${active != null}',
     );
-    if (!share) return epoch.run(() => _fetchPage(key, cancelToken, deadline));
-    if (active != null) return active;
-    late final Future<NoticeFetchResult> pending;
-    pending = epoch.run(() => _fetchPage(key, null, null)).whenComplete(() {
-      if (identical(_inFlight[key], pending)) _inFlight.remove(key);
-    });
-    return _inFlight[key] = pending;
+    final flight = active ?? _NoticeFlight();
+    if (active == null) {
+      _inFlight[key] = flight;
+      final detach = epoch.cancelOnRetirement(flight.token);
+      flight.future = epoch
+          .run(() => _fetchPage(key, flight.token, null))
+          .whenComplete(() {
+            detach();
+            if (identical(_inFlight[key], flight)) _inFlight.remove(key);
+          });
+    }
+    flight.waiters++;
+    Timer? timer;
+    final timedOut = Completer<NoticeFetchResult>();
+    if (deadline != null) {
+      timer = Timer(deadline.difference(DateTime.now()), () {
+        timedOut.complete(const NoticeFetchResult.unavailable());
+      });
+    }
+    try {
+      return await Future.any([
+        flight.future,
+        if (cancelToken != null)
+          cancelToken.whenCancel.then(
+            (_) => const NoticeFetchResult.unavailable(),
+          ),
+        if (timer != null) timedOut.future,
+      ]);
+    } finally {
+      timer?.cancel();
+      if (--flight.waiters == 0 && identical(_inFlight[key], flight)) {
+        _inFlight.remove(key);
+        flight.token.cancel('No remaining notice waiters');
+      }
+    }
   }
 
   Future<NoticeFetchResult> _fetchPage(
@@ -257,4 +290,10 @@ class NoticeService {
     _inFlight.clear();
     _noticeDio = null;
   }
+}
+
+final class _NoticeFlight {
+  final token = CancelToken();
+  late Future<NoticeFetchResult> future;
+  int waiters = 0;
 }

@@ -278,6 +278,19 @@ void main() {
     );
   });
 
+  test(
+    'academic HTTP 901 proves direct reachability without changing auth',
+    () {
+      expect(
+        ConnectModeResolver.classifyDirectReachable(
+          statusCode: 901,
+          requestUri: Uri.https('jwzx.zjxu.edu.cn', '/jwglxt/'),
+        ),
+        RouteVerdict.direct,
+      );
+    },
+  );
+
   test('business http including errors counts as reachable', () {
     final uri = Uri.parse('https://mobilehall.zjxu.edu.cn/ykt');
     expect(

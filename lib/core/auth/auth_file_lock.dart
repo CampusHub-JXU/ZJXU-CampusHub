@@ -119,7 +119,8 @@ class AuthFileLock {
     if (error is PathExistsException) return true;
     final code = error.osError?.errorCode;
     // EEXIST (POSIX) / ERROR_ALREADY_EXISTS (Windows)。
-    return code == 17 || code == 183;
+    // NTFS can report ACCESS_DENIED for CREATE_NEW during a pending delete.
+    return code == 17 || code == 183 || (Platform.isWindows && code == 5);
   }
 
   Future<bool> _tryRecoverStaleLock() async {

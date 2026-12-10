@@ -7,6 +7,7 @@ import '../auth/connect_mode_resolver.dart';
 import '../auth/zhengfang_auth.dart';
 import 'cancel_token_x.dart';
 import 'campus_network_controller.dart';
+import 'campus_query_operation.dart';
 import 'network_epoch.dart';
 import 'route_failure.dart';
 
@@ -42,7 +43,7 @@ class RouteGate {
   final ConnectModeResolver _resolver;
   final Duration leaseTtl;
   final _tails = <(String, NetworkEpoch), Future<void>>{};
-  final _leases = <(String, Object?, ZhengfangMode?), _CachedRouteLease>{};
+  final _gatewayProofs = <(String, Object?, ZhengfangMode?), _GatewayProof>{};
   final _flights = <Object, _RouteFlight>{};
 
   Future<RouteLease> acquire(
@@ -61,6 +62,10 @@ class RouteGate {
   }) async {
     final epoch = CampusNetworkController.instance.operationEpoch;
     epoch.check();
+    final operation = CampusQueryOperation.current;
+    deadline = operation?.limitDeadline(deadline) ?? deadline;
+    final waiterDeadline = deadline;
+    cancelToken ??= operation?.token;
     final origin = target.origin;
     final queueKey = (origin, epoch);
     final leaseKey = (
@@ -69,15 +74,16 @@ class RouteGate {
       preferredMode,
     );
     final version = _resolver.routeVersion(target);
-    final cached = _leases[leaseKey];
+    final proof = _gatewayProofs[leaseKey];
     cancelToken?.throwIfCancelled();
+    final mode = preferredMode ?? _resolver.observedMode(target);
     if (_tails[queueKey] == null &&
-        cached != null &&
-        cached.version == version &&
-        cached.lease.sessionRevision == sessionRevision &&
-        DateTime.now().isBefore(cached.expiresAt) &&
-        (preferredMode != null || _resolver.hasCachedMode(target))) {
-      return cached.lease;
+        mode == ZhengfangMode.webVpn &&
+        proof != null &&
+        proof.version == version &&
+        proof.lease.sessionRevision == sessionRevision &&
+        DateTime.now().isBefore(proof.expiresAt)) {
+      return proof.lease;
     }
 
     final flightKey = (leaseKey, sessionRevision, version);
@@ -90,10 +96,13 @@ class RouteGate {
         (_) => epoch.run(() async {
           epoch.check();
           pending.token.throwIfCancelled();
-          final sharedDeadline = DateTime.now().add(
-            const Duration(seconds: 20),
-          );
-          final timer = Timer(const Duration(seconds: 20), () {
+          final now = DateTime.now();
+          final routeCap = now.add(const Duration(seconds: 20));
+          final sharedDeadline =
+              waiterDeadline != null && waiterDeadline.isBefore(routeCap)
+              ? waiterDeadline
+              : routeCap;
+          final timer = Timer(sharedDeadline.difference(now), () {
             pending.token.cancel('route preparation timed out');
           });
           final activeVersion = _resolver.routeVersion(target);
@@ -136,8 +145,8 @@ class RouteGate {
               didFallback,
               settledSessionEpoch?.call(),
             );
-            if (preferredMode != null || _resolver.hasCachedMode(target)) {
-              _leases[leaseKey] = _CachedRouteLease(
+            if (mode == ZhengfangMode.webVpn && prepareWebVpn != null) {
+              _gatewayProofs[leaseKey] = _GatewayProof(
                 lease,
                 _resolver.routeVersion(target),
                 DateTime.now().add(leaseTtl),
@@ -182,7 +191,7 @@ class RouteGate {
       );
       final ifExpired = deadline == null ? null : Completer<RouteLease>();
       if (deadline != null) {
-        deadlineTimer = Timer(deadline.difference(DateTime.now()), () {
+        deadlineTimer = Timer(waiterDeadline!.difference(DateTime.now()), () {
           ifExpired!.completeError(
             RouteFailure(RouteFailureReason.connectionFailed),
           );
@@ -230,12 +239,12 @@ class RouteGate {
   /// 路由/网关会话失效（登录 bounce、传输层失败）时传播失效。
   void invalidateTarget(Uri target) {
     final origin = target.origin;
-    _leases.removeWhere((key, _) => key.$1 == origin);
+    _gatewayProofs.removeWhere((key, _) => key.$1 == origin);
   }
 
   /// 丢弃所有已缓存的路由租约（如网关会话失效或切换/重置时）。
   void invalidateAll() {
-    _leases.clear();
+    _gatewayProofs.clear();
   }
 
   Future<ZhengfangMode> _requireDirect(Uri target) async {
@@ -259,8 +268,8 @@ class _RouteFlight {
   int waiters = 0;
 }
 
-class _CachedRouteLease {
-  const _CachedRouteLease(this.lease, this.version, this.expiresAt);
+class _GatewayProof {
+  const _GatewayProof(this.lease, this.version, this.expiresAt);
 
   final RouteLease lease;
   final (NetworkEpoch, int, int) version;

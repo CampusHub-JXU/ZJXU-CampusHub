@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../logging/app_logger.dart';
 import 'cancel_token_x.dart';
+import 'android_direct_http_adapter.dart';
 import 'campus_network_controller.dart';
 import 'campus_query_operation.dart';
 import 'network_epoch.dart';
@@ -85,7 +86,12 @@ Future<Response<T>> sendWithSystemProxyFallback<T>({
     // A receive timeout or generic socket error may follow a committed POST.
     if (method != 'GET' && method != 'HEAD' && !handshake) rethrow;
     final target = options?.uri;
-    if (target == null || await resolveHttpProxyForUri(target) == null) {
+    // Android campus fallback is confined to the native adapter's pre-send
+    // Fake-IP evidence. A generic environment proxy cannot replace it.
+    if (target == null ||
+        (CampusNetworkController.instance.usesAndroidTransport &&
+            AndroidDirectHttpAdapter.isCampusUri(target)) ||
+        await resolveHttpProxyForUri(target) == null) {
       rethrow;
     }
     epoch.check();

@@ -23,6 +23,7 @@ void main() {
   test(
     'native generation_changed is not a Dio route connection failure',
     () async {
+      addTearDown(CampusNetworkController.instance.debugReset);
       final dio = Dio()
         ..httpClientAdapter = AndroidDirectHttpAdapter(
           forceNativeChannelOnTests: true,

@@ -14,9 +14,7 @@ import '../auth/webview_cookie_sync.dart';
 import '../auth/zhengfang_auth.dart';
 import '../logging/app_logger.dart';
 import 'dio_client.dart';
-import 'network_settings.dart';
-import 'proxy_mode.dart';
-import 'network_epoch.dart';
+import 'campus_network_controller.dart';
 import 'route_failure.dart';
 import 'route_gate.dart';
 import 'webvpn_routes.dart';
@@ -82,17 +80,16 @@ class WebVpnCompat {
   /// 探测 WebVPN 网关可达性。
   Future<RouteFailureReason?> probeGatewayFailure() async {
     final token = CancelToken();
-    final dio = Dio(
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
+    final detach = epoch.cancelOnRetirement(token);
+    final dio = DioClient.instance.createCampusProbe(
       BaseOptions(
         connectTimeout: const Duration(seconds: 6),
         receiveTimeout: const Duration(seconds: 6),
         followRedirects: false,
         validateStatus: (s) => s != null && s < 600,
       ),
-    );
-    applyProxyModeToDio(
-      dio,
-      ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
     );
     try {
       final resp = await dio
@@ -104,6 +101,7 @@ class WebVpnCompat {
               throw TimeoutException('WebVPN reachability probe timed out');
             },
           );
+      epoch.check();
       final uri = resp.realUri;
       AppLogger.instance.auth(
         LogLevel.info,
@@ -112,14 +110,20 @@ class WebVpnCompat {
       return (resp.statusCode ?? 0) < 400
           ? null
           : RouteFailureReason.webVpnGatewayFailed;
-    } catch (e) {
-      if (NetworkEpochChanged.from(e) != null) rethrow;
+    } catch (e, stack) {
+      epoch.allowFailureTranslation(e, stack);
+      if (AuthFailureClassifier.fromTransport(e) ==
+          AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         'WebVPN 不可达 webvpn.zjxu.edu.cn: ${e is DioException ? e.type : e.runtimeType}',
       );
       return RouteFailureReason.connectionFailed;
     } finally {
+      detach();
+      token.cancel('WebVPN reachability probe settled');
       dio.close(force: true);
     }
   }
@@ -173,10 +177,16 @@ class WebVpnCompat {
     bool allowReverseFallback = true,
     CancelToken? cancelToken,
   }) async {
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     await DioClient.instance.ensureInitialized();
     final unified = UnifiedAuthService.instance;
     final unifiedRevision = unified.sessionRevision;
-    bool identityCurrent() => unified.sessionRevision == unifiedRevision;
+    bool identityCurrent() {
+      epoch.check();
+      return unified.sessionRevision == unifiedRevision;
+    }
+
     final target = Uri.parse(targetUrl);
     try {
       final lease = await RouteGate.instance.acquire(
@@ -209,7 +219,8 @@ class WebVpnCompat {
         return const WebVpnGatewayEnsureResult(ready: null);
       }
       return WebVpnGatewayEnsureResult(ready: true, selectedMode: lease.mode);
-    } on AuthRateLimitException catch (rateLimit) {
+    } on AuthRateLimitException catch (rateLimit, stack) {
+      epoch.allowFailureTranslation(rateLimit, stack);
       return WebVpnGatewayEnsureResult(
         ready: null,
         selectedMode: ZhengfangMode.webVpn,
@@ -224,9 +235,11 @@ class WebVpnCompat {
         ready: false,
         selectedMode: ZhengfangMode.webVpn,
       );
-    } on RouteFailure catch (failure) {
+    } on RouteFailure catch (failure, stack) {
+      epoch.allowFailureTranslation(failure, stack);
       return WebVpnGatewayEnsureResult(ready: null, failure: failure);
-    } catch (error) {
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       if (AuthFailureClassifier.fromTransport(error) ==
           AuthFailureKind.localBackpressure) {
         rethrow;
