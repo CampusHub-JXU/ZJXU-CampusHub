@@ -237,6 +237,33 @@ void main() {
   });
 
   test(
+    'manual release drains pending hold persistence before ending',
+    () async {
+      final persistStarted = Completer<void>();
+      final allowPersist = Completer<void>();
+      coordinator.debugBeforeManualHoldPersist = (_) async {
+        persistStarted.complete();
+        await allowPersist.future;
+      };
+
+      final release = coordinator.acquireManualAttempt(AuthRecoveryDomain.cas);
+      await persistStarted.future;
+
+      var released = false;
+      final releaseDone = release().then((_) => released = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(released, isFalse, reason: '人工持有窗口的持久化未完成时不得提前释放');
+
+      allowPersist.complete();
+      await releaseDone;
+      expect(
+        (await store.read(AuthRecoveryDomain.cas)).manualHoldUntil,
+        isNull,
+      );
+    },
+  );
+
+  test(
     'commits only for a real receipt produced inside the exchange',
     () async {
       await enable();

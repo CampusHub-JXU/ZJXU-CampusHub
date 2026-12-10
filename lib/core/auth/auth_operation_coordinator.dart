@@ -247,9 +247,14 @@ class AuthOperationCoordinator {
   debugCredentialLoader;
 
   @visibleForTesting
+  Future<void> Function(AuthRecoveryDomain domain)?
+  debugBeforeManualHoldPersist;
+
+  @visibleForTesting
   void debugReset() {
     debugDirectoryProvider = null;
     debugCredentialLoader = null;
+    debugBeforeManualHoldPersist = null;
     _runningExchanges.clear();
     _activeExchanges.clear();
     _networkRecovery = null;
@@ -260,6 +265,7 @@ class AuthOperationCoordinator {
     }
     _manualTimers.clear();
     _manualHolders.clear();
+    _manualHoldPersists.clear();
   }
 
   // ── opt-in / 退出 / 失败 ──────────────────────────────────────────
@@ -380,6 +386,7 @@ class AuthOperationCoordinator {
 
   final _manualHolders = <AuthRecoveryDomain, int>{};
   final _manualTimers = <AuthRecoveryDomain, Timer>{};
+  final _manualHoldPersists = <AuthRecoveryDomain, Future<void>>{};
 
   /// 同时为多个域获取人工持有窗口（如 CAS-first 登录同时暂停 CAS 与教务自动恢复）。
   Future<void> Function() acquireManualAttempts(
@@ -413,11 +420,11 @@ class AuthOperationCoordinator {
         '人工登录开始，取消在途自动恢复（${domain.wireName}）',
       );
     }
-    unawaited(_persistManualHold(domain));
+    _scheduleManualHoldPersist(domain);
     _manualTimers.putIfAbsent(
       domain,
       () => Timer.periodic(const Duration(minutes: 1), (_) {
-        unawaited(_persistManualHold(domain));
+        _scheduleManualHoldPersist(domain);
       }),
     );
     var released = false;
@@ -430,6 +437,11 @@ class AuthOperationCoordinator {
       } else {
         _manualHolders.remove(domain);
         _manualTimers.remove(domain)?.cancel();
+        final pending = _manualHoldPersists[domain];
+        if (pending != null) await pending;
+        // A new holder can acquire while the previous write drains. Keep the
+        // newly persisted hold instead of letting the old release clear it.
+        if ((_manualHolders[domain] ?? 0) > 0) return;
         try {
           await endManualAttempt(domain);
         } catch (error, stackTrace) {
@@ -444,8 +456,24 @@ class AuthOperationCoordinator {
     };
   }
 
+  void _scheduleManualHoldPersist(AuthRecoveryDomain domain) {
+    final previous = _manualHoldPersists[domain];
+    final pending = (previous ?? Future<void>.value()).then(
+      (_) => _persistManualHold(domain),
+    );
+    _manualHoldPersists[domain] = pending;
+    unawaited(
+      pending.whenComplete(() {
+        if (identical(_manualHoldPersists[domain], pending)) {
+          _manualHoldPersists.remove(domain);
+        }
+      }),
+    );
+  }
+
   Future<void> _persistManualHold(AuthRecoveryDomain domain) async {
     try {
+      await debugBeforeManualHoldPersist?.call(domain);
       await beginManualAttempt(domain);
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
