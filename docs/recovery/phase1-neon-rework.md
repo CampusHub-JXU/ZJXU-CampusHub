@@ -1,6 +1,6 @@
 # Phase 1 收口与原 Phase 2 合并关闭
 
-2026-12-10 · 集成基线 `b5e646eeacd1e2b157477e3aefa10854f651e58d` · Stage A 实现提交 `be300fbaca5808c974bc94e7afacb77d65587d2d`、`f37f8cb8ad0544fa99b9aad238e3b248c3ab3cd`、`c0e7ba34167c4433333aa1cc4852ac03bc99a812`。
+2026-12-10 · 集成基线 `b5e646eeacd1e2b157477e3aefa10854f651e58d` · Stage A 实现提交 `be300fbaca5808c974bc94e7afacb77d65587d2d`、`f37f8cb8ad0544fa99b9aad238e3b248c3ab3cd`、`c0e7ba34167c4433333aa1cc4852ac03bc99a812`、`4734a1a37b916ed777abab8b8f2a92f64e9e605d`。
 
 本文是 Gemini Neon 网页端第三轮独立审计和架构决策的交接入口。Stage A 只关闭 Phase 1 P0 阻断项并完成原 Phase 2 的单一物理网络代际收敛。当前为审计候选状态，独立审计和真机验收通过前不能作为发布 Go。
 
@@ -11,7 +11,7 @@
 | 唯一开发分支 | 本地 `master` |
 | 开发工作树 | `F:/Coding/vibecoding/jiaxingdaxue` |
 | Stage A 起始 HEAD | `de99f734861dc3bd3c60ffbccfc1c62795f68005` |
-| Stage A 代码 HEAD | `c0e7ba34167c4433333aa1cc4852ac03bc99a812` |
+| Stage A 最终代码 HEAD | `4734a1a37b916ed777abab8b8f2a92f64e9e605d` |
 | 已验证集成父提交 | `b5e646eeacd1e2b157477e3aefa10854f651e58d` |
 | 远端跟踪 | `private/master` 为 `de9afe00d87835085613b80d9c2f479721fc3bae` |
 | 推送状态 | 未推送，未获得本轮远端推送授权 |
@@ -29,6 +29,70 @@ Phase 1 原始分支与当前主线没有共同提交祖先。主线在集成时
 
 保留的原始引用包括 `origin/main`、`private/master`、两个原始开发分支、原始候选提交与 detached baseline `1f480af9`。本轮没有删除或移动这些引用。
 
+## 完整代码变更清单
+
+以下是 `de99f734861dc3bd3c60ffbccfc1c62795f68005..4734a1a37b916ed777abab8b8f2a92f64e9e605d` 的完整 tracked 变更，共 57 个文件。
+
+```text
+M android/app/src/main/AndroidManifest.xml
+A android/app/src/main/kotlin/edu/zjxu/jxucampushub/CampusHubApplication.kt
+M android/app/src/main/kotlin/edu/zjxu/jxucampushub/MainActivity.kt
+M android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/network/CampusDirectTransportChannelHandler.kt
+M android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/webview/WebViewCookieChannelHandler.kt
+A android/app/src/test/kotlin/edu/zjxu/jxucampushub/platform/CampusEngineChannelsPluginTest.kt
+A android/app/src/test/kotlin/edu/zjxu/jxucampushub/platform/network/SessionImagePublicationTest.kt
+M docs/recovery/phase1-neon-rework.md
+M lib/app/background_task_dispatcher.dart
+M lib/app/campus_background_maintenance.dart
+M lib/app/campus_refresh_coordinator.dart
+M lib/core/auth/auth_file_lock.dart
+M lib/core/auth/auth_operation_coordinator.dart
+M lib/core/auth/auth_session_image.dart
+M lib/core/auth/auth_session_persistence.dart
+M lib/core/auth/automatic_login.dart
+M lib/core/auth/cas_auth_broker.dart
+M lib/core/auth/cas_routed_access.dart
+M lib/core/auth/credential_store.dart
+M lib/core/auth/protected_web_entry_preparer.dart
+M lib/core/auth/unified_auth.dart
+M lib/core/auth/zhengfang_auth_direct.dart
+M lib/core/epay100/epay100_gateway.dart
+M lib/core/logging/app_logger.dart
+M lib/core/logging/request_trace.dart
+M lib/core/network/android_direct_http_adapter.dart
+M lib/core/network/campus_network_controller.dart
+M lib/core/network/cookie_interceptor.dart
+M lib/core/network/dio_client.dart
+M lib/core/network/proxy_fallback.dart
+M lib/core/network/route_gate.dart
+M lib/core/network/shared_persist_cookie_jar.dart
+M lib/core/notice/notice_sync_service.dart
+M lib/core/notice/notice_sync_store.dart
+M lib/features/my/my_page.dart
+A packages/campus_engine_channels/android/build.gradle
+A packages/campus_engine_channels/android/src/main/AndroidManifest.xml
+A packages/campus_engine_channels/android/src/main/java/edu/zjxu/campus_engine_channels/CampusEngineChannelsPlugin.java
+A packages/campus_engine_channels/pubspec.yaml
+M pubspec.lock
+M pubspec.yaml
+M test/app/background_task_dispatcher_test.dart
+M test/app/campus_background_maintenance_test.dart
+M test/app/campus_refresh_coordinator_test.dart
+M test/core/auth/auth_file_lock_test.dart
+M test/core/auth/auth_operation_coordinator_test.dart
+M test/core/auth/cas_routed_access_test.dart
+M test/core/auth/credential_store_test.dart
+M test/core/auth/protected_web_entry_preparer_test.dart
+A test/core/auth/stage_a_session_image_test.dart
+M test/core/auth/zhengfang_auth_challenge_test.dart
+M test/core/epay100/epay100_gateway_test.dart
+A test/core/logging/request_trace_test.dart
+M test/core/network/android_direct_http_adapter_test.dart
+M test/core/network/route_gate_test.dart
+M test/core/notice/notice_sync_store_test.dart
+M test/features/physical_test/physical_test_service_test.dart
+```
+
 ## Stage A 完成状态
 
 | 审计项 | 状态 | 结论 |
@@ -44,7 +108,7 @@ Phase 1 原始分支与当前主线没有共同提交祖先。主线在集成时
 | TraceContext 贯通 | PASS | 业务、自动登录、通知、一卡通、回退、原生通道和后台入口有关联字段 |
 | 单一物理网络代际真源 | PASS | `CampusRefreshCoordinator` 只消费 `usableEpoch` |
 | `RouteGate` 网关证明所有权 | PASS | 只依附当前 `NetworkEpoch`，不再使用独立 TTL |
-| 完成全量本地验证 | 见下文 | 云端 CI 未触发 |
+| 完成全量本地验证 | PASS | 最终代码提交干净树 `full` 全 lane 通过，云端 CI 未触发 |
 | 真机 WorkManager、Keystore、WebView 验收 | NOT_RUN | 当前没有连接 Android 真机 |
 
 ## 1. WorkManager 跨 Engine 与后台状态
@@ -104,9 +168,12 @@ Phase 1 原始分支与当前主线没有共同提交祖先。主线在集成时
 
 Android 发布契约以同目录 `rename` 为线性化点。rename 前取消会拒绝暂存镜像。rename 已开始后，取消不能把已经提交的文件报告成撤销，结果返回 `SessionImagePublication` 的已提交状态。Keystore 和文件 I/O 不占用 Flutter 主线程。
 
+人工登录持有窗口的持久化写入按域串行跟踪。释放最后一个持有时先取消续租 Timer，再等待已启动的写入排空，最后写结束状态。若排空期间出现新的持有者，旧释放不得清除新持有窗口。这样既避免快速 acquire/release 的迟到写入复活旧 TTL，也让测试和进程退出在真实 I/O 完成后再清场。
+
 ### 改动文件
 
 - `lib/core/auth/auth_file_lock.dart`
+- `lib/core/auth/auth_operation_coordinator.dart`
 - `lib/core/auth/auth_session_image.dart`
 - `lib/core/auth/auth_session_persistence.dart`
 - `lib/core/auth/credential_store.dart`
@@ -121,6 +188,7 @@ Android 发布契约以同目录 `rename` 为线性化点。rename 前取消会�
 
 - `test/core/auth/auth_file_lock_test.dart` · `legacy crash marker cannot block the OS-owned lock`
 - `test/core/auth/auth_file_lock_test.dart` · `a second isolate cannot evict a live holder or open a separate inode`
+- `test/core/auth/auth_operation_coordinator_test.dart` · `manual release drains pending hold persistence before ending`
 - `test/core/auth/stage_a_session_image_test.dart` · `native cancellation before rename wins and after rename commits`
 - `test/core/auth/stage_a_session_image_test.dart` · `corrupt image blocks legacy identity and supports logout then login`
 - `test/core/auth/stage_a_session_image_test.dart` · `cookie revocation is scoped and survives persisted corruption`
@@ -201,7 +269,11 @@ Stage A 使用真实生产组件、Mock Transport、虚拟时间、可控 `Metho
 
 提交 `c0e7ba34167c4433333aa1cc4852ac03bc99a812` 只在最小诊断目录就绪后启动写盘 Timer。对应 Flutter lane 定向复跑为 **PASS**，计数 `4404 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN`。
 
-最终交接提交以自身精确 SHA 复跑以下命令，机器可读报告保存到 `build/verification/stage-a-final-<sha>.json`，原始输出保存到同名 `.log`。
+交接提交 `279d71ee56f2ae7eb5d0ffd610d1418749edfea4` 的两次完整本地验证均在 `network-fault` 得到 `1024 PASS / 1 FAIL`，其余 lane 通过。失败输出定位到 `auth_operation_coordinator_test.dart` 的 Windows 临时目录删除竞争。定向重复运行进一步确认，人工登录窗口的 `beginManualHold` 持久化是 fire-and-forget，测试清场可能先删除目录，生产路径也会允许旧 acquire 写入迟到。
+
+提交 `4734a1a37b916ed777abab8b8f2a92f64e9e605d` 增加按域人工持有持久化屏障和确定性反例测试。协调器测试连续 5 次进程级复跑均为 `21 PASS / 0 FAIL`，`network-fault` lane 为 `1026 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN`。
+
+最终代码提交以精确 SHA 和干净树复跑以下命令。代码提交的机器可读报告保存到 `build/verification/stage-a-final-code-4734a1a37b916ed777abab8b8f2a92f64e9e605d.json`。最终交接提交的调用端使用 `Tee-Object` 将完整原始输出保存到 `build/verification/stage-a-final-<FINAL_SHA>.log`。报告记录的 `sha` 为 `4734a1a37b916ed777abab8b8f2a92f64e9e605d`，`clean` 为 `true`。
 
 ```powershell
 python tools/verify.py --profile full --expected-sha <FINAL_SHA> --report build/verification/stage-a-final-<FINAL_SHA>.json
@@ -210,16 +282,16 @@ python tools/verify.py --profile full --expected-sha <FINAL_SHA> --report build/
 | Lane | 状态 | 实测汇总 |
 |---|---|---|
 | checks | PASS | release contract、workflow contract、诊断、格式化、Analyzer 与包 Analyzer 全部通过 |
-| flutter | PASS | 4404 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
+| flutter | PASS | 4405 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
 | android | PASS | 53 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
 | native | PASS | AppUpdate、Calendar、Widget 原生测试通过 |
 | feedback | PASS | 10 PASS |
 | telemetry | PASS | 8 PASS |
-| network-fault | PASS | 1025 PASS / 0 FAIL |
+| network-fault | PASS | 1026 PASS / 0 FAIL / 0 SKIP / 0 NOT_RUN |
 | apk-smoke | PASS | Debug APK 构建成功 |
 | fast | NOT_RUN | full profile 不执行 fast lane |
 
-首个失败报告和第二次失败报告均保留在 `build/verification/`，没有被最终 PASS 报告覆盖。整轮云端 CI 未触发。
+首次、第二次及网络 lane 复验报告均保留在 `build/verification/`，没有被最终 PASS 报告覆盖。最终 `full` 退出码为 `0`。整轮云端 CI 未触发。
 
 ## 架构状态供 Neon 接管
 
