@@ -454,7 +454,7 @@ class _MyPageState extends State<MyPage> {
       academicAuth.recordExplicitLogout,
     );
 
-    if (campusAuth.isLoggedIn) {
+    {
       final outcome = await _revokeSessionStep(
         LogoutStep.casSession,
         '统一认证会话撤销',
@@ -463,11 +463,11 @@ class _MyPageState extends State<MyPage> {
         CredentialSessionDomain.unified,
         () => campusAuth.sessionRevision,
         () => campusAuth.isLoggedIn ? campusAuth.currentAccount : null,
-        () => campusAuth.markLoggedOut(),
+        () => campusAuth.revokeSession(expectedEpoch: casFingerprint.epoch),
       );
       if (outcome == _RevokeOutcome.preserved) preserved.add('统一认证');
     }
-    if (academicAuth.isLoggedIn) {
+    {
       final outcome = await _revokeSessionStep(
         LogoutStep.academicSession,
         '教务会话撤销',
@@ -476,7 +476,9 @@ class _MyPageState extends State<MyPage> {
         CredentialSessionDomain.academic,
         () => academicAuth.sessionRevision,
         () => academicAuth.isLoggedIn ? academicAuth.currentStudentId : null,
-        () => academicAuth.logout(),
+        () => academicAuth.revokeSession(
+          expectedEpoch: academicFingerprint.epoch,
+        ),
       );
       if (outcome == _RevokeOutcome.preserved) preserved.add('教务');
     }
@@ -500,7 +502,7 @@ class _MyPageState extends State<MyPage> {
     CredentialSessionDomain domain,
     int Function() revisionOf,
     String? Function() identityOf,
-    Future<void> Function() effect,
+    Future<bool> Function() effect,
   ) async {
     try {
       final unchangedBefore = await _fingerprintUnchanged(
@@ -524,8 +526,7 @@ class _MyPageState extends State<MyPage> {
       );
       if (!unchangedAfter) return _RevokeOutcome.preserved;
 
-      await effect();
-      return _RevokeOutcome.revoked;
+      return await effect() ? _RevokeOutcome.revoked : _RevokeOutcome.preserved;
     } catch (error, stackTrace) {
       failures.add(label);
       AppLogger.instance.auth(

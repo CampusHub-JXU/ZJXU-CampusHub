@@ -237,6 +237,7 @@ class AndroidDirectHttpAdapter implements HttpClientAdapter {
       if (transportError.kind == CampusTransportErrorKind.fakeIpDetected &&
           details is Map<Object?, Object?> &&
           details['requestHeadersStarted'] == false) {
+        TraceContext.event('fake_ip_fallback', generation: generation);
         return _fallback(
           request,
           _fakeIpFallbackAdapter,

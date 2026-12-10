@@ -320,6 +320,46 @@ void main() {
     },
   );
 
+  test('native channel inherits the enclosing trace parent', () async {
+    final controller = CampusNetworkController.instance;
+    addTearDown(controller.debugReset);
+    controller.debugIsAndroidOverride = true;
+    controller.debugChannelInvoker = (_, _) async => {'generation': 31};
+    await controller.refreshSnapshot();
+
+    late String parentId;
+    final adapter = AndroidDirectHttpAdapter(
+      forceNativeChannelOnTests: true,
+      channelInvoker: (method, args) async {
+        final payload = args as Map;
+        expect(method, 'send');
+        expect(payload['traceId'], parentId);
+        return {
+          'statusCode': 204,
+          'networkGeneration': 31,
+          'headers': <String, List<String>>{},
+          'body': Uint8List(0),
+        };
+      },
+    );
+    addTearDown(adapter.close);
+
+    await TraceContext.run(() async {
+      parentId = TraceContext.currentId!;
+      await adapter.fetch(
+        RequestOptions(path: 'https://jwzx.zjxu.edu.cn/jwglxt/'),
+        null,
+        null,
+      );
+    });
+
+    final row = jsonDecode(
+      const LineSplitter().convert(TraceContext.formatRecent()).last,
+    );
+    expect(row['traceId'], parentId);
+    expect(row['epochId'], 31);
+  });
+
   test('Fake-IP replay requires explicit pre-send evidence for POST', () async {
     for (final evidence in [true, null]) {
       final adapter = AndroidDirectHttpAdapter(

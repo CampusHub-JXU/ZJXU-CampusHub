@@ -6,6 +6,8 @@ import android.os.Looper
 import android.system.Os
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.security.UnrecoverableKeyException
 import android.util.Base64
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -13,12 +15,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.io.File
-import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CampusDirectTransportChannelHandler internal constructor(
@@ -31,10 +35,12 @@ class CampusDirectTransportChannelHandler internal constructor(
     private class EngineSession(val channel: MethodChannel) {
         val transport = CampusDirectHttpClient.Session()
         val detached = AtomicBoolean(false)
+        val publications = ConcurrentHashMap<String, SessionImagePublication>()
     }
 
     // Flutter registration, notification, and teardown run on the platform thread.
     private val sessions = IdentityHashMap<BinaryMessenger, EngineSession>()
+    private val fileExecutor = Executors.newSingleThreadExecutor()
 
     init {
         selector.addSnapshotListener {
@@ -46,15 +52,6 @@ class CampusDirectTransportChannelHandler internal constructor(
             }
         }
         selector.start()
-    }
-
-    fun register(engine: FlutterEngine) {
-        val messenger = engine.dartExecutor.binaryMessenger
-        if (!register(messenger)) return
-        engine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
-            override fun onPreEngineRestart() = Unit
-            override fun onEngineWillDestroy() = unregister(messenger)
-        })
     }
 
     internal fun register(messenger: BinaryMessenger): Boolean {
@@ -100,27 +97,25 @@ class CampusDirectTransportChannelHandler internal constructor(
                 require(domain in setOf("session/unified", "session/academic") && value != null && value.length <= 4096)
                 try {
                     val seal = call.method == "sealSessionEnvelope"
-                    result.success(transformEnvelope(requireNotNull(domain), value, seal))
+                    val scope = requireNotNull(domain)
+                    try {
+                        result.success(transformEnvelope(scope, value, seal))
+                    } catch (error: Exception) {
+                        if (!seal || (error !is KeyPermanentlyInvalidatedException &&
+                            error !is UnrecoverableKeyException)) throw error
+                        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                            .deleteEntry(SESSION_KEY_ALIAS)
+                        result.success(transformEnvelope(scope, value, true))
+                    }
                 } catch (error: Exception) {
                     result.error("session_envelope_failed", "会话密钥不可用", null)
                 }
             }
-            "publishSessionImage" -> {
-                val dir = requireNotNull(applicationFiles)
+            "publishSessionImage" -> handlePublication(session, call, result)
+            "cancelSessionImage" -> {
                 val name = call.argument<String>("temporaryName")
-                val expected = call.argument<Number>("expectedGeneration")?.toLong()
-                require(name != null && SESSION_TEMP_FILE.matches(name) && expected != null && expected > 0)
-                val source = File(dir, name)
-                val destination = File(dir, "auth_session_v3.json")
-                try {
-                    selector.publishForGeneration(expected) {
-                        check(!session.detached.get())
-                        Os.rename(source.path, destination.path)
-                    }
-                    result.success(null)
-                } catch (error: Exception) {
-                    replyError(result, error, "session_publish_failed", "会话状态未能提交")
-                }
+                require(name != null && SESSION_TEMP_FILE.matches(name))
+                result.success(session.publications[name]?.cancel() == true)
             }
             "retireBeforeGeneration" -> {
                 val generation = call.argument<Number>("generation")?.toLong()
@@ -147,6 +142,36 @@ class CampusDirectTransportChannelHandler internal constructor(
                 }
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun handlePublication(session: EngineSession, call: MethodCall, result: SingleReplyResult) {
+        val dir = requireNotNull(applicationFiles)
+        val name = call.argument<String>("temporaryName")
+        val expected = call.argument<Number>("expectedGeneration")?.toLong()
+        val remaining = call.argument<Number>("remainingMs")?.toLong()
+        require(name != null && SESSION_TEMP_FILE.matches(name))
+        require(expected == null || expected > 0)
+        val deadline = remaining?.let { System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(it) }
+        val publication = SessionImagePublication { session.detached.get() ||
+            (deadline != null && System.nanoTime() >= deadline) }
+        require(session.publications.putIfAbsent(name, publication) == null)
+        fileExecutor.execute {
+            try {
+                val replace = {
+                    publication.commit {
+                        Os.rename(File(dir, name).path, File(dir, "auth_session_v3.json").path)
+                    }
+                }
+                if (expected == null) replace() else selector.publishForGeneration(expected, replace)
+                result.success(null)
+            } catch (_: SessionImagePublication.Cancelled) {
+                result.error("session_publish_cancelled", "会话提交已取消", null)
+            } catch (error: Exception) {
+                replyError(result, error, "session_publish_failed", "会话状态未能提交")
+            } finally {
+                session.publications.remove(name, publication)
+            }
         }
     }
 
@@ -292,5 +317,25 @@ internal class SingleReplyResult(
         postToMain {
             if (!detached.get()) runCatching { deliver(delegate) }
         }
+    }
+}
+
+/** Cancellation wins until the atomic replacement starts. Once replacement owns this
+ * monitor, cancellation observes the result of that same commit, never reports a rollback. */
+internal class SessionImagePublication(private val isExpired: () -> Boolean) {
+    class Cancelled : Exception()
+    private enum class State { Pending, Cancelled, Committed }
+    private var state = State.Pending
+
+    @Synchronized fun cancel(): Boolean {
+        if (state != State.Pending) return false
+        state = State.Cancelled
+        return true
+    }
+
+    @Synchronized fun commit(replace: () -> Unit) {
+        if (state != State.Pending || isExpired()) throw Cancelled()
+        replace()
+        state = State.Committed
     }
 }

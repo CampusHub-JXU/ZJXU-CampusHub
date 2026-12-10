@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../captcha/captcha_recognizer.dart';
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
 import '../network/network_epoch.dart';
 import '../network/cancel_token_x.dart';
 import '../update/mandatory_update_controller.dart';
@@ -164,6 +165,23 @@ class AutomaticLoginService {
   /// 只有 `decision == committed` 时才附带 receipt，其余终态一律 null。
   /// 异常一律隔离为 [AutomaticLoginOutcome.failed]，绝不向调用方抛出。
   Future<AutomaticLoginAttemptResult> attemptWithReceipt(
+    AuthRecoveryDomain domain, {
+    String? expectedAccount,
+    CancelToken? cancelToken,
+    AcademicSession? academicSession,
+  }) => TraceContext.run(() async {
+    TraceContext.event('auto_login_start');
+    final result = await _attemptWithReceipt(
+      domain,
+      expectedAccount: expectedAccount,
+      cancelToken: cancelToken,
+      academicSession: academicSession,
+    );
+    TraceContext.event('auto_login_end', status: result.outcome.name);
+    return result;
+  });
+
+  Future<AutomaticLoginAttemptResult> _attemptWithReceipt(
     AuthRecoveryDomain domain, {
     String? expectedAccount,
     CancelToken? cancelToken,

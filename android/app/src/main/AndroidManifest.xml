@@ -18,7 +18,7 @@
 
     <application
         android:label="嘉兴大学"
-        android:name="${applicationName}"
+        android:name=".CampusHubApplication"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher">
         <service

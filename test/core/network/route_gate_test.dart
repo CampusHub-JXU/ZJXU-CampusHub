@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
@@ -63,6 +65,46 @@ void main() {
       expect(lease.sessionRevision, 7);
       expect(probes, 1);
       expect(gateways, 1);
+    },
+  );
+
+  test(
+    'gateway proof survives elapsed time and is retired with physical epoch',
+    () {
+      final network = CampusNetworkController.instance;
+      addTearDown(network.debugReset);
+      fakeAsync((time) {
+        var now = DateTime.utc(2026, 12, 10, 12);
+        final virtualGate = RouteGate(now: () => now);
+        var prepared = 0;
+        void publish(int generation) => network.debugApplySnapshot(
+          CampusNetworkSnapshot.fromMap({
+            'generation': generation,
+            'hasPhysicalNetwork': true,
+          }),
+          notifyRateLimiter: false,
+        );
+        Future<RouteLease> acquire() => virtualGate.acquire(
+          target,
+          preferredMode: ZhengfangMode.webVpn,
+          prepareWebVpn: (_, _) async {
+            prepared++;
+          },
+        );
+        publish(5);
+        acquire();
+        time.flushMicrotasks();
+        expect(prepared, 1);
+        time.elapse(const Duration(minutes: 1));
+        now = now.add(const Duration(minutes: 1));
+        acquire();
+        time.flushMicrotasks();
+        expect(prepared, 1);
+        publish(6);
+        acquire();
+        time.flushMicrotasks();
+        expect(prepared, 2);
+      });
     },
   );
 

@@ -169,16 +169,13 @@ enum NoticeSyncClaim { granted, blocked }
 /// isolate 或跨进程皆然），所有状态读改写通过独立锁文件串行化——
 /// 「原子替换」只保护单次写入的完整性，不保护 RMW 过程，因此锁内必须
 /// 先重读磁盘（不信任本 isolate 内存镜像），改完临时文件 + rename 写回。
-/// 锁实现为 O_EXCL 排他创建 + 持有者 token：按 inode 判冲突，跨进程与
-/// 同进程多 isolate 都正确串行化。（fcntl 句柄锁在 Linux 按 process 判
-/// 冲突，同进程第二个加锁方不被阻塞——Linux CI 并发用例实证，生产里
-/// 主 isolate 与后台 isolate 恰好同进程，故弃用。）
+/// 锁实现为稳定 `.guard` sidecar 上的 OS 文件锁：POSIX 使用 `flock`，
+/// Windows 使用共享模式文件句柄。两种实现都按打开实例判冲突，跨进程与
+/// 同进程多 isolate 都正确串行化，进程退出时由 OS 自动释放。
 /// 锁内只做内存与文件操作（毫秒级）；网络、platform 通道、通知发送
 /// 一律在锁外。锁挂在独立 `.lock` 文件而非状态文件本身：状态文件会被
-/// rename 替换，对它持有的锁在替换后失效。残留锁（持有者崩溃、旧版
-/// 本遗留的空锁文件）由回收兜底，不会永久阻塞；create 与 token 写入
-/// 之间的毫秒级空窗借空锁宽限期与旧版残留区分，防止并发写者互抢新锁
-/// （见 [AuthFileLock.emptyLockGraceAge]）。
+/// rename 替换，对它持有的锁在替换后失效。旧版本遗留的 `.lock` 内容不再
+/// 参与判锁，持有者崩溃后的锁由 OS 随进程句柄回收，无需按时间猜活锁。
 ///
 /// 调用约束：公开 API 之间不得嵌套调用（同 isolate 内第二次取锁会等待
 /// 外层释放 → 死锁）。内部组合只调用 `*_locked` 私有实现。
@@ -206,10 +203,6 @@ class NoticeSyncStore {
 
   static const String stateFileName = 'notice_sync_state.json';
   static const String lockFileName = 'notice_sync_state.lock';
-
-  // 残留锁回收阈值 / 空锁宽限期沿用 [AuthFileLock] 默认值（60s / 250ms）：
-  // 锁内只有毫秒级本地 IO，超龄即视为持有者已死；空锁在宽限期内视为活跃写者
-  // 的取锁中态，否则并发写者会把新锁当旧版残留删掉（CI 并发用例实证）。
 
   NoticeSyncSnapshot _state = NoticeSyncSnapshot.empty;
 
@@ -538,7 +531,7 @@ class NoticeSyncStore {
 
   // ── 内部 ────────────────────────────────────────────────────────────
 
-  /// 排他文件锁委托 [AuthFileLock]（O_EXCL 创建 + 持有者 token + 残留回收，
+  /// 排他文件锁委托 [AuthFileLock]（稳定 `.guard` sidecar + OS 文件锁，
   /// 见类注释）。无 acquireTimeout：沿用此前的无限等待语义。
   Future<T> _withLock<T>(Future<T> Function() action) async {
     final lockFile = await _io.siblingFile(lockFileName);

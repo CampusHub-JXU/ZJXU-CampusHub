@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -188,7 +187,12 @@ void main() {
         ++probes == 1 ? RouteVerdict.webVpnRedirected : RouteVerdict.direct;
     CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
       gatewayCalls++;
-      throw TimeoutException('mock gateway timeout');
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(
+          path: 'https://webvpn.zjxu.edu.cn/login',
+        ),
+        reason: 'fixture gateway offline',
+      );
     };
 
     final route = await CasRoutedAccess.prepare(
@@ -201,56 +205,51 @@ void main() {
     expect(gatewayCalls, 1);
   });
 
-  test('网关失败且直连仍被改道时保留网关错误', () async {
-    const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';
-    ConnectModeResolver.instance.directVerdictChecker = (_) async =>
-        RouteVerdict.webVpnRedirected;
-    CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
-        throw StateError('mock malformed redirect');
-    await expectLater(
-      CasRoutedAccess.prepare(
-        service: CasService.physicalTest,
-        targetUrl: target,
-      ),
-      throwsA(
-        isA<RouteFailure>().having(
-          (error) => error.reason,
-          'reason',
-          RouteFailureReason.webVpnGatewayFailed,
-        ),
-      ),
-    );
-  });
+  test(
+    'CAS protocol failure is preserved and cannot trigger direct fallback',
+    () async {
+      const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';
+      var probes = 0;
+      ConnectModeResolver.instance.directVerdictChecker = (_) async {
+        probes++;
+        return RouteVerdict.webVpnRedirected;
+      };
+      final malformed = CasProtocolException('fixture malformed redirect');
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async => throw malformed;
+      await expectLater(
+        CasRoutedAccess.prepare(targetUrl: target),
+        throwsA(same(malformed)),
+      );
+      expect(probes, 1);
+    },
+  );
 
-  test('网关落回 WebVPN 登录页时按网关失败处理，不冒充登录/会话过期', () async {
-    CasRoutedAccess.debugGatewayEnsurer = null;
-    CasAuthBroker.debugGetResourceOverride =
-        (url, {dio, needsLogin, cancelToken, timeout, deadline}) async {
-          final response = Response<List<int>>(
-            requestOptions: RequestOptions(
-              path: 'https://webvpn.zjxu.edu.cn/login',
-            ),
-            statusCode: 200,
-            data: utf8.encode('<form id="fm1"></form>'),
-          );
-          if (needsLogin?.call(response) ?? false) {
-            throw const CasAuthExpiredException();
-          }
-          return response;
-        };
-    addTearDown(() => CasAuthBroker.debugGetResourceOverride = null);
-
-    await expectLater(
-      CasRoutedAccess.ensureGateway(null, null),
-      throwsA(
-        isA<RouteFailure>().having(
-          (error) => error.reason,
-          'reason',
-          RouteFailureReason.webVpnGatewayFailed,
+  test(
+    'WebVPN login bounce is a gateway failure without expiring CAS',
+    () async {
+      CasRoutedAccess.debugGatewayEnsurer = null;
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          Uri.parse(CasService.webVpnGateway.serviceUrl).path,
+          '<html><form id="fm1"></form></html>',
+          statusCode: 503,
+        );
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      await expectLater(
+        CasRoutedAccess.ensureGateway(null, null),
+        throwsA(
+          isA<RouteFailure>().having(
+            (error) => error.reason,
+            'reason',
+            RouteFailureReason.webVpnGatewayFailed,
+          ),
         ),
-      ),
-    );
-  });
+      );
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    },
+  );
 
   test('API 与 WebView 等同一次完整兑换，回调只发送一次', () async {
     const service = CasService.librarySso;
@@ -524,7 +523,7 @@ void main() {
 
     await expectLater(
       CasRoutedAccess.ensureGateway(null, null),
-      throwsA(isA<RouteFailure>()),
+      throwsA(isA<CasProtocolException>()),
     );
     expect(sinkHits, 0);
     expect(adapter.requestLog, ['GET ${gateway.path}', 'GET /cas/login']);

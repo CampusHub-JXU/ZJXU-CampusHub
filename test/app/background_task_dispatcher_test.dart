@@ -1,10 +1,37 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/features/dorm_electricity/dorm_electricity_background.dart';
+import 'package:jxu_campus_hub/features/notice/notice_background.dart';
+import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 
 import 'package:jxu_campus_hub/app/background_task_dispatcher.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('headless network callback retries absent channel while local alert completes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final network = CampusNetworkController.instance;
+    network.debugIsAndroidOverride = true;
+    MandatoryUpdateController.instance.debugConfigure(skipRemoteRefresh: true);
+    addTearDown(network.debugReset);
+    addTearDown(MandatoryUpdateController.instance.debugReset);
+    var probes = 0;
+    network.debugChannelInvoker = (method, _) async {
+      expect(method, 'getNetworkSnapshot');
+      probes++;
+      throw MissingPluginException();
+    };
+    expect(await dispatchCampusBackgroundTask(jwcNoticeSyncCheck), isFalse);
+    expect(probes, 1);
+    expect(await dispatchCampusBackgroundTask(dormElectricityCheck), isTrue);
+    expect(probes, 1);
+  });
+
   group('scheduleFeatureBackgroundTasks 逐项隔离', () {
     // 首项 / 中间项 / 末项分别失败，其余项都必须照常执行。
     for (final failing in const <int>{0, 1, 2, 3, 4}) {

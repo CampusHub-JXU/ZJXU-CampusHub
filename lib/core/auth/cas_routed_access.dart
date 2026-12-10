@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
+import '../network/cancel_token_x.dart';
 import '../network/route_failure.dart';
 import '../network/campus_network_controller.dart';
 import '../network/network_epoch.dart';
@@ -63,7 +65,6 @@ class CasRoutedAccess {
     required String targetUrl,
     ZhengfangMode? preferredMode,
     bool allowReverseFallback = true,
-    bool rethrowGatewayAuthExpired = false,
     CancelToken? cancelToken,
     DateTime? deadline,
   }) async {
@@ -86,11 +87,7 @@ class CasRoutedAccess {
       scope: 'cas-gateway',
       sessionRevision: identity,
       preferredMode: preferredMode,
-      prepareWebVpn: (token, dl) => ensureGateway(
-        token,
-        dl,
-        rethrowAuthExpired: rethrowGatewayAuthExpired,
-      ),
+      prepareWebVpn: (token, dl) => ensureGateway(token, dl),
       allowReverseFallback: allowReverseFallback,
       cancelToken: cancelToken,
       deadline: deadline,
@@ -228,46 +225,43 @@ class CasRoutedAccess {
 
   static Future<void> ensureGateway(
     CancelToken? cancelToken,
-    DateTime? deadline, {
-    bool rethrowAuthExpired = false,
-  }) async {
+    DateTime? deadline,
+  ) async {
     final hook = debugGatewayEnsurer;
     final epoch = CampusNetworkController.instance.operationEpoch;
     epoch.check();
     try {
-      if (hook != null) {
-        await hook(cancelToken, deadline);
-        return;
-      }
-      await CasAuthBroker.completeGatewayExchange(
-        cancelToken: cancelToken,
-        deadline: deadline,
+      await TraceContext.run(
+        () => hook != null
+            ? hook(cancelToken, deadline)
+            : CasAuthBroker.completeGatewayExchange(
+                cancelToken: cancelToken,
+                deadline: deadline,
+              ),
       );
-    } on CasAuthExpiredException {
-      if (rethrowAuthExpired) rethrow;
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
-    } on StateError catch (error) {
-      // 逐跳链路异常（重定向超限 / 缺 Location）：网关状态不确定，非登录过期。
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        'WebVPN 网关会话建立失败（链路异常）: ${error.runtimeType}',
-      );
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
-    } on TimeoutException {
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+      epoch.check();
+      cancelToken.throwIfCancelled();
     } on DioException catch (error, stack) {
       epoch.allowFailureTranslation(error, stack);
-      if (AuthFailureClassifier.fromTransport(error) ==
+      cancelToken.throwIfCancelled();
+      final uri = error.response?.realUri ?? error.requestOptions.uri;
+      if (CancelToken.isCancel(error) ||
+          AuthFailureClassifier.fromTransport(error) ==
               AuthFailureKind.localBackpressure ||
-          (CancelToken.isCancel(error) &&
-              (cancelToken?.isCancelled ?? false))) {
+          uri.host != 'webvpn.zjxu.edu.cn' ||
+          !(isRouteConnectionFailure(error) ||
+              (error.response?.statusCode ?? 0) >= 500)) {
         rethrow;
       }
       AppLogger.instance.auth(
         LogLevel.warn,
-        'WebVPN 网关会话建立失败（网络异常）: ${describeGatewayDioFailure(error)}',
+        'WebVPN 网关故障: ${describeGatewayDioFailure(error)}',
       );
       throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
+      cancelToken.throwIfCancelled();
+      rethrow;
     }
   }
 }

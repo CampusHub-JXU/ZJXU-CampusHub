@@ -4,6 +4,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
 import 'cancel_token_x.dart';
 import 'android_direct_http_adapter.dart';
 import 'campus_network_controller.dart';
@@ -100,6 +101,7 @@ Future<Response<T>> sendWithSystemProxyFallback<T>({
       LogLevel.warn,
       '$label 直连失败（$reason），尝试通过 HTTP_PROXY 环境代理重试',
     );
+    TraceContext.event('system_proxy_fallback', generation: epoch.id);
     final fallback = createFallback();
     try {
       return await send(fallback);

@@ -5,9 +5,42 @@ import 'package:jxu_campus_hub/app/campus_refresh_coordinator.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/route_gate.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'foreground reacts once per usable epoch on a non-Android host',
+    () async {
+      final network = CampusNetworkController.instance;
+      network.debugIsAndroidOverride = false;
+      addTearDown(network.debugReset);
+      var rounds = 0;
+      final coordinator = CampusRefreshCoordinator(
+        ready: () => true,
+        refresh: () async {
+          rounds++;
+        },
+      );
+      addTearDown(coordinator.dispose);
+      coordinator.start();
+      await coordinator.refreshNow();
+      await Future<void>.delayed(Duration.zero);
+      final initialRounds = rounds;
+      network.debugApplySnapshot(
+        CampusNetworkSnapshot.fromMap({
+          'generation': 9,
+          'hasPhysicalNetwork': true,
+        }),
+        notifyRateLimiter: false,
+      );
+      await coordinator.refreshNow();
+      expect(rounds, initialRounds + 1);
+      network.observeNativeGeneration(10);
+      expect(network.usableEpoch.value, isNull);
+    },
+  );
 
   test(
     'resume invalidates both the resolver cache and the active route lease',

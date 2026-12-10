@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 
 import 'auth_session_persistence.dart';
+import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
 
 /// 会话持久化域。
@@ -212,6 +213,30 @@ class CredentialStore {
         ),
       );
     return utf8.decode(cipher.process(Uint8List.sublistView(payload, 12)));
+  }
+
+  Future<void> retireLegacySession(CredentialSessionDomain domain) async {
+    final unified = domain == CredentialSessionDomain.unified;
+    // Remove aliases before the v2 envelope so a downgraded reader cannot migrate them back.
+    for (final key in [
+      unified ? _keyUaAccountLegacy : _keyZfStudentIdLegacy,
+      unified ? _keyUaSessionActiveLegacy : _keyZfSessionActiveLegacy,
+      _sessionKey(domain),
+    ]) {
+      try {
+        await _storage.delete(key: key);
+      } catch (error, stackTrace) {
+        // The caller follows this with an unencrypted revocation tombstone in
+        // the session image. An unreadable Keystore entry must not deadlock an
+        // explicit logout or a fresh login.
+        AppLogger.instance.storage(
+          LogLevel.warn,
+          '旧版安全存储清理降级',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
   }
 
   String _sessionKey(CredentialSessionDomain domain) =>

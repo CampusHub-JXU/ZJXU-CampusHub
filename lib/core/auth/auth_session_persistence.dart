@@ -5,13 +5,14 @@ import 'dart:io';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import '../network/network_epoch.dart';
 import '../network/campus_network_controller.dart';
 import '../network/campus_query_operation.dart';
-import '../network/cancel_token_x.dart';
+import '../network/dio_client.dart';
 import 'auth_file_lock.dart';
 import 'auth_session_image.dart';
 import 'background_auth_context.dart';
@@ -127,12 +128,37 @@ class AuthSessionPersistence {
     if (!usesSessionImage) return _backend.read(domain);
     final key = _envelopeKey(domain);
     final sealed = await sessionImage.read(key, () async => null);
-    if (sealed == null) return _backend.read(domain);
-    final cleartext = _backend is _CredentialStoreBackend
-        ? await CredentialStore.instance.openSessionEnvelope(key, sealed)
-        : sealed;
-    return CredentialSessionEnvelope.tryParse(cleartext) ??
-        (throw const FormatException('Invalid auth session envelope'));
+    if (sealed == null) {
+      final invalid = await sessionImage.invalidRevision();
+      if (invalid != null) return CredentialSessionEnvelope(epoch: invalid);
+      try {
+        return await _backend.read(domain);
+      } on PlatformException {
+        return CredentialSessionEnvelope(
+          epoch: AuthSessionImage.recoveryRevision(key),
+        );
+      }
+    }
+    if (sealed.startsWith('revoked:')) {
+      final epoch = int.tryParse(sealed.substring('revoked:'.length));
+      if (epoch != null) return CredentialSessionEnvelope(epoch: epoch);
+    }
+    try {
+      final cleartext = _backend is _CredentialStoreBackend
+          ? await CredentialStore.instance.openSessionEnvelope(key, sealed)
+          : sealed;
+      final envelope = CredentialSessionEnvelope.tryParse(cleartext);
+      if (envelope != null) return envelope;
+    } on PlatformException {
+      // Unreadable Keystore payloads cannot restore identity or use legacy state.
+    } on FormatException {
+      // The stored ciphertext was damaged.
+    } on ArgumentError {
+      // The stored cipher parameters were damaged.
+    }
+    return CredentialSessionEnvelope(
+      epoch: AuthSessionImage.recoveryRevision(sealed),
+    );
   }
 
   Future<void> _write(
@@ -141,7 +167,9 @@ class AuthSessionPersistence {
   ) async {
     if (!usesSessionImage) return _backend.write(domain, envelope);
     final key = _envelopeKey(domain);
-    final sealed = _backend is _CredentialStoreBackend
+    final sealed = !envelope.active
+        ? 'revoked:${envelope.epoch}'
+        : _backend is _CredentialStoreBackend
         ? await CredentialStore.instance.sealSessionEnvelope(key, envelope)
         : jsonEncode(envelope.toJson());
     sessionImage.write(key, sealed);
@@ -243,12 +271,14 @@ class AuthSessionPersistence {
             return null;
           }
           sessionImage.guard(epoch);
-          if (operation != null) sessionImage.require(operation.check);
-          if (cancelToken != null) {
-            sessionImage.require(cancelToken.throwIfCancelled);
+          if (operation != null) {
+            sessionImage.require(operation.check);
+            sessionImage.cancelWith(operation.token);
+            sessionImage.limitPublication(() => operation.remaining);
           }
+          if (cancelToken != null) sessionImage.cancelWith(cancelToken);
           if (background != null) {
-            sessionImage.require(background.cancelToken.throwIfCancelled);
+            sessionImage.cancelWith(background.cancelToken);
           }
           if (merge != null) await merge();
           epoch.check();
@@ -279,7 +309,6 @@ class AuthSessionPersistence {
     CredentialSessionDomain domain, {
     required String account,
     required int epoch,
-    NetworkEpoch? network,
   }) {
     final background = BackgroundAuthContext.current;
     return _serialize<bool>(domain, () async {
@@ -290,8 +319,9 @@ class AuthSessionPersistence {
           if (!current.active) return false;
           if (current.account != account) return false;
           if (current.epoch != epoch) return false;
-          sessionImage.guard(network);
-          await _write(domain, CredentialSessionEnvelope(epoch: epoch + 1));
+          // Revocation is cleanup, not a new network operation. A commit that
+          // landed just before its epoch retired must still be removable.
+          await _revokeLocked(domain, epoch + 1);
           return true;
         }),
       );
@@ -308,26 +338,40 @@ class AuthSessionPersistence {
   /// 在后台轮次（[BackgroundAuthContext]）内只撤销本轮钉住的那个会话：持久
   /// epoch 已不等于钉住值（前台或别的任务改过会话）则不动，绝不误伤新会话；
   /// 撤销成功后钉住值跟进，供同一轮随后的同账号自动恢复使用。
-  Future<void> revoke(CredentialSessionDomain domain) {
+  Future<bool> revoke(CredentialSessionDomain domain, {int? expectedEpoch}) {
     final background = BackgroundAuthContext.current;
     return _serialize(domain, () async {
-      final pinned = background?.pinnedEpoch(domain);
+      final pinned = expectedEpoch ?? background?.pinnedEpoch(domain);
       final revoked = await _withDomainFileLock(
         domain,
         () => _withCookieLockForMutation(() async {
           final current = await read(domain);
           if (pinned != null && current.epoch != pinned) return false;
-          await _write(
-            domain,
-            CredentialSessionEnvelope(epoch: current.epoch + 1),
-          );
+          await _revokeLocked(domain, current.epoch + 1);
           return true;
         }),
       );
-      if (revoked && pinned != null) {
+      if (revoked &&
+          pinned != null &&
+          background?.pinnedEpoch(domain) == pinned) {
         background!.advancePinnedEpoch(domain, pinned + 1);
       }
+      return revoked;
     });
+  }
+
+  Future<void> _revokeLocked(CredentialSessionDomain domain, int epoch) async {
+    if (usesSessionImage) {
+      if (_backend is _CredentialStoreBackend) {
+        await CredentialStore.instance.retireLegacySession(domain);
+      } else {
+        await _backend.write(domain, CredentialSessionEnvelope(epoch: epoch));
+      }
+    }
+    if (identical(this, instance)) {
+      await DioClient.instance.clearAuthDomainCookies(domain);
+    }
+    await _write(domain, CredentialSessionEnvelope(epoch: epoch));
   }
 
   Future<T> _withDomainFileLock<T>(

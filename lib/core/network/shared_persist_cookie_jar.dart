@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart';
 
 import '../auth/auth_session_persistence.dart';
 import '../auth/credential_store.dart';
+import '../logging/app_logger.dart';
 import 'network_epoch.dart';
 
 typedef CookieRequestVersion = ({int academic, int unified, String deletion});
@@ -32,6 +35,12 @@ class SharedPersistCookieJar extends PersistCookieJar {
 
   void requirePublication(void Function() guard) =>
       _sessions.sessionImage.require(guard);
+
+  void cancelPublication(CancelToken token) =>
+      _sessions.sessionImage.cancelWith(token);
+
+  void limitPublication(Duration Function() remaining) =>
+      _sessions.sessionImage.limitPublication(remaining);
 
   Future<T> withLock<T>(Future<T> Function() action) =>
       _sessions.withCookieFileLock(action);
@@ -77,6 +86,12 @@ class SharedPersistCookieJar extends PersistCookieJar {
 
   @override
   Future<void> deleteAll() => _delete(super.deleteAll);
+
+  /// Revoke one authentication scope in both image and downgrade storage.
+  Future<void> revokeScope(String host, {bool Function(String)? pathMatches}) =>
+      _delete(() async {
+        await _sessionStorage.revokeScope(host, pathMatches: pathMatches);
+      });
 }
 
 /// Retains cookie_jar's format. Legacy records are read until the corresponding
@@ -113,6 +128,94 @@ final class _SessionCookieStorage implements Storage {
       sessions.sessionImage.write('$namespace$key', null);
     }
   }
+
+  Future<void> revokeScope(
+    String host, {
+    bool Function(String)? pathMatches,
+  }) async {
+    String? filtered(String? raw, {required bool domainJar}) {
+      if (raw == null) return null;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        return null;
+      }
+      if (decoded is! Map<String, dynamic>) return null;
+      final data = Map<String, dynamic>.from(decoded);
+      if (domainJar) {
+        for (final key in [host, '.$host']) {
+          if (pathMatches == null) {
+            data.remove(key);
+          } else if (data[key] case final Map paths) {
+            paths.removeWhere((path, _) => path is String && pathMatches(path));
+            if (paths.isEmpty) data.remove(key);
+          }
+        }
+      } else {
+        data.removeWhere((path, _) => pathMatches!(path));
+      }
+      return data.isEmpty ? null : jsonEncode(data);
+    }
+
+    if (pathMatches == null) {
+      await delete(host);
+      await _deleteLegacyScope(host);
+    } else {
+      final updated = filtered(await read(host), domainJar: false);
+      final legacyUpdated = filtered(
+        await _readLegacyScope(host),
+        domainJar: false,
+      );
+      sessions.sessionImage.write('$namespace$host', updated);
+      await _writeLegacyScope(host, legacyUpdated);
+    }
+    const domains = '.domains';
+    final updated = filtered(await read(domains), domainJar: true);
+    final legacyUpdated = filtered(
+      await _readLegacyScope(domains),
+      domainJar: true,
+    );
+    sessions.sessionImage.write('$namespace$domains', updated);
+    await _writeLegacyScope(domains, legacyUpdated);
+  }
+
+  Future<String?> _readLegacyScope(String key) async {
+    try {
+      return await legacy.read(key);
+    } catch (error, stackTrace) {
+      // The common image remains authoritative. A damaged downgrade file must
+      // not keep an explicit logout from writing its scoped tombstones.
+      AppLogger.instance.storage(
+        LogLevel.warn,
+        '旧版 Cookie 存储读取降级',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _writeLegacyScope(String key, String? value) async {
+    try {
+      if (value == null) {
+        await legacy.delete(key);
+      } else {
+        await legacy.write(key, value);
+      }
+    } catch (error, stackTrace) {
+      // The image tombstone is authoritative. Keep logout usable even when a
+      // rotated or damaged legacy file cannot be rewritten.
+      AppLogger.instance.storage(
+        LogLevel.warn,
+        '旧版 Cookie 存储清理降级',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _deleteLegacyScope(String key) => _writeLegacyScope(key, null);
 
   Future<String?> readVersion(File legacyVersion) => sessions.sessionImage.read(
     '$namespace.deletion-version',

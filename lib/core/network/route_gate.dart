@@ -33,15 +33,14 @@ typedef RouteGatewayPreparation = Future<void> Function(
 /// Serializes route transitions per origin and shares ready leases for the same
 /// preparation contract and session revision.
 class RouteGate {
-  RouteGate({
-    ConnectModeResolver? resolver,
-    this.leaseTtl = const Duration(seconds: 5),
-  }) : _resolver = resolver ?? ConnectModeResolver.instance;
+  RouteGate({ConnectModeResolver? resolver, DateTime Function()? now})
+    : _resolver = resolver ?? ConnectModeResolver.instance,
+      _now = now ?? DateTime.now;
 
   static final instance = RouteGate();
 
   final ConnectModeResolver _resolver;
-  final Duration leaseTtl;
+  final DateTime Function() _now;
   final _tails = <(String, NetworkEpoch), Future<void>>{};
   final _gatewayProofs = <(String, Object?, ZhengfangMode?), _GatewayProof>{};
   final _flights = <Object, _RouteFlight>{};
@@ -80,9 +79,8 @@ class RouteGate {
     if (_tails[queueKey] == null &&
         mode == ZhengfangMode.webVpn &&
         proof != null &&
-        proof.version == version &&
-        proof.lease.sessionRevision == sessionRevision &&
-        DateTime.now().isBefore(proof.expiresAt)) {
+        identical(proof.epoch, epoch) &&
+        proof.lease.sessionRevision == sessionRevision) {
       return proof.lease;
     }
 
@@ -96,7 +94,7 @@ class RouteGate {
         (_) => epoch.run(() async {
           epoch.check();
           pending.token.throwIfCancelled();
-          final now = DateTime.now();
+          final now = _now();
           final routeCap = now.add(const Duration(seconds: 20));
           final sharedDeadline =
               waiterDeadline != null && waiterDeadline.isBefore(routeCap)
@@ -146,11 +144,7 @@ class RouteGate {
               settledSessionEpoch?.call(),
             );
             if (mode == ZhengfangMode.webVpn && prepareWebVpn != null) {
-              _gatewayProofs[leaseKey] = _GatewayProof(
-                lease,
-                _resolver.routeVersion(target),
-                DateTime.now().add(leaseTtl),
-              );
+              _gatewayProofs[leaseKey] = _GatewayProof(lease, epoch);
             }
             return lease;
           } catch (error) {
@@ -191,7 +185,7 @@ class RouteGate {
       );
       final ifExpired = deadline == null ? null : Completer<RouteLease>();
       if (deadline != null) {
-        deadlineTimer = Timer(waiterDeadline!.difference(DateTime.now()), () {
+        deadlineTimer = Timer(waiterDeadline!.difference(_now()), () {
           ifExpired!.completeError(
             RouteFailure(RouteFailureReason.connectionFailed),
           );
@@ -269,9 +263,8 @@ class _RouteFlight {
 }
 
 class _GatewayProof {
-  const _GatewayProof(this.lease, this.version, this.expiresAt);
+  const _GatewayProof(this.lease, this.epoch);
 
   final RouteLease lease;
-  final (NetworkEpoch, int, int) version;
-  final DateTime expiresAt;
+  final NetworkEpoch epoch;
 }

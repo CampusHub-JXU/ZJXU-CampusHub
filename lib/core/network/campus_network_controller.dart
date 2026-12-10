@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../auth/auth_operation_coordinator.dart';
 import '../auth/auth_rate_limiter.dart';
+import 'cancel_token_x.dart';
 import '../auth/connect_mode_resolver.dart';
 import '../logging/app_logger.dart';
 import 'network_epoch.dart';
@@ -80,6 +81,9 @@ class CampusNetworkController {
       ValueNotifier<CampusNetworkSnapshot?>(null);
 
   NetworkEpoch _epoch = NetworkEpoch(0);
+
+  /// The current epoch after its physical availability has been established.
+  final usableEpoch = ValueNotifier<NetworkEpoch?>(null);
   int _observedGeneration = 0;
   bool _nativeChannelMissing = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
@@ -98,6 +102,8 @@ class CampusNetworkController {
 
   bool get usesAndroidTransport => debugIsAndroidOverride ?? Platform.isAndroid;
   bool get _isAndroid => usesAndroidTransport;
+  bool get publishesSessionImages =>
+      _isAndroid && (Platform.isAndroid || debugChannelInvoker != null);
 
   /// A native refusal can precede its snapshot broadcast. Retire the old
   /// handle immediately. Only a full snapshot can admit work on the new one.
@@ -105,6 +111,7 @@ class CampusNetworkController {
     if (generation <= _observedGeneration) return;
     _observedGeneration = generation;
     _epoch.retire(generation);
+    usableEpoch.value = null;
     if (snapshot.value != null) snapshot.value = null;
   }
 
@@ -121,16 +128,30 @@ class CampusNetworkController {
       _started = true;
       _channel.setMethodCallHandler(_onMethodCall);
       if (!_isAndroid) {
-        _connectivity = Connectivity().onConnectivityChanged
+        final connectivity = Connectivity();
+        final initial = epoch;
+        _connectivity = connectivity.onConnectivityChanged
             .distinct(listEquals)
-            .listen(
-              (_) => _publishEpoch(generation + 1),
-              onError: (Object _, StackTrace _) {},
-            );
+            .listen((states) {
+              _publishEpoch(generation + 1);
+              _applyConnectivity(states);
+            }, onError: (Object _, StackTrace _) {});
+        try {
+          final states = await connectivity.checkConnectivity();
+          if (identical(epoch, initial)) _applyConnectivity(states);
+        } on MissingPluginException {
+          if (identical(epoch, initial)) usableEpoch.value = initial;
+        }
       }
     }
     if (!_isAndroid) return;
     await refreshSnapshot();
+  }
+
+  void _applyConnectivity(List<ConnectivityResult> states) {
+    usableEpoch.value = states.any((state) => state != ConnectivityResult.none)
+        ? epoch
+        : null;
   }
 
   Future<CampusNetworkSnapshot?> refreshSnapshot() async {
@@ -238,18 +259,61 @@ class CampusNetworkController {
 
   Future<void> publishSessionImage(
     String temporaryName,
-    NetworkEpoch epoch,
-  ) async {
-    epoch.check();
+    NetworkEpoch? epoch, {
+    List<CancelToken> cancelTokens = const [],
+    Duration? remaining,
+  }) async {
+    epoch?.check();
+    for (final token in cancelTokens) {
+      token.throwIfCancelled();
+    }
+    if (remaining != null && remaining <= Duration.zero) {
+      throw TimeoutException('Auth image publication deadline');
+    }
+    var finished = false;
+    final publication = _invoke<Object?>('publishSessionImage', {
+      'temporaryName': temporaryName,
+      if (epoch != null) 'expectedGeneration': epoch.id,
+      if (remaining != null) 'remainingMs': remaining.inMilliseconds,
+    });
+    for (final token in cancelTokens) {
+      unawaited(
+        token.whenCancel.then((_) async {
+          if (finished) return;
+          try {
+            await _invoke<Object?>('cancelSessionImage', {
+              'temporaryName': temporaryName,
+            });
+          } on PlatformException catch (error) {
+            AppLogger.instance.storage(
+              LogLevel.warn,
+              '会话取消信号投递失败',
+              error: error,
+            );
+          } on MissingPluginException catch (error) {
+            AppLogger.instance.storage(
+              LogLevel.warn,
+              '会话取消通道不可用',
+              error: error,
+            );
+          }
+        }),
+      );
+    }
     try {
-      await _invoke<Object?>('publishSessionImage', {
-        'temporaryName': temporaryName,
-        'expectedGeneration': epoch.id,
-      });
+      await publication;
     } on PlatformException catch (error) {
       observeChannelError(error);
-      epoch.check();
+      epoch?.check();
+      if (error.code == 'session_publish_cancelled') {
+        for (final token in cancelTokens) {
+          token.throwIfCancelled();
+        }
+        throw TimeoutException('Auth image publication cancelled or expired');
+      }
       rethrow;
+    } finally {
+      finished = true;
     }
   }
 
@@ -332,6 +396,9 @@ class CampusNetworkController {
       );
     }
     snapshot.value = next;
+    usableEpoch.value = next.hasPhysicalNetwork && epoch.isCurrent
+        ? epoch
+        : null;
   }
 
   void _publishEpoch(int next, {bool initialize = false}) {
@@ -365,5 +432,6 @@ class CampusNetworkController {
     _observedGeneration = 0;
     _nativeChannelMissing = false;
     snapshot.value = null;
+    usableEpoch.value = null;
   }
 }

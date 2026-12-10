@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/auth/auth_recovery_state_store.dart';
@@ -39,11 +37,10 @@ class CampusRefreshCoordinator {
   final Future<void> Function()? _refresh;
   final bool Function()? _ready;
   Timer? _timer;
-  StreamSubscription<List<ConnectivityResult>>? _network;
   bool _started = false;
   bool _foreground = true;
-  bool _online = true;
-  int? _nativeGeneration;
+  bool get _online =>
+      CampusNetworkController.instance.usableEpoch.value?.isCurrent == true;
   bool _queued = false;
   Future<void>? _running;
   bool _lifecycleChecksPending = true;
@@ -54,31 +51,14 @@ class CampusRefreshCoordinator {
     AppBootstrapController.instance.navigationReady.addListener(requestRefresh);
     ZhengfangAuth.instance.addListener(requestRefresh);
     UnifiedAuthService.instance.addListener(requestRefresh);
-    if (Platform.isAndroid) {
-      CampusNetworkController.instance.snapshot.addListener(
-        _updateNativeConnectivity,
-      );
-      _updateNativeConnectivity();
-    } else {
-      _network = Connectivity().onConnectivityChanged.listen(
-        (states) {
-          _online = states.any((state) => state != ConnectivityResult.none);
-          if (_online) requestRefresh();
-        },
-        onError: (Object error) {
-          AppLogger.instance.network(LogLevel.warn, '前台刷新网络监听失败', error: error);
-        },
-      );
-    }
+    final network = CampusNetworkController.instance;
+    network.usableEpoch.addListener(_onUsableEpochChanged);
+    unawaited(_isolate('前台刷新网络初始化', network.start));
     _startTimer();
     requestRefresh();
   }
 
-  void _updateNativeConnectivity() {
-    final snapshot = CampusNetworkController.instance.snapshot.value;
-    if (snapshot == null || snapshot.generation == _nativeGeneration) return;
-    _nativeGeneration = snapshot.generation;
-    _online = snapshot.hasPhysicalNetwork;
+  void _onUsableEpochChanged() {
     if (_online) requestRefresh();
   }
 
@@ -225,11 +205,9 @@ class CampusRefreshCoordinator {
     _started = false;
     _foreground = false;
     _timer?.cancel();
-    unawaited(_network?.cancel());
-    CampusNetworkController.instance.snapshot.removeListener(
-      _updateNativeConnectivity,
+    CampusNetworkController.instance.usableEpoch.removeListener(
+      _onUsableEpochChanged,
     );
-    _nativeGeneration = null;
     AppBootstrapController.instance.navigationReady.removeListener(
       requestRefresh,
     );

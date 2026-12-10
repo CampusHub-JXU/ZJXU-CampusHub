@@ -59,7 +59,6 @@ class ProtectedWebEntryPreparer {
           targetUrl: targetUrl,
           preferredMode: requireWebVpn ? ZhengfangMode.webVpn : null,
           allowReverseFallback: !requireWebVpn,
-          rethrowGatewayAuthExpired: true,
           deadline: deadline,
         );
       } on RouteFailure catch (error) {

@@ -7,6 +7,7 @@ import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/protected_web_entry_preparer.dart';
+import 'package:jxu_campus_hub/core/network/route_failure.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_gate.dart';
@@ -49,7 +50,7 @@ void main() {
   test('forceWebVpn 网关失败时不回退至可达的图书馆直连地址', () async {
     CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
       events.add('gateway');
-      throw TimeoutException('offline');
+      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
     };
 
     await expectLater(
@@ -79,7 +80,7 @@ void main() {
         };
 
     await expectLater(
-      CasRoutedAccess.ensureGateway(null, null, rethrowAuthExpired: true),
+      CasRoutedAccess.ensureGateway(null, null),
       throwsA(same(expired)),
     );
   });

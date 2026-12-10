@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import '../auth/auth_session_persistence.dart';
+import '../auth/credential_store.dart';
+import 'webvpn_routes.dart';
 import 'android_direct_http_adapter.dart';
 import 'campus_epoch_interceptor.dart';
 import 'cookie_interceptor.dart';
@@ -327,6 +329,38 @@ class DioClient {
     );
     _applyProxyMode(client);
     return client;
+  }
+
+  Future<void> clearAuthDomainCookies(CredentialSessionDomain domain) async {
+    if (!isInitialized && AuthSessionPersistence.instance.usesSessionImage) {
+      await ensureInitialized();
+    }
+    if (!isInitialized) return;
+    const cas = 'newca.zjxu.edu.cn';
+    const academic = 'jwzx.zjxu.edu.cn';
+    final unifiedJar = unifiedAuthCookieJar;
+    final academicJar = zhengfangCookieJar;
+    Future<void> clear(PersistCookieJar jar, String host) async {
+      if (jar is SharedPersistCookieJar) {
+        await jar.revokeScope(host);
+      } else {
+        await jar.delete(Uri.https(host, '/'));
+      }
+    }
+
+    if (domain == CredentialSessionDomain.unified) {
+      await clear(unifiedJar, cas);
+      await clear(unifiedJar, WebVpnRoutes.host);
+    } else {
+      await clear(academicJar, academic);
+      if (unifiedJar is SharedPersistCookieJar) {
+        await unifiedJar.revokeScope(
+          WebVpnRoutes.host,
+          pathMatches: (path) =>
+              path.split('/').contains(WebVpnRoutes.academicHostPrefix),
+        );
+      }
+    }
   }
 
   String _elapsedTimeLabel(RequestOptions options) {

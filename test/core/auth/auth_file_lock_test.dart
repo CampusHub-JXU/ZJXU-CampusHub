@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/auth_file_lock.dart';
@@ -12,91 +14,59 @@ void main() {
     lockFile = File('${dir.path}${Platform.pathSeparator}x.lock');
   });
 
-  tearDown(() async {
-    if (await dir.exists()) await dir.delete(recursive: true);
-  });
+  tearDown(() => dir.delete(recursive: true));
 
-  test('acquire 创建锁文件，release 删除', () async {
+  test('legacy crash marker cannot block the OS-owned lock', () async {
+    await lockFile.writeAsString('abandoned legacy marker');
     final lock = AuthFileLock(lockFile: lockFile);
-    final token = await lock.acquire();
-    expect(await lockFile.exists(), isTrue);
-    expect(await lockFile.readAsString(), token);
-    await lock.release(token);
-    expect(await lockFile.exists(), isFalse);
+    expect(await lock.withLock(() async => 7), 7);
   });
 
-  test('withLock 在异常时也释放锁', () async {
+  test('withLock releases on failure and leaves a stable sidecar', () async {
     final lock = AuthFileLock(lockFile: lockFile);
     await expectLater(
-      lock.withLock<void>(() async => throw StateError('boom')),
+      lock.withLock<void>(() async => throw StateError('fixture')),
       throwsStateError,
     );
-    expect(await lockFile.exists(), isFalse);
+    expect(await File('${lockFile.path}.guard').exists(), isTrue);
+    await lock.withLock(() async {});
   });
 
-  test('release 不会删除他人持有的锁', () async {
-    final lock = AuthFileLock(lockFile: lockFile);
-    final token = await lock.acquire();
-    await lockFile.writeAsString('someone-else');
-    await lock.release(token);
-    expect(await lockFile.exists(), isTrue);
-  });
-
-  test('超龄锁被回收', () async {
-    await lockFile.writeAsString('dead-holder');
-    final lock = AuthFileLock(
-      lockFile: lockFile,
-      staleLockAge: const Duration(milliseconds: 1),
-      acquireTimeout: const Duration(seconds: 5),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    final token = await lock.acquire();
-    expect(await lockFile.readAsString(), token);
-    await lock.release(token);
-  });
-
-  test('空锁文件超过宽限期被回收', () async {
-    await lockFile.writeAsString('');
-    final lock = AuthFileLock(
-      lockFile: lockFile,
-      emptyLockGraceAge: const Duration(milliseconds: 10),
-      acquireTimeout: const Duration(seconds: 5),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-    final token = await lock.acquire();
-    await lock.release(token);
-  });
-
-  test('活跃锁不被回收，acquireTimeout 到点抛 AuthLockTimeoutException', () async {
-    final holder = AuthFileLock(lockFile: lockFile);
-    final token = await holder.acquire();
-    final waiter = AuthFileLock(
-      lockFile: lockFile,
-      acquireTimeout: const Duration(milliseconds: 150),
-    );
-    await expectLater(
-      waiter.acquire(),
-      throwsA(isA<AuthLockTimeoutException>()),
-    );
-    await holder.release(token);
-  });
-
-  test('并发 withLock 互斥串行', () async {
-    final a = AuthFileLock(lockFile: lockFile);
-    final b = AuthFileLock(lockFile: lockFile);
-    var inside = 0;
-    var maxInside = 0;
-    var completed = 0;
-    Future<void> run(AuthFileLock lock) => lock.withLock(() async {
-      inside++;
-      if (inside > maxInside) maxInside = inside;
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      inside--;
-      completed++;
-    });
-    await Future.wait([for (var i = 0; i < 10; i++) run(i.isEven ? a : b)]);
-    expect(maxInside, 1);
-    expect(completed, 10);
-    expect(await lockFile.exists(), isFalse);
-  });
+  test(
+    'a second isolate cannot evict a live holder or open a separate inode',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final path = lockFile.path;
+      final holder = AuthFileLock(lockFile: lockFile).withLock(() async {
+        entered.complete();
+        await release.future;
+      });
+      await entered.future;
+      try {
+        expect(await _probeInIsolate(path), isTrue);
+      } finally {
+        release.complete();
+        await holder;
+      }
+      expect(await _takeInIsolate(path), 7);
+    },
+  );
 }
+
+Future<bool> _probeInIsolate(String path) => Isolate.run(() async {
+  final lock = AuthFileLock(
+    lockFile: File(path),
+    acquireTimeout: const Duration(milliseconds: 150),
+  );
+  try {
+    await lock.withLock(() async {});
+    return false;
+  } on AuthLockTimeoutException {
+    return true;
+  }
+});
+
+Future<int> _takeInIsolate(String path) => Isolate.run(
+  () => AuthFileLock(lockFile: File(path)).withLock(() async => 7),
+);

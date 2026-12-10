@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
 
 import '../network/campus_query_operation.dart';
+import 'app_logger.dart';
 
 /// Native transport attempt only. Channel elapsed includes native preparation,
 /// queueing, response body reads and platform reply delivery.
@@ -22,7 +25,33 @@ final class TraceContext {
   final String target;
 
   final CampusQueryOperation? _operation = CampusQueryOperation.current;
-  String get traceId => _operation?.traceId ?? requestId;
+  final String? _parentId = currentId;
+  String get traceId => _parentId ?? _operation?.traceId ?? requestId;
+
+  static final _zoneKey = Object();
+  static final _random = Random.secure();
+  static String? get currentId => Zone.current[_zoneKey] as String?;
+
+  static T run<T>(T Function() action) {
+    if (currentId != null) return action();
+    final id =
+        CampusQueryOperation.current?.traceId ??
+        '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-'
+            '${_random.nextInt(1 << 32).toRadixString(36)}';
+    return runZoned(action, zoneValues: {_zoneKey: id});
+  }
+
+  static void event(String stage, {String? status, int? generation}) {
+    final id = currentId ?? CampusQueryOperation.current?.traceId;
+    if (id == null) return;
+    AppLogger.instance.recordMinimalEvent(
+      'campus_trace',
+      stage: stage,
+      status: status,
+      networkGeneration: generation,
+      correlationId: id,
+    );
+  }
 
   static const _capacity = 300;
   static final _entries = Queue<Map<String, Object?>>();

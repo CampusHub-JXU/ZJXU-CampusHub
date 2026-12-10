@@ -42,9 +42,12 @@ class _SharedCookieManager extends _ResponseOriginCookieManager {
       final epoch = options.extra[NetworkEpoch.requestKey] as NetworkEpoch?;
       if (CampusQueryOperation.current case final operation?) {
         jar.requirePublication(operation.check);
+        jar.cancelPublication(operation.token);
+        jar.limitPublication(() => operation.remaining);
       }
       if (options.cancelToken case final token?) {
         jar.requirePublication(token.throwIfCancelled);
+        jar.cancelPublication(token);
       }
       if (epoch == null) {
         await super.saveCookies(response);

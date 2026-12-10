@@ -1,9 +1,60 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 
 import '../../helpers/credential_store_test_ext.dart';
+
+class _DeleteFailingStorage extends FlutterSecureStoragePlatform {
+  _DeleteFailingStorage(this.values, {required this.failingKey});
+
+  final Map<String, String> values;
+  final String failingKey;
+
+  @override
+  Future<void> delete({
+    required String key,
+    required Map<String, String> options,
+  }) async {
+    if (key == failingKey) {
+      throw PlatformException(code: 'keystore_unavailable');
+    }
+    values.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll({required Map<String, String> options}) async {
+    values.clear();
+  }
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    required Map<String, String> options,
+  }) async => values.containsKey(key);
+
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) async => values[key];
+
+  @override
+  Future<Map<String, String>> readAll({
+    required Map<String, String> options,
+  }) async => Map<String, String>.from(values);
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) async {
+    values[key] = value;
+  }
+}
 
 void main() {
   setUp(() {
@@ -101,5 +152,29 @@ void main() {
     expect(raw, isNotNull);
     expect(raw!.contains('password'), isFalse);
     expect(raw.contains('secret'), isFalse);
+  });
+
+  test('legacy retirement continues when Keystore deletion fails', () async {
+    final values = <String, String>{
+      'zjxu_ua_account': 'synthetic-principal',
+      'zjxu_ua_session_active': '1',
+      'zjxu_ua_session_v2': '{"account":"synthetic-principal"}',
+    };
+    FlutterSecureStoragePlatform.instance = _DeleteFailingStorage(
+      values,
+      failingKey: 'zjxu_ua_account',
+    );
+
+    await expectLater(
+      CredentialStore.instance.retireLegacySession(
+        CredentialSessionDomain.unified,
+      ),
+      completes,
+    );
+
+    expect(values.containsValue('synthetic-principal'), isTrue);
+    expect(values.containsKey('zjxu_ua_account'), isTrue);
+    expect(values.containsKey('zjxu_ua_session_active'), isFalse);
+    expect(values.containsKey('zjxu_ua_session_v2'), isFalse);
   });
 }

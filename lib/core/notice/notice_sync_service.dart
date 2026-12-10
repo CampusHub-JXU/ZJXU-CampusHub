@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../auth/background_session_gate.dart';
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
 import '../network/campus_network_controller.dart';
 import '../network/network_epoch.dart';
 import '../notification/app_notification_service.dart';
@@ -106,9 +107,10 @@ class NoticeSyncService {
       );
     }
     late final Future<NoticeSyncOutcome> request;
-    request = epoch.run(() => _sync(trigger)).whenComplete(() {
-      if (identical(_inFlight?.$2, request)) _inFlight = null;
-    });
+    request = TraceContext.run(() => epoch.run(() => _sync(trigger)))
+        .whenComplete(() {
+          if (identical(_inFlight?.$2, request)) _inFlight = null;
+        });
     _inFlight = (epoch, request);
     return request;
   }

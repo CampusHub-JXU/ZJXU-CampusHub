@@ -38,7 +38,7 @@ void main() {
   test(
     'one wakeup preserves hourly, two-hour and three-hour deadlines',
     () async {
-      expect(await maintenance.run(), isTrue);
+      expect((await maintenance.run()).retry, isFalse);
       expect(calls, [
         'second',
         'usage',
@@ -63,10 +63,28 @@ void main() {
   );
 
   test(
+    'partial wakeup reports degraded and leaves missing network work due',
+    () async {
+      online = false;
+      final partial = await maintenance.run();
+      expect(partial.status, BackgroundWorkStatus.degraded);
+      expect(partial.retry, isTrue);
+      expect(calls, ['electricity']);
+      expect((await maintenance.run()).status, BackgroundWorkStatus.retry);
+      host = true;
+      expect((await maintenance.run()).status, BackgroundWorkStatus.skipped);
+      online = true;
+      host = false;
+      expect((await maintenance.run()).status, BackgroundWorkStatus.success);
+      expect(calls.where((name) => name == 'electricity'), hasLength(1));
+    },
+  );
+
+  test(
     'offline cache alerts do not defer online jobs until another hour',
     () async {
       online = false;
-      expect(await maintenance.run(), isFalse);
+      expect((await maintenance.run()).retry, isTrue);
       expect(calls, ['electricity']);
       calls.clear();
       online = true;
@@ -117,13 +135,13 @@ void main() {
         return true;
       },
     );
-    expect(await maintenance.run(), isFalse);
+    expect((await maintenance.run()).retry, isTrue);
     expect(calls, ['second', 'usage', 'electricity', 'notice', 'widget']);
     calls.clear();
-    expect(await maintenance.run(), isFalse);
+    expect((await maintenance.run()).retry, isTrue);
     expect(calls, isEmpty);
     now = now.add(automaticRefreshCooldown);
-    expect(await maintenance.run(), isTrue);
+    expect((await maintenance.run()).retry, isFalse);
     expect(calls, ['second']);
   });
 
@@ -157,10 +175,10 @@ void main() {
         return true;
       },
     );
-    expect(await maintenance.run(), isTrue);
+    expect((await maintenance.run()).retry, isFalse);
     expect(calls, ['second', 'electricity']);
     host = false;
-    expect(await maintenance.run(), isTrue);
+    expect((await maintenance.run()).retry, isFalse);
     expect(calls, ['second', 'electricity', 'usage', 'notice', 'widget']);
   });
 
