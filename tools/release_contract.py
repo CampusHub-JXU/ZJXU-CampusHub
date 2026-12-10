@@ -25,11 +25,17 @@ CHECKS = {
     'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
 }
-CI_JOBS = {
-    'Format, Analyze And Diagnostics', 'Flutter Test (shard 1/2)',
-    'Flutter Test (shard 2/2)', 'Update Native Host Tests',
+BASE_CI_JOBS = {
+    'Format, Analyze And Diagnostics', 'Update Native Host Tests',
     'Feedback Worker Tests And Build', 'Telemetry Worker Tests And Check',
     'Flutter Analyze And Test',
+}
+PUBLIC_CI_JOBS = BASE_CI_JOBS | {
+    'Flutter Test (shard 1/2)', 'Flutter Test (shard 2/2)',
+}
+PRIVATE_CI_JOBS = BASE_CI_JOBS | {
+    'Android Debug APK And Native Tests',
+    *(f'Flutter Test (shard {index}/5)' for index in range(1, 6)),
 }
 
 
@@ -163,7 +169,9 @@ def verify_ci(sha, repo=PUBLIC, branch='main'):
     run = max(runs, key=lambda result: result['id'])
     require(run['status'] == 'completed' and run['conclusion'] == 'success', 'Latest exact-commit CI did not succeed')
     jobs = gh_api(f"{path}/runs/{run['id']}/jobs?filter=latest&per_page=100")['jobs']
-    for name in sorted(CI_JOBS):
+    require(repo in (PUBLIC, PRIVATE), f'Unknown CI job topology for {repo}')
+    required_jobs = PUBLIC_CI_JOBS if repo == PUBLIC else PRIVATE_CI_JOBS
+    for name in sorted(required_jobs):
         matches = [job for job in jobs if job['name'] == name]
         require(len(matches) == 1 and matches[0]['head_sha'] == sha
                 and matches[0]['conclusion'] == 'success', f'Missing successful exact-commit CI job: {name}')

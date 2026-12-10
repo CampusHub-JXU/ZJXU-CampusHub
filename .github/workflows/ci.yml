@@ -256,7 +256,7 @@ jobs:
           grep -E " lib/[^/]+/libonnxruntime.*\.so$| assets/captcha_ocr/" <<<"${listing}"
 
   test:
-    name: Flutter Test (shard ${{ matrix.shard }}/5)
+    name: Flutter Test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -289,13 +289,17 @@ jobs:
         # Coverage adds ~75% and is only collected on manual dispatch.
         shell: bash
         env:
+          SHARD_COUNT: ${{ strategy.job-total }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_POSITION: ${{ strategy.job-index }}
           WITH_COVERAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.with_coverage == true }}
         run: |
           set -euo pipefail
-          python3 tools/ci/plan_flutter_shards.py --count 5 --index "${{ matrix.shard }}" > "$RUNNER_TEMP/tests.bin"
+          test "$SHARD_INDEX" -eq "$((SHARD_POSITION + 1))"
+          python3 tools/ci/plan_flutter_shards.py --count "$SHARD_COUNT" --index "$SHARD_INDEX" > "$RUNNER_TEMP/tests.bin"
           mapfile -d '' -t files < "$RUNNER_TEMP/tests.bin"
           test "${#files[@]}" -gt 0
-          echo "Shard ${{ matrix.shard }}/5: ${#files[@]} test files"
+          echo "Shard $SHARD_INDEX/$SHARD_COUNT: ${#files[@]} test files"
           if [ "${WITH_COVERAGE}" = "true" ]; then
             flutter test --no-pub --coverage "${files[@]}"
           else

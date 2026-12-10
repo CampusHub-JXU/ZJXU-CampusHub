@@ -1,5 +1,6 @@
 import copy
 import tempfile
+import re
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,7 +64,7 @@ class ReleaseContractTest(unittest.TestCase):
         run = {'head_sha': self.sha, 'head_branch': 'main', 'event': 'push',
                'path': '.github/workflows/ci.yml', 'head_repository': {'full_name': contract.PUBLIC},
                'status': 'completed', 'conclusion': 'success', 'id': 12, 'run_attempt': 2}
-        jobs = [{'name': name, 'head_sha': self.sha, 'conclusion': 'success'} for name in contract.CI_JOBS]
+        jobs = [{'name': name, 'head_sha': self.sha, 'conclusion': 'success'} for name in contract.PUBLIC_CI_JOBS]
         with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]):
             contract.verify_ci(self.sha)
         jobs[0]['head_sha'] = 'b' * 40
@@ -75,11 +76,33 @@ class ReleaseContractTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Latest exact-commit CI did not succeed'):
                 contract.verify_ci(self.sha)
         private_run = dict(run, head_branch='master', head_repository={'full_name': contract.PRIVATE})
-        jobs[0]['head_sha'] = self.sha
-        with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [private_run]}, {'jobs': jobs}]) as api:
+        self.assertEqual({
+            name for name in contract.PUBLIC_CI_JOBS if name.startswith('Flutter Test (shard ')
+        }, {'Flutter Test (shard 1/2)', 'Flutter Test (shard 2/2)'})
+        private_jobs = [
+            {'name': name, 'head_sha': self.sha, 'conclusion': 'success'}
+            for name in contract.PRIVATE_CI_JOBS
+        ]
+        with patch.object(contract, 'gh_api',
+                          side_effect=[{'workflow_runs': [private_run]}, {'jobs': private_jobs}]) as api:
             contract.verify_ci(self.sha, contract.PRIVATE, 'master')
         self.assertIn(f'repos/{contract.PRIVATE}/actions/workflows/ci.yml/runs?branch=master&head_sha={self.sha}',
                       api.call_args_list[0].args[0])
+        self.assertEqual({
+            name for name in contract.PRIVATE_CI_JOBS if name.startswith('Flutter Test (shard ')
+        }, {f'Flutter Test (shard {index}/5)' for index in range(1, 6)})
+        for missing in ('Flutter Test (shard 5/5)', 'Android Debug APK And Native Tests'):
+            job = next(job for job in private_jobs if job['name'] == missing)
+            for invalid in (
+                [entry for entry in private_jobs if entry != job],
+                private_jobs + [job],
+                [dict(entry, conclusion='failure') if entry == job else entry
+                 for entry in private_jobs],
+            ):
+                with self.subTest(required=missing), patch.object(
+                    contract, 'gh_api', side_effect=[{'workflow_runs': [private_run]}, {'jobs': invalid}]
+                ), self.assertRaisesRegex(ValueError, re.escape(missing)):
+                    contract.verify_ci(self.sha, contract.PRIVATE, 'master')
 
     def test_mandatory_intent_binds_target_and_floors(self):
         baseline = {'schemaVersion': 1, 'releaseTag': 'v1.3.1', 'updatedAt': self.started,
