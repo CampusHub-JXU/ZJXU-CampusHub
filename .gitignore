@@ -60,6 +60,7 @@ logcat_dump.txt
 /.claude/
 /.opencode/*
 !/.opencode/opencode.json
+!/.opencode/skills/
 /skills-lock.json
 
 # Local runtime logs and crash dumps
