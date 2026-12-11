@@ -216,9 +216,12 @@ lane 全绿）。已改为单次 cast 断言；修复后四个定向测试文件
 1. `tools/release_contract.py` 新增 `public-license` 校验：公开树根 `LICENSE`
    必须含 `GNU GENERAL PUBLIC LICENSE` 与 `Version 3, 29 June 2007` 标记，且不得
    含 `All Rights Reserved` 或 `proprietary and confidential`；全树 proprietary
-   标记扫描仅豁免三个第三方署名文件（`NOTICE.txt`、
+   标记扫描精确豁免门禁自身与测试（`tools/release_contract.py`、
+   `tools/test_release_contract.py`）、历史审计与复盘记录（`docs/audit-log.md`、
+   `docs/recovery/`）及三个第三方署名文件（`NOTICE.txt`、
    `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md` 及其 ONNX Runtime 告知
-   书），失败仅报告路径、不输出文件内容。
+   书；根 `LICENSE` 由专用强校验覆盖，不参与扫描），其余 README、源码与配置
+   一旦混入私有声明仍被拦截；失败仅报告路径、不输出文件内容。
 2. `release-promote.yml` 的 "Verify exact-commit CI and baseline policy" 在
    `public-tree` 之后、任何公开仓写操作之前强制运行 `public-license`；
    `tools/check_release_workflow.py` 将该调用钉入强制门元组（删除或绕过即

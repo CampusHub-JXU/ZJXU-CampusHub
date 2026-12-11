@@ -39,6 +39,17 @@ LICENSE_ATTRIBUTION_ALLOWLIST = frozenset({
     'packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md',
     'packages/campus_captcha_ocr/android/src/main/assets/captcha_ocr/THIRD_PARTY_NOTICES-onnxruntime.txt',
 })
+# The gate itself, its tests and the historical audit / recovery records quote
+# the proprietary phrases describing the rule or the past incident; they are
+# not license grants. The root LICENSE is exempt from the tree scan because
+# `check_public_license` already enforces GPL-3.0 on it strictly.
+LICENSE_SCAN_EXEMPT = frozenset({
+    PUBLIC_LICENSE,
+    'tools/release_contract.py',
+    'tools/test_release_contract.py',
+    'docs/audit-log.md',
+})
+LICENSE_SCAN_EXEMPT_PREFIXES = ('docs/recovery/',)
 REGULAR_CHECKS = {'first_manual_login', 'academic_sso', 'schedule', 'grades'}
 CHECKS = REGULAR_CHECKS | {
     'browser_comparison', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
@@ -293,14 +304,32 @@ def verify_public_license():
     names = subprocess.check_output(['git', 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
                                     encoding='utf-8').split('\0')
     require(PUBLIC_LICENSE in names, 'Public tree has no LICENSE; the public repo must stay GPL-3.0')
-    check_public_license(subprocess.check_output(['git', 'show', f'HEAD:{PUBLIC_LICENSE}'],
-                                                  encoding='utf-8'))
+    check_public_license(read_public_license())
+    scan_proprietary_markers()
+
+
+def read_public_license():
+    return subprocess.check_output(['git', 'show', f'HEAD:{PUBLIC_LICENSE}'], encoding='utf-8')
+
+
+def scan_proprietary_markers():
+    """Reject proprietary claims in every tracked file outside the exemptions.
+
+    Only the gate itself, its tests, historical audit / recovery records and
+    third-party attribution texts may quote the phrases; README, sources,
+    configs and every other path stay strictly blocked.
+    """
     pattern = '|'.join(re.escape(marker) for marker in PROPRIETARY_MARKERS)
     hits = subprocess.run(['git', 'grep', '-z', '-I', '-l', '-E', pattern, 'HEAD', '--'],
                           stdout=subprocess.PIPE, check=False)
     require(hits.returncode in (0, 1), 'Public license scan failed')
     flagged = {entry.removeprefix('HEAD:') for entry in hits.stdout.decode('utf-8').split('\0') if entry}
-    unexpected = flagged - LICENSE_ATTRIBUTION_ALLOWLIST
+    unexpected = {
+        path for path in flagged
+        if path not in LICENSE_ATTRIBUTION_ALLOWLIST
+        and path not in LICENSE_SCAN_EXEMPT
+        and not path.startswith(LICENSE_SCAN_EXEMPT_PREFIXES)
+    }
     require(not unexpected,
             'Proprietary license language outside the attribution allowlist: '
             + ', '.join(sorted(unexpected)))

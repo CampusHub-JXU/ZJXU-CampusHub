@@ -1,7 +1,10 @@
 import copy
+import os
+import subprocess
 import tempfile
 import re
 import unittest
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -163,10 +166,12 @@ class ReleaseContractTest(unittest.TestCase):
                 patch.object(contract.subprocess, 'run',
                              return_value=Mock(returncode=0, stdout=allowlisted)):
             contract.verify_public_license()
-        dirty = b'HEAD:README.md\0' + allowlisted
+        dirty = (b'HEAD:docs/audit-log.md\0'
+                 b'HEAD:docs/recovery/retro.md\0HEAD:tools/release_contract.py\0'
+                 b'HEAD:tools/test_release_contract.py\0'
+                 b'HEAD:LICENSE\0' + allowlisted)
         with patch.object(contract.subprocess, 'check_output', side_effect=[tree, self.GPL_LICENSE]), \
-                patch.object(contract.subprocess, 'run', return_value=Mock(returncode=0, stdout=dirty)), \
-                self.assertRaisesRegex(ValueError, 'README.md'):
+                patch.object(contract.subprocess, 'run', return_value=Mock(returncode=0, stdout=dirty)):
             contract.verify_public_license()
         with patch.object(contract.subprocess, 'check_output', return_value='NOTICE.txt\0README.md\0'), \
                 patch.object(contract.subprocess, 'run') as scan, \
@@ -182,3 +187,63 @@ class ReleaseContractTest(unittest.TestCase):
                 patch.object(contract.subprocess, 'run', return_value=Mock(returncode=128)), \
                 self.assertRaisesRegex(ValueError, 'scan failed'):
             contract.verify_public_license()
+
+    def test_repository_tree_scan_has_no_false_positives(self):
+        # 真实仓库 HEAD、真实 git grep：门禁自身 / 测试 / 历史审计与复盘文档 /
+        # 第三方署名文件被精确豁免，其余文件零误报。
+        contract.scan_proprietary_markers()
+
+    def test_temp_tree_blocks_claims_outside_the_exemptions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _write(directory, 'LICENSE', self.GPL_LICENSE)
+            _write(directory, 'README.md', '# CampusHub\n')
+            _write(directory, 'lib/app.dart', 'void main() {}\n')
+            _write(directory, 'tools/release_contract.py', self.PRIVATE_LICENSE_FRAGMENT)
+            _write(directory, 'tools/test_release_contract.py', self.PRIVATE_LICENSE_FRAGMENT)
+            _write(directory, 'docs/audit-log.md', self.PRIVATE_LICENSE_FRAGMENT)
+            _write(directory, 'docs/recovery/retro.md', self.PRIVATE_LICENSE_FRAGMENT)
+            _write(directory, 'NOTICE.txt', self.PRIVATE_LICENSE_FRAGMENT)
+            _git(directory, 'init', '-q')
+            _git(directory, 'add', '-A')
+            _git(directory, 'commit', '-q', '-m', 'seed')
+            with _chdir(directory):
+                contract.verify_public_license()
+
+            _write(directory, 'README.md', 'private\n\n' + self.PRIVATE_LICENSE_FRAGMENT)
+            _git(directory, 'add', '-A')
+            _git(directory, 'commit', '-q', '-m', 'pollute readme')
+            with _chdir(directory), self.assertRaisesRegex(ValueError, 'README.md'):
+                contract.verify_public_license()
+
+            _write(directory, 'README.md', '# CampusHub\n')
+            _write(directory, 'lib/app.dart', '// ' + self.PRIVATE_LICENSE_FRAGMENT)
+            _git(directory, 'add', '-A')
+            _git(directory, 'commit', '-q', '-m', 'pollute source')
+            with _chdir(directory), self.assertRaisesRegex(ValueError, 'lib/app.dart'):
+                contract.verify_public_license()
+
+
+def _write(root, relative, text):
+    path = Path(root) / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+
+
+def _git(root, *args):
+    environment = os.environ | {
+        'GIT_AUTHOR_NAME': 'License Gate Test',
+        'GIT_AUTHOR_EMAIL': 'license-gate@example.com',
+        'GIT_COMMITTER_NAME': 'License Gate Test',
+        'GIT_COMMITTER_EMAIL': 'license-gate@example.com',
+    }
+    subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, env=environment)
+
+
+@contextmanager
+def _chdir(path):
+    previous = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
