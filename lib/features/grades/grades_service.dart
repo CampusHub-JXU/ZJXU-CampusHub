@@ -13,6 +13,7 @@ import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
 import '../../core/network/campus_query_operation.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import 'grades_model.dart';
 import 'grade_release_notifications.dart';
 
@@ -43,6 +44,7 @@ class GradesService {
   /// 私有缓存内核（归属 / epoch / TTL / inflight / 条件落盘），与考试共用。
   final PrivateOwnerCache<List<GradeEntry>> _cache =
       PrivateOwnerCache<List<GradeEntry>>(
+        domain: CampusDomain.grades,
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
         retentionWindow: retentionWindow,

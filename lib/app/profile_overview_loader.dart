@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/auth/unified_auth.dart';
 import '../core/auth/zhengfang_auth.dart';
-import '../core/semester/current_term_resolver.dart';
+import '../core/semester/term_repository.dart';
 import '../features/campus_card/campus_card_service.dart';
 import '../features/grades/grades_model.dart';
 import '../features/grades/grades_service.dart';
@@ -23,7 +23,7 @@ ProfileOverview loadProfileOverviewFromCaches() {
     progressUpdatedAt: AcademicProgressService.instance.updatedAt,
     cardBalance: card.cachedBalance,
     balanceUpdatedAt: card.lastUpdated,
-    termLabel: CurrentTermResolver.instance.knownCurrentTerm?.termLabel,
+    termLabel: TermRepository.instance.confirmedTerm?.termLabel,
   );
 }
 

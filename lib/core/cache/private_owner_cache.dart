@@ -7,7 +7,7 @@ import '../auth/academic_request_identity.dart';
 import '../auth/zhengfang_auth.dart';
 import '../network/campus_network_controller.dart';
 import '../network/network_epoch.dart';
-import '../system_surface/campus_data_change_bus.dart';
+import '../system_surface/domain_event_bus.dart';
 import 'private_cache_store.dart';
 
 class PrivateCacheRun {
@@ -33,6 +33,7 @@ typedef PrivateCacheFetched<T> = ({T value, AcademicSession session});
 /// reads and writes, while the entry's epoch records its origin.
 class PrivateOwnerCache<T extends Object> {
   PrivateOwnerCache({
+    required this.domain,
     required this._store,
     required this.refreshWindow,
     Duration? retentionWindow,
@@ -46,6 +47,8 @@ class PrivateOwnerCache<T extends Object> {
     ZhengfangAuth.instance.addListener(_onAuthChanged);
   }
 
+  /// 本缓存承载的业务域：成功提交后只向该域发布变更。
+  final CampusDomain domain;
   final PrivateCacheStore _store;
   final Duration refreshWindow;
   final Duration retentionWindow;
@@ -80,6 +83,9 @@ class PrivateOwnerCache<T extends Object> {
     if (identity.owner != _lastIdentity.owner) {
       _memory = null;
       _generation++;
+      // 身份边界使本缓存的 owner 作用域数据整体失效：广播到 auth 域，
+      // 投影类消费方据此重算；它不携带任何账号或数据。
+      DomainEventBus.instance.publish(CampusDomain.auth);
     }
     _lastIdentity = identity;
     _inFlight = null;
@@ -338,7 +344,7 @@ class PrivateOwnerCache<T extends Object> {
         savedAt: savedAt,
         value: value,
       );
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(domain);
     }
     return value;
   }

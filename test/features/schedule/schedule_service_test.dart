@@ -12,7 +12,7 @@ import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
@@ -35,7 +35,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await ScheduleService.instance.restoreCache();
     await ScheduleService.instance.debugClearCache();
-    await CurrentTermResolver.instance.debugReset();
+    await TermRepository.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
     AcademicAuthGuard.debugAutomaticLoginOverride = null;
     AcademicAuthGuard.debugAutomaticLoginReceiptOverride = null;

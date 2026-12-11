@@ -9,7 +9,7 @@ import '../../core/auth/unified_auth.dart';
 import '../../core/cache/cache_policy.dart';
 import '../../core/cache/cached_resource.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import 'dorm_electricity_models.dart';
 import 'dorm_usage_history.dart';
 import 'dorm_usage_background.dart';
@@ -957,7 +957,7 @@ class DormElectricityService {
       if (resultGeneration != _cacheGeneration) return cachedElectricity;
       _lastError = null;
       _requiresAuthentication = false;
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.dormElectricity);
       AppLogger.instance.network(LogLevel.info, '电费解析成功: $value 度');
       return value;
     } on EpaySessionUnavailableException catch (e) {

@@ -16,7 +16,7 @@ import '../../core/cache/cache_policy.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import 'campus_card_bill_gateway.dart';
 import 'campus_card_consumption.dart';
 
@@ -367,7 +367,7 @@ class CampusCardService {
     _lastUpdated = DateTime.now();
     _cachedOwner = owner;
     _cachedEpoch = _validEpoch;
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.campusCard);
   }
 
   double? clearCachedBalance() {
@@ -698,7 +698,7 @@ class CampusCardService {
     _cachedOwner = account;
     _cachedEpoch = request.guard.durableEpoch;
     _validEpoch = request.guard.durableEpoch;
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.campusCard);
     return true;
   }
 

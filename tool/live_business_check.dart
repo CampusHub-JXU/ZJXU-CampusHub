@@ -6,7 +6,7 @@ import 'package:jxu_campus_hub/core/auth/background_session_gate.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/update/mandatory_update_controller.dart';
 import 'package:jxu_campus_hub/features/campus_card/campus_card_service.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
@@ -48,10 +48,10 @@ Future<void> main() async {
       debugPrint('L3 academic_sso PASS');
       await Future.wait([
         _check('schedule', () async {
-          final term = await CurrentTermResolver.instance.resolve(
+          final term = (await TermRepository.instance.resolve(
             studentId: owner,
             forceRefresh: true,
-          );
+          )).context;
           if (term == null) return 0;
           final courses = await ScheduleService.instance.fetchSchedule(
             owner,

@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
@@ -534,7 +534,7 @@ void main() {
     'verified login from the prompt refreshes the schedule only after the identity check',
     (tester) async {
       useTallViewport(tester);
-      await CurrentTermResolver.instance.debugReset();
+      await TermRepository.instance.debugReset();
       final adapter = await installOfflineRequestAdapter();
       ScheduleService.instance.debugSetSnapshot(
         cachedSnapshotFor(

@@ -22,8 +22,25 @@ import '../features/second_classroom/second_classroom_background.dart';
 import 'app_bootstrap_controller.dart';
 import 'background_task_dispatcher.dart';
 
+/// 刷新触发来源：决定在途轮次收到新请求时的合并策略。
+///
+/// - [manual]：用户显式动作（页面刷新 / 重试）。在途轮次结束后必须再跑一轮，
+///   保证用户看到的是动作之后的新数据；
+/// - [lifecycle]：启动、前后台切换、网络可用代际与身份变化。同样排一轮追加，
+///   因为身份 / 网络变化后的数据与在途轮次的结果不同；
+/// - [periodic]：前台周期计时器。在途即为最新，只合并，不排追加轮次，
+///   避免慢轮次引发无限追跑。
+enum RefreshTrigger { manual, lifecycle, periodic }
+
 /// 主引擎前台刷新入口。业务服务负责 owner/epoch 校验、去重、TTL 与成功落盘。
 /// 后台只暂停此调度，不注册 WorkManager，也不启动后台登录。
+///
+/// 刷新契约（Phase 4）：
+/// - 所有触发源共享同一单飞轮次：并发页面刷新与周期计时器只发一次网络；
+/// - 优先级：manual / lifecycle 在途时恰好排一轮追加，periodic 只合并；
+/// - 退到后台立即取消计时器，追加轮次在 [_canRefresh] 处丢弃；
+/// - 任何刷新失败、超时、切网或退避只影响本轮状态，绝不清理业务服务仍可用的
+///   旧快照与上次成功时间（保留语义由各服务缓存层负责）。
 class CampusRefreshCoordinator {
   CampusRefreshCoordinator({
     this.pollInterval = const Duration(minutes: 1),
@@ -48,18 +65,23 @@ class CampusRefreshCoordinator {
   void start() {
     if (_started) return;
     _started = true;
-    AppBootstrapController.instance.navigationReady.addListener(requestRefresh);
-    ZhengfangAuth.instance.addListener(requestRefresh);
-    UnifiedAuthService.instance.addListener(requestRefresh);
+    AppBootstrapController.instance.navigationReady.addListener(
+      _onLifecycleTrigger,
+    );
+    ZhengfangAuth.instance.addListener(_onLifecycleTrigger);
+    UnifiedAuthService.instance.addListener(_onLifecycleTrigger);
     final network = CampusNetworkController.instance;
     network.usableEpoch.addListener(_onUsableEpochChanged);
     unawaited(_isolate('前台刷新网络初始化', network.start));
     _startTimer();
-    requestRefresh();
+    requestRefresh(trigger: RefreshTrigger.lifecycle);
   }
 
+  void _onLifecycleTrigger() =>
+      requestRefresh(trigger: RefreshTrigger.lifecycle);
+
   void _onUsableEpochChanged() {
-    if (_online) requestRefresh();
+    if (_online) requestRefresh(trigger: RefreshTrigger.lifecycle);
   }
 
   void _startTimer() {
@@ -76,7 +98,7 @@ class CampusRefreshCoordinator {
     _startTimer();
     if (foreground) {
       _lifecycleChecksPending = true;
-      requestRefresh();
+      requestRefresh(trigger: RefreshTrigger.lifecycle);
     }
   }
 
@@ -86,10 +108,13 @@ class CampusRefreshCoordinator {
       (_ready?.call() ?? AppBootstrapController.instance.navigationReady.value);
 
   /// 登录成功发生在刷新期间时排下一轮；同一轮内各资源错误相互隔离。
-  void requestRefresh() {
+  ///
+  /// 在途轮次收到 [RefreshTrigger.periodic] 只合并；[RefreshTrigger.manual]
+  /// 与 [RefreshTrigger.lifecycle] 恰好排一轮追加（多次合并为一次）。
+  void requestRefresh({RefreshTrigger trigger = RefreshTrigger.periodic}) {
     if (!_canRefresh) return;
     if (_running != null) {
-      _queued = true;
+      if (trigger != RefreshTrigger.periodic) _queued = true;
       return;
     }
     unawaited(refreshNow());
@@ -209,9 +234,9 @@ class CampusRefreshCoordinator {
       _onUsableEpochChanged,
     );
     AppBootstrapController.instance.navigationReady.removeListener(
-      requestRefresh,
+      _onLifecycleTrigger,
     );
-    ZhengfangAuth.instance.removeListener(requestRefresh);
-    UnifiedAuthService.instance.removeListener(requestRefresh);
+    ZhengfangAuth.instance.removeListener(_onLifecycleTrigger);
+    UnifiedAuthService.instance.removeListener(_onLifecycleTrigger);
   }
 }

@@ -16,7 +16,7 @@ import '../../core/calendar/calendar_sync_models.dart';
 import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
 import '../../core/notification/app_notification_service.dart';
-import '../../core/semester/current_term_resolver.dart';
+import '../../core/semester/term_repository.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
@@ -140,7 +140,7 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<void> _resolveTerm() async {
-    final resolved = await CurrentTermResolver.instance.resolve();
+    final resolved = (await TermRepository.instance.resolve()).context;
     // The settings route is snapshot during its push/pop transition. Keep the
     // async read out of that interval so it cannot invalidate the snapshot.
     await PageTransitionActivity.instance.whenIdle();

@@ -155,4 +155,69 @@ void main() {
     await coordinator.refreshNow();
     expect(calls, 2);
   });
+
+  test('periodic triggers coalesce into the in-flight round', () async {
+    var calls = 0;
+    final gate = Completer<void>();
+    final coordinator = CampusRefreshCoordinator(
+      ready: () => true,
+      refresh: () async {
+        if (++calls == 1) await gate.future;
+      },
+    );
+    addTearDown(coordinator.dispose);
+
+    final first = coordinator.refreshNow();
+    coordinator.requestRefresh();
+    coordinator.requestRefresh();
+    expect(calls, 1);
+    gate.complete();
+    await first;
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 1, reason: '周期触发不得排追加轮次');
+  });
+
+  test(
+    'manual request during an in-flight round queues exactly one follow-up',
+    () async {
+      var calls = 0;
+      final gate = Completer<void>();
+      final coordinator = CampusRefreshCoordinator(
+        ready: () => true,
+        refresh: () async {
+          if (++calls == 1) await gate.future;
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      final first = coordinator.refreshNow();
+      coordinator.requestRefresh(trigger: RefreshTrigger.manual);
+      coordinator.requestRefresh(trigger: RefreshTrigger.manual);
+      coordinator.requestRefresh();
+      expect(calls, 1);
+
+      gate.complete();
+      await first;
+      await coordinator.refreshNow();
+      expect(calls, 2, reason: '并发页面刷新与周期触发合并为一次追加轮次');
+    },
+  );
+
+  test(
+    'a failed round keeps the scheduler usable for the next round',
+    () async {
+      var calls = 0;
+      final coordinator = CampusRefreshCoordinator(
+        ready: () => true,
+        refresh: () async {
+          if (++calls == 1) throw StateError('refresh failed');
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      await expectLater(coordinator.refreshNow(), throwsStateError);
+      await coordinator.refreshNow();
+      expect(calls, 2);
+    },
+  );
 }

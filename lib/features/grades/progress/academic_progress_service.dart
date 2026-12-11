@@ -10,6 +10,7 @@ import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/cache/private_cache_store.dart';
 import '../../../core/cache/private_owner_cache.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/system_surface/domain_event_bus.dart';
 import 'academic_progress_model.dart';
 import 'academic_progress_parser.dart';
 
@@ -33,6 +34,7 @@ class AcademicProgressService {
 
   final PrivateOwnerCache<AcademicProgressReport> _cache =
       PrivateOwnerCache<AcademicProgressReport>(
+        domain: CampusDomain.grades,
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
         retentionWindow: const Duration(days: 7),

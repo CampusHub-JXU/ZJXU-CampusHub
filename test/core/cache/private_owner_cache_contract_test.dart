@@ -16,7 +16,8 @@ import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/cache/private_owner_cache.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
+import 'package:jxu_campus_hub/core/system_surface/domain_event_bus.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
 import 'package:jxu_campus_hub/features/exam/exam_page.dart';
@@ -194,7 +195,7 @@ class ExamHarness extends OwnerCacheHarness {
   };
 
   @override
-  Future<void> setUpEnvironment() => CurrentTermResolver.instance.debugReset();
+  Future<void> setUpEnvironment() => TermRepository.instance.debugReset();
 
   @override
   MockHttpClientAdapter installAdapter([
@@ -417,6 +418,36 @@ void main() {
           expect(adapter.requestLog, contains('POST ${h.requestPath}'));
         });
 
+        test(
+          'a failed refresh keeps the usable snapshot and timestamp',
+          () async {
+            final epoch = await loginAcademic('A');
+            await seed(
+              owner: 'A',
+              epoch: epoch,
+              savedAt: DateTime.now().subtract(const Duration(minutes: 16)),
+            );
+            expect(await h.restore(), isTrue);
+            expect(h.cachedLabels, ['seeded']);
+            final cachedAt = h.updatedAt;
+            expect(cachedAt, isNotNull);
+            expect(h.isStale, isTrue);
+
+            h.installAdapter((_) async {
+              throw DioException(
+                requestOptions: RequestOptions(path: h.requestPath),
+                type: DioExceptionType.connectionError,
+              );
+            });
+            await expectLater(h.fetch('A'), throwsA(anything));
+
+            expect(h.cachedLabels, ['seeded']);
+            expect(h.updatedAt, cachedAt);
+            expect(h.isFresh, isFalse);
+            expect(h.isStale, isTrue);
+          },
+        );
+
         test('future and past-retention timestamps are hidden', () async {
           final epoch = await loginAcademic('A');
           for (final age in [
@@ -440,6 +471,7 @@ void main() {
             () async {
               final epoch = await loginAcademic('A');
               final cache = PrivateOwnerCache<List>(
+                domain: CampusDomain.grades,
                 store: SharedPreferencesPrivateCacheStore(h.cacheKey),
                 refreshWindow: h.refreshWindow,
                 encode: (value) => value,

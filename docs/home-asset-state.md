@@ -53,7 +53,7 @@
 
 每项各自维护 `_campusCardInFlight` / `_electricityInFlight`（在途计数）、`_campusCardAttempted` / `_electricityAttempted`（是否尝试过）、`_electricityNotConfigured`（配置缺失）。
 
-- 刷新：刷新前若已有新鲜缓存则直接展示、**不发网络**；否则在途计数 +1 并计入「已尝试」，`await` 完成后在 `finally` 里 -1。值只在服务成功落盘后经 `CampusDataChangeBus` 回流，刷新方法**绝不写死字符串**。
+- 刷新：刷新前若已有新鲜缓存则直接展示、**不发网络**；否则在途计数 +1 并计入「已尝试」，`await` 完成后在 `finally` 里 -1。值只在服务成功落盘后经 `DomainEventBus` 回流，刷新方法**绝不写死字符串**。
 - 启动顺序：`_refreshDeferredContent` 先 `await` 校园卡刷新，再 `Future.wait` 并发发起课表 / 电费 / 考试 / 成绩。因此冷启动首帧可能只有校园卡处于真实在途（显示转圈），电费还在 `preparing`（静态 `--`）；校园卡完成后电费才转为 `loading`。两项的**展示状态**仍彼此独立（一项失败 / 刷新不影响另一项）。
 - 电费配置：请求前先查 `hasElectricityRoomConfig()`（按当前 unified owner 归属，他人 owner = 无配置），无配置即置 `_electricityNotConfigured`，呈现「未设置」，**不伪装成加载**。
 - 身份变化（登录 / 登出 / 换号 / 同号重登）经 `_onUnifiedAuthChanged`：推进认证世代 `_authGeneration`（作废在途私有刷新结果）并 `_resetAssetLifecycle()`（清零在途计数与「已尝试 / 未配置」标记），再按当前 owner 重新采纳内存投影——登出 / 换号后旧值立即回落，不保留上一身份内容。请求前捕获世代，迟到的旧 owner 结果一律丢弃。
