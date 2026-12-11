@@ -390,7 +390,8 @@ class AcademicAuthGuard {
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
-      final kind = result is AcademicCasSsoFailure ? result.kind : null;
+      final failure = result is AcademicCasSsoFailure ? result : null;
+      final kind = failure?.kind;
       switch (kind) {
         case AuthFailureKind.localBackpressure ||
             AuthFailureKind.serverRateLimited ||
@@ -398,7 +399,7 @@ class AcademicAuthGuard {
           // 背压、服务端退避与熔断保留各自节奏，不得改写成网关故障。
           throw AcademicAuthRecoveryPendingException(
             kind: kind,
-            rateLimit: result is AcademicCasSsoFailure ? result.rateLimit : null,
+            rateLimit: failure?.rateLimit,
           );
         case AuthFailureKind.casSessionExpired ||
             AuthFailureKind.academicSessionExpired:

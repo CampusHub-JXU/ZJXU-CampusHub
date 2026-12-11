@@ -1285,26 +1285,37 @@ void main() {
     ]) {
       test('gateway SSO $kind keeps its own semantics', () async {
         await seedAcademicSession();
+        const retryAfter = Duration(seconds: 45);
         final limit = kind == AuthFailureKind.serverRateLimited
             ? AuthRateLimitException(
-                remaining: const Duration(seconds: 45),
+                remaining: retryAfter,
                 reason: 'http_429',
                 attempt: 1,
                 circuitOpen: false,
                 serverRateLimited: true,
               )
             : null;
+        final failure = AcademicCasSsoFailure(
+          '换票失败',
+          kind: kind,
+          rateLimit: limit,
+        );
         AcademicCasSsoAdapter.instance.debugEstablishOverride = ({
           required bool automatic,
           required bool syncWebViewCookies,
           recoveryTicket,
           expectedAcademicSession,
           CancelToken? cancelToken,
-        }) async => AcademicCasSsoFailure(
-          '换票失败',
-          kind: kind,
-          rateLimit: limit,
-        );
+        }) async => failure;
+        Matcher expected = matcher;
+        if (limit != null) {
+          final pending = isA<AcademicAuthRecoveryPendingException>();
+          expected = allOf(
+            matcher,
+            pending.having((e) => e.rateLimit, 'rateLimit', same(limit)),
+            pending.having((e) => e.retryAfter, 'retryAfter', retryAfter),
+          );
+        }
         await expectLater(
           AcademicAuthGuard.queryDirectFirst<String>((mode) async {
             if (mode == ZhengfangMode.direct) return directRedirect();
@@ -1313,20 +1324,7 @@ void main() {
               statusCode: 200,
             );
           }, const _Marker()),
-          throwsA(
-            limit == null
-                ? matcher
-                : allOf(
-                    matcher,
-                    isA<AcademicAuthRecoveryPendingException>()
-                        .having((e) => e.rateLimit, 'rateLimit', same(limit))
-                        .having(
-                          (e) => e.retryAfter,
-                          'retryAfter',
-                          const Duration(seconds: 45),
-                        ),
-                  ),
-          ),
+          throwsA(expected),
         );
       });
     }
