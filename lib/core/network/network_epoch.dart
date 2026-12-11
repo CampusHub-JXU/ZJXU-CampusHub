@@ -13,16 +13,6 @@ final class NetworkEpoch {
   final _listeners = <void Function(NetworkEpochChanged)>{};
   NetworkEpochChanged? _change;
 
-  /// Stable physical-network observation shared by every epoch instance.
-  /// The controller advances this only when it observes a newer native
-  /// generation, so identity comparisons across epoch replacements stay
-  /// valid without maintaining a second generation truth source.
-  static int observation = 0;
-
-  static void observeGeneration(int generation) {
-    if (generation > observation) observation = generation;
-  }
-
   static final _scopeKey = Object();
   static const requestKey = 'campusNetworkEpoch';
   static NetworkEpoch? get scoped => Zone.current[_scopeKey] as NetworkEpoch?;

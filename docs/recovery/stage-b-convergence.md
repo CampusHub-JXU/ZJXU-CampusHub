@@ -160,3 +160,20 @@ CI 日志管线上不可达（verify.py 只转发 `error` 事件，pub get 与
 验证（`705d65cd`，full profile）：checks / flutter 4420 / android 53 /
 native / feedback / telemetry / network-fault 1041 / apk-smoke 全 PASS，
 报告 `build/verification/stage-b-final-705d65cd5614e3492320ea655bbd157e71ed68ea.json`。
+
+## Stage B Closure Review · 候选修复
+
+基于 `990006dc`，单线 master 候选，未启动 Stage C。
+
+- 嵌套查询在共享 deadline、trace、重放集合的子 Zone 中执行，独立 token
+  转发父级及调用者取消；完成时断开转发并取消子 token。
+- 删除物理代际镜像；适配器直接读取控制器，删除 CAS broker 同源比对。
+- SSO 预算检查覆盖网关、跳转及身份验证；耗尽时禁止回退 10 秒。
+- pending 异常携带类型、限流对象和预算/恢复原因；真实 HTTP 限流路径
+  通过限流器已有 buildException 返回真实桶状态，另保留本次 Retry-After。
+- 新增或强化 Dio 取消、无显式 token 的 deadline、网络代际、SSO 零请求、
+  限流异常语义回归测试。
+
+验证状态：本地 Full Verify、修复前反例复跑与真机验收均 NOT_RUN；
+远端 Exact-SHA Verify Gate 待手动 dispatch。未取得全绿前不得关闭 Stage B
+或进入 Stage C。当前记录不构成发布授权。

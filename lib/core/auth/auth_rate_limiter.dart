@@ -30,9 +30,11 @@ class AuthRateLimitException
     required this.attempt,
     required this.circuitOpen,
     this.serverRateLimited = false,
+    Duration? retryAfter,
     AuthFailureKind? failureKind,
     String? message,
-  }) : failureKind =
+  }) : retryAfter = retryAfter ?? remaining,
+       failureKind =
            failureKind ??
            (serverRateLimited
                ? AuthFailureKind.serverRateLimited
@@ -48,6 +50,7 @@ class AuthRateLimitException
            );
 
   final Duration remaining;
+  final Duration retryAfter;
   final String reason;
   final int attempt;
   final bool circuitOpen;
@@ -337,6 +340,7 @@ class AuthRateLimiter {
     required String reason,
     Duration? fallbackRemaining,
     bool serverRateLimited = false,
+    Duration? retryAfter,
   }) {
     final key = serverRateLimited
         ? serverBucketKey(domain, account: account)
@@ -348,6 +352,7 @@ class AuthRateLimiter {
         : (fallbackRemaining ?? const Duration(seconds: 1));
     return AuthRateLimitException(
       remaining: effectiveWait,
+      retryAfter: retryAfter,
       reason: reason,
       attempt: math.max(1, bucket?.failures ?? 1),
       circuitOpen: !serverRateLimited && (bucket?.circuitOpen ?? false),

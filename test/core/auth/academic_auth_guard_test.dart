@@ -1231,22 +1231,40 @@ void main() {
             return directRedirect();
           }, const _Marker());
         }),
-        throwsA(isA<AcademicAuthRecoveryPendingException>()),
+        throwsA(
+          isA<AcademicAuthRecoveryPendingException>().having(
+            (e) => e.reason,
+            'reason',
+            'route_replay_budget_exhausted',
+          ),
+        ),
       );
     });
 
     for (final (kind, matcher) in <(AuthFailureKind, Matcher)>[
       (
         AuthFailureKind.serverRateLimited,
-        isA<AcademicAuthRecoveryPendingException>(),
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.serverRateLimited,
+        ),
       ),
       (
         AuthFailureKind.autoRecoveryCircuitOpen,
-        isA<AcademicAuthRecoveryPendingException>(),
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.autoRecoveryCircuitOpen,
+        ),
       ),
       (
         AuthFailureKind.localBackpressure,
-        isA<AcademicAuthRecoveryPendingException>(),
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.localBackpressure,
+        ),
       ),
       (
         AuthFailureKind.dnsOrConnectionFailed,
@@ -1267,13 +1285,26 @@ void main() {
     ]) {
       test('gateway SSO $kind keeps its own semantics', () async {
         await seedAcademicSession();
+        final limit = kind == AuthFailureKind.serverRateLimited
+            ? AuthRateLimitException(
+                remaining: const Duration(seconds: 45),
+                reason: 'http_429',
+                attempt: 1,
+                circuitOpen: false,
+                serverRateLimited: true,
+              )
+            : null;
         AcademicCasSsoAdapter.instance.debugEstablishOverride = ({
           required bool automatic,
           required bool syncWebViewCookies,
           recoveryTicket,
           expectedAcademicSession,
           CancelToken? cancelToken,
-        }) async => AcademicCasSsoFailure('换票失败', kind: kind);
+        }) async => AcademicCasSsoFailure(
+          '换票失败',
+          kind: kind,
+          rateLimit: limit,
+        );
         await expectLater(
           AcademicAuthGuard.queryDirectFirst<String>((mode) async {
             if (mode == ZhengfangMode.direct) return directRedirect();
@@ -1282,7 +1313,20 @@ void main() {
               statusCode: 200,
             );
           }, const _Marker()),
-          throwsA(matcher),
+          throwsA(
+            limit == null
+                ? matcher
+                : allOf(
+                    matcher,
+                    isA<AcademicAuthRecoveryPendingException>()
+                        .having((e) => e.rateLimit, 'rateLimit', same(limit))
+                        .having(
+                          (e) => e.retryAfter,
+                          'retryAfter',
+                          const Duration(seconds: 45),
+                        ),
+                  ),
+          ),
         );
       });
     }

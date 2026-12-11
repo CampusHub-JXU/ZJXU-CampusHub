@@ -48,7 +48,17 @@ class AcademicAuthManualLoginRequiredException
 /// 恢复正在退避或等待人工验证码；保留同账号最后一次成功数据。
 class AcademicAuthRecoveryPendingException
     extends AcademicAuthExpiredException {
-  const AcademicAuthRecoveryPendingException();
+  const AcademicAuthRecoveryPendingException({
+    this.kind,
+    this.rateLimit,
+    this.reason,
+  });
+
+  final AuthFailureKind? kind;
+  final AuthRateLimitException? rateLimit;
+  final String? reason;
+
+  Duration? get retryAfter => rateLimit?.retryAfter;
 
   @override
   String toString() => '正在恢复教务登录，稍后自动重试';
@@ -340,7 +350,9 @@ class AcademicAuthGuard {
     if (mode != ZhengfangMode.webVpn &&
         CampusQueryOperation.current?.claim(CampusQueryReplay.route) == false) {
       // 路由重放预算耗尽不是网关故障：按有界恢复语义交还调用方。
-      throw const AcademicAuthRecoveryPendingException();
+      throw const AcademicAuthRecoveryPendingException(
+        reason: 'route_replay_budget_exhausted',
+      );
     }
     final adapter = AcademicCasSsoAdapter.instance;
     if (adapter.hasVerifiedProxySession) {
@@ -364,7 +376,9 @@ class AcademicAuthGuard {
     if (session == null || !current()) throw expired;
     if (CampusQueryOperation.current?.claim(CampusQueryReplay.authentication) ==
         false) {
-      throw const AcademicAuthRecoveryPendingException();
+      throw const AcademicAuthRecoveryPendingException(
+        reason: 'authentication_replay_budget_exhausted',
+      );
     }
     final result = await epoch.run(
       () => adapter.establishAcademicSession(
@@ -382,7 +396,10 @@ class AcademicAuthGuard {
             AuthFailureKind.serverRateLimited ||
             AuthFailureKind.autoRecoveryCircuitOpen:
           // 背压、服务端退避与熔断保留各自节奏，不得改写成网关故障。
-          throw const AcademicAuthRecoveryPendingException();
+          throw AcademicAuthRecoveryPendingException(
+            kind: kind,
+            rateLimit: result is AcademicCasSsoFailure ? result.rateLimit : null,
+          );
         case AuthFailureKind.casSessionExpired ||
             AuthFailureKind.academicSessionExpired:
           _clearRouteIfCurrent(routeKey);
@@ -460,7 +477,9 @@ class AcademicAuthGuard {
             CampusQueryReplay.authentication,
           ) ==
           false) {
-        throw const AcademicAuthRecoveryPendingException();
+        throw const AcademicAuthRecoveryPendingException(
+          reason: 'authentication_replay_budget_exhausted',
+        );
       }
       final key = (
         account,
@@ -585,7 +604,9 @@ class AcademicAuthGuard {
         } else if (casRecovery.outcome == AutomaticLoginOutcome.busy ||
             casRecovery.outcome == AutomaticLoginOutcome.cooldown ||
             casRecovery.outcome == AutomaticLoginOutcome.failed) {
-          throw const AcademicAuthRecoveryPendingException();
+          throw AcademicAuthRecoveryPendingException(
+            reason: 'cas_recovery_${casRecovery.outcome.name}',
+          );
         } else if (casRecovery.outcome ==
             AutomaticLoginOutcome.manualRequired) {
           throw _expiredExceptionFor(expired, casRecovery.outcome);
@@ -602,7 +623,10 @@ class AcademicAuthGuard {
         }
         if (sso.kind.isRateLimitOrCircuit ||
             sso.kind == AuthFailureKind.localBackpressure) {
-          throw const AcademicAuthRecoveryPendingException();
+          throw AcademicAuthRecoveryPendingException(
+            kind: sso.kind,
+            rateLimit: sso.rateLimit,
+          );
         }
         casUnavailable =
             sso.kind.isNetworkRelated ||
@@ -640,7 +664,9 @@ class AcademicAuthGuard {
         attempt.outcome == AutomaticLoginOutcome.busy ||
         attempt.outcome == AutomaticLoginOutcome.cooldown ||
         attempt.outcome == AutomaticLoginOutcome.failed) {
-      throw const AcademicAuthRecoveryPendingException();
+      throw AcademicAuthRecoveryPendingException(
+        reason: 'academic_recovery_${attempt.outcome.name}',
+      );
     }
     await auth.revokeExpiredSessionIfCurrent(
       revision: start.revision,

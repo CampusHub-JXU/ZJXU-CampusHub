@@ -13,7 +13,17 @@ import 'network_epoch.dart';
 /// Only read-only production entry points may opt into epoch replay.
 final class CampusQueryOperation {
   CampusQueryOperation._(this._clock)
-    : _deadline = _clock().add(const Duration(seconds: 25));
+    : _deadline = _clock().add(const Duration(seconds: 25)),
+      traceId = 'cq-$_traceProcess-${++_traceSequence}',
+      _used = {},
+      _parent = null;
+
+  CampusQueryOperation._child(CampusQueryOperation inherited)
+    : _clock = inherited._clock,
+      _deadline = inherited._deadline,
+      traceId = inherited.traceId,
+      _used = inherited._used,
+      _parent = inherited;
 
   static final _key = Object();
   static CampusQueryOperation? get current =>
@@ -24,13 +34,14 @@ final class CampusQueryOperation {
   final DateTime Function() _clock;
   final DateTime _deadline;
   final CancelToken token = CancelToken();
-  final String traceId = 'cq-$_traceProcess-${++_traceSequence}';
+  final String traceId;
+  final CampusQueryOperation? _parent;
   static final _traceProcess = Random.secure()
       .nextInt(1 << 32)
       .toRadixString(16);
   static int _traceSequence = 0;
   int _attempt = 0;
-  int get attempt => _attempt;
+  int get attempt => _parent?.attempt ?? _attempt;
 
   void record(String stage, {String? status, String? domain, int? generation}) {
     final logger = AppLogger.instance;
@@ -42,11 +53,11 @@ final class CampusQueryOperation {
       domain: domain,
       correlationId: traceId,
       networkGeneration: generation,
-      retryCount: _attempt,
+      retryCount: attempt,
     );
   }
 
-  final _used = <(CampusQueryReplay, NetworkEpoch?)>{};
+  final Set<(CampusQueryReplay, NetworkEpoch?)> _used;
 
   Duration get remaining => _deadline.difference(_clock());
 
@@ -90,27 +101,31 @@ final class CampusQueryOperation {
     if (inherited != null) {
       inherited.check();
       if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-      if (cancelToken == null) return action();
-      // 嵌套调用必须同时受外层 deadline/取消令牌与内层 cancelToken 约束：
-      // 任一方取消或到期都立即终止嵌套查询，且内层失败不得污染外层操作状态。
-      final settled = Completer<T>();
-      void settleOnce(void Function() settle) {
-        if (!settled.isCompleted) settle();
+      final child = CampusQueryOperation._child(inherited);
+      // CancelToken exposes a Future, not a removable subscription. Clear
+      // the relay on settlement so longer-lived tokens retain no child.
+      void Function(DioException)? relay = (error) {
+        child.token.cancel(error.error ?? error);
+      };
+      void forward(DioException error) => relay?.call(error);
+      unawaited(inherited.token.whenCancel.then(forward));
+      if (cancelToken != null) {
+        unawaited(cancelToken.whenCancel.then(forward));
       }
-
-      void settleCancelled(DioException error) =>
-          settleOnce(() => settled.completeError(error.error ?? error));
-
-      unawaited(
-        action().then(
-          (value) => settleOnce(() => settled.complete(value)),
-          onError: (Object error, StackTrace stack) =>
-              settleOnce(() => settled.completeError(error, stack)),
-        ),
-      );
-      unawaited(cancelToken.whenCancel.then(settleCancelled));
-      unawaited(inherited.token.whenCancel.then(settleCancelled));
-      return settled.future;
+      try {
+        return await Future.any<T>([
+          child.token.whenCancel.then<T>((error) => throw error.error ?? error),
+          runZoned(() async {
+            child.check();
+            final value = await action();
+            child.check();
+            return value;
+          }, zoneValues: {_key: child}),
+        ]);
+      } finally {
+        relay = null;
+        child.token.cancel('Nested campus query settled');
+      }
     }
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     final operation = CampusQueryOperation._(clock ?? DateTime.now);

@@ -4,10 +4,81 @@ import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/network/campus_epoch_interceptor.dart';
 import 'package:jxu_campus_hub/core/network/campus_query_operation.dart';
+
+import '../../helpers/mock_http_client_adapter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('nested cancellation reaches Dio and fences late response', () async {
+    final dio = Dio()..interceptors.add(buildCampusEpochInterceptor());
+    addTearDown(() => dio.close(force: true));
+    final started = Completer<void>();
+    final response = Completer<ResponseBody>();
+    final stopped = Completer<void>();
+    final adapter = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (_) {
+        started.complete();
+        return response.future;
+      });
+    dio.httpClientAdapter = adapter;
+    var writes = 0;
+    await CampusQueryOperation.read(() async {
+      final parent = CampusQueryOperation.current!;
+      final inner = CancelToken();
+      late CampusQueryOperation child;
+      final pending = CampusQueryOperation.read(() async {
+        child = CampusQueryOperation.current!;
+        try {
+          await dio.get<String>('https://newca.zjxu.edu.cn/cas/login');
+          child.check();
+          writes++;
+        } on DioException {
+          stopped.complete();
+          rethrow;
+        }
+      }, cancelToken: inner);
+      final settled = expectLater(pending, throwsA(anything));
+      await started.future;
+      inner.cancel('cancel nested request');
+      await settled;
+      expect(child.token.isCancelled, isTrue);
+      expect(parent.token.isCancelled, isFalse);
+      await stopped.future;
+      response.complete(ResponseBody.fromString('late', 200));
+      expect(writes, 0);
+      expect(child.traceId, parent.traceId);
+    });
+    expect(adapter.requestLog, ['GET /cas/login']);
+  });
+
+  test('nested read without caller token settles at outer deadline', () {
+    fakeAsync((fake) {
+      Object? nestedError;
+      CancelToken? childToken;
+      final pending = CampusQueryOperation.read(() async {
+        final nested = CampusQueryOperation.read(() {
+          childToken = CampusQueryOperation.current!.token;
+          return Completer<int>().future;
+        });
+        nested.then<void>(
+          (_) {},
+          onError: (Object error) {
+            nestedError = error;
+          },
+        );
+        return nested;
+      });
+      pending.then<void>((_) {}, onError: (Object _) {});
+      fake.flushMicrotasks();
+      fake.elapse(const Duration(seconds: 25));
+      fake.flushMicrotasks();
+      expect(nestedError, isA<TimeoutException>());
+      expect(childToken?.isCancelled, isTrue);
+    });
+  });
 
   test('嵌套 read 在内层 cancelToken 取消后立即终止，且不污染外层操作', () async {
     final outer = CampusQueryOperation.read(() async {
