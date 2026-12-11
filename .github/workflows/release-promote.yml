@@ -98,6 +98,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${PUBLIC_COMMIT_SHA}"
           python3 _pipeline/tools/release_contract.py public-tree
+          python3 _pipeline/tools/release_contract.py public-license
           python3 _pipeline/tools/release_contract.py ci "${PUBLIC_COMMIT_SHA}"
           python3 _pipeline/tools/release_contract.py private-ci "${GITHUB_SHA}"
           python3 _pipeline/tools/release_contract.py baseline "${RELEASE_TAG}"

@@ -177,3 +177,72 @@ native / feedback / telemetry / network-fault 1041 / apk-smoke 全 PASS，
 验证状态：本地 Full Verify、修复前反例复跑与真机验收均 NOT_RUN；
 远端 Exact-SHA Verify Gate 待手动 dispatch。未取得全绿前不得关闭 Stage B
 或进入 Stage C。当前记录不构成发布授权。
+
+## 收口修复回归与反例覆盖（`28d7acbf` / `1a138250`，本提交）
+
+上节「NOT_RUN」记录的是 `990006dc` 时点状态；本节记录本提交时点。
+四项收口修复各对应确定性反例（缺陷行为驱动的回归测试，随 `28d7acbf`
+落地）；本提交工作区对全部承载测试复跑通过，确认 `1a138250` 无回归：
+
+| 收口修复 | 确定性反例（驱动被修复的缺陷路径） | 承载测试 |
+| --- | --- | --- |
+| 嵌套查询子 Zone：共享 deadline/trace/重放集合、取消转发、完成后断开 | 内层 CancelToken 取消 → Dio 请求被取消、迟到响应被围栏、父 Zone 不受影响；无 token 读命中外层 25s deadline 且子 token 被取消 | `campus_query_operation_test.dart` 新增 2 例 |
+| 删除物理代际镜像，适配器直读控制器代际 | 代际推进后 `hasVerifiedProxySession` 变 false 且 `networkGeneration` 递增；控制器 epoch 断言取代 observation 镜像 | `academic_cas_sso_adapter_test.dart`、`campus_network_controller_test.dart` |
+| SSO 预算覆盖网关/跳转/身份，耗尽禁止回退 10s | 网关耗掉 26s 预算 → TimeoutException，且 CAS/academic 请求日志均为空（零请求） | `academic_cas_sso_adapter_test.dart` 新增 1 例 |
+| pending 异常携带 kind/rateLimit/reason/retryAfter；真实 HTTP 限流放真实桶 | `route_replay_budget_exhausted` 原因、rateLimit 同实例、45s retryAfter；429 路径断言 `rateLimit.retryAfter` | `academic_auth_guard_test.dart` |
+
+本地复跑（本提交工作区）：上述四个测试文件共 **70 项全部通过**
+（`flutter test`；原始日志 `build/stage-b-targeted-tests.log`，构建目录不入库）。
+修复前代码上的反例必挂性由缺陷语义与上节评审记录确立，本提交未另行回溯
+执行，特此注明以免高估证据边界。
+
+全量验证闭环另检出并修复一处 Stage B 收口提交（`28d7acbf`）引入的静态
+分析告警：`academic_cas_sso_adapter_test.dart` 的 429 用例对同一 `result`
+连续两次 `as AcademicCasSsoFailure`，第二处触发 `unnecessary_cast`，导致
+`flutter analyze` 退出码 1（首轮 full 验证 checks lane 的唯一失败项，其余
+lane 全绿）。已改为单次 cast 断言；修复后四个定向测试文件复跑仍 70/70
+通过。
+
+## 公私仓 LICENSE 污染根因与防护（本提交）
+
+**根因**：`5273c864`（v1.2.2+2072 发版）将私有历史压缩落入公开仓时，用私有仓
+"All Rights Reserved" 版 `LICENSE`（blob `b887ba7f`）覆盖了公开仓 GPL-3.0 文本，
+该状态一直延续到公开仓 `38a681f3`。仓库中不存在自动化 private→public 树同步
+脚本，污染经人工发版提交进入；`tools/sync_update_policy.sh` 仅写 R2 更新策略，
+与本向量无关。
+
+**防护层**（全部由契约/静态测试钉死，不依赖人工记忆）：
+
+1. `tools/release_contract.py` 新增 `public-license` 校验：公开树根 `LICENSE`
+   必须含 `GNU GENERAL PUBLIC LICENSE` 与 `Version 3, 29 June 2007` 标记，且不得
+   含 `All Rights Reserved` 或 `proprietary and confidential`；全树 proprietary
+   标记扫描仅豁免三个第三方署名文件（`NOTICE.txt`、
+   `packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md` 及其 ONNX Runtime 告知
+   书），失败仅报告路径、不输出文件内容。
+2. `release-promote.yml` 的 "Verify exact-commit CI and baseline policy" 在
+   `public-tree` 之后、任何公开仓写操作之前强制运行 `public-license`；
+   `tools/check_release_workflow.py` 将该调用钉入强制门元组（删除或绕过即
+   挂），并新增 FORBIDDEN 规则：工作流不得出现任何涉及 LICENSE 的拷贝操作。
+3. `stage_source`（candidate-build / sign-candidate 共用的唯一跨仓公开树消费
+   入口）在 `verify_public_tree()` 后追加 `verify_public_license()`：被污染
+   的公开树无法进入候选管线。
+4. 公开仓自身 CI 运行 `tools/verify.py` checks（`GITHUB_REPOSITORY` 为
+   `CampusHub-JXU/ZJXU-CampusHub`）时自动执行 `public-license`。
+5. 反例验证（确定性，本机已执行）：对本私有仓（LICENSE 为 All Rights
+   Reserved）运行 `public-license` 必以退出码 1 失败并报 "Public LICENSE lost
+   its GPL-3.0 header marker"，同树 `public-tree` 不受影响仍通过；单元测试
+   覆盖 GPL/私有文本正反例、缺 LICENSE、越界标记、扫描失败与豁免名单边界。
+
+**公开仓恢复**：`218d9733`（基于 `38a681f3`）将 `LICENSE` 恢复为 GPL-3.0 原文
+blob `f288702d`（自 `5273c864^` 历史核实，35149 字节、首尾完整），仅改动该
+文件，已推送 `public/main`；补丁存档 `build/public-license-restore.patch`
+（构建目录，不入库）。私有仓 LICENSE 保留 All Rights Reserved，不受影响。
+
+## 最终验证（本提交）
+
+- 本地：`python tools/verify.py --profile full --expected-sha <本提交>
+  --report build/verification/stage-b-final-<本提交>.json`；机器可读报告
+  为准，本文不誊写计数。
+- 云端 Exact-SHA Verify Gate：本提交推送私有远端后手动 dispatch `ci.yml`
+  （`expected_sha=<本提交>`）；run ID 与结论以交付汇报为准。
+- 真机验收（校园网 / VPN / WebView / WorkManager）：保持 `NOT_RUN`。

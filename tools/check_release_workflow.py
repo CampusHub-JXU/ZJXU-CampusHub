@@ -37,6 +37,8 @@ FORBIDDEN = [
     (r"using debug signing|请先卸载旧版本", "Release workflow still allows a destructive or incompatible upgrade path"),
     (r"GITEE_TOKEN|GITEE_REPO|gitee\.com", "Release workflow still contains Gitee publishing references"),
     (r"FHfanshu/shuatipwa|sync_shuati_pwa\.ps1", "Release workflow still depends on external shuatipwa checkout/sync (#114)"),
+    (r"(?i)\b(?:cp|copy|rsync|copy-item|move-item)\b[^\n]*\blicense\b",
+     "Release workflow must never copy LICENSE files; the public repo keeps its own GPL-3.0 LICENSE"),
 ]
 
 
@@ -277,6 +279,7 @@ def check_promotion(content: str) -> list[str]:
     first_write = list(steps).index("Ensure tag exists in public repository") if "Ensure tag exists in public repository" in steps else -1
     for name, command in (
         ("Verify exact-commit CI and baseline policy", "release_contract.py ci"),
+        ("Verify exact-commit CI and baseline policy", "release_contract.py public-license"),
         ("Download private candidate from the trusted workflow", "release_contract.py download-stage signed"),
         ("Verify release APK signatures", "verify_release_signatures.sh"),
         ("Verify ONNX Runtime JNI classes survive R8", "verify_ort_apks.sh"),

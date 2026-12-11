@@ -4,7 +4,7 @@ import re
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import release_contract as contract
 from tools.ci.verification_evidence import REQUIRED, COUNTED, STATUSES
@@ -136,3 +136,49 @@ class ReleaseContractTest(unittest.TestCase):
                 contract.verify_live_policy(self.tag, 2076)
         with self.assertRaisesRegex(ValueError, 'Global policy floor exceeds'):
             contract.check_policy(dict(baseline, minSupportedVersionCode=2077), self.tag, 2076)
+
+    GPL_LICENSE = ('                    GNU GENERAL PUBLIC LICENSE\n'
+                   '                       Version 3, 29 June 2007\n\n'
+                   'Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\n')
+    PRIVATE_LICENSE_FRAGMENT = (
+        'All Rights Reserved\n\nCopyright (c) 2026 FHfanshu\n\n'
+        'This software and associated documentation files (the "Software") are the\n'
+        'proprietary and confidential information of FHfanshu.\n')
+
+    def test_public_license_marker_contract(self):
+        contract.check_public_license(self.GPL_LICENSE)
+        with self.assertRaisesRegex(ValueError, 'GPL-3.0 header marker'):
+            contract.check_public_license('GNU GENERAL PUBLIC LICENSE\n\nVersion 2 text only\n')
+        with self.assertRaisesRegex(ValueError, 'proprietary claim'):
+            contract.check_public_license(self.GPL_LICENSE + '\nAll Rights Reserved\n')
+        with self.assertRaisesRegex(ValueError, 'GPL-3.0 header marker'):
+            contract.check_public_license(self.PRIVATE_LICENSE_FRAGMENT)
+
+    def test_verify_public_license_walks_tree(self):
+        tree = ('LICENSE\0NOTICE.txt\0README.md\0'
+                'packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md\0')
+        allowlisted = (b'HEAD:NOTICE.txt\0'
+                       b'HEAD:packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md\0')
+        with patch.object(contract.subprocess, 'check_output', side_effect=[tree, self.GPL_LICENSE]), \
+                patch.object(contract.subprocess, 'run',
+                             return_value=Mock(returncode=0, stdout=allowlisted)):
+            contract.verify_public_license()
+        dirty = b'HEAD:README.md\0' + allowlisted
+        with patch.object(contract.subprocess, 'check_output', side_effect=[tree, self.GPL_LICENSE]), \
+                patch.object(contract.subprocess, 'run', return_value=Mock(returncode=0, stdout=dirty)), \
+                self.assertRaisesRegex(ValueError, 'README.md'):
+            contract.verify_public_license()
+        with patch.object(contract.subprocess, 'check_output', return_value='NOTICE.txt\0README.md\0'), \
+                patch.object(contract.subprocess, 'run') as scan, \
+                self.assertRaisesRegex(ValueError, 'has no LICENSE'):
+            contract.verify_public_license()
+        scan.assert_not_called()
+        with patch.object(contract.subprocess, 'check_output', side_effect=[tree, self.PRIVATE_LICENSE_FRAGMENT]), \
+                patch.object(contract.subprocess, 'run') as scan, \
+                self.assertRaisesRegex(ValueError, 'GPL-3.0 header marker'):
+            contract.verify_public_license()
+        scan.assert_not_called()
+        with patch.object(contract.subprocess, 'check_output', side_effect=[tree, self.GPL_LICENSE]), \
+                patch.object(contract.subprocess, 'run', return_value=Mock(returncode=128)), \
+                self.assertRaisesRegex(ValueError, 'scan failed'):
+            contract.verify_public_license()

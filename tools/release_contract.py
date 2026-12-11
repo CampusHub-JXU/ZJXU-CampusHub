@@ -26,6 +26,19 @@ POLICY_URLS = (
     f'https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
     f'https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
 )
+# The public repository is licensed GPL-3.0; the private repository keeps its
+# own "All Rights Reserved" LICENSE. Nothing may ever copy the private license
+# into the public tree (root cause: 5273c864 clobbered the GPL-3.0 LICENSE).
+PUBLIC_LICENSE = 'LICENSE'
+GPL_MARKERS = ('GNU GENERAL PUBLIC LICENSE', 'Version 3, 29 June 2007')
+PROPRIETARY_MARKERS = ('All Rights Reserved', 'proprietary and confidential')
+# Third-party attribution texts legitimately quote upstream "All Rights
+# Reserved" notices; they are not project license grants and stay exempt.
+LICENSE_ATTRIBUTION_ALLOWLIST = frozenset({
+    'NOTICE.txt',
+    'packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md',
+    'packages/campus_captcha_ocr/android/src/main/assets/captcha_ocr/THIRD_PARTY_NOTICES-onnxruntime.txt',
+})
 REGULAR_CHECKS = {'first_manual_login', 'academic_sso', 'schedule', 'grades'}
 CHECKS = REGULAR_CHECKS | {
     'browser_comparison', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
@@ -143,6 +156,7 @@ def unsigned_manifest(tag, sha, directory):
 
 def stage_source(tag, public_sha, private_sha):
     verify_public_tree()
+    verify_public_license()
     actual = subprocess.check_output(['git', 'rev-parse', 'HEAD'], encoding='utf-8').strip()
     require(actual == public_sha, 'Public checkout differs from requested SHA')
     require(bool(re.fullmatch(r'[0-9a-f]{40}', public_sha)), 'Invalid public commit SHA')
@@ -266,6 +280,32 @@ def verify_public_tree():
     require(hits.returncode == 1, 'Public tree secret scan flagged content or failed')
 
 
+def check_public_license(text):
+    for marker in GPL_MARKERS:
+        require(marker in text, 'Public LICENSE lost its GPL-3.0 header marker')
+    for marker in PROPRIETARY_MARKERS:
+        require(marker not in text,
+                'Public LICENSE carries a proprietary claim; the public repo is GPL-3.0')
+
+
+def verify_public_license():
+    """Pin the public checkout to the GPL-3.0 LICENSE (anti-privatization gate)."""
+    names = subprocess.check_output(['git', 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+                                    encoding='utf-8').split('\0')
+    require(PUBLIC_LICENSE in names, 'Public tree has no LICENSE; the public repo must stay GPL-3.0')
+    check_public_license(subprocess.check_output(['git', 'show', f'HEAD:{PUBLIC_LICENSE}'],
+                                                  encoding='utf-8'))
+    pattern = '|'.join(re.escape(marker) for marker in PROPRIETARY_MARKERS)
+    hits = subprocess.run(['git', 'grep', '-z', '-I', '-l', '-E', pattern, 'HEAD', '--'],
+                          stdout=subprocess.PIPE, check=False)
+    require(hits.returncode in (0, 1), 'Public license scan failed')
+    flagged = {entry.removeprefix('HEAD:') for entry in hits.stdout.decode('utf-8').split('\0') if entry}
+    unexpected = flagged - LICENSE_ATTRIBUTION_ALLOWLIST
+    require(not unexpected,
+            'Proprietary license language outside the attribution allowlist: '
+            + ', '.join(sorted(unexpected)))
+
+
 def public_json(url):
     return json.loads(subprocess.check_output([
         'curl', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
@@ -309,6 +349,9 @@ def released_apks(release, tag):
 def main():
     if sys.argv[1:] == ['public-tree']:
         verify_public_tree()
+        return
+    if sys.argv[1:] == ['public-license']:
+        verify_public_license()
         return
     if sys.argv[1:] == ['public-policy-sync']:
         baseline = parse_policy(read_json('update-policy.json'))

@@ -43,12 +43,18 @@ class ReleaseWorkflowGuardTest(unittest.TestCase):
         )
 
     def test_release_gates_are_mandatory(self) -> None:
-        for command in ('ci', 'promote', 'live'):
+        for command in ('ci', 'public-license', 'promote', 'live'):
             with self.subTest(command=command):
                 self.assertRejected(
                     _mutate(f'release_contract.py {command}', 'true'),
                     'Mandatory gate missing or bypassed',
                 )
+
+    def test_license_file_copy_is_forbidden(self) -> None:
+        self.assertRejected(
+            REAL + '      - name: Sync private license\n        run: cp _pipeline/LICENSE LICENSE\n',
+            'must never copy LICENSE files',
+        )
 
     def test_only_mandatory_promotion_can_publish_policy(self) -> None:
         self.assertRejected(REAL + '\n# tools/sync_update_policy.sh\n', 'cannot build, sign or publish policy')

@@ -679,14 +679,9 @@ void main() {
     final result = await AcademicCasSsoAdapter.instance
         .establishAcademicSession(syncWebViewCookies: false);
     expect(result, isA<AcademicCasSsoFailure>());
-    expect(
-      (result as AcademicCasSsoFailure).kind,
-      AuthFailureKind.serverRateLimited,
-    );
-    expect(
-      (result as AcademicCasSsoFailure).rateLimit?.retryAfter,
-      const Duration(seconds: 45),
-    );
+    final failure = result as AcademicCasSsoFailure;
+    expect(failure.kind, AuthFailureKind.serverRateLimited);
+    expect(failure.rateLimit?.retryAfter, const Duration(seconds: 45));
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     expect(
       AuthRateLimiter.instance.remainingFor(

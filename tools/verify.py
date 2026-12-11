@@ -55,6 +55,7 @@ def checks():
         'tools/ci/test_verify.py', 'tools/ci/test_plan_flutter_shards.py',
         'tools/apk_delta/test_generate_deltas.py')
     if os.environ.get('GITHUB_REPOSITORY') == 'CampusHub-JXU/ZJXU-CampusHub':
+        run(PYTHON, 'tools/release_contract.py', 'public-license')
         run(PYTHON, 'tools/release_contract.py', 'public-policy-sync')
     if (ROOT / '.github/workflows/release-promote.yml').is_file():
         run(PYTHON, 'tools/check_release_workflow.py')
