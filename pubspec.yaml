@@ -1,7 +1,7 @@
 name: jxu_campus_hub
 description: "嘉兴大学校园应用"
 publish_to: 'none'
-version: 1.4.1+2078
+version: 1.5.0+2079
 
 environment:
   sdk: ^3.14.0
@@ -19,6 +19,7 @@ dependencies:
   url_launcher: ^6.3.1
   html: ^0.15.6
   shared_preferences: ^2.3.0
+  ffi: ^2.1.0
   path_provider: ^2.1.0
   connectivity_plus: ^6.0.0
   package_info_plus: ^8.0.0
@@ -34,6 +35,8 @@ dependencies:
   image_picker: ^1.1.2
   material_color_utilities: ^0.13.0
   # 本地 Android OCR 插件（验证码识别），仅 path 依赖。
+  campus_engine_channels:
+    path: packages/campus_engine_channels
   campus_widget_store:
     path: packages/campus_widget_store
   campus_captcha_ocr:

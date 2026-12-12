@@ -9,166 +9,16 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum LogLevel { debug, info, warn, error }
+import '../network/campus_network_diagnostics.dart';
+import 'request_trace.dart';
 
-enum LogCategory { auth, network, webview, ui, storage, bootstrap, general }
+import 'log_models.dart';
+export 'log_models.dart';
 
-class LogConfig {
-  const LogConfig({
-    required this.minimumLevel,
-    required this.enabledCategories,
-    required this.webviewConsoleEnabled,
-    required this.webviewLifecycleEnabled,
-    required this.networkVerboseEnabled,
-  });
-
-  const LogConfig.defaults()
-    : minimumLevel = LogLevel.info,
-      enabledCategories = const {
-        LogCategory.auth,
-        LogCategory.network,
-        LogCategory.webview,
-        LogCategory.ui,
-        LogCategory.storage,
-        LogCategory.bootstrap,
-        LogCategory.general,
-      },
-      webviewConsoleEnabled = false,
-      webviewLifecycleEnabled = false,
-      networkVerboseEnabled = false;
-
-  final LogLevel minimumLevel;
-  final Set<LogCategory> enabledCategories;
-  final bool webviewConsoleEnabled;
-  final bool webviewLifecycleEnabled;
-  final bool networkVerboseEnabled;
-
-  LogConfig copyWith({
-    LogLevel? minimumLevel,
-    Set<LogCategory>? enabledCategories,
-    bool? webviewConsoleEnabled,
-    bool? webviewLifecycleEnabled,
-    bool? networkVerboseEnabled,
-  }) {
-    return LogConfig(
-      minimumLevel: minimumLevel ?? this.minimumLevel,
-      enabledCategories: enabledCategories ?? this.enabledCategories,
-      webviewConsoleEnabled:
-          webviewConsoleEnabled ?? this.webviewConsoleEnabled,
-      webviewLifecycleEnabled:
-          webviewLifecycleEnabled ?? this.webviewLifecycleEnabled,
-      networkVerboseEnabled:
-          networkVerboseEnabled ?? this.networkVerboseEnabled,
-    );
-  }
-}
-
-class LogEntry {
-  static const String logPrefix = '[JXU]';
-
-  LogEntry({
-    required this.timestamp,
-    required this.level,
-    required this.category,
-    required this.message,
-    this.error,
-    this.stackTrace,
-  });
-
-  final DateTime timestamp;
-  final LogLevel level;
-  final LogCategory category;
-  final String message;
-  final String? error;
-  final String? stackTrace;
-
-  String get formatted {
-    final ts = timestamp.toIso8601String();
-    final tag = level.name.toUpperCase();
-    final categoryTag = category.name;
-    final errorSuffix = error == null || error!.isEmpty
-        ? ''
-        : ' | error=$error';
-    final stackSuffix = stackTrace == null || stackTrace!.isEmpty
-        ? ''
-        : '\n$stackTrace';
-    return '$logPrefix [$ts] [$tag] [$categoryTag] $message$errorSuffix$stackSuffix';
-  }
-
-  @override
-  String toString() => formatted;
-}
-
-/// Android 11+ (API 30+) 上次进程退出诊断信息（来自 `ApplicationExitInfo`）。
-class AndroidExitInfo {
-  const AndroidExitInfo({
-    required this.reasonCode,
-    required this.reason,
-    required this.status,
-    required this.importanceCode,
-    required this.importance,
-    required this.processName,
-    required this.pid,
-    required this.timestampMs,
-    this.description,
-    this.pssKb = 0,
-    this.rssKb = 0,
-  });
-
-  factory AndroidExitInfo.fromMap(Map<Object?, Object?> map) {
-    return AndroidExitInfo(
-      reasonCode: (map['reasonCode'] as num?)?.toInt() ?? 0,
-      reason: map['reason']?.toString() ?? 'UNKNOWN',
-      status: (map['status'] as num?)?.toInt() ?? 0,
-      importanceCode: (map['importanceCode'] as num?)?.toInt() ?? 0,
-      importance: map['importance']?.toString() ?? 'UNKNOWN',
-      description: map['description']?.toString(),
-      processName: map['processName']?.toString() ?? '',
-      pid: (map['pid'] as num?)?.toInt() ?? 0,
-      timestampMs: (map['timestampMs'] as num?)?.toInt() ?? 0,
-      pssKb: (map['pssKb'] as num?)?.toInt() ?? 0,
-      rssKb: (map['rssKb'] as num?)?.toInt() ?? 0,
-    );
-  }
-
-  final int reasonCode;
-  final String reason;
-  final int status;
-  final int importanceCode;
-  final String importance;
-  final String? description;
-  final String processName;
-  final int pid;
-  final int timestampMs;
-  final int pssKb;
-  final int rssKb;
-
-  static const Set<String> _abnormalReasons = {
-    'CRASH',
-    'CRASH_NATIVE',
-    'ANR',
-    'LOW_MEMORY',
-    'SIGNALED',
-    'INITIALIZATION_FAILURE',
-    'EXCESSIVE_RESOURCE_USAGE',
-  };
-
-  bool get isAbnormal => _abnormalReasons.contains(reason);
-
-  String get dedupeKey => '$pid:$timestampMs:$reasonCode';
-
-  String get summary {
-    final ts = timestampMs > 0
-        ? DateTime.fromMillisecondsSinceEpoch(timestampMs).toIso8601String()
-        : 'unknown';
-    final descPart = (description == null || description!.trim().isEmpty)
-        ? ''
-        : ' desc=${description!.trim()}';
-    return 'reason=$reason($reasonCode) status=$status '
-        'importance=$importance($importanceCode) pid=$pid '
-        'proc=$processName pssKb=$pssKb rssKb=$rssKb ts=$ts$descPart';
-  }
-}
+part 'log_redaction.dart';
+part 'minimal_diagnostic_store.dart';
+part 'diagnostic_report.dart';
+part 'daily_log_store.dart';
 
 class AppLogger {
   AppLogger._();
@@ -176,7 +26,6 @@ class AppLogger {
   static final AppLogger instance = AppLogger._();
 
   static const int _bufferCapacity = 500;
-  static const int _retentionDays = 3;
   static const String _prefsEnabledKey = 'app_logger_enabled';
   static const String _prefsMinLevelKey = 'app_logger_min_level';
   static const String _prefsEnabledCategoriesKey =
@@ -198,7 +47,6 @@ class AppLogger {
 
   /// Release 默认启用的最小持久化诊断轨迹上限：2 个 64KB 轮转文件（共 128KB）。
   static const int minimalDiagMaxFileBytes = 64 * 1024;
-  static const int _minimalLineMaxChars = 1024;
 
   /// 待落盘最小轨迹行上限；超出后丢弃最旧行并计入 [droppedMinimalEvents]。
   static const int maxPendingMinimalLines = 300;
@@ -207,57 +55,9 @@ class AppLogger {
   /// 拖慢日志路径。
   static const int _maxErrorTextChars = 4 * 1024;
   static const int _maxStackTraceChars = 8 * 1024;
-  static const Duration _minimalBatchInterval = Duration(milliseconds: 200);
-  static const String _minimalCurrentFileName = 'minimal_diag.log';
-  static const String _minimalPreviousFileName = 'minimal_diag.prev.log';
   static const MethodChannel _exitInfoChannel = MethodChannel(
     'edu.zjxu.jxucampushub/app_exit_info',
   );
-
-  static final RegExp _studentIdPattern = RegExp(r'\d{10,12}');
-  static final RegExp _paymentCodeDigitsPattern = RegExp(
-    r'(?<!\d)\d{16,24}(?!\d)',
-  );
-  static final RegExp _mmPattern = RegExp(r'mm=[^\s&;]+');
-  static final RegExp _passwordPattern = RegExp(r'password=[^\s&;]+');
-  static final RegExp _sessionIdPattern = RegExp(
-    r'JSESSIONID=[^\s;?&#]+',
-    caseSensitive: false,
-  );
-  static final RegExp _ticketPattern = RegExp(r'ticket=[^\s&;]+');
-  static final RegExp _tokenIdPattern = RegExp(
-    r'tokenId=[^\s&;]+',
-    caseSensitive: false,
-  );
-  static final RegExp _usernamePattern = RegExp(r'username=[^\s&;]+');
-  static final RegExp _sysDatePattern = RegExp(r'sysDate=[^\s&;]+');
-  static final RegExp _verifyPattern = RegExp(r'verify=[^\s&;]+');
-  // Authorization 的凭证体整体遮蔽到行尾/管道符：Basic、Digest 等 scheme
-  // 的值含空格与 base64 正文，只匹配单个非空白 token 会泄漏 scheme 之后的
-  // 凭证。
-  static final RegExp _cookieHeaderPattern = RegExp(
-    r'\b((?:set-)?cookie)\s*:\s*[^\r\n|]+|\b(authorization)\s*:\s*(?:Bearer\s+|Basic\s+|Digest\s+)?[^\r\n|]+',
-    caseSensitive: false,
-  );
-  static final RegExp _bearerPattern = RegExp(
-    r'\bBearer\s+[A-Za-z0-9._~+/=-]+',
-    caseSensitive: false,
-  );
-  static final RegExp _extraSecretKvPattern = RegExp(
-    r'\b(passwd|secret|tgc|castgc|mod_auth_cas|wengine_vpn_ticket[^\s=;,&]*|session|access_token|refresh_token|pay(?:ment)?[_-]?code|qr[_-]?code|bar[_-]?code|auth[_-]?code|cookie|set-cookie)\s*=\s*[^\s&;,"\}\]|]+',
-    caseSensitive: false,
-  );
-  static final RegExp _jsonSecretPattern = RegExp(
-    r'"(password|passwd|mm|ticket|tgc|castgc|cookie|set-cookie|token|tokenId|access_token|refresh_token|pay(?:ment)?[_-]?code|qr[_-]?code|bar[_-]?code|auth[_-]?code|secret)"\s*:\s*"[^"]*"',
-    caseSensitive: false,
-  );
-  static final RegExp _casTicketValuePattern = RegExp(
-    r'\b(?:ST|TGT|TGC)-[A-Za-z0-9._-]+\b',
-  );
-  static final RegExp _queryParameterPattern = RegExp(
-    r'([?&][^=\s&#]+)=([^&#\s]*)',
-  );
-  static final RegExp _phonePattern = RegExp(r'1[3-9]\d{9}');
 
   final ListQueue<LogEntry> _buffer = ListQueue<LogEntry>(_bufferCapacity);
 
@@ -284,8 +84,9 @@ class AppLogger {
     const LogConfig.defaults(),
   );
 
-  Directory? _logDir;
-  Directory? _minimalLogDir;
+  var _daily = _DailyLogStore();
+  var _minimal = _MinimalDiagnosticStore();
+  bool get minimalDiagnosticsReady => _minimal.minimalDiagnosticsReady;
   SharedPreferences? _prefs;
   bool _initialized = false;
 
@@ -294,21 +95,6 @@ class AppLogger {
   String? _lastStartupStage;
   String? _previousStartupStage;
   AndroidExitInfo? _latestExitInfo;
-
-  final ListQueue<_PendingMinimalLine> _pendingMinimalLines =
-      ListQueue<_PendingMinimalLine>();
-  Timer? _minimalFlushTimer;
-
-  /// 同一时刻只允许一个排空循环在跑；排空期间新入队的事件由同一循环
-  /// 拾取，避免 `Future.then` 闭包链无界累积。
-  bool _minimalDrainActive = false;
-  Future<void>? _minimalDrainFuture;
-
-  /// 因队列溢出或连续重复错误合并而丢弃的最小轨迹事件累计计数。
-  int _droppedMinimalEvents = 0;
-
-  /// 已写入丢弃标记行的累计计数（用于计算标记中的增量）。
-  int _markedDroppedEvents = 0;
 
   @visibleForTesting
   Future<Directory> Function()? debugDirectoryProvider;
@@ -327,13 +113,13 @@ class AppLogger {
 
   /// 因队列溢出或连续重复错误合并而丢弃的最小轨迹事件累计计数。
   @visibleForTesting
-  int get droppedMinimalEvents => _droppedMinimalEvents;
+  int get droppedMinimalEvents => _minimal._droppedMinimalEvents;
 
   /// 当前待落盘的最小轨迹行数（上限 [maxPendingMinimalLines]）。
   @visibleForTesting
-  int get pendingMinimalLineCount => _pendingMinimalLines.length;
+  int get pendingMinimalLineCount => _minimal._pendingMinimalLines.length;
 
-  Future<void> init() async {
+  Future<void> init({bool background = false}) async {
     if (_initialized) return;
     _initialized = true;
 
@@ -362,16 +148,18 @@ class AppLogger {
     diagnosticCapture.value =
         prefs.getBool(_prefsDiagnosticCaptureKey) ?? false;
 
-    _previousLaunchGeneration = prefs.getInt(_prefsLaunchGenerationKey);
-    _previousStartupStage = prefs.getString(_prefsLastStartupStageKey);
-    _launchGeneration = (_previousLaunchGeneration ?? 0) + 1;
-    _lastStartupStage = 'logger_init';
-    await prefs.setInt(_prefsLaunchGenerationKey, _launchGeneration);
-    await prefs.setString(_prefsLastStartupStageKey, _lastStartupStage!);
+    if (!background) {
+      _previousLaunchGeneration = prefs.getInt(_prefsLaunchGenerationKey);
+      _previousStartupStage = prefs.getString(_prefsLastStartupStageKey);
+      _launchGeneration = (_previousLaunchGeneration ?? 0) + 1;
+      _lastStartupStage = 'logger_init';
+      await prefs.setInt(_prefsLaunchGenerationKey, _launchGeneration);
+      await prefs.setString(_prefsLastStartupStageKey, _lastStartupStage!);
+    }
 
-    await _prepareMinimalLogDir();
+    await _minimal.prepare(_launchGeneration, debugDirectoryProvider);
     if (diagnosticCaptureActive) {
-      await _prepareLogDir();
+      await _daily.prepare(debugDirectoryProvider);
     }
 
     final buildMode = kReleaseMode
@@ -380,7 +168,7 @@ class AppLogger {
         ? 'profile'
         : 'debug';
     recordMinimalEvent(
-      'launch_start',
+      background ? 'background_init' : 'launch_start',
       stage: _lastStartupStage,
       status: 'build=$buildMode',
     );
@@ -388,40 +176,6 @@ class AppLogger {
     // 批量定时器与后续 flush 会持久化；上次代际/阶段信息在
     // SharedPreferences 与诊断报告的环境区中仍可见。
     unawaited(flushMinimalDiagnostics());
-  }
-
-  /// 按需准备按日日志目录（Debug 或 Release 开启完整诊断日志时）。
-  Future<void> _prepareLogDir() async {
-    if (_logDir != null) return;
-    try {
-      final appDir =
-          await (debugDirectoryProvider?.call() ??
-              getApplicationDocumentsDirectory());
-      _logDir = Directory('${appDir.path}/logs');
-      if (!_logDir!.existsSync()) {
-        _logDir!.createSync(recursive: true);
-      }
-      await _cleanupOldLogs();
-    } catch (_) {
-      // File system unavailable (e.g. tests) - silently degrade.
-    }
-  }
-
-  /// 准备最小持久化诊断目录（Release 关闭完整采集时也始终启用）。
-  Future<void> _prepareMinimalLogDir() async {
-    if (_minimalLogDir != null) return;
-    try {
-      final appDir =
-          await (debugDirectoryProvider?.call() ??
-              getApplicationDocumentsDirectory());
-      final dir = Directory('${appDir.path}/logs');
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-      _minimalLogDir = dir;
-    } catch (_) {
-      // File system unavailable (e.g. tests) - silently degrade.
-    }
   }
 
   /// 开启/关闭 Release 完整诊断日志。Debug 构建始终记录，此开关无害。
@@ -432,11 +186,11 @@ class AppLogger {
     _prefs = prefs;
     await prefs.setBool(_prefsDiagnosticCaptureKey, value);
     if (value) {
-      await _prepareLogDir();
+      await _daily.prepare(debugDirectoryProvider);
       log(LogLevel.info, LogCategory.bootstrap, '完整诊断日志采集已开启', force: true);
     } else {
       log(LogLevel.info, LogCategory.bootstrap, '完整诊断日志采集已关闭', force: true);
-      if (!kDebugMode) _logDir = null;
+      if (!kDebugMode) _daily._logDir = null;
     }
   }
 
@@ -481,136 +235,11 @@ class AppLogger {
     return _authTrail.map((entry) => entry.formatted).join('\n');
   }
 
-  /// 导出用的 Markdown 报告：内存报告 +（开启完整采集时）今天的持久化日志尾部。
-  ///
-  /// 持久化部分可能包含本次启动之前的记录，也可能与内存部分重复；它只在
-  /// Release 开启 [diagnosticCapture] 或 Debug 构建中存在。读取失败不影响
-  /// 内存报告。报告只在本机生成，不联网、不上传。
-  Future<String> buildDiagnosticReport({String appVersion = 'unknown'}) async {
-    final report = formatDiagnosticReport(appVersion: appVersion);
-    final buffer = StringBuffer(report);
-    final minimalTrail = await readMinimalDiagnosticTrail();
-    if (minimalTrail.isNotEmpty) {
-      buffer
-        ..writeln()
-        ..writeln('## 持久化最小诊断轨迹（跨重启，本地上限 128KB）')
-        ..writeln();
-      _writeLogBlock(buffer, minimalTrail);
-    }
-    if (!diagnosticCaptureActive) return buffer.toString();
-    final tail = await _readTodayPersistedLogTail();
-    if (tail == null || tail.isEmpty) return buffer.toString();
-    buffer
-      ..writeln()
-      ..writeln('## 持久化日志（今日最后 200 行）')
-      ..writeln()
-      ..writeln('> 可能与本文件上方的最近日志重复。');
-    _writeLogBlock(buffer, tail);
-    return buffer.toString();
-  }
+  Future<String> buildDiagnosticReport({String appVersion = 'unknown'}) =>
+      _buildDiagnosticReport(appVersion: appVersion);
 
-  Future<String?> _readTodayPersistedLogTail({int maxLines = 200}) async {
-    final dir = _logDir;
-    if (dir == null) return null;
-    try {
-      final file = _logFileForDate(DateTime.now());
-      if (!await file.exists()) return null;
-      final lines = await file.readAsLines();
-      if (lines.isEmpty) return null;
-      return lines
-          .skip(lines.length > maxLines ? lines.length - maxLines : 0)
-          .join('\n');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// 完整诊断报告（Markdown）：环境元数据 + 认证轨迹 + 最近的非认证日志。
-  ///
-  /// 报告只读内存，不联网、不上传；所有条目已经过 [_scrub]。非认证部分在
-  /// Release 默认只含强制错误，开启 [diagnosticCapture] 后包含网络 / 启动 /
-  /// UI 等常规日志。标题层级供用户直接保存为 `.md` 阅读。
-  String formatDiagnosticReport({String appVersion = 'unknown'}) {
-    final now = DateTime.now();
-    final nonAuth = _buffer
-        .where((entry) => entry.category != LogCategory.auth)
-        .toList(growable: false);
-    final buffer = StringBuffer()
-      ..writeln('# JXU 完整诊断日志')
-      ..writeln()
-      ..writeln(
-        '> 本文件由 App 在本机生成，不会自动上传。日志已按 AppLogger 规则脱敏；'
-        '如含课程名、URL 等业务文本，分享前请自行确认。',
-      )
-      ..writeln()
-      ..writeln('## 环境')
-      ..writeln()
-      ..writeln('- 生成时间：`${now.toIso8601String()}`')
-      ..writeln('- 时区：${now.timeZoneName}（${now.timeZoneOffset.inMinutes} 分钟）')
-      ..writeln('- 应用：$appVersion')
-      ..writeln(
-        '- 平台：${Platform.operatingSystem} '
-        '${_singleLine(Platform.operatingSystemVersion)}',
-      )
-      ..writeln('- Dart：${_singleLine(Platform.version)}')
-      ..writeln(
-        '- 构建：${kReleaseMode
-            ? 'release'
-            : kProfileMode
-            ? 'profile'
-            : 'debug'}',
-      )
-      ..writeln(
-        '- 完整采集：${diagnosticCapture.value}'
-        '（active=$diagnosticCaptureActive）',
-      )
-      ..writeln('- 日志开关：${loggingEnabled.value}')
-      ..writeln('- 最低级别：${config.value.minimumLevel.name}')
-      ..writeln(
-        '- 分类：${config.value.enabledCategories.map((c) => c.name).join(', ')}',
-      )
-      ..writeln(
-        '- WebView：lifecycle=${config.value.webviewLifecycleEnabled}, '
-        'console=${config.value.webviewConsoleEnabled}',
-      )
-      ..writeln('- 网络详细日志：${config.value.networkVerboseEnabled}')
-      ..writeln(
-        '- 启动代际：gen=$_launchGeneration'
-        '（上次=${_previousLaunchGeneration ?? 0}, '
-        '上次阶段=${_previousStartupStage ?? 'none'}, '
-        '当前阶段=${_lastStartupStage ?? 'none'}）',
-      )
-      ..writeln(
-        '- 上次进程退出：${_latestExitInfo == null ? '未记录/不支持' : _scrub(_latestExitInfo!.summary)}',
-      )
-      ..writeln('- 条数：认证 ${_authTrail.length} 条 / 其他 ${nonAuth.length} 条')
-      ..writeln()
-      ..writeln('## 认证轨迹（${_authTrail.length} 条）');
-    _writeLogBlock(
-      buffer,
-      _authTrail.map((entry) => entry.formatted).join('\n'),
-    );
-    buffer
-      ..writeln()
-      ..writeln('## 最近日志（非认证，${nonAuth.length} 条）');
-    _writeLogBlock(buffer, nonAuth.map((entry) => entry.formatted).join('\n'));
-    return buffer.toString();
-  }
-
-  static String _singleLine(String value) =>
-      value.replaceAll('\r', ' ').replaceAll('\n', ' ');
-
-  /// 用围栏包住原始日志；围栏长度会避开内容里已有的反引号串。
-  void _writeLogBlock(StringBuffer buffer, String content) {
-    var fence = '```';
-    while (content.contains(fence)) {
-      fence = '$fence`';
-    }
-    buffer
-      ..writeln(fence)
-      ..writeln(content.isEmpty ? '（无）' : content)
-      ..writeln(fence);
-  }
+  String formatDiagnosticReport({String appVersion = 'unknown'}) =>
+      _formatDiagnosticReport(appVersion: appVersion);
 
   void debug(String message) {
     log(LogLevel.debug, LogCategory.general, message);
@@ -641,10 +270,6 @@ class AppLogger {
   }) {
     final isAuthTrailEntry =
         category == LogCategory.auth && level.index >= LogLevel.info.index;
-    if (isAuthTrailEntry) {
-      _recordAuthTrail(level, message, error);
-    }
-
     if (isAuthTrailEntry || force || level == LogLevel.error) {
       // 最小轨迹只写结构化允许字段；message / error 文本 / 堆栈摘要
       // 一律不进入 always-on 落盘文件（完整脱敏日志仅在
@@ -669,16 +294,17 @@ class AppLogger {
 
     // Debug 构建始终记录；Release / Profile 仅在用户开启完整诊断日志时记录。
     // force（未捕获异常等）在任何构建都保留。
-    if (!diagnosticCaptureActive && !force) return;
-    if (!loggingEnabled.value && !force) return;
+    final capture =
+        force ||
+        (diagnosticCaptureActive &&
+            loggingEnabled.value &&
+            _shouldLog(level, category, config.value));
+    if (!capture && !isAuthTrailEntry) return;
 
-    final activeConfig = config.value;
-    if (!_shouldLog(level, category, activeConfig, force: force)) {
-      return;
-    }
-
-    final entry = LogEntry(
-      timestamp: DateTime.now(),
+    final timestamp = DateTime.now();
+    LogEntry createEntry({String? stackTrace}) => LogEntry(
+      stackTrace: stackTrace,
+      timestamp: timestamp,
       level: level,
       category: category,
       message: _scrub(message),
@@ -686,18 +312,34 @@ class AppLogger {
       error: error == null
           ? null
           : _scrub(_boundedText('$error', _maxErrorTextChars)),
-      stackTrace: stackTrace == null
+      triggerSource: _scrubStructuredField(triggerSource),
+      domain: _scrubStructuredField(domain),
+      correlationId: _scrubStructuredField(correlationId),
+      networkGeneration: networkGeneration,
+      retryCount: retryCount,
+      failureStage: _scrubStructuredField(failureStage),
+      exceptionType: _scrubStructuredField(
+        exceptionType ?? error?.runtimeType.toString(),
+      ),
+    );
+
+    final entry = createEntry(
+      stackTrace: !capture || stackTrace == null
           ? null
           : _scrub(_boundedText('$stackTrace', _maxStackTraceChars)),
     );
-
+    if (isAuthTrailEntry) {
+      if (_authTrail.length >= authTrailCapacity) _authTrail.removeFirst();
+      _authTrail.addLast(entry.stackTrace == null ? entry : createEntry());
+    }
+    if (!capture) return;
     if (_buffer.length >= _bufferCapacity) {
       _buffer.removeFirst();
     }
     _buffer.addLast(entry);
 
     debugPrint(entry.formatted);
-    _appendToFile(entry);
+    unawaited(_daily._appendToFile(entry));
   }
 
   /// 记录启动关键阶段（同步写入内存队列，异步持久化阶段名与最小轨迹）。
@@ -767,10 +409,9 @@ class AppLogger {
     int? revision,
     bool flushImmediately = false,
   }) {
-    final line = _formatMinimalLine(
-      timestamp: DateTime.now(),
+    _minimal.recordMinimalEvent(
+      event,
       level: level,
-      event: event,
       stage: stage,
       triggerSource: triggerSource,
       domain: domain,
@@ -781,32 +422,8 @@ class AppLogger {
       exceptionType: exceptionType,
       status: status,
       revision: revision,
+      flushImmediately: flushImmediately,
     );
-    // 仅 error 级事件按结构化签名合并连续重复项；其它事件原样入队。
-    final coalesceKey = level == LogLevel.error
-        ? '$event|${stage ?? ''}|${domain ?? ''}|'
-              '${failureStage ?? ''}|${exceptionType ?? ''}'
-        : '';
-    if (coalesceKey.isNotEmpty &&
-        _pendingMinimalLines.isNotEmpty &&
-        _pendingMinimalLines.last.coalesceKey == coalesceKey) {
-      _droppedMinimalEvents++;
-    } else {
-      if (_pendingMinimalLines.length >= maxPendingMinimalLines) {
-        _pendingMinimalLines.removeFirst();
-        _droppedMinimalEvents++;
-      }
-      _pendingMinimalLines.addLast(_PendingMinimalLine(line, coalesceKey));
-    }
-
-    if (flushImmediately) {
-      unawaited(flushMinimalDiagnostics());
-    } else {
-      _minimalFlushTimer ??= Timer(_minimalBatchInterval, () {
-        _minimalFlushTimer = null;
-        unawaited(flushMinimalDiagnostics());
-      });
-    }
   }
 
   /// 读取并记录 Android 11+ 最近一次进程退出信息（`ApplicationExitInfo`）。
@@ -861,85 +478,9 @@ class AppLogger {
     }
   }
 
-  /// 将挂起的最小诊断缓冲异步刷盘（用于关键错误或退到后台时）。
-  ///
-  /// 同一时刻只有一个排空循环：已有循环在跑时直接返回同一 future，
-  /// 不再叠加 `Future.then` 闭包链。
-  Future<void> flushMinimalDiagnostics() {
-    _minimalFlushTimer?.cancel();
-    _minimalFlushTimer = null;
-    if (_minimalDrainActive) return _minimalDrainFuture!;
-    _minimalDrainActive = true;
-    _minimalDrainFuture = _drainMinimalQueue();
-    return _minimalDrainFuture!;
-  }
-
-  Future<void> _drainMinimalQueue() async {
-    try {
-      final dir = _minimalLogDir;
-      if (dir == null) return;
-      while (_pendingMinimalLines.isNotEmpty) {
-        final batch = <String>[];
-        while (_pendingMinimalLines.isNotEmpty) {
-          batch.add(_pendingMinimalLines.removeFirst().line);
-        }
-        final droppedSinceMark = _droppedMinimalEvents - _markedDroppedEvents;
-        if (droppedSinceMark > 0) {
-          batch.add(
-            '[${DateTime.now().toIso8601String()}] [WARN] '
-            'gen=$_launchGeneration event=minimal_events_dropped '
-            'count=$droppedSinceMark total=$_droppedMinimalEvents',
-          );
-          _markedDroppedEvents = _droppedMinimalEvents;
-        }
-        await _writeMinimalBatchToDir(dir, batch);
-      }
-    } finally {
-      _minimalDrainActive = false;
-      _minimalDrainFuture = null;
-    }
-  }
-
-  /// 读取本地轮转的最小诊断轨迹（按时间先后合并 prev + current）。
-  Future<String> readMinimalDiagnosticTrail() async {
-    await flushMinimalDiagnostics();
-    final dir = _minimalLogDir;
-    if (dir == null) return '';
-
-    try {
-      final parts = <String>[];
-      final prevFile = File('${dir.path}/$_minimalPreviousFileName');
-      if (await prevFile.exists()) {
-        final prevText = (await prevFile.readAsString()).trimRight();
-        if (prevText.isNotEmpty) parts.add(prevText);
-      }
-      final currentFile = File('${dir.path}/$_minimalCurrentFileName');
-      if (await currentFile.exists()) {
-        final currentText = (await currentFile.readAsString()).trimRight();
-        if (currentText.isNotEmpty) parts.add(currentText);
-      }
-      return parts.join('\n');
-    } catch (_) {
-      return '';
-    }
-  }
-
-  void _recordAuthTrail(LogLevel level, String message, Object? error) {
-    if (_authTrail.length >= authTrailCapacity) {
-      _authTrail.removeFirst();
-    }
-    _authTrail.addLast(
-      LogEntry(
-        timestamp: DateTime.now(),
-        level: level,
-        category: LogCategory.auth,
-        message: _scrub(message),
-        error: error == null
-            ? null
-            : _scrub(_boundedText('$error', _maxErrorTextChars)),
-      ),
-    );
-  }
+  Future<void> flushMinimalDiagnostics() => _minimal.flushMinimalDiagnostics();
+  Future<String> readMinimalDiagnosticTrail() =>
+      _minimal.readMinimalDiagnosticTrail();
 
   void auth(
     LogLevel level,
@@ -1130,168 +671,15 @@ class AppLogger {
   bool _shouldLog(
     LogLevel level,
     LogCategory category,
-    LogConfig activeConfig, {
-    required bool force,
-  }) {
-    if (force || level == LogLevel.error) {
+    LogConfig activeConfig,
+  ) {
+    if (level == LogLevel.error) {
       return true;
     }
     if (level.index < activeConfig.minimumLevel.index) {
       return false;
     }
     return activeConfig.enabledCategories.contains(category);
-  }
-
-  /// 限长截断，避免对超大 error / stackTrace 文本做昂贵的正则脱敏。
-  static String _boundedText(String value, int maxChars) =>
-      value.length <= maxChars
-      ? value
-      : '${value.substring(0, maxChars)}...(truncated)';
-
-  String _scrub(String input) {
-    var result = input;
-    result = result.replaceAll(_sessionIdPattern, 'JSESSIONID=[REDACTED]');
-    result = result.replaceAll(_ticketPattern, 'ticket=[REDACTED]');
-    result = result.replaceAll(_tokenIdPattern, 'tokenId=[REDACTED]');
-    result = result.replaceAll(_usernamePattern, 'username=[REDACTED]');
-    result = result.replaceAll(_sysDatePattern, 'sysDate=[REDACTED]');
-    result = result.replaceAll(_verifyPattern, 'verify=[REDACTED]');
-    result = result.replaceAll(_passwordPattern, 'password=[REDACTED]');
-    result = result.replaceAll(_mmPattern, 'mm=[REDACTED]');
-    result = result.replaceAllMapped(
-      _cookieHeaderPattern,
-      (match) => '${match.group(1) ?? match.group(2)}: [REDACTED]',
-    );
-    result = result.replaceAll(_bearerPattern, 'Bearer [REDACTED]');
-    result = result.replaceAllMapped(
-      _extraSecretKvPattern,
-      (match) => '${match.group(1)}=[REDACTED]',
-    );
-    result = result.replaceAllMapped(
-      _jsonSecretPattern,
-      (match) => '"${match.group(1)}":"[REDACTED]"',
-    );
-    result = result.replaceAll(_casTicketValuePattern, '[REDACTED]');
-    result = result.replaceAll(_paymentCodeDigitsPattern, '[REDACTED]');
-    result = result.replaceAll(_phonePattern, '[REDACTED]');
-    result = result.replaceAll(_studentIdPattern, '[REDACTED]');
-    // Vendor-specific query keys can carry one-time CAS/WebVPN credentials.
-    // Preserve keys for diagnosis, but never export query values.
-    result = result.replaceAllMapped(
-      _queryParameterPattern,
-      (match) => '${match.group(1)}=[REDACTED]',
-    );
-    return result;
-  }
-
-  String _formatMinimalLine({
-    required DateTime timestamp,
-    required LogLevel level,
-    required String event,
-    String? stage,
-    String? triggerSource,
-    String? domain,
-    String? correlationId,
-    int? networkGeneration,
-    int? retryCount,
-    String? failureStage,
-    String? exceptionType,
-    String? status,
-    int? revision,
-  }) {
-    final parts = <String>[
-      '[${timestamp.toIso8601String()}]',
-      '[${level.name.toUpperCase()}]',
-      'gen=$_launchGeneration',
-      'event=${_cleanField(event)}',
-    ];
-    if (stage != null && stage.isNotEmpty) {
-      parts.add('stage=${_cleanField(stage)}');
-    }
-    if (domain != null && domain.isNotEmpty) {
-      parts.add('domain=${_cleanField(domain)}');
-    }
-    if (triggerSource != null && triggerSource.isNotEmpty) {
-      parts.add('trigger=${_cleanField(triggerSource)}');
-    }
-    if (correlationId != null && correlationId.isNotEmpty) {
-      parts.add('cid=${_cleanField(correlationId)}');
-    }
-    if (networkGeneration != null) {
-      parts.add('netGen=$networkGeneration');
-    }
-    if (retryCount != null) {
-      parts.add('retry=$retryCount');
-    }
-    if (failureStage != null && failureStage.isNotEmpty) {
-      parts.add('failStage=${_cleanField(failureStage)}');
-    }
-    if (exceptionType != null && exceptionType.isNotEmpty) {
-      parts.add('errType=${_cleanField(exceptionType)}');
-    }
-    if (status != null && status.isNotEmpty) {
-      parts.add('status=${_cleanField(status)}');
-    }
-    if (revision != null) {
-      parts.add('revision=$revision');
-    }
-    final line = parts.join(' ');
-    // 允许字段之外不落盘任何任意文本：detail / message / error.toString()
-    // / headers / 堆栈均被排除在 always-on 最小轨迹之外。
-    if (line.length <= _minimalLineMaxChars) return line;
-    return '${line.substring(0, _minimalLineMaxChars - 3)}...';
-  }
-
-  String _cleanField(String value) =>
-      _scrub(_singleLine(value)).trim().replaceAll(RegExp(r'\s+'), '_');
-
-  Future<void> _writeMinimalBatchToDir(
-    Directory dir,
-    List<String> lines,
-  ) async {
-    try {
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-      var currentFile = File('${dir.path}/$_minimalCurrentFileName');
-      final prevFile = File('${dir.path}/$_minimalPreviousFileName');
-      var currentLength = await currentFile.exists()
-          ? await currentFile.length()
-          : 0;
-
-      final chunkBuilder = BytesBuilder(copy: false);
-      for (final line in lines) {
-        final encoded = utf8.encode('$line\n');
-        if (currentLength + chunkBuilder.length + encoded.length >
-            minimalDiagMaxFileBytes) {
-          if (chunkBuilder.isNotEmpty) {
-            await currentFile.writeAsBytes(
-              chunkBuilder.takeBytes(),
-              mode: FileMode.append,
-              flush: true,
-            );
-          }
-          if (await currentFile.exists()) {
-            if (await prevFile.exists()) {
-              await prevFile.delete();
-            }
-            await currentFile.rename(prevFile.path);
-          }
-          currentFile = File('${dir.path}/$_minimalCurrentFileName');
-          currentLength = 0;
-        }
-        chunkBuilder.add(encoded);
-      }
-      if (chunkBuilder.isNotEmpty) {
-        await currentFile.writeAsBytes(
-          chunkBuilder.takeBytes(),
-          mode: FileMode.append,
-          flush: true,
-        );
-      }
-    } catch (_) {
-      // Non-blocking - swallow file write failures.
-    }
   }
 
   LogLevel _parseLevel(String? name, {required LogLevel fallback}) {
@@ -1321,75 +709,16 @@ class AppLogger {
         : categories;
   }
 
-  Future<void> _appendToFile(LogEntry entry) async {
-    final dir = _logDir;
-    if (dir == null) return;
-
-    try {
-      final file = _logFileForDate(entry.timestamp);
-      await file.writeAsString(
-        '${entry.formatted}\n',
-        mode: FileMode.append,
-        flush: false,
-      );
-    } catch (_) {
-      // Non-blocking - swallow file write failures.
-    }
-  }
-
-  File _logFileForDate(DateTime date) {
-    final stamp =
-        '${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}';
-    return File('${_logDir!.path}/app_$stamp.log');
-  }
-
-  Future<void> _cleanupOldLogs() async {
-    final dir = _logDir;
-    if (dir == null) return;
-
-    final cutoff = DateTime.now().subtract(
-      const Duration(days: _retentionDays),
-    );
-
-    try {
-      final files = dir.listSync().whereType<File>();
-      for (final file in files) {
-        final name = file.uri.pathSegments.last;
-        final match = RegExp(r'app_(\d{8})\.log').firstMatch(name);
-        if (match == null) continue;
-
-        final dateStr = match.group(1)!;
-        final year = int.tryParse(dateStr.substring(0, 4));
-        final month = int.tryParse(dateStr.substring(4, 6));
-        final day = int.tryParse(dateStr.substring(6, 8));
-        if (year == null || month == null || day == null) continue;
-
-        final fileDate = DateTime(year, month, day);
-        if (fileDate.isBefore(cutoff)) {
-          await file.delete();
-        }
-      }
-    } catch (_) {
-      // Best-effort cleanup.
-    }
-  }
-
   @visibleForTesting
   void debugReset() {
-    _minimalFlushTimer?.cancel();
-    _minimalFlushTimer = null;
-    _pendingMinimalLines.clear();
-    _minimalDrainActive = false;
-    _minimalDrainFuture = null;
-    _droppedMinimalEvents = 0;
-    _markedDroppedEvents = 0;
+    _minimal._minimalFlushTimer?.cancel();
+    _minimal = _MinimalDiagnosticStore();
+    _daily = _DailyLogStore();
     _buffer.clear();
     _authTrail.clear();
     loggingEnabled.value = true;
     diagnosticCapture.value = false;
     config.value = const LogConfig.defaults();
-    _logDir = null;
-    _minimalLogDir = null;
     _prefs = null;
     _initialized = false;
     _launchGeneration = 0;
@@ -1400,14 +729,6 @@ class AppLogger {
     debugDirectoryProvider = null;
     debugExitInfoFetcher = null;
     debugIsAndroidOverride = null;
+    TraceContext.debugReset();
   }
-}
-
-/// 待落盘的一条最小轨迹行。[coalesceKey] 用于识别连续重复的 error 事件；
-/// 空字符串表示不参与合并。
-class _PendingMinimalLine {
-  const _PendingMinimalLine(this.line, this.coalesceKey);
-
-  final String line;
-  final String coalesceKey;
 }

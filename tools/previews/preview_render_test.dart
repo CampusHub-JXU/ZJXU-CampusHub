@@ -1,4 +1,5 @@
-import 'dart:io';
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,36 +48,32 @@ import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 
-import '../helpers/test_setup.dart';
-import '../helpers/preview_support.dart';
-import '../helpers/credential_store_test_ext.dart';
+import '../../test/helpers/test_setup.dart';
+import '../../test/helpers/preview_support.dart';
+import '../../test/helpers/credential_store_test_ext.dart';
 
 /// 视觉预览渲染（预渲染脚本）。
 ///
-/// `flutter test` 默认运行时全部 skip（零副作用）；由
-/// `tools/render_previews.ps1` 设置 `JXU_PREVIEW_RENDER=1` 并配合
-/// `flutter test --update-goldens test/preview/preview_render_test.dart`
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
+/// `flutter test --update-goldens tools/previews/preview_render_test.dart`
 /// 把每个场景渲染为 `preview/render/*.png`。
 ///
 /// 目的：视觉重构时让所有页面/组件共用同一套渲染产物做验收基准，
 /// 避免每个页面各设计各的。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
     // 字体加载依赖真实事件循环，必须在 FakeAsync 之外完成（见
     // test/helpers/preview_support.dart 的 pumpPreviewScene 注释）。
-    if (!renderEnabled) return;
+
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, Future<void> Function(WidgetTester) body) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await resetTestEnvironment();
       AppBootstrapController.instance.debugReset();
       await body(tester);
-    }, skip: !renderEnabled);
+    });
   }
 
   Future<void> renderPage(

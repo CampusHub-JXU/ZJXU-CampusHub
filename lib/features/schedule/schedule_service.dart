@@ -5,9 +5,9 @@ import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/network/route_failure.dart';
-import '../../core/semester/current_term_resolver.dart';
+import '../../core/semester/term_repository.dart';
 import '../../core/semester/semester_calendar.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import '../../core/academic/schedule_cache_snapshot.dart';
 import '../../core/academic/schedule_change_rule.dart';
 import '../../core/academic/schedule_date_override.dart';
@@ -91,19 +91,14 @@ class ScheduleService {
   }) {
     final resolvedStudentId = _resolveStudentId(studentId);
     if (resolvedStudentId == null || resolvedStudentId.isEmpty) return null;
-    final context =
-        termContext ??
-        CurrentTermResolver.instance.knownCurrentTerm ??
-        getCurrentTermContext();
+    final context = termContext ?? TermRepository.instance.currentTerm();
     return _store.read(resolvedStudentId, context);
   }
 
   /// Periodic current-term sync. A successful empty schedule is also fresh.
   Future<ScheduleLoadResult> refreshCurrentSchedule({DateTime? now}) {
     final at = now ?? DateTime.now();
-    final context =
-        CurrentTermResolver.instance.knownCurrentTerm ??
-        getCurrentTermContext(at);
+    final context = TermRepository.instance.currentTerm(at);
     return _loadScheduleSnapshot(termContext: context, periodicAt: at);
   }
 
@@ -174,7 +169,7 @@ class ScheduleService {
     final settledRevision = result.settledRevision ?? revision;
     if (result.didRefresh &&
         isScheduleIdentityCurrent(owner, settledRevision)) {
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.schedule);
     }
 
     // 未显式指定学期且当前学期没有课表数据（常见于新学期开学前），
@@ -230,18 +225,16 @@ class ScheduleService {
     required int revision,
   }) async {
     try {
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: owner,
-      );
+      final snapshot = await TermRepository.instance.resolve(studentId: owner);
       if (!isScheduleIdentityCurrent(owner, revision)) {
         return (context: getCurrentTermContext(), identityChanged: true);
       }
-      if (resolution.authExpired) {
+      if (snapshot.authExpired) {
         // 明确过期：只沿日期兜底，不把登录页解析成正常学期/空数据。
         return (context: getCurrentTermContext(), identityChanged: false);
       }
-      if (resolution.context != null) {
-        return (context: resolution.context!, identityChanged: false);
+      if (snapshot.context != null) {
+        return (context: snapshot.context!, identityChanged: false);
       }
     } catch (_) {
       // 解析失败时回退到日期推算。
@@ -481,9 +474,7 @@ class ScheduleService {
     courses: courses,
     changeRules: changeRules,
     termContext: termContext,
-    currentTerm:
-        CurrentTermResolver.instance.knownCurrentTerm ??
-        getCurrentTermContext(now),
+    currentTerm: TermRepository.instance.currentTerm(now),
     semesterStart: SemesterCalendar.instance.semesterStartDate.value,
   );
 
@@ -805,7 +796,7 @@ class ScheduleService {
       beforeWrite: debugBeforePersistWrite,
     );
     if (edited != null) {
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.schedule);
     }
     return edited;
   }
@@ -828,7 +819,7 @@ class ScheduleService {
       beforeWrite: debugBeforePersistWrite,
     );
     if (edited != null) {
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.schedule);
     }
     return edited;
   }
@@ -862,9 +853,7 @@ class ScheduleService {
   }
 
   bool _canFetchChangeRulesFor(ScheduleTermContext context) {
-    final current =
-        CurrentTermResolver.instance.knownCurrentTerm ??
-        getCurrentTermContext();
+    final current = TermRepository.instance.currentTerm();
     return context == current;
   }
 }

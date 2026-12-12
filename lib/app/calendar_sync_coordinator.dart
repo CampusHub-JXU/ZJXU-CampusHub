@@ -8,10 +8,10 @@ import '../core/calendar/calendar_sync_channel.dart';
 import '../core/calendar/calendar_sync_control.dart';
 import '../core/calendar/calendar_sync_models.dart';
 import '../core/logging/app_logger.dart';
-import '../core/semester/current_term_resolver.dart';
+import '../core/semester/term_repository.dart';
 import '../core/semester/schedule_term_context.dart';
 import '../core/semester/semester_calendar.dart';
-import '../core/system_surface/campus_data_change_bus.dart';
+import '../core/system_surface/domain_event_bus.dart';
 import '../core/academic/schedule_cache_snapshot.dart';
 import '../features/schedule/schedule_service.dart';
 import 'calendar_event_projector.dart';
@@ -107,7 +107,7 @@ ScheduleCacheSnapshot? _loadProductionSnapshot({
 ///
 /// 触发源（由 [start] 安装，测试可调用同名公开方法）：
 /// - 正方身份变化 → [onAuthIdentityChanged]（先 `pauseIfOwnerMismatch` 再同步）；
-/// - [CampusDataChangeBus.revision] → [onCampusDataChanged]；
+/// - [DomainEventBus] 的 schedule 域 → [onCampusDataChanged]；
 /// - 学期开学日变化 → [onSemesterStartChanged]；
 /// - [CalendarSyncControl] 状态变化 → [onControlStateChanged]；
 /// - 生命周期 → [onAppResumed] / [onAppInactive]。
@@ -115,7 +115,7 @@ ScheduleCacheSnapshot? _loadProductionSnapshot({
 /// 安全边界：
 /// - 默认关闭零写入；只有 `control` 处于 `enabled` 且绑定当前已验证 owner +
 ///   revision 时才写；
-/// - 只读 `CurrentTermResolver.knownCurrentTerm`（不做网络解析、不日期 fallback）；
+/// - 只读 `TermRepository.confirmedTerm`（不做网络解析、不日期 fallback）；
 /// - 只读当前已验证 owner 的 `ScheduleService.preferredSnapshot`；
 /// - `projectCurrentTermCalendarEvents` 全量 fail-closed，任何不可证情况不做删除；
 /// - 每个 await 之后都复核「本轮 token + 前台 + 直接读到的正方身份 +
@@ -174,7 +174,7 @@ class CalendarSyncCoordinator {
     CalendarEventLedgerStore.instance,
     _readProductionIdentity,
     _loadProductionSnapshot,
-    () => CurrentTermResolver.instance.knownCurrentTerm,
+    () => TermRepository.instance.confirmedTerm,
     DateTime.now,
     () => SemesterCalendar.instance.semesterStartDate.value,
     projectCurrentTermCalendarEvents,
@@ -206,7 +206,9 @@ class CalendarSyncCoordinator {
     if (_started) return;
     _started = true;
     ZhengfangAuth.instance.addListener(_onAuthChanged);
-    CampusDataChangeBus.instance.revision.addListener(_onDataChanged);
+    DomainEventBus.instance
+        .revision(CampusDomain.schedule)
+        .addListener(_onDataChanged);
     SemesterCalendar.instance.semesterStartDate.addListener(_onDataChanged);
     _control.addListener(_onControlChanged);
     // 安装清理 drain 钩子：控制层在清理临界区之外调用它，让在途写入先落地。

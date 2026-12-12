@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -6,6 +8,9 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import '../auth/cas_auth_broker.dart';
+import '../auth/unified_auth.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 import '../logging/app_logger.dart';
 import 'jwc_html_fetch.dart';
 import 'notice_model.dart';
@@ -120,11 +125,14 @@ int? _extractJwcNoticeTotalPages(String html) {
   return int.tryParse(pageMatch?.group(1) ?? '');
 }
 
+enum NoticeFetchSource { sync, notificationCenter, aiExport, unspecified }
+
 class NoticeService {
   NoticeService._();
   static final NoticeService instance = NoticeService._();
 
-  int? _cachedTotalPages;
+  final _inFlight = <(NetworkEpoch, int, int), _NoticeFlight>{};
+  (NetworkEpoch, int, int)? _pageCount;
 
   Dio? _noticeDio;
 
@@ -139,39 +147,100 @@ class NoticeService {
     int page = 1,
     CancelToken? cancelToken,
     DateTime? deadline,
+    NoticeFetchSource source = NoticeFetchSource.unspecified,
   }) async {
+    if (cancelToken?.isCancelled == true ||
+        (deadline != null && !deadline.isAfter(DateTime.now()))) {
+      return const NoticeFetchResult.unavailable();
+    }
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    final revision = UnifiedAuthService.instance.sessionRevision;
+    final key = (epoch, revision, page);
+    final active = _inFlight[key];
+    AppLogger.instance.network(
+      LogLevel.info,
+      '通知公告请求 | source=${source.name} page=$page epoch=${epoch.id} joined=${active != null}',
+    );
+    final flight = active ?? _NoticeFlight();
+    if (active == null) {
+      _inFlight[key] = flight;
+      final detach = epoch.cancelOnRetirement(flight.token);
+      flight.future = epoch
+          .run(() => _fetchPage(key, flight.token, null))
+          .whenComplete(() {
+            detach();
+            if (identical(_inFlight[key], flight)) _inFlight.remove(key);
+          });
+    }
+    flight.waiters++;
+    Timer? timer;
+    final timedOut = Completer<NoticeFetchResult>();
+    if (deadline != null) {
+      timer = Timer(deadline.difference(DateTime.now()), () {
+        timedOut.complete(const NoticeFetchResult.unavailable());
+      });
+    }
+    try {
+      return await Future.any([
+        flight.future,
+        if (cancelToken != null)
+          cancelToken.whenCancel.then(
+            (_) => const NoticeFetchResult.unavailable(),
+          ),
+        if (timer != null) timedOut.future,
+      ]);
+    } finally {
+      timer?.cancel();
+      if (--flight.waiters == 0 && identical(_inFlight[key], flight)) {
+        _inFlight.remove(key);
+        flight.token.cancel('No remaining notice waiters');
+      }
+    }
+  }
+
+  Future<NoticeFetchResult> _fetchPage(
+    (NetworkEpoch, int, int) key,
+    CancelToken? cancelToken,
+    DateTime? deadline,
+  ) async {
+    final (epoch, revision, page) = key;
+    if (!epoch.isCurrent) return const NoticeFetchResult.unavailable();
     final result = await fetchJwcHtml(
-      _buildNoticePageUrl(page),
+      _buildNoticePageUrl(page, epoch, revision),
       failureLabel: '通知公告抓取失败: page=$page',
       dio: _noticeDio,
       cancelToken: cancelToken,
       deadline: deadline,
     );
+    if (!epoch.isCurrent ||
+        revision != UnifiedAuthService.instance.sessionRevision) {
+      return const NoticeFetchResult.unavailable();
+    }
     return switch (result) {
       JwcHtmlAuthRequired() => const NoticeFetchResult.authRequired(),
       JwcHtmlUnavailable() => const NoticeFetchResult.unavailable(),
-      JwcHtmlOk(:final html) => _parseListPage(html, page),
+      JwcHtmlOk(:final html) => _parseListPage(html, key),
     };
   }
 
-  NoticeFetchResult _parseListPage(String html, int page) {
+  NoticeFetchResult _parseListPage(String html, (NetworkEpoch, int, int) key) {
+    final (epoch, revision, page) = key;
     try {
       final doc = html_parser.parse(html);
       if (doc.querySelector('#ul1') == null) {
         // 回退链路已过滤登录页；列表结构缺失视为改版/异常页，不可信。
-        AppLogger.instance.network(
-          LogLevel.warn,
-          '通知公告页面缺少列表结构: page=$page, '
-          'title=${doc.querySelector('title')?.text.trim()}',
-        );
+        AppLogger.instance.network(LogLevel.warn, '通知公告页面缺少列表结构: page=$page');
         return const NoticeFetchResult.unavailable();
       }
 
       final notices = parseNoticeListDocument(doc);
       final totalPages = _extractJwcNoticeTotalPages(html);
-      _cachedTotalPages = page > 1
-          ? (_cachedTotalPages ?? totalPages)
-          : (totalPages ?? _cachedTotalPages);
+      if (totalPages != null &&
+          (page == 1 ||
+              _pageCount?.$1 != epoch ||
+              _pageCount?.$2 != revision)) {
+        _pageCount = (epoch, revision, totalPages);
+      }
       AppLogger.instance.network(
         LogLevel.info,
         '通知公告第 $page 页抓取成功，共 ${notices.length} 条',
@@ -188,13 +257,17 @@ class NoticeService {
     }
   }
 
-  String _buildNoticePageUrl(int page) {
+  String _buildNoticePageUrl(int page, NetworkEpoch epoch, int revision) {
     final queryParameters = <String, String>{
       'urltype': 'tree.TreeTempUrl',
       'wbtreeid': '1046',
     };
     if (page > 1) {
-      final totalPages = _cachedTotalPages;
+      final cached = _pageCount;
+      final totalPages =
+          cached != null && cached.$1 == epoch && cached.$2 == revision
+          ? cached.$3
+          : null;
       if (totalPages != null && totalPages > 0) {
         queryParameters['totalpage'] = '$totalPages';
       }
@@ -213,7 +286,14 @@ class NoticeService {
 
   @visibleForTesting
   void debugReset() {
-    _cachedTotalPages = null;
+    _pageCount = null;
+    _inFlight.clear();
     _noticeDio = null;
   }
+}
+
+final class _NoticeFlight {
+  final token = CancelToken();
+  late Future<NoticeFetchResult> future;
+  int waiters = 0;
 }

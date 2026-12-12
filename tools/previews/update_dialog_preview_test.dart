@@ -1,4 +1,5 @@
-import 'dart:io';
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,32 +9,27 @@ import 'package:jxu_campus_hub/core/update/apk_update_controller.dart';
 import 'package:jxu_campus_hub/core/update/update_model.dart';
 import 'package:jxu_campus_hub/shared/widgets/update_dialog.dart';
 
-import '../helpers/fake_apk_update_transport.dart';
-import '../helpers/preview_support.dart';
+import '../../test/helpers/fake_apk_update_transport.dart';
+import '../../test/helpers/preview_support.dart';
 
 /// 应用内更新弹窗的视觉预览（独立于 preview_render_test.dart）。
 ///
-/// `flutter test` 默认全部 skip（零副作用）；渲染时设 `JXU_PREVIEW_RENDER=1`
-/// 并配合 `--update-goldens` 把每个状态写成 `preview/render/*.png`：
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
 ///
-///   $env:JXU_PREVIEW_RENDER = "1"
-///   flutter test test/preview/update_dialog_preview_test.dart --update-goldens
+///
+///   flutter test tools/previews/update_dialog_preview_test.dart --update-goldens
 ///
 /// 覆盖：可更新 / 下载中（已知 / 未知总量）/ 待安装 / 需授权 / 失败 / 换源中 / 确认归属中 / 降级，
 /// 以及深色、360 宽、2 倍字号与超长更新说明的可滚动形态。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, Future<void> Function(WidgetTester) body) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await body(tester);
-    }, skip: !renderEnabled);
+    });
   }
 
   Future<void> renderDialog(

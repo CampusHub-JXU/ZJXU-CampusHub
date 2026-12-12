@@ -573,36 +573,23 @@ class UnifiedAuthService extends ChangeNotifier {
       );
 
   Future<void> markLoggedOut() async {
-    // 先改内存并通知；登出也 bump revision，避免 in-flight restore 复活会话。
+    await revokeSession();
+  }
+
+  Future<bool> revokeSession({int? expectedEpoch}) async {
+    final revision = _sessionRevision;
+    final revoked = await AuthSessionPersistence.instance.revoke(
+      CredentialSessionDomain.unified,
+      expectedEpoch: expectedEpoch,
+    );
+    if (!revoked || _sessionRevision != revision) return revoked;
     _touchSessionRevision();
-    final logoutRevision = _sessionRevision;
     _sessionActive = false;
     currentAccount = null;
-
     _invalidateAllChallenges();
     notifyListeners();
-    try {
-      // 持久撤销：写 inactive 并推进 epoch，使任何携带旧 epoch 的迟到登录
-      // 提交（AuthSessionPersistence.commit）被拒绝，不会复活旧身份。
-      await AuthSessionPersistence.instance.revoke(
-        CredentialSessionDomain.unified,
-      );
-    } catch (error, stackTrace) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '统一认证会话清理失败（不影响登出状态）',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-    if (_sessionRevision != logoutRevision) return;
-    try {
-      if (DioClient.instance.isInitialized) {
-        await _clearCasOriginCookies();
-      }
-    } catch (_) {}
-    if (_sessionRevision != logoutRevision) return;
     await _clearWebViewCasCookies();
+    return true;
   }
 
   Future<void> _clearWebViewCasCookies() async {

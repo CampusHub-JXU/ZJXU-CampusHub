@@ -1,19 +1,20 @@
-import 'dart:io';
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_model.dart';
 import 'package:jxu_campus_hub/features/physical_test/physical_test_page.dart';
 
-import '../../helpers/preview_support.dart';
-import '../../helpers/test_setup.dart';
+import '../../test/helpers/preview_support.dart';
+import '../../test/helpers/test_setup.dart';
 
 /// 体测成绩页视觉预览（本地、按需）：只渲染 [PhysicalTestPage] 的合成脱敏状态，
 /// 产出亮 / 暗两种手机尺寸截图，供维护者肉眼比对总分是否一眼可见、单项是否拥挤。
 ///
-/// `flutter test` 默认整体 skip，零副作用；由手动入口运行：
-///   $env:JXU_PREVIEW_RENDER=1
-///   flutter test --update-goldens test/features/physical_test/physical_test_preview_test.dart
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
+///
+///   flutter test --update-goldens tools/previews/physical_test_preview_test.dart
 ///
 /// 产物落在仓库根 `preview/render/`（gitignored）。字体用本机运行时中文字体
 /// （见 preview_support），不打包、不新增依赖。**这些截图是渲染预览，不是设备
@@ -118,16 +119,12 @@ PhysicalTestSnapshot _edge() => PhysicalTestSnapshot(
 );
 
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, PhysicalTestSnapshot snapshot, Brightness b) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await resetTestEnvironment();
       await pumpPreviewScene(
         tester,
@@ -138,7 +135,7 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('$_goldenDir/$name.png'),
       );
-    }, skip: !renderEnabled);
+    });
   }
 
   previewTest('physical_test_multi_light', _multiYear(), Brightness.light);
@@ -151,7 +148,6 @@ void main() {
     ('physical_test_calc_dark', Brightness.dark),
   ]) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await resetTestEnvironment();
       final fullSnapshot = PhysicalTestSnapshot(
         records: [
@@ -187,6 +183,6 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('$_goldenDir/$name.png'),
       );
-    }, skip: !renderEnabled);
+    });
   }
 }

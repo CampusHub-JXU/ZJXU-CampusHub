@@ -7,7 +7,7 @@ import '../../core/actions/campus_action_executor.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import '../../core/theme/app_design_tokens.dart';
 import 'dorm_electricity_service.dart';
 import 'dorm_usage_chart.dart';
@@ -128,7 +128,9 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     WidgetsBinding.instance.addObserver(this);
     _lastAuthIdentity = _currentIdentity();
     UnifiedAuthService.instance.addListener(_onAuthChanged);
-    CampusDataChangeBus.instance.revision.addListener(_onCampusDataChanged);
+    DomainEventBus.instance
+        .revision(CampusDomain.dormElectricity)
+        .addListener(_onCampusDataChanged);
     // 首帧同步读 bootstrap 已恢复的缓存（服务按 owner 过滤），网络只在后台补齐。
     _electricity = _service.cachedElectricity;
     _visibleReadingAt = _service.lastUpdated;
@@ -226,7 +228,9 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     UnifiedAuthService.instance.removeListener(_onAuthChanged);
-    CampusDataChangeBus.instance.revision.removeListener(_onCampusDataChanged);
+    DomainEventBus.instance
+        .revision(CampusDomain.dormElectricity)
+        .removeListener(_onCampusDataChanged);
     super.dispose();
   }
 
@@ -608,11 +612,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   }
 
   Future<void> _loginAndRetry() async {
-    final loggedIn = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录一卡通',
-      description: '登录一卡通后在后台完成电费认证，当前页面仍保持原生界面',
-    );
+    final loggedIn = await showUnifiedAuthLoginModal(context, title: '登录一卡通');
     if (!mounted || !loggedIn) return;
 
     await _service.invalidateGatewaySession();

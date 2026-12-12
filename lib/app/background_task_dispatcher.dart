@@ -7,10 +7,13 @@
 
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../core/async/run_isolated.dart';
 import '../core/logging/app_logger.dart';
+import '../core/logging/request_trace.dart';
+import '../core/network/campus_network_controller.dart';
 import '../core/notice/notice_sync_service.dart';
 import '../core/notice/notice_sync_store.dart';
 import '../core/notification/background_task_service.dart';
@@ -37,54 +40,126 @@ Future<List<CourseEntry>> _loadSecondClassroomCourses() async {
 void appBackgroundTaskDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     DartPluginRegistrant.ensureInitialized();
-    if (await MandatoryUpdateController.instance.shouldBlockBackgroundWork()) {
-      return true;
-    }
-    if (task == campusWidgetRefresh) {
+    return dispatchCampusBackgroundTask(
+      task,
+      manual: kDebugMode && inputData?['debugManual'] == true,
+    );
+  });
+}
+
+Future<bool> dispatchCampusBackgroundTask(String task, {bool manual = false}) =>
+    TraceContext.run(() async {
       try {
-        return await CampusWidgetBackground.instance.run();
+        await AppLogger.instance.init(background: true);
       } catch (error, stackTrace) {
-        AppLogger.instance.log(
+        AppLogger.instance.storage(
           LogLevel.warn,
-          LogCategory.bootstrap,
-          '后台任务「桌面组件刷新」失败',
+          '后台诊断初始化失败',
           error: error,
           stackTrace: stackTrace,
         );
-        return false;
       }
+      TraceContext.event('background_start', status: manual ? 'manual' : null);
+      final result = await runCampusBackgroundTask(task);
+      TraceContext.event('background_end', status: result.status.name);
+      await AppLogger.instance.flushMinimalDiagnostics();
+      AppLogger.instance.log(
+        result.status == BackgroundWorkStatus.failed
+            ? LogLevel.warn
+            : LogLevel.info,
+        LogCategory.bootstrap,
+        '后台任务 ${result.status.name} reason=${result.reason} '
+        'retry=${result.retry} traceId=${TraceContext.currentId}'
+        '${manual ? ' source=manual' : ''}',
+      );
+      if (result.status == BackgroundWorkStatus.failed) {
+        // WorkManager maps callback errors to failure and false to retry.
+        throw StateError(result.reason);
+      }
+      return !result.retry;
+    });
+
+Future<BackgroundWorkResult> runCampusBackgroundTask(String task) async {
+  const retry = BackgroundWorkResult(
+    BackgroundWorkStatus.retry,
+    'resource_retry_pending',
+    retry: true,
+  );
+  try {
+    if (await MandatoryUpdateController.instance.shouldBlockBackgroundWork()) {
+      return const BackgroundWorkResult(
+        BackgroundWorkStatus.skipped,
+        'mandatory_update',
+      );
     }
     if (task == campusBackgroundMaintenanceTask) {
       SecondClassroomSubscriptionService.courseLoader =
           _loadSecondClassroomCourses;
-      return runBackgroundTaskAndPush(
-        action: CampusBackgroundMaintenance.instance.run,
-        push: () => CampusWidgetBackground.instance.run(cacheOnly: true),
+      final result = await CampusBackgroundMaintenance.instance.run();
+      await _runIsolated('后台任务组件补推', () async {
+        await CampusWidgetBackground.instance.run(cacheOnly: true);
+      });
+      return result;
+    }
+    final local = task == dormElectricityCheck;
+    final Future<bool> Function()? action = switch (task) {
+      campusWidgetRefresh => CampusWidgetBackground.instance.run,
+      dormUsageCollect => DormUsageBackground.instance.run,
+      dormElectricityCheck =>
+        DormElectricityBackground.instance.executeBackgroundCheck,
+      secondClassroomRecruitingMonitor =>
+        SecondClassroomBackground.instance.runMonitor,
+      jwcNoticeSyncCheck => NoticeBackground.instance.runCheck,
+      _ => null,
+    };
+    if (action == null) {
+      return const BackgroundWorkResult(
+        BackgroundWorkStatus.skipped,
+        'unknown_task',
       );
     }
-    Future<bool> Function()? action;
-    if (task == dormUsageCollect) {
-      action = DormUsageBackground.instance.run;
-    }
-    if (task == dormElectricityCheck) {
-      action = DormElectricityBackground.instance.executeBackgroundCheck;
+    if (!local) {
+      final network = CampusNetworkController.instance;
+      await network.start();
+      if (network.usesAndroidTransport &&
+          (network.snapshot.value?.hasPhysicalNetwork != true ||
+              !network.epoch.isCurrent)) {
+        return const BackgroundWorkResult(
+          BackgroundWorkStatus.retry,
+          'native_network_unavailable',
+          retry: true,
+        );
+      }
     }
     if (task == secondClassroomRecruitingMonitor) {
-      // WorkManager isolate 内重绑课程来源（前台在 main.dart 绑过的不
-      // 跨 isolate 生效），保持与前台一致的课表冲突检查。
       SecondClassroomSubscriptionService.courseLoader =
           _loadSecondClassroomCourses;
-      action = SecondClassroomBackground.instance.runMonitor;
     }
-    if (task == jwcNoticeSyncCheck) action = NoticeBackground.instance.runCheck;
-    if (action != null) {
-      return runBackgroundTaskAndPush(
-        action: action,
-        push: () => CampusWidgetBackground.instance.run(cacheOnly: true),
-      );
-    }
-    return true;
-  });
+    final success = task == campusWidgetRefresh
+        ? await action()
+        : await runBackgroundTaskAndPush(
+            action: action,
+            push: () => CampusWidgetBackground.instance.run(cacheOnly: true),
+          );
+    return success
+        ? const BackgroundWorkResult(
+            BackgroundWorkStatus.success,
+            'resource_completed',
+          )
+        : retry;
+  } catch (error, stackTrace) {
+    AppLogger.instance.log(
+      LogLevel.warn,
+      LogCategory.bootstrap,
+      '后台任务失败 traceId=${TraceContext.currentId}',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return const BackgroundWorkResult(
+      BackgroundWorkStatus.failed,
+      'execution_error',
+    );
+  }
 }
 
 /// 单项后台任务异常隔离：捕获并记录后继续，绝不让单个任务失败中断

@@ -30,6 +30,8 @@ String friendlyLoginNetworkMessage(
       CampusTransportErrorKind.networkUnavailable =>
         '当前无可用的直连物理网络，请检查 Wi-Fi 或蜂窝网络',
       CampusTransportErrorKind.connectFailed => '无法连接$domainName服务器，请确认网络畅通后重试',
+      CampusTransportErrorKind.localBackpressure => '校园直连请求较多，请稍后重试',
+      CampusTransportErrorKind.replayBlocked => '请求可能已生效，请确认结果后再操作',
       CampusTransportErrorKind.cleartextBlocked =>
         '$domainName的明文 HTTP 回调被系统安全策略拦截，请更新应用后重试',
       CampusTransportErrorKind.tlsFailed =>

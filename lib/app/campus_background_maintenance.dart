@@ -8,6 +8,7 @@ import '../core/auth/background_session_gate.dart';
 import '../core/auth/unified_auth.dart';
 import '../core/auth/zhengfang_auth.dart';
 import '../core/logging/app_logger.dart';
+import '../core/network/campus_network_controller.dart';
 import '../core/network/dio_client.dart';
 import '../core/notice/notice_sync_store.dart';
 import '../core/notification/background_task_service.dart';
@@ -17,6 +18,16 @@ import '../features/grades/grades_service.dart';
 import '../features/notice/notice_background.dart';
 import '../features/second_classroom/second_classroom_background.dart';
 import 'campus_widget_background.dart';
+
+enum BackgroundWorkStatus { success, degraded, failed, retry, skipped }
+
+class BackgroundWorkResult {
+  const BackgroundWorkResult(this.status, this.reason, {this.retry = false});
+
+  final BackgroundWorkStatus status;
+  final String reason;
+  final bool retry;
+}
 
 /// One wakeup, independent resource deadlines and failure isolation. Successful
 /// jobs do not repeat when WorkManager retries a failed sibling. Cache-only
@@ -33,11 +44,7 @@ class CampusBackgroundMaintenance {
     Future<bool> Function()? grades,
     Future<bool> Function()? widget,
   }) : _now = now ?? DateTime.now,
-       _online =
-           online ??
-           (() async => (await Connectivity().checkConnectivity()).any(
-             (state) => state != ConnectivityResult.none,
-           )),
+       _online = online ?? _networkAvailable,
        _hostActive =
            hostActive ?? BackgroundSessionGate.instance.isForegroundActive,
        _secondClassroom =
@@ -64,25 +71,39 @@ class CampusBackgroundMaintenance {
   final Future<bool> Function() _notice;
   final Future<bool> Function() _grades;
   final Future<bool> Function() _widget;
-  Future<bool>? _running;
+  Future<BackgroundWorkResult>? _running;
 
-  Future<bool> run() {
+  Future<BackgroundWorkResult> run() {
     final pending = _running;
     if (pending != null) return pending;
-    late final Future<bool> request;
+    late final Future<BackgroundWorkResult> request;
     request = _run().whenComplete(() {
       if (identical(_running, request)) _running = null;
     });
     return _running = request;
   }
 
-  Future<bool> _run() async {
+  static Future<bool> _networkAvailable() async {
+    final network = CampusNetworkController.instance;
+    await network.start();
+    if (network.usesAndroidTransport) {
+      return network.snapshot.value?.hasPhysicalNetwork == true &&
+          network.epoch.isCurrent;
+    }
+    return (await Connectivity().checkConnectivity()).any(
+      (state) => state != ConnectivityResult.none,
+    );
+  }
+
+  Future<BackgroundWorkResult> _run() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     // Use the wakeup's time for every sibling. Slow requests must not move the
     // next deadline past the following periodic wakeup.
     final startedAt = _now().millisecondsSinceEpoch;
     var ok = true;
+    var completed = false;
+    var yielded = false;
     Future<void> due(
       String name,
       Duration interval,
@@ -100,7 +121,10 @@ class CampusBackgroundMaintenance {
       }
 
       if (recent(key, interval)) return;
-      if (network && await _hostActive()) return;
+      if (network && await _hostActive()) {
+        yielded = true;
+        return;
+      }
       // Let WorkManager keep backing off the failed sibling. It may wake before
       // the cooldown expires, but that wakeup cannot issue the request again.
       if (recent(failureKey, cooldown)) {
@@ -111,13 +135,20 @@ class CampusBackgroundMaintenance {
         final succeeded = await action();
         // A task that yielded to a newly active host has used neither its
         // success interval nor its retry budget.
-        if (network && await _hostActive()) return;
+        if (network && await _hostActive()) {
+          yielded = true;
+          return;
+        }
         if (succeeded) {
           final recorded = await prefs.setInt(key, startedAt);
           if (recorded && prefs.containsKey(failureKey)) {
             await prefs.remove(failureKey);
           }
-          if (!recorded) ok = false;
+          if (recorded) {
+            completed = true;
+          } else {
+            ok = false;
+          }
           return;
         }
       } catch (error, stackTrace) {
@@ -127,7 +158,10 @@ class CampusBackgroundMaintenance {
           error: error,
           stackTrace: stackTrace,
         );
-        if (network && await _hostActive()) return;
+        if (network && await _hostActive()) {
+          yielded = true;
+          return;
+        }
       }
       ok = false;
       try {
@@ -143,7 +177,19 @@ class CampusBackgroundMaintenance {
     }
 
     final hostActive = await _hostActive();
-    final online = await _online();
+    var online = false;
+    if (!hostActive) {
+      try {
+        online = await _online();
+      } catch (error, stackTrace) {
+        AppLogger.instance.network(
+          LogLevel.warn,
+          '后台校园网络前置检查失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
     final canUseNetwork = !hostActive && online;
     // Retry upon connectivity recovery instead of consuming an offline hour.
     if (!hostActive && !online) ok = false;
@@ -169,7 +215,25 @@ class CampusBackgroundMaintenance {
       );
       await due('widget', const Duration(hours: 3), _widget, network: true);
     }
-    return ok;
+    if (!ok) {
+      return BackgroundWorkResult(
+        completed ? BackgroundWorkStatus.degraded : BackgroundWorkStatus.retry,
+        online ? 'resource_retry_pending' : 'network_unavailable',
+        retry: true,
+      );
+    }
+    if (hostActive || yielded) {
+      return BackgroundWorkResult(
+        completed
+            ? BackgroundWorkStatus.degraded
+            : BackgroundWorkStatus.skipped,
+        'foreground_owns_network',
+      );
+    }
+    return BackgroundWorkResult(
+      completed ? BackgroundWorkStatus.success : BackgroundWorkStatus.skipped,
+      completed ? 'resources_completed' : 'no_resources_due',
+    );
   }
 
   static Future<bool> _checkGrades() async {

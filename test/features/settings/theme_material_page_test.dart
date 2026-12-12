@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
+import 'package:jxu_campus_hub/core/theme/app_icon_style.dart';
 import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_controller.dart';
 import 'package:jxu_campus_hub/features/settings/theme_material_page.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_brand_icon.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/test_setup.dart';
@@ -15,7 +18,10 @@ void main() {
     await resetTestEnvironment();
   });
 
-  testWidgets('主题与材质页展示主题分组，不含首页个性化分组', (tester) async {
+  Finder option(AppIconStyle style) =>
+      find.byKey(Key('personalization_icon_${style.name}'));
+
+  testWidgets('应用图标紧接主题色彩，位于显示与排版之前', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());
 
     expect(find.text('主题与材质'), findsOneWidget);
@@ -27,10 +33,107 @@ void main() {
     expect(find.text('深色主题纯黑背景'), findsOneWidget);
     expect(find.text('文本缩放'), findsOneWidget);
 
-    // 拆分后个性化分组不在此页。
     expect(find.text('壁纸'), findsNothing);
     expect(find.text('效果'), findsNothing);
-    expect(find.text('应用图标'), findsNothing);
+    expect(find.text('应用图标'), findsOneWidget);
+    final top = tester.getTopLeft(find.text('应用图标')).dy;
+    expect(
+      top,
+      greaterThan(
+        tester
+            .getBottomLeft(
+              find.byKey(const ValueKey('custom-theme-color-button')),
+            )
+            .dy,
+      ),
+    );
+    expect(top, lessThan(tester.getTopLeft(find.text('显示与排版')).dy));
+    expect(find.byKey(const Key('personalization_icon_preview')), findsNothing);
+    expect(find.textContaining('三款图标均'), findsNothing);
+    expect(
+      find.byType(AppBrandIcon),
+      findsNWidgets(AppIconStyle.values.length),
+    );
+  });
+
+  testWidgets('应用图标选择立即更新并持久化，无深浅翻转开关', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    expect(
+      find.byKey(const Key('personalization_icon_dark_invert')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('personalization_icon_follow_theme')),
+      findsNothing,
+    );
+    for (final style in [
+      AppIconStyle.crimsonClassic,
+      AppIconStyle.followTheme,
+    ]) {
+      await tester.ensureVisible(option(style));
+      await tester.pumpAndSettle();
+      await tester.tap(option(style));
+      await tester.pump();
+      expect(AppPreferencesController.instance.state.appIconStyle, style);
+      expect(
+        find.descendant(of: option(style), matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(
+      (await AppPreferencesStore.instance.load()).appIconStyle,
+      AppIconStyle.followTheme,
+    );
+  });
+
+  testWidgets('窄屏双倍字号下图标同排，读屏可识别名称、操作和选中状态', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(
+      tester,
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(360, 720),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: ThemeMaterialPage(),
+      ),
+    );
+    final selected = option(AppIconStyle.crimsonClassic);
+    await tester.ensureVisible(selected);
+    await tester.pumpAndSettle();
+    await tester.tap(selected);
+    await tester.pumpAndSettle();
+    final centers = <Offset>[];
+    for (final style in AppIconStyle.values) {
+      final icon = find.descendant(
+        of: option(style),
+        matching: find.byType(AppBrandIcon),
+      );
+      expect(tester.widget<AppBrandIcon>(icon).style, style);
+      centers.add(tester.getCenter(icon));
+      expect(
+        find.descendant(of: option(style), matching: find.text(style.label)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(option(style)),
+        isSemantics(
+          label: style.label,
+          isButton: true,
+          hasTapAction: true,
+          hasSelectedState: true,
+          isSelected: style == AppIconStyle.crimsonClassic,
+        ),
+      );
+    }
+    expect(centers.map((p) => p.dy).toSet(), hasLength(1));
+    expect(
+      centers.map((p) => p.dx).toSet(),
+      hasLength(AppIconStyle.values.length),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('自定义主题色弹层保存后应切换到 custom 色源', (tester) async {

@@ -258,57 +258,51 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 32),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
                       TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '$_year 年 $_month 月 $_day 日',
-                            style: appText.body.copyWith(
-                              color: colors.onSurface,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          TextSpan(
-                            text: ' · ${_weekdayLabel(selected)}',
-                            style: appText.body.copyWith(
-                              color: isMonday
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
-                              fontWeight: isMonday
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  ExcludeSemantics(
-                    excluding: isMonday,
-                    child: IgnorePointer(
-                      ignoring: isMonday,
-                      child: AnimatedOpacity(
-                        opacity: isMonday ? 0 : 1,
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOut,
-                        child: Padding(
-                          key: const ValueKey('align-monday-button'),
-                          padding: const EdgeInsets.only(left: 8),
-                          child: _AlignMondayCapsule(onTap: _alignToMonday),
+                        text: '$_year 年 $_month 月 $_day 日',
+                        style: appText.body.copyWith(
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ),
+                      TextSpan(
+                        text: ' · ${_weekdayLabel(selected)}',
+                        style: appText.body.copyWith(
+                          color: isMonday
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
+                          fontWeight: isMonday
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('align-monday-button'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colors.onSurface,
+                    side: isMonday ? null : BorderSide(color: colors.outline),
+                  ),
+                  onPressed: isMonday ? null : _alignToMonday,
+                  icon: Icon(
+                    isMonday ? Icons.check : Icons.calendar_view_week_outlined,
+                    size: 18,
+                  ),
+                  label: Text(isMonday ? '已是周一' : '对齐周一'),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             SizedBox(
@@ -388,41 +382,6 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AlignMondayCapsule extends StatelessWidget {
-  const _AlignMondayCapsule({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Semantics(
-      button: true,
-      label: '对齐周一',
-      child: Material(
-        color: colors.primaryContainer.withValues(alpha: isDark ? 0.55 : 0.78),
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(
-              '对齐周一',
-              style: context.appText.tag.copyWith(
-                color: colors.onPrimaryContainer,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
         ),
       ),
     );

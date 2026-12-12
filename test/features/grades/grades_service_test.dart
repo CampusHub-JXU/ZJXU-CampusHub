@@ -16,6 +16,8 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/features/grades/grades_model.dart';
 import 'package:jxu_campus_hub/features/grades/grades_service.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -117,6 +119,62 @@ void main() {
     await prefs.setInt('grades_cached_at', savedAt.millisecondsSinceEpoch);
     if (owner != null) await prefs.setString('grades_cached_owner', owner);
   }
+
+  test('grade detail rejects a retired result and caches the replay', () async {
+    const account = '20250001';
+    await loginAcademic(account);
+    final network = CampusNetworkController.instance;
+    addTearDown(network.debugReset);
+    void publish(int generation) => network.debugApplySnapshot(
+      CampusNetworkSnapshot.fromMap({
+        'generation': generation,
+        'hasPhysicalNetwork': true,
+        'transportType': generation == 3 ? 'cellular' : 'wifi',
+      }),
+      notifyRateLimiter: false,
+    );
+    publish(3);
+    final started = Completer<void>();
+    final lateReply = Completer<ResponseBody>();
+    final sent = <int>[];
+    final adapter = MockHttpClientAdapter()
+      ..register('POST', '/jwglxt/cjcx/cjcx_cxCjxqGjh.html', (_) async {
+        sent.add(network.generation);
+        if (network.generation == 3) {
+          started.complete();
+          return lateReply.future;
+        }
+        return jsonBody({
+          'items': [
+            {'xmblmc': 'Final', 'xmcj': '92'},
+          ],
+        });
+      });
+    DioClient.instance.dio.httpClientAdapter = adapter;
+    final service = GradesService.instance;
+    final grade = GradeEntry.fromJson({
+      ...gradeItem(),
+      'xnm': '2025',
+      'xqm': '12',
+      'jxb_id': 'fixture',
+    });
+    final pending = service.fetchGradeDetail(account, grade);
+    await started.future;
+    publish(4);
+    lateReply.complete(
+      jsonBody({
+        'items': [
+          {'xmblmc': 'Final', 'xmcj': '63'},
+        ],
+      }),
+    );
+    expect((await pending).items.single.score, '92');
+    expect(
+      (await service.fetchGradeDetail(account, grade)).items.single.score,
+      '92',
+    );
+    expect(sent, [3, 4]);
+  });
 
   group('fetchGrades request', () {
     test('posts expected payload and maps items', () async {

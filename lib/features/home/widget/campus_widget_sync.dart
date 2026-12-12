@@ -5,7 +5,7 @@ import '../../../core/auth/unified_auth.dart';
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/notice/notice_sync_store.dart';
 import '../../../core/semester/semester_calendar.dart';
-import '../../../core/system_surface/campus_data_change_bus.dart';
+import '../../../core/system_surface/domain_event_bus.dart';
 import '../../../core/system_surface/campus_widget_bridge.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/personalization_controller.dart';
@@ -25,15 +25,15 @@ class CampusWidgetSync {
 
   /// 订阅影响模块数据的全局状态，变化时 debounce 同步（PRD §14）。
   ///
-  /// 课表/成绩/考试/校园卡/电费在数据真正落库时由各自 service ping
-  /// [CampusDataChangeBus]，这里统一消费；首页刷新路径也会显式 requestSync()。
-  /// 统一认证 / 教务身份变化同样重推一次：投影只读各 service 的 owner 归属
-  /// 校验结果（登出 / 换号后校园卡余额与电费立即回落占位符），不发起网络、
-  /// 不 ping 总线，因此不会形成 notify → fetch → notify 循环。
+  /// 课表/成绩/考试/校园卡/电费在数据真正落库时由各自 service 发布到对应
+  /// [DomainEventBus] 域，这里聚合订阅全部业务域；首页刷新路径也会显式
+  /// requestSync()。统一认证 / 教务身份变化同样重推一次：投影只读各 service
+  /// 的 owner 归属校验结果（登出 / 换号后校园卡余额与电费立即回落占位符），
+  /// 不发起网络、不发布总线事件，因此不会形成 notify → fetch → notify 循环。
   void start() {
     if (_started) return;
     _started = true;
-    CampusDataChangeBus.instance.revision.addListener(requestSync);
+    DomainEventBus.instance.addListener(CampusDomain.values, requestSync);
     NoticeSyncStore.instance.unreadSummary.addListener(requestSync);
     SemesterCalendar.instance.semesterStartDate.addListener(requestSync);
     PersonalizationController.instance.fullDayCoursesEnabled.addListener(

@@ -8,7 +8,7 @@
 - 统一认证 CAS 业务接入仍通过 `lib/core/auth/cas_auth_broker.dart` 与 `CasRoutedAccess`，但 **2026-12 Core 重构起**：
   - **正方教务（`jwzx.zjxu.edu.cn`）改为 CAS-first 公网直连**：`AcademicCasSsoAdapter` 复用已验证 `UnifiedAuthService` 会话兑换 `casClient` 一次性 ST，所有已知 `http://jwzx.zjxu.edu.cn/jwglxt/zfssologin?...` 回调在**发包前升级 HTTPS**，保持 `unifiedAuthCookieJar` 与 `zhengfangCookieJar` 严格双库隔离（CAS TGC 绝不入教务 jar），回跳学号仅作候选并须经业务接口正向验证；`WebVPN` 不再作为教务默认或失败回退路径，剩余确需 WebVPN 的兼容逻辑隔离至 `lib/core/network/webvpn_compat.dart`。原生正方账密表单保留为明确可切换的**兼容模式**（不自动循环回退）。
   - **认证风暴防护与分类**：`AuthFailureKind` 细分 12 类错误，网络 / DNS / VPN 路由失败、服务端 429/503 限流、5xx 异常与登录页误判**不得计入密码错误**，亦不得清 CAS 或其他域会话；`AuthRateLimiter` 对后台自动恢复保留指数退避+熔断并支持 `onNetworkChanged(generation)` 仅清网络失败状态，同时通过 `AuthOperationCoordinator.acquireManualAttempts` 让用户主动登录免受自动熔断阻断并抢占取消同域在途自动恢复。
-  - **校园业务与外部传输隔离**：Android 上 `*.zjxu.edu.cn` 请求经 `AndroidDirectHttpAdapter` → MethodChannel `edu.zjxu.jxucampushub/campus_network`（`CampusNetworkSelector` + `CampusDirectHttpClient`）绑定可用非 VPN 物理网卡、禁用 `Proxy.NO_PROXY` 并校验 TLS/Fake-IP（不调用 `bindProcessToNetwork`）；原生 DNS 命中 FlClash/mihomo Fake-IP 时，`AndroidDirectHttpAdapter` 用同一请求体仅经系统 VPN/代理回退一次，命中普通直连错误不重复请求；图书馆 `LibraryService` 等外部 Dio、AI 与更新下载与校园通道隔离，完整设计见 `docs/network-architecture.md`。
+  - **校园业务与外部传输隔离**：Android 上 `*.zjxu.edu.cn` 请求经 `AndroidDirectHttpAdapter` → MethodChannel `edu.zjxu.jxucampushub/campus_network`（`CampusNetworkSelector` + `CampusDirectHttpClient`）绑定可用非 VPN 物理网卡、禁用 `Proxy.NO_PROXY` 并校验 TLS/Fake-IP（不调用 `bindProcessToNetwork`）；图书馆 `LibraryService` 等外部 Dio、AI 与更新下载与校园通道隔离，完整设计见 `docs/network-architecture.md`。
   - **强更生命周期闸门**：`MandatoryUpdateLifecycleGate` 协调冷启动拦截后的策略撤回补启、热恢复先查 `ensureEvaluatedBeforeNetwork()` 再进 `BackgroundSessionGate.enterForeground()`、命中强更取消 WorkManager 维护任务，以及 `shouldBlockBackgroundWork()` 对 >6h 过期策略的有界远端刷新（离线未阻断版本保持 fail-open）。
 - 认证与自动恢复（`lib/core/auth/`）：`captcha_challenge.dart` 的 challenge 单次消费 / TTL / revision 失效与真实提交点不变；`auth_failure.dart` 未知/OCR 错误不得计为明确身份错误；`auth_recovery_state_store.dart` 按域持久 opt-in、退避、三次明确身份错误后的人工暂停、ticket、人工租约（不含明文凭据）。前台暖启动与教务 `AcademicAuthGuard` 可触发 `AutomaticLoginService`：CAS 本地 OCR 固定 4 位、正方 6 位，每张 challenge 只识别一次；OCR 未识别或服务端明确判验证码错误时，单个自动事务内最多准备 4 张**全新**验证码（`AutomaticLoginService.maxCaptchaChallenges = 4`），密码错误 / 网络 / 协议失败一律不重试；只有协调器确认唯一 challenge 提交的 typed receipt（account+epoch）才能当作 `committed`。教务 guard 先无副作用探测、至多一轮自动恢复与有界重试；失效撤销绑定**请求发起时** owner + `sessionRevision` + 持久 epoch，走 `AuthSessionPersistence.revokeIfCurrent` 的同域锁内 CAS，读失败最多条件清本地，不退化为无条件撤销。成功同账号重登也推进 revision。课表只有已验证正方 owner 才读缓存（含首页投影），主 POST 有 guard；学期 GET/调课 POST 不额外触发 OCR，上一学期回退不重复 guard；单 key 快照写入只保证同 isolate 顺序。
 - 边界（不得越界声明）：后台（WorkManager）**允许**自动登录（CAS 与正方），约束与现状见文末「后台自动登录」；模拟器 CAS opt-in 与受保护服务的端到端验收需逐目标验证。JSON 交换锁和持久 epoch CAS 只能**收敛**主 isolate 与后台 isolate 的 `PersistCookieJar` 内存镜像陈旧竞争，**没有消除**它；不能把「有验证码/离线测试通过」宣称为真实校园网、CookieJar 跨 isolate 或服务端 POST 幂等性验收完成。
@@ -33,7 +33,14 @@
 - 体测成绩是原生数据链路（`lib/features/physical_test/`，不挂 WebView）：CAS service 用注册的 `CasService.physicalTest`（`http://jkjy.zjxu.edu.cn/weixin/login.jsp`）；菜单页 `/weixin/main.jsp` 与历年明细 GET 按资源经 `CasAuthBroker.getResource` 访问（资源 URL 不得传给 `CasSession.ensure`），`/spQuery` POST（`healthscore` / `scoreTotal`）用统一认证 Dio 直接发送到同一资源 URL，WebVPN 模式经 `jkjy.zjxu.edu.cn` host 映射重建代理地址；两路都以 `CasAuthBroker.isCasLoginExchange` 判定登录 bounce。身份（hidden `stuNo` / `schoolid`）只从菜单页读取，校验后才用于查询 body；历年明细只接受同 origin、`/spQuery`、`scoreDetails` 且身份一致的链接，并用可信 year/term 重建 URL。bounce 仅恢复会话后重试一次，再次命中判 `CasAuthExpiredException` 且不得 `markLoggedOut`；会话绑定账号 + auth-epoch，登出/换号清缓存并拒绝迟到结果。
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
-- release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），「设置 → 关于与诊断 → 复制登录诊断日志」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
+- release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），「设置 → 关于与诊断 → 导出诊断报告」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
+
+## 网络代际与认证提交
+
+- Android 业务入口复用 `CampusNetworkController.operationEpoch`。同一次认证挑战、CAS 跳转链和路由租约持有同一 `NetworkEpoch`。异步写入前在现有会话锁内核验；切网错误按 `NetworkEpochChanged` 返回。
+- 网络短退避绑定原生进程与代际。服务端 `Retry-After`、已开熔断、身份锁、已验证 Cookie 和账号状态随原有安全契约保留。只有当前代际真实业务证据才可启动登录恢复。
+- 显式只读业务入口可使用 `CampusQueryOperation` 的有界恢复。登录请求、验证码、票据兑换和其他可能产生写入的请求沿用其原发送契约。原生 Fake-IP 回退必须有 `requestHeadersStarted=false`。
+- “已发旧请求”与“旧结果可以写入”是独立判断。原生或 IO 通道已发送的操作可能结束，但 Dart 会拦截迟到结果。详见 [NetworkEpoch 决策记录](../recovery/phase1-network-epoch-adr.md)。
 
 ## 教务 H5 入口（`AcademicWebEntryPreparer` / `AcademicWebEntryPage`）
 

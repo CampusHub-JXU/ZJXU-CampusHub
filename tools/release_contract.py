@@ -7,8 +7,15 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+
 from datetime import datetime, timezone
 from pathlib import Path
+
+if __package__:
+    from .ci.verification_evidence import verify as verify_evidence
+else:
+    from ci.verification_evidence import verify as verify_evidence
 
 PUBLIC = 'CampusHub-JXU/ZJXU-CampusHub'
 PRIVATE = 'FHfanshu/JXU-CampusHub'
@@ -19,18 +26,37 @@ POLICY_URLS = (
     f'https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
     f'https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/{PUBLIC}/main/update-policy.json',
 )
-CHECKS = {
-    'first_manual_login', 'browser_comparison', 'academic_sso', 'schedule',
-    'grades', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
+# The public repository is licensed GPL-3.0; the private repository keeps its
+# own "All Rights Reserved" LICENSE. Nothing may ever copy the private license
+# into the public tree (root cause: 5273c864 clobbered the GPL-3.0 LICENSE).
+PUBLIC_LICENSE = 'LICENSE'
+GPL_MARKERS = ('GNU GENERAL PUBLIC LICENSE', 'Version 3, 29 June 2007')
+PROPRIETARY_MARKERS = ('All Rights Reserved', 'proprietary and confidential')
+# Third-party attribution texts legitimately quote upstream "All Rights
+# Reserved" notices; they are not project license grants and stay exempt.
+LICENSE_ATTRIBUTION_ALLOWLIST = frozenset({
+    'NOTICE.txt',
+    'packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md',
+    'packages/campus_captcha_ocr/android/src/main/assets/captcha_ocr/THIRD_PARTY_NOTICES-onnxruntime.txt',
+})
+# The gate itself, its tests and the historical audit / recovery records quote
+# the proprietary phrases describing the rule or the past incident; they are
+# not license grants. The root LICENSE is exempt from the tree scan because
+# `check_public_license` already enforces GPL-3.0 on it strictly.
+LICENSE_SCAN_EXEMPT = frozenset({
+    PUBLIC_LICENSE,
+    'tools/release_contract.py',
+    'tools/test_release_contract.py',
+    'docs/audit-log.md',
+})
+LICENSE_SCAN_EXEMPT_PREFIXES = ('docs/recovery/',)
+REGULAR_CHECKS = {'first_manual_login', 'academic_sso', 'schedule', 'grades'}
+CHECKS = REGULAR_CHECKS | {
+    'browser_comparison', 'exams', 'progress', 'campus_card', 'service_hall', 'second_classroom',
     'cold_start', 'warm_start', 'campus_network',
     'off_campus_network', 'cellular', 'vpn', 'release_install_migration',
 }
-CI_JOBS = {
-    'Format, Analyze And Diagnostics', 'Flutter Test (shard 1/2)',
-    'Flutter Test (shard 2/2)', 'Update Native Host Tests',
-    'Feedback Worker Tests And Build', 'Telemetry Worker Tests And Check',
-    'Flutter Analyze And Test',
-}
+
 
 
 def require(condition, message):
@@ -94,6 +120,10 @@ def apk_records(directory, tag, code, aapt):
     return records
 
 
+def policy_digest(policy):
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
+
+
 def update_intent(tag, code, update_type, proposal_path):
     require(update_type in ('regular', 'mandatory'), 'Invalid updateType')
     baseline = read_json('update-policy.json')
@@ -112,16 +142,83 @@ def update_intent(tag, code, update_type, proposal_path):
                 'Mandatory update must raise a floor')
     return {'updateType': update_type, 'minFloor': policy['minSupportedVersionCode'],
             'minFloorByAbi': policy['minSupportedVersionCodeByAbi'],
-            'policySha256': hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()}
+            'policySha256': policy_digest(policy)}
 
 
-def candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path):
+def candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path, build_run_id):
     require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'Invalid candidate run ID')
     require(bool(re.fullmatch(r'[0-9a-f]{40}', sha)), 'Invalid public commit SHA')
+    require(bool(re.fullmatch(r'[1-9]\d*', build_run_id)), 'Invalid build run ID')
     code = version(tag)
-    return {'schema': 1, 'candidateRunId': run_id, 'publicCommitSha': sha, 'tag': tag,
+    return {'schema': 2, 'candidateRunId': run_id, 'buildRunId': build_run_id, 'publicCommitSha': sha, 'tag': tag,
             **update_intent(tag, code, update_type, proposal_path),
             'apks': apk_records(directory, tag, code, aapt)}
+
+
+def unsigned_manifest(tag, sha, directory):
+    version(tag)
+    require(bool(re.fullmatch(r'[0-9a-f]{40}', sha)), 'Invalid public commit SHA')
+    apks = {}
+    for abi in ABIS:
+        with (Path(directory) / f'app-{abi}-release.apk').open('rb') as stream:
+            apks[abi] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return {'schema': 1, 'tag': tag, 'publicCommitSha': sha, 'apks': apks}
+
+
+def stage_source(tag, public_sha, private_sha):
+    verify_public_tree()
+    verify_public_license()
+    actual = subprocess.check_output(['git', 'rev-parse', 'HEAD'], encoding='utf-8').strip()
+    require(actual == public_sha, 'Public checkout differs from requested SHA')
+    require(bool(re.fullmatch(r'[0-9a-f]{40}', public_sha)), 'Invalid public commit SHA')
+    tip = gh_api(f'repos/{PUBLIC}/git/ref/heads/main')['object']['sha']
+    comparison = gh_api(f'repos/{PUBLIC}/compare/{public_sha}...{tip}')['status']
+    require(comparison in ('ahead', 'identical'), 'Public source is outside main history')
+    verify_ci(public_sha)
+    verify_ci(private_sha, PRIVATE, 'master')
+    check_policy(read_json('update-policy.json'), tag, version(tag))
+
+
+def verify_policy_authorization(run_id, tag, sha, proposal, release):
+    require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'A verified mandatory promotion run ID is required')
+    run = gh_api(f'repos/{PRIVATE}/actions/runs/{run_id}')
+    require(run['head_repository']['full_name'] == PRIVATE and run['head_branch'] == 'master'
+            and run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/release-promote.yml'
+            and run['status'] == 'completed' and run['conclusion'] == 'success', 'Untrusted policy authorization run')
+    verify_ci(run['head_sha'], PRIVATE, 'master')
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['gh', 'run', 'download', run_id, '--repo', PRIVATE,
+                        '--name', f'policy-authorization-{run["run_attempt"]}', '--dir', tmp], check=True)
+        manifest = read_json(Path(tmp) / 'release-manifest.json')
+    require(manifest['schema'] == 2 and manifest['tag'] == tag and manifest['publicCommitSha'] == sha
+            and manifest['updateType'] == 'mandatory' and manifest['policySha256'] == policy_digest(proposal),
+            'Policy differs from the promoted mandatory candidate')
+    for abi in ABIS:
+        require(manifest['apks'][abi]['sha256'] == release[f'JXU-CampusHub-{tag}-{abi}.apk'],
+                'Published APK differs from mandatory policy authorization')
+
+
+def download_stage(stage, run_id, sha, directory):
+    require(stage in ('unsigned', 'signed'), 'Unknown candidate stage')
+    require(bool(re.fullmatch(r'[1-9]\d*', run_id)), 'Invalid candidate stage run ID')
+    path = 'candidate-build.yml' if stage == 'unsigned' else 'sign-candidate.yml'
+    run = gh_api(f'repos/{PRIVATE}/actions/runs/{run_id}')
+    require(run['head_repository']['full_name'] == PRIVATE and run['head_branch'] == 'master'
+            and run['head_sha'] == sha and run['event'] == 'workflow_dispatch'
+            and run['path'] == f'.github/workflows/{path}' and run['status'] == 'completed'
+            and run['conclusion'] == 'success', f'Untrusted {stage} candidate run')
+    destination = Path(directory)
+    destination.mkdir(parents=True, exist_ok=True)
+    require(not any(destination.iterdir()), 'Candidate destination must be empty')
+    subprocess.run(['gh', 'run', 'download', run_id, '--repo', PRIVATE,
+                    '--name', f'{stage}-candidate-{run["run_attempt"]}', '--dir', str(destination)], check=True)
+    expected = {f'app-{abi}-release.apk' for abi in ABIS} | {
+        'unsigned-manifest.json' if stage == 'unsigned' else 'release-manifest.json'}
+    require({entry.name for entry in destination.iterdir()} == expected, f'Unexpected {stage} candidate contents')
+    if stage == 'signed':
+        utc(run['run_started_at'])
+        with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env_file:
+            print(f'CANDIDATE_STARTED_AT={run["run_started_at"]}', file=env_file)
 
 
 def verify_receipt(receipt, manifest, run_started):
@@ -134,9 +231,10 @@ def verify_receipt(receipt, manifest, run_started):
             'L3 timestamp must be between candidate start and promotion')
     checks = receipt['checks']
     require(isinstance(checks, dict), 'Invalid L3 checks')
-    missing = CHECKS - checks.keys()
+    required_checks = REGULAR_CHECKS if manifest['updateType'] == 'regular' else CHECKS
+    missing = required_checks - checks.keys()
     require(not missing, f'Missing L3 checks: {", ".join(sorted(missing))}')
-    require(checks.keys() == CHECKS, 'Unexpected L3 checks')
+    require(checks.keys() <= CHECKS, 'Unexpected L3 checks')
     for name, result in checks.items():
         require(isinstance(result, dict) and set(result) == {'status', 'count'}
                 and result['status'] == 'pass' and type(result['count']) is int and result['count'] > 0,
@@ -157,16 +255,23 @@ def verify_ci(sha, repo=PUBLIC, branch='main'):
     path = f'repos/{repo}/actions'
     runs = gh_api(f'{path}/workflows/ci.yml/runs?branch={branch}&head_sha={sha}&per_page=100')['workflow_runs']
     runs = [run for run in runs if run['head_sha'] == sha and run['head_branch'] == branch
-            and run['event'] in ('push', 'workflow_dispatch') and run['path'] == '.github/workflows/ci.yml'
+            and run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/ci.yml'
             and run['head_repository']['full_name'] == repo]
     require(bool(runs), f'No {repo}@{branch} CI run for the exact commit')
     run = max(runs, key=lambda result: result['id'])
     require(run['status'] == 'completed' and run['conclusion'] == 'success', 'Latest exact-commit CI did not succeed')
-    jobs = gh_api(f"{path}/runs/{run['id']}/jobs?filter=latest&per_page=100")['jobs']
-    for name in sorted(CI_JOBS):
-        matches = [job for job in jobs if job['name'] == name]
-        require(len(matches) == 1 and matches[0]['head_sha'] == sha
-                and matches[0]['conclusion'] == 'success', f'Missing successful exact-commit CI job: {name}')
+    jobs = gh_api(f"{path}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")['jobs']
+    require(repo in (PUBLIC, PRIVATE), f'Unknown CI job topology for {repo}')
+    gates = [job for job in jobs if job['name'] == 'Verify Gate']
+    require(len(gates) == 1 and gates[0]['head_sha'] == sha and gates[0]['conclusion'] == 'success',
+            'Missing successful exact-commit Verify Gate')
+    with tempfile.TemporaryDirectory() as tmp:
+        artifact = f'verification-evidence-{run["run_attempt"]}'
+        subprocess.run(['gh', 'run', 'download', str(run['id']), '--repo', repo,
+                        '--name', artifact, '--dir', tmp], check=True)
+        evidence = read_json(Path(tmp) / 'verification-evidence.json')
+    require(verify_evidence(evidence, sha, run['id'], run['run_attempt']),
+            'Exact-commit verification evidence rejected')
     print(f'Verified {repo}@{branch} exact-commit CI run {run["id"]} attempt {run["run_attempt"]}')
 
 
@@ -184,6 +289,50 @@ def verify_public_tree():
                            'github_pat_[A-Za-z0-9_]{60,}|(AKIA|ASIA)[A-Z0-9]{16}', 'HEAD', '--'],
                           stdout=subprocess.DEVNULL, check=False)
     require(hits.returncode == 1, 'Public tree secret scan flagged content or failed')
+
+
+def check_public_license(text):
+    for marker in GPL_MARKERS:
+        require(marker in text, 'Public LICENSE lost its GPL-3.0 header marker')
+    for marker in PROPRIETARY_MARKERS:
+        require(marker not in text,
+                'Public LICENSE carries a proprietary claim; the public repo is GPL-3.0')
+
+
+def verify_public_license():
+    """Pin the public checkout to the GPL-3.0 LICENSE (anti-privatization gate)."""
+    names = subprocess.check_output(['git', 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+                                    encoding='utf-8').split('\0')
+    require(PUBLIC_LICENSE in names, 'Public tree has no LICENSE; the public repo must stay GPL-3.0')
+    check_public_license(read_public_license())
+    scan_proprietary_markers()
+
+
+def read_public_license():
+    return subprocess.check_output(['git', 'show', f'HEAD:{PUBLIC_LICENSE}'], encoding='utf-8')
+
+
+def scan_proprietary_markers():
+    """Reject proprietary claims in every tracked file outside the exemptions.
+
+    Only the gate itself, its tests, historical audit / recovery records and
+    third-party attribution texts may quote the phrases; README, sources,
+    configs and every other path stay strictly blocked.
+    """
+    pattern = '|'.join(re.escape(marker) for marker in PROPRIETARY_MARKERS)
+    hits = subprocess.run(['git', 'grep', '-z', '-I', '-l', '-E', pattern, 'HEAD', '--'],
+                          stdout=subprocess.PIPE, check=False)
+    require(hits.returncode in (0, 1), 'Public license scan failed')
+    flagged = {entry.removeprefix('HEAD:') for entry in hits.stdout.decode('utf-8').split('\0') if entry}
+    unexpected = {
+        path for path in flagged
+        if path not in LICENSE_ATTRIBUTION_ALLOWLIST
+        and path not in LICENSE_SCAN_EXEMPT
+        and not path.startswith(LICENSE_SCAN_EXEMPT_PREFIXES)
+    }
+    require(not unexpected,
+            'Proprietary license language outside the attribution allowlist: '
+            + ', '.join(sorted(unexpected)))
 
 
 def public_json(url):
@@ -230,6 +379,9 @@ def main():
     if sys.argv[1:] == ['public-tree']:
         verify_public_tree()
         return
+    if sys.argv[1:] == ['public-license']:
+        verify_public_license()
+        return
     if sys.argv[1:] == ['public-policy-sync']:
         baseline = parse_policy(read_json('update-policy.json'))
         require(baseline == parse_policy(public_json(POLICY_URLS[0])),
@@ -240,6 +392,18 @@ def main():
         verify_ci(tag)
     elif mode == 'private-ci':
         verify_ci(tag, PRIVATE, 'master')
+    elif mode == 'stage-source':
+        stage_source(tag, *args)
+    elif mode == 'download-stage':
+        download_stage(tag, *args)
+    elif mode in ('unsigned-manifest', 'verify-unsigned'):
+        sha, directory = args
+        manifest = unsigned_manifest(tag, sha, directory)
+        path = Path(directory) / 'unsigned-manifest.json'
+        if mode == 'unsigned-manifest':
+            path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        else:
+            require(read_json(path) == manifest, 'Unsigned candidate bytes differ from manifest')
     elif mode == 'baseline':
         check_policy(read_json('update-policy.json'), tag, version(tag))
     elif mode == 'live':
@@ -258,17 +422,26 @@ def main():
             live = parse_policy(public_json(url))
             require(proposal == live or utc(proposal['updatedAt']) > utc(live['updatedAt']),
                     'Policy updatedAt must advance for a changed policy')
-            if os.environ.get('UPDATE_TYPE') != 'mandatory' and url == POLICY_URLS[0]:
-                require(proposal['minSupportedVersionCode'] <= live['minSupportedVersionCode'] and all(
-                    proposal['minSupportedVersionCodeByAbi'][abi] <= live['minSupportedVersionCodeByAbi'][abi]
-                    for abi in ABIS), 'Raising floors requires a mandatory candidate and L3 promotion')
+            if url == POLICY_URLS[0]:
+                raising = proposal['minSupportedVersionCode'] > live['minSupportedVersionCode'] or any(
+                    proposal['minSupportedVersionCodeByAbi'][abi] > live['minSupportedVersionCodeByAbi'][abi]
+                    for abi in ABIS)
+                if raising:
+                    require(os.environ.get('MANDATORY_APPROVED') == tag,
+                            'Raising floors requires the protected approval for this tag')
         release = gh_api(f'repos/{PUBLIC}/releases/tags/{tag}')
-        for name, digest in released_apks(release, tag).items():
+        digests = released_apks(release, tag)
+        if raising or os.environ.get('PROMOTION_RUN_ID'):
+            require(os.environ.get('MANDATORY_APPROVED') == tag, 'Missing protected approval for the tag')
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], encoding='utf-8').strip()
+            verify_policy_authorization(os.environ.get('PROMOTION_RUN_ID', ''), tag, sha, proposal, digests)
+        for name, digest in digests.items():
             print(f'{digest}  {name}')
     else:
         run_id, sha, directory, aapt, update_type, proposal_path = args[:6]
-        manifest = candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path)
         path = Path(directory) / 'release-manifest.json'
+        build_run_id = args[6] if mode == 'candidate' else read_json(path)['buildRunId']
+        manifest = candidate(run_id, sha, tag, directory, aapt, update_type, proposal_path, build_run_id)
         if mode == 'candidate':
             path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         else:

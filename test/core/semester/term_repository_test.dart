@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -43,7 +43,7 @@ void main() {
 ''';
   const maintenanceHtml = '<html><body>系统维护中</body></html>';
 
-  group('CurrentTermResolver.parseCurrentTermFromIndexHtml', () {
+  group('TermRepository.parseCurrentTermFromIndexHtml', () {
     test('parses selected options from standard zfsoft markup', () {
       const html = '''
 <html><body>
@@ -59,7 +59,7 @@ void main() {
 </body></html>
 ''';
 
-      final context = CurrentTermResolver.parseCurrentTermFromIndexHtml(html);
+      final context = TermRepository.parseCurrentTermFromIndexHtml(html);
       expect(context, const ScheduleTermContext(academicYear: 2026, term: 3));
     });
 
@@ -73,7 +73,7 @@ void main() {
 </select>
 ''';
 
-      final context = CurrentTermResolver.parseCurrentTermFromIndexHtml(html);
+      final context = TermRepository.parseCurrentTermFromIndexHtml(html);
       expect(context, const ScheduleTermContext(academicYear: 2025, term: 12));
     });
 
@@ -93,7 +93,7 @@ jQuery("#xqm").val("12");
 </script>
 ''';
 
-        final context = CurrentTermResolver.parseCurrentTermFromIndexHtml(html);
+        final context = TermRepository.parseCurrentTermFromIndexHtml(html);
         expect(
           context,
           const ScheduleTermContext(academicYear: 2025, term: 12),
@@ -114,16 +114,13 @@ jQuery("#xqm").val("12");
 </select>
 ''';
 
-      final context = CurrentTermResolver.parseCurrentTermFromIndexHtml(html);
+      final context = TermRepository.parseCurrentTermFromIndexHtml(html);
       expect(context, const ScheduleTermContext(academicYear: 2026, term: 3));
     });
 
     test('returns null when selects are missing', () {
-      expect(
-        CurrentTermResolver.parseCurrentTermFromIndexHtml('<p>登录</p>'),
-        isNull,
-      );
-      expect(CurrentTermResolver.parseCurrentTermFromIndexHtml(''), isNull);
+      expect(TermRepository.parseCurrentTermFromIndexHtml('<p>登录</p>'), isNull);
+      expect(TermRepository.parseCurrentTermFromIndexHtml(''), isNull);
     });
 
     test('returns null on out-of-range year or unknown term code', () {
@@ -136,18 +133,12 @@ jQuery("#xqm").val("12");
 <select id="xqm"><option value="16" selected="selected">第3学期</option></select>
 ''';
 
-      expect(
-        CurrentTermResolver.parseCurrentTermFromIndexHtml(badYear),
-        isNull,
-      );
-      expect(
-        CurrentTermResolver.parseCurrentTermFromIndexHtml(badTerm),
-        isNull,
-      );
+      expect(TermRepository.parseCurrentTermFromIndexHtml(badYear), isNull);
+      expect(TermRepository.parseCurrentTermFromIndexHtml(badTerm), isNull);
     });
   });
 
-  group('CurrentTermResolver cache', () {
+  group('TermRepository cache', () {
     setUp(() async {
       const pathProviderChannel = MethodChannel(
         'plugins.flutter.io/path_provider',
@@ -171,7 +162,7 @@ jQuery("#xqm").val("12");
         folderName,
       ) async => 'test/$folderName';
       await DioClient.instance.ensureInitialized();
-      await CurrentTermResolver.instance.debugReset();
+      await TermRepository.instance.debugReset();
     });
 
     void login(String account) {
@@ -224,49 +215,49 @@ jQuery("#xqm").val("12");
     }
 
     test(
-      'resolve returns null without login instead of hitting network',
+      'resolve returns no term without login instead of hitting network',
       () async {
         final adapter = MockHttpClientAdapter();
         useAdapter(adapter);
 
-        final context = await CurrentTermResolver.instance.resolve();
+        final snapshot = await TermRepository.instance.resolve();
 
-        expect(context, isNull);
+        expect(snapshot.context, isNull);
+        expect(snapshot.state, TermState.unloaded);
         expect(adapter.requestLog, isEmpty);
       },
     );
 
-    test('resolveWithStatus reports no auth expiry without login', () async {
+    test('resolve reports no auth expiry without login', () async {
       final adapter = MockHttpClientAdapter();
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus();
+      final snapshot = await TermRepository.instance.resolve();
 
-      expect(resolution.context, isNull);
-      expect(resolution.authExpired, isFalse);
+      expect(snapshot.context, isNull);
+      expect(snapshot.authExpired, isFalse);
+      expect(snapshot.state, TermState.unloaded);
       expect(adapter.requestLog, isEmpty);
     });
 
-    test(
-      'resolve keeps legacy signature and serves from owner cache',
-      () async {
-        login('A');
-        final adapter = adapterReturning(termHtmlA);
-        useAdapter(adapter);
+    test('resolve serves from the owner cache and lands confirmed', () async {
+      login('A');
+      final adapter = adapterReturning(termHtmlA);
+      useAdapter(adapter);
 
-        expect(
-          await CurrentTermResolver.instance.resolve(studentId: 'A'),
-          termContextA,
-        );
-        expect(
-          await CurrentTermResolver.instance.resolve(studentId: 'A'),
-          termContextA,
-        );
+      expect(
+        (await TermRepository.instance.resolve(studentId: 'A')).context,
+        termContextA,
+      );
+      expect(
+        (await TermRepository.instance.resolve(studentId: 'A')).context,
+        termContextA,
+      );
 
-        expect(adapter.requestLog, ['GET $termEndpoint']);
-        expect(CurrentTermResolver.instance.knownCurrentTerm, termContextA);
-      },
-    );
+      expect(adapter.requestLog, ['GET $termEndpoint']);
+      expect(TermRepository.instance.confirmedTerm, termContextA);
+      expect(TermRepository.instance.snapshot.state, TermState.confirmed);
+    });
 
     test(
       'rejects explicit studentId that differs from logged-in account',
@@ -275,15 +266,13 @@ jQuery("#xqm").val("12");
         final adapter = adapterReturning(termHtmlA);
         useAdapter(adapter);
 
-        final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-          studentId: 'B',
-        );
+        final snapshot = await TermRepository.instance.resolve(studentId: 'B');
 
-        expect(resolution.context, isNull);
-        expect(resolution.authExpired, isFalse);
+        expect(snapshot.context, isNull);
+        expect(snapshot.authExpired, isFalse);
         expect(adapter.requestLog, isEmpty);
         expect(
-          await CurrentTermResolver.instance.resolve(studentId: 'B'),
+          (await TermRepository.instance.resolve(studentId: 'B')).context,
           isNull,
         );
       },
@@ -294,13 +283,11 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning('', statusCode: 901);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isTrue);
-      expect(CurrentTermResolver.instance.knownCurrentTerm, isNull);
+      expect(TermRepository.instance.confirmedTerm, isNull);
       expect(await readEnvelope(), isNull);
     });
 
@@ -309,9 +296,7 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(loginHtml);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isTrue);
@@ -323,9 +308,7 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning('server error', statusCode: 500);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isFalse);
@@ -342,9 +325,7 @@ jQuery("#xqm").val("12");
         });
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isFalse);
@@ -356,9 +337,7 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(maintenanceHtml);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isFalse);
@@ -374,9 +353,7 @@ jQuery("#xqm").val("12");
       final adapter = MockHttpClientAdapter();
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, termContextA);
       expect(resolution.authExpired, isFalse);
@@ -393,9 +370,7 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(termHtmlB);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'B',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'B');
 
       expect(resolution.context, termContextB);
       expect(adapter.requestLog, ['GET $termEndpoint']);
@@ -420,7 +395,7 @@ jQuery("#xqm").val("12");
         final adapter = adapterReturning(termHtmlA);
         useAdapter(adapter);
 
-        final resolution = await CurrentTermResolver.instance.resolveWithStatus(
+        final resolution = await TermRepository.instance.resolve(
           studentId: 'A',
         );
 
@@ -440,9 +415,7 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(termHtmlA);
       useAdapter(adapter);
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
 
       expect(resolution.context, termContextA);
       expect(adapter.requestLog, ['GET $termEndpoint']);
@@ -457,18 +430,16 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(termHtmlA);
       useAdapter(adapter);
       expect(
-        await CurrentTermResolver.instance.resolve(studentId: 'A'),
+        (await TermRepository.instance.resolve(studentId: 'A')).context,
         termContextA,
       );
-      expect(CurrentTermResolver.instance.knownCurrentTerm, termContextA);
+      expect(TermRepository.instance.confirmedTerm, termContextA);
 
       logout();
 
-      expect(CurrentTermResolver.instance.knownCurrentTerm, isNull);
-      expect(await CurrentTermResolver.instance.resolve(), isNull);
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      expect(TermRepository.instance.confirmedTerm, isNull);
+      expect((await TermRepository.instance.resolve()).context, isNull);
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
       expect(resolution.context, isNull);
       expect(resolution.authExpired, isFalse);
       expect(adapter.requestLog, ['GET $termEndpoint']);
@@ -479,16 +450,14 @@ jQuery("#xqm").val("12");
       final adapter = adapterReturning(termHtmlA);
       useAdapter(adapter);
       expect(
-        await CurrentTermResolver.instance.resolve(studentId: 'A'),
+        (await TermRepository.instance.resolve(studentId: 'A')).context,
         termContextA,
       );
 
       logout();
       login('A');
 
-      final resolution = await CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final resolution = await TermRepository.instance.resolve(studentId: 'A');
       expect(resolution.context, termContextA);
       expect(adapter.requestLog, ['GET $termEndpoint']);
     });
@@ -507,15 +476,11 @@ jQuery("#xqm").val("12");
           });
         useAdapter(adapter);
 
-        final futureA = CurrentTermResolver.instance.resolveWithStatus(
-          studentId: 'A',
-        );
+        final futureA = TermRepository.instance.resolve(studentId: 'A');
         await _waitFor(() => adapter.requestLog.length == 1);
 
         login('B');
-        final resultB = await CurrentTermResolver.instance.resolveWithStatus(
-          studentId: 'B',
-        );
+        final resultB = await TermRepository.instance.resolve(studentId: 'B');
         expect(resultB.context, termContextB);
 
         pendingA.complete(
@@ -525,7 +490,7 @@ jQuery("#xqm").val("12");
 
         expect(resultA.context, isNull);
         expect(resultA.authExpired, isFalse);
-        expect(CurrentTermResolver.instance.knownCurrentTerm, termContextB);
+        expect(TermRepository.instance.confirmedTerm, termContextB);
         final envelope = await readEnvelope();
         expect(envelope?['owner'], 'B');
         expect(envelope?['academicYear'], 2025);
@@ -541,12 +506,9 @@ jQuery("#xqm").val("12");
         ..register('GET', termEndpoint, (_) => pending.future);
       useAdapter(adapter);
 
-      final first = CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
-      final second = CurrentTermResolver.instance.resolveWithStatus(
-        studentId: 'A',
-      );
+      final first = TermRepository.instance.resolve(studentId: 'A');
+      final second = TermRepository.instance.resolve(studentId: 'A');
+      final third = TermRepository.instance.resolve(studentId: 'A');
       await _waitFor(() => adapter.requestLog.length == 1);
 
       pending.complete(
@@ -555,7 +517,62 @@ jQuery("#xqm").val("12");
 
       expect((await first).context, termContextA);
       expect((await second).context, termContextA);
+      expect((await third).context, termContextA);
+      expect((await first).state, TermState.confirmed);
       expect(adapter.requestLog, ['GET $termEndpoint']);
+    });
+
+    test(
+      'a cache-only lookup does not erase a known expired session',
+      () async {
+        login('A');
+        final adapter = adapterReturning('', statusCode: 901);
+        useAdapter(adapter);
+        final repo = TermRepository.instance;
+        expect((await repo.resolve()).state, TermState.invalid);
+        expect(
+          (await repo.resolve(allowNetwork: false)).state,
+          TermState.invalid,
+        );
+        expect(repo.snapshot.state, TermState.invalid);
+        expect(adapter.requestLog, hasLength(1));
+      },
+    );
+
+    test(
+      'cold forced refresh keeps a valid persisted term on failure',
+      () async {
+        await seedEnvelope(
+          owner: 'A',
+          context: termContextA,
+          resolvedAt: DateTime.now(),
+        );
+        login('A');
+        final adapter = adapterReturning('', statusCode: 503);
+        useAdapter(adapter);
+        final result = await TermRepository.instance.resolve(
+          forceRefresh: true,
+        );
+        expect(adapter.requestLog, hasLength(1));
+        expect(result.state, TermState.confirmed);
+        expect(result.context, termContextA);
+      },
+    );
+
+    test('concurrent forced refreshes share the same online lookup', () async {
+      login('A');
+      final adapter = adapterReturning(termHtmlA);
+      useAdapter(adapter);
+      final repo = TermRepository.instance;
+      final results = await Future.wait([
+        repo.resolve(forceRefresh: true),
+        repo.resolve(forceRefresh: true),
+      ]);
+      expect(
+        results.map((result) => result.context),
+        everyElement(termContextA),
+      );
+      expect(adapter.requestLog, hasLength(1));
     });
 
     test('forceRefresh bypasses the owner cache and refetches', () async {
@@ -564,10 +581,10 @@ jQuery("#xqm").val("12");
       useAdapter(adapter);
 
       expect(
-        await CurrentTermResolver.instance.resolve(studentId: 'A'),
+        (await TermRepository.instance.resolve(studentId: 'A')).context,
         termContextA,
       );
-      final refreshed = await CurrentTermResolver.instance.resolveWithStatus(
+      final refreshed = await TermRepository.instance.resolve(
         studentId: 'A',
         forceRefresh: true,
       );
@@ -579,13 +596,100 @@ jQuery("#xqm").val("12");
     test('debugReset clears memory and persisted state', () async {
       login('A');
       useAdapter(adapterReturning(termHtmlA));
-      await CurrentTermResolver.instance.resolve(studentId: 'A');
+      await TermRepository.instance.resolve(studentId: 'A');
 
-      await CurrentTermResolver.instance.debugReset();
+      await TermRepository.instance.debugReset();
 
-      expect(CurrentTermResolver.instance.knownCurrentTerm, isNull);
+      expect(TermRepository.instance.confirmedTerm, isNull);
       expect(await readEnvelope(), isNull);
     });
+
+    test('four states: unloaded -> degraded -> confirmed -> invalid', () async {
+      login('A');
+      final failing = MockHttpClientAdapter()
+        ..register('GET', termEndpoint, (options) async {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        });
+      useAdapter(failing);
+
+      // 未加载：尚未完成任何解析尝试。
+      expect(TermRepository.instance.snapshot.state, TermState.unloaded);
+
+      // 网络失败：降级推算，没有可证实的学期。
+      final degraded = await TermRepository.instance.resolve(studentId: 'A');
+      expect(degraded.state, TermState.degraded);
+      expect(degraded.context, isNull);
+      expect(degraded.authExpired, isFalse);
+      expect(
+        TermRepository.instance.currentTerm(),
+        ScheduleTermContext.current(),
+      );
+      expect(TermRepository.instance.snapshot.state, TermState.degraded);
+
+      // 在线成功：已确认。
+      useAdapter(adapterReturning(termHtmlA));
+      final confirmed = await TermRepository.instance.resolve(studentId: 'A');
+      expect(confirmed.state, TermState.confirmed);
+      expect(confirmed.context, termContextA);
+
+      // 登录态失效且没有可保留的有效学期：失效/异常恢复。
+      logout();
+      login('B');
+      useAdapter(adapterReturning('', statusCode: 901));
+      final invalid = await TermRepository.instance.resolve(studentId: 'B');
+      expect(invalid.state, TermState.invalid);
+      expect(invalid.authExpired, isTrue);
+      expect(invalid.context, isNull);
+    });
+
+    test('refresh failure keeps a still-valid confirmed term', () async {
+      login('A');
+      useAdapter(adapterReturning(termHtmlA));
+      expect(
+        (await TermRepository.instance.resolve(studentId: 'A')).state,
+        TermState.confirmed,
+      );
+
+      useAdapter(
+        MockHttpClientAdapter()..register('GET', termEndpoint, (options) async {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }),
+      );
+      final refreshed = await TermRepository.instance.resolve(
+        studentId: 'A',
+        forceRefresh: true,
+      );
+
+      expect(refreshed.state, TermState.confirmed);
+      expect(refreshed.context, termContextA);
+      expect(TermRepository.instance.confirmedTerm, termContextA);
+      expect((await readEnvelope())?['academicYear'], 2026);
+      expect((await readEnvelope())?['term'], 3);
+    });
+
+    test(
+      'auth expiry during refresh does not drop a valid confirmed term',
+      () async {
+        login('A');
+        useAdapter(adapterReturning(termHtmlA));
+        await TermRepository.instance.resolve(studentId: 'A');
+
+        useAdapter(adapterReturning('', statusCode: 901));
+        final refreshed = await TermRepository.instance.resolve(
+          studentId: 'A',
+          forceRefresh: true,
+        );
+
+        expect(refreshed.state, TermState.confirmed);
+        expect(refreshed.context, termContextA);
+      },
+    );
   });
 }
 

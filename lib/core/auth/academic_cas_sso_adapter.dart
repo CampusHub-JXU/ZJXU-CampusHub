@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
+import '../network/campus_query_operation.dart';
 import '../network/dio_client.dart';
 import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
@@ -14,7 +16,7 @@ import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
-import 'cas_auth_broker.dart';
+import 'cas_auth_broker.dart' show CasService;
 import 'credential_store.dart';
 import 'isolated_auth_session.dart';
 import 'unified_auth.dart';
@@ -92,13 +94,31 @@ class AcademicCasSsoAdapter {
   static const Duration _hopTimeout = Duration(seconds: 10);
   static const int maxHops = 10;
 
+  /// 单跳超时不得超出外层 [CampusQueryOperation] 的剩余预算，避免嵌套在
+  /// 更短总时限内时单跳挂起超过整体操作窗口。
+  Duration get _cappedHopTimeout {
+    final operation = CampusQueryOperation.current;
+    if (operation == null) return _hopTimeout;
+    operation.check();
+    final remaining = operation.remaining;
+    if (remaining <= Duration.zero) {
+      throw TimeoutException('校园查询已超过总时限');
+    }
+    return remaining < _hopTimeout ? remaining : _hopTimeout;
+  }
+
   static Uri get entryUri => Uri.parse(
     'https://$newcaHost/cas/login'
     '?service=${Uri.encodeComponent(CasService.academic.serviceUrl)}',
   );
 
-  /// 提供当前网络代次（由 Phase 4 Android 直连控制器注入；默认 0）。
-  int Function() networkGenerationProvider = () => 0;
+  /// Test-only override; the controller owns physical network observation.
+  @visibleForTesting
+  int Function()? networkGenerationProvider;
+
+  int get networkGeneration =>
+      networkGenerationProvider?.call() ??
+      CampusNetworkController.instance.generation;
 
   /// 测试注入：替换整条 SSO 执行（保留 single-flight 测试能力）。
   @visibleForTesting
@@ -116,8 +136,7 @@ class AcademicCasSsoAdapter {
   Object get _currentProxyIdentity => (
     currentAcademicIdentity,
     UnifiedAuthService.instance.sessionRevision,
-    CasAuthBroker.networkGeneration,
-    networkGenerationProvider(),
+    networkGeneration,
   );
   bool get hasVerifiedProxySession => _proxyIdentity == _currentProxyIdentity;
 
@@ -227,6 +246,8 @@ class AcademicCasSsoAdapter {
     AcademicSession? expectedAcademicSession,
     CancelToken? cancelToken,
   }) async {
+    CampusQueryOperation.current?.check();
+    cancelToken ??= CampusQueryOperation.current?.token;
     final override = debugEstablishOverride;
     if (override != null) {
       return override(
@@ -253,13 +274,14 @@ class AcademicCasSsoAdapter {
     );
     final casRevision = unified.sessionRevision;
     final academicRevision = zhengfang.sessionRevision;
-    final networkGeneration = networkGenerationProvider();
-    final brokerNetworkGeneration = CasAuthBroker.networkGeneration;
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
+    final networkGenerationAtEntry = networkGeneration;
     bool isCasCurrent() =>
         unified.verifiedAccount == casAccount &&
         unified.sessionRevision == casRevision &&
-        networkGenerationProvider() == networkGeneration &&
-        CasAuthBroker.networkGeneration == brokerNetworkGeneration;
+        epoch.isCurrent &&
+        networkGenerationAtEntry == networkGeneration;
     if (cancelToken?.isCancelled ?? false) return stale;
 
     final origin = automatic
@@ -284,12 +306,14 @@ class AcademicCasSsoAdapter {
         kind: error.failureKind,
         rateLimit: error,
       );
-    } catch (_) {
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       return const AcademicCasSsoFailure(
         '暂时无法读取认证状态，请重试',
         kind: AuthFailureKind.protocolParseError,
       );
     }
+    epoch.check();
     if (!isCasCurrent() ||
         zhengfang.sessionRevision != academicRevision ||
         (cancelToken?.isCancelled ?? false)) {
@@ -311,13 +335,16 @@ class AcademicCasSsoAdapter {
       academicRevision,
       academicEpoch,
       networkGeneration,
-      brokerNetworkGeneration,
     );
     final commitContract = (recoveryTicket?.id, expectedAcademicSession?.epoch);
 
     final flight = _flights.putIfAbsent(key, () {
       final created = _CasSsoFlight(commitContract);
-      final deadline = DateTime.now().add(defaultBudget);
+      final detach = epoch.cancelOnRetirement(created.token);
+      final ownDeadline = DateTime.now().add(defaultBudget);
+      final deadline =
+          CampusQueryOperation.current?.limitDeadline(ownDeadline) ??
+          ownDeadline;
       final seenTickets = <String>{};
       final sentAcademicCallbacks = <String>{};
       Future<AcademicCasSsoResult> exchange(bool proxy) => _execute(
@@ -337,14 +364,17 @@ class AcademicCasSsoAdapter {
         expectedAcademicSession: expectedAcademicSession,
         cancelToken: created.token,
       );
-      created.future =
-          (() async {
+      created.future = epoch
+          .run(() async {
             try {
               return await exchange(useWebVpn);
             } on _AcademicProxyRequired {
+              epoch.check();
               return exchange(true);
             }
-          })().whenComplete(() {
+          })
+          .whenComplete(() {
+            detach();
             created.settled = true;
             if (identical(_flights[key], created)) _flights.remove(key);
           });
@@ -412,6 +442,7 @@ class AcademicCasSsoAdapter {
       }
     }
     final result = await waiter.future;
+    epoch.check();
     if (result is AcademicCasSsoSuccess && !isCasCurrent()) return stale;
     if (result is AcademicCasSsoSuccess && syncWebViewCookies && !automatic) {
       unawaited(zhengfang.syncCookiesToWebViewForMode(result.selectedMode));
@@ -442,7 +473,17 @@ class AcademicCasSsoAdapter {
       }
     });
 
-    bool isStale() => cancelToken.isCancelled || !isIdentityCurrent();
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    CampusQueryOperation.current?.record(
+      'authenticate',
+      domain: 'academic',
+      generation: epoch.id,
+    );
+    bool isStale() {
+      epoch.check();
+      return cancelToken.isCancelled || !isIdentityCurrent();
+    }
+
     Future<bool> isCasEpochStale() async {
       final current = await AuthSessionPersistence.instance.readEpoch(
         CredentialSessionDomain.unified,
@@ -470,6 +511,7 @@ class AcademicCasSsoAdapter {
       }
 
       if (useWebVpn) {
+        CampusQueryOperation.current?.check();
         await CasRoutedAccess.ensureGateway(cancelToken, budgetEnds);
       }
       // 网关换票可能刷新 CAS Cookie。此后按请求 origin 分别快照两个事务。
@@ -498,6 +540,7 @@ class AcademicCasSsoAdapter {
       Response<String>? jwzxLandingResponse;
 
       for (var hop = 0; hop < maxHops; hop++) {
+        CampusQueryOperation.current?.check();
         if (await isCasEpochStale() || DateTime.now().isAfter(budgetEnds)) {
           return AcademicCasSsoFailure(
             DateTime.now().isAfter(budgetEnds) ? '教务单点登录超时，请重试' : '认证状态已变化，请重试',
@@ -543,6 +586,7 @@ class AcademicCasSsoAdapter {
             ? AuthRecoveryDomain.cas
             : AuthRecoveryDomain.academic;
 
+        CampusQueryOperation.current?.check();
         final Response<String> response;
         try {
           // An ambiguous transport error cannot make a one-time callback safe to replay.
@@ -564,12 +608,13 @@ class AcademicCasSsoAdapter {
           response = await targetSession.send<String>(
             label: 'CAS-教务SSO(${host == newcaHost ? 'CAS' : '教务'})',
             cancelToken: cancelToken,
-            requestTimeout: _hopTimeout,
+            requestTimeout: _cappedHopTimeout,
             request: (dio, token) => oneTime
                 ? (callbackRequest ??= getHop(dio, token))
                 : getHop(dio, token),
           );
-        } on DioException catch (error) {
+        } on DioException catch (error, stack) {
+          epoch.allowFailureTranslation(error, stack);
           if (CancelToken.isCancel(error) || isStale()) {
             return const AcademicCasSsoFailure(
               '教务认证已取消',
@@ -585,7 +630,7 @@ class AcademicCasSsoAdapter {
             final retryAfter = AuthRateLimiter.extractRetryAfter(
               error.response!.headers,
             );
-            await AuthRateLimiter.instance.recordFailure(
+            final remaining = await AuthRateLimiter.instance.recordFailure(
               hopDomain,
               account: hopDomain == AuthRecoveryDomain.cas
                   ? casAccount
@@ -599,6 +644,16 @@ class AcademicCasSsoAdapter {
             return AcademicCasSsoFailure(
               '认证服务繁忙，请稍后重试（HTTP $status）',
               kind: AuthFailureKind.serverRateLimited,
+              rateLimit: AuthRateLimiter.instance.buildException(
+                hopDomain,
+                account: hopDomain == AuthRecoveryDomain.cas
+                    ? casAccount
+                    : zhengfang.currentStudentId,
+                reason: 'cas_sso_http_$status',
+                fallbackRemaining: remaining,
+                serverRateLimited: true,
+                retryAfter: retryAfter,
+              ),
             );
           }
           final kind = AuthFailureClassifier.fromTransport(error);
@@ -631,7 +686,7 @@ class AcademicCasSsoAdapter {
           final retryAfter = AuthRateLimiter.extractRetryAfter(
             response.headers,
           );
-          await AuthRateLimiter.instance.recordFailure(
+          final remaining = await AuthRateLimiter.instance.recordFailure(
             hopDomain,
             account: hopDomain == AuthRecoveryDomain.cas
                 ? casAccount
@@ -645,6 +700,16 @@ class AcademicCasSsoAdapter {
           return AcademicCasSsoFailure(
             '认证服务繁忙，请稍后重试（HTTP $status）',
             kind: AuthFailureKind.serverRateLimited,
+            rateLimit: AuthRateLimiter.instance.buildException(
+              hopDomain,
+              account: hopDomain == AuthRecoveryDomain.cas
+                  ? casAccount
+                  : zhengfang.currentStudentId,
+              reason: 'cas_sso_http_$status',
+              fallbackRemaining: remaining,
+              serverRateLimited: true,
+              retryAfter: retryAfter,
+            ),
           );
         }
 
@@ -834,17 +899,23 @@ class AcademicCasSsoAdapter {
             kind: AuthFailureKind.staleOperation,
           );
         }
-        commitResult = await withCurrentAcademicSession(
-          expectedAcademicSession,
-          () async {
-            if (isStale()) return null;
-            await academicSession.commitTo(targetJar);
-            return SessionCommitResult(
+        if (isStale()) {
+          return const AcademicCasSsoFailure(
+            '认证状态已变化，请重试',
+            kind: AuthFailureKind.staleOperation,
+          );
+        }
+        commitResult = await AuthSessionPersistence.instance
+            .commitWithIsolatedSession(
+              CredentialSessionDomain.academic,
               account: verifiedStudentId,
-              epoch: expectedEpoch,
+              expectedEpoch: expectedEpoch,
+              session: academicSession,
+              target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
+              preserveRevision: true,
+              cancelToken: cancelToken,
             );
-          },
-        );
       } else if (recoveryTicket != null) {
         commitResult = await AuthOperationCoordinator.instance
             .commitIsolatedSessionForTicket(
@@ -853,6 +924,7 @@ class AcademicCasSsoAdapter {
               sessionDomain: CredentialSessionDomain.academic,
               session: academicSession,
               target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
             );
       } else {
         commitResult = await AuthSessionPersistence.instance
@@ -862,6 +934,8 @@ class AcademicCasSsoAdapter {
               expectedEpoch: expectedEpoch,
               session: academicSession,
               target: targetJar,
+              expectedUnifiedEpoch: casEpoch,
+              cancelToken: cancelToken,
             );
       }
       if (commitResult == null) {
@@ -901,12 +975,14 @@ class AcademicCasSsoAdapter {
       );
     } on _AcademicProxyRequired {
       rethrow;
-    } on RouteFailure catch (error) {
+    } on RouteFailure catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       return AcademicCasSsoFailure(
         error.toString(),
         kind: AuthFailureKind.vpnRouteFailed,
       );
-    } on DioException catch (error) {
+    } on DioException catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       if (CancelToken.isCancel(error) || isStale()) {
         return const AcademicCasSsoFailure(
           '教务认证已取消',
@@ -915,7 +991,8 @@ class AcademicCasSsoAdapter {
       }
       final kind = AuthFailureClassifier.fromTransport(error);
       return AcademicCasSsoFailure(_transportMessageFor(kind), kind: kind);
-    } catch (error) {
+    } catch (error, stack) {
+      epoch.allowFailureTranslation(error, stack);
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务 CAS 单点登录异常: ${error.runtimeType}',
@@ -946,10 +1023,11 @@ class AcademicCasSsoAdapter {
 
     for (final verifyUrl in const [defaultInitMenuUrl, defaultUserInfoUrl]) {
       if (await isStale()) return null;
+      CampusQueryOperation.current?.check();
       final resp = await academicSession.send<String>(
         label: '教务学号正向验证',
         cancelToken: cancelToken,
-        requestTimeout: _hopTimeout,
+        requestTimeout: _cappedHopTimeout,
         request: (dio, token) => dio.get<String>(
           route.url(verifyUrl),
           cancelToken: token,
@@ -978,6 +1056,7 @@ class AcademicCasSsoAdapter {
   }
 
   static String _transportMessageFor(AuthFailureKind kind) => switch (kind) {
+    AuthFailureKind.localBackpressure => '校园直连请求较多，请稍后重试',
     AuthFailureKind.dnsOrConnectionFailed => '教务或认证域名解析/连接失败，请检查网络或直连规则',
     AuthFailureKind.networkUnavailable => '无法连接学校认证或教务服务器，请检查网络连接',
     AuthFailureKind.vpnRouteFailed => '当前 VPN 策略限制或代理阻断了校园直连通道',
@@ -993,6 +1072,6 @@ class AcademicCasSsoAdapter {
     }
     _flights.clear();
     debugEstablishOverride = null;
-    networkGenerationProvider = () => 0;
+    networkGenerationProvider = null;
   }
 }

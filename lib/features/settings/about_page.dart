@@ -12,7 +12,9 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/campus_network_diagnostics.dart';
 import '../../core/notification/app_notification_service.dart';
+import '../../core/notification/background_task_service.dart';
 import '../../core/perf/frame_timing_collector.dart';
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_brand_icon.dart';
@@ -82,19 +84,6 @@ class _AboutPageState extends State<AboutPage> {
         : await openInExternalBrowser(url, logPrefix: '关于页');
     if (!ok) {
       AppLogger.instance.webview(LogLevel.warn, '关于页链接打开失败: $url');
-    }
-  }
-
-  /// 复制本次启动以来的认证诊断轨迹（已脱敏），用于真机复现登录问题。
-  Future<void> _copyAuthTrail(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await Clipboard.setData(
-        ClipboardData(text: AppLogger.instance.formatAuthTrail()),
-      );
-      AppFeedback.toastOn(messenger, '登录诊断日志已复制');
-    } on PlatformException {
-      AppFeedback.toastOn(messenger, '复制失败');
     }
   }
 
@@ -405,6 +394,22 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
+  Future<void> _scheduleDebugMaintenance() async {
+    try {
+      await BackgroundTaskService.instance.scheduleDebugMaintenance();
+      if (mounted) AppFeedback.toast(context, '已提交，请在 8 秒内切到桌面');
+    } catch (error, stackTrace) {
+      AppLogger.instance.log(
+        LogLevel.warn,
+        LogCategory.bootstrap,
+        '手动调度后台维护失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) AppFeedback.toast(context, '后台维护提交失败，请查看诊断日志');
+    }
+  }
+
   Widget _buildDebugSection(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return ValueListenableBuilder<bool>(
@@ -470,6 +475,17 @@ class _AboutPageState extends State<AboutPage> {
                     );
                   },
                 ),
+                if (kDebugMode &&
+                    defaultTargetPlatform == TargetPlatform.android)
+                  PlainListRow(
+                    title: '运行一次后台维护',
+                    trailing: Icon(
+                      Icons.play_arrow_outlined,
+                      size: 20,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onTap: _scheduleDebugMaintenance,
+                  ),
                 PlainListRow(
                   title: '通知测试',
                   trailing: Icon(
@@ -511,12 +527,7 @@ class _AboutPageState extends State<AboutPage> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          kPlainListGutter,
-          8,
-          kPlainListGutter,
-          32,
-        ),
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 32),
         children: [
           _buildHeader(context),
           Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
@@ -539,14 +550,7 @@ class _AboutPageState extends State<AboutPage> {
           PlainListGroup(
             children: [
               PlainListRow(
-                title: '复制登录诊断日志',
-                subtitle: '已脱敏，不含密码与验证码',
-                showChevron: false,
-                onTap: () => _copyAuthTrail(context),
-              ),
-              PlainListRow(
-                title: '导出诊断日志',
-                subtitle: 'Markdown 文件，含登录轨迹与最近日志',
+                title: '导出诊断报告',
                 showChevron: false,
                 onTap: () => _exportDiagnosticReport(context),
               ),
@@ -556,11 +560,6 @@ class _AboutPageState extends State<AboutPage> {
                   final active = AppLogger.instance.diagnosticCaptureActive;
                   return PlainSwitchRow(
                     title: '记录完整诊断日志',
-                    subtitle: kDebugMode
-                        ? 'Debug 构建默认记录；Release 可手动开启'
-                        : active
-                        ? '已开启：保留更多网络与启动日志'
-                        : '默认关闭：开启后导出内容更完整',
                     value: active,
                     enabled: !kDebugMode,
                     onChanged: (value) => unawaited(
@@ -571,14 +570,12 @@ class _AboutPageState extends State<AboutPage> {
               ),
               PlainListRow(
                 title: '校园直连诊断',
-                subtitle: '对比物理直连与默认路由可达性（已脱敏）',
                 onTap: () => _showCampusNetworkDiagnostics(context),
               ),
               // 性能诊断是内部工具：未以 --dart-define 启用时整行不出现。
               if (kPerfDiagnosticsEnabled)
                 PlainListRow(
                   title: '性能诊断',
-                  subtitle: '离线采集帧时',
                   titleBadge: '内部',
                   onTap: () => context.pushNamed('performance-diagnostics'),
                 ),

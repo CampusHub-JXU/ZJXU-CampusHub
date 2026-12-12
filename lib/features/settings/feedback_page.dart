@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
@@ -359,9 +360,9 @@ class _FeedbackPageState extends State<FeedbackPage> {
           constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(
-              kPlainListGutter,
+              AppSpacing.lg,
               12,
-              kPlainListGutter,
+              AppSpacing.lg,
               32,
             ),
             children: [

@@ -10,6 +10,7 @@ import '../../../core/theme/personalization_controller.dart';
 import '../../../shared/widgets/app_feedback.dart';
 import '../../../shared/widgets/plain_list.dart';
 import '../background_editor_page.dart';
+import 'personalization_effects_section.dart';
 
 /// 分段控件暴露的三档填充方式；`fill` / `fitWidth` 不再在 UI 出现，
 /// 已存这两档的用户显示为未选中，点任一档即覆盖（不做迁移）。
@@ -19,28 +20,8 @@ const List<(HomeBackgroundFit, String)> kWallpaperFitSegments = [
   (HomeBackgroundFit.none, '居中'),
 ];
 
-/// 个性化 — 「壁纸」分组：更换 / 填充方式 / 位置与缩放 / 移除。
 class PersonalizationBackgroundSection extends StatelessWidget {
   const PersonalizationBackgroundSection({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: const [
-        PlainSectionHeader('壁纸'),
-        PersonalizationWallpaperCard(),
-      ],
-    );
-  }
-}
-
-/// 「壁纸」分组卡片：更换 / 填充方式 / 位置与缩放 / 移除。
-///
-/// 从 [PersonalizationBackgroundSection] 抽出的独立小组件，「首页个性化」
-/// 编辑台布局把它放进工作台 sheet，不再额外带分组标题。
-class PersonalizationWallpaperCard extends StatelessWidget {
-  const PersonalizationWallpaperCard({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +38,8 @@ class PersonalizationWallpaperCard extends StatelessWidget {
               value: bgPath != null ? '自定义' : '默认',
               onTap: () => pickHomeWallpaperImage(context),
             ),
-            const _FitSegmentsRow(),
+            const PersonalizationEffectsSection(),
+            if (bgPath != null) const _FitSegmentsRow(),
             if (bgPath != null)
               PlainListRow(
                 key: const Key('personalization_edit_transform'),
@@ -99,7 +81,7 @@ Future<void> editHomeWallpaperTransform(
   await controller.setBackgroundScale(result.scale);
 }
 
-/// 移除首页壁纸；流体 Shader 依赖壁纸取样，一并关闭。
+/// 移除壁纸时一并关闭流体背景。
 Future<void> removeHomeWallpaper(BuildContext context) async {
   final controller = PersonalizationController.instance;
   await controller.setBackgroundImagePath(null);

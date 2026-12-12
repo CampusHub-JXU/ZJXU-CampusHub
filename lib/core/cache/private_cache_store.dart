@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../network/network_epoch.dart';
+
 /// 私有缓存的单条原子 envelope。
 ///
 /// 一条记录 = 一个 storage key 的**单次** `setString` / `write`，因此
@@ -103,6 +105,7 @@ class SharedPreferencesPrivateCacheStore implements PrivateCacheStore {
   @override
   Future<void> write(PrivateCacheEnvelope envelope) async {
     final prefs = await SharedPreferences.getInstance();
+    NetworkEpoch.scoped?.check();
     await prefs.setString(key, envelope.encode());
   }
 
@@ -126,8 +129,10 @@ class SecureStoragePrivateCacheStore implements PrivateCacheStore {
       PrivateCacheEnvelope.tryDecode(await _storage.read(key: key));
 
   @override
-  Future<void> write(PrivateCacheEnvelope envelope) =>
-      _storage.write(key: key, value: envelope.encode());
+  Future<void> write(PrivateCacheEnvelope envelope) {
+    NetworkEpoch.scoped?.check();
+    return _storage.write(key: key, value: envelope.encode());
+  }
 
   @override
   Future<void> clear() => _storage.delete(key: key);

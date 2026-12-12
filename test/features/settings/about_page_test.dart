@@ -16,47 +16,6 @@ void main() {
     await resetTestEnvironment();
   });
 
-  void mockClipboard(WidgetTester tester, {required bool fail}) {
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData' && fail) {
-          throw PlatformException(code: 'clipboard');
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-  }
-
-  testWidgets('关于页提供复制登录诊断日志入口并复制成功提示', (tester) async {
-    mockClipboard(tester, fail: false);
-    await pumpPage(tester, const AboutPage());
-
-    expect(find.text('复制登录诊断日志'), findsOneWidget);
-    expect(find.text('已脱敏，不含密码与验证码'), findsOneWidget);
-
-    await tester.tap(find.text('复制登录诊断日志'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('登录诊断日志已复制'), findsOneWidget);
-  });
-
-  testWidgets('剪贴板失败时提示复制失败', (tester) async {
-    mockClipboard(tester, fail: true);
-    await pumpPage(tester, const AboutPage());
-
-    await tester.tap(find.text('复制登录诊断日志'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('复制失败'), findsOneWidget);
-  });
-
   Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
     await tester.runAsync(() async {
       for (var i = 0; i < 100 && !ready(); i++) {
@@ -107,10 +66,10 @@ void main() {
     AppLogger.instance.auth(LogLevel.info, 'diagnostic-auth-line');
 
     await pumpPage(tester, const AboutPage());
-    await tester.scrollUntilVisible(find.text('导出诊断日志'), 200);
+    await tester.scrollUntilVisible(find.text('导出诊断报告'), 200);
     expect(find.text('记录完整诊断日志'), findsOneWidget);
 
-    await tester.tap(find.text('导出诊断日志'));
+    await tester.tap(find.text('导出诊断报告'));
     await waitFor(tester, () => shared != null);
 
     final paths = (shared?['paths'] as List?)?.cast<String>();
@@ -158,8 +117,8 @@ void main() {
     AppLogger.instance.auth(LogLevel.info, 'fallback-auth-line');
 
     await pumpPage(tester, const AboutPage());
-    await tester.scrollUntilVisible(find.text('导出诊断日志'), 200);
-    await tester.tap(find.text('导出诊断日志'));
+    await tester.scrollUntilVisible(find.text('导出诊断报告'), 200);
+    await tester.tap(find.text('导出诊断报告'));
     await waitFor(tester, () => copied != null);
 
     expect(find.text('系统分享不可用，已复制到剪贴板'), findsOneWidget);
@@ -170,6 +129,7 @@ void main() {
   testWidgets('调试日志区默认隐藏，连点 5 下顶栏「关于」标题后显示', (tester) async {
     await pumpPage(tester, const AboutPage());
 
+    expect(find.text('运行一次后台维护'), findsNothing);
     expect(find.text('调试'), findsNothing);
     expect(find.text('调试日志'), findsNothing);
 
@@ -193,6 +153,7 @@ void main() {
     expect(find.text('WebView 生命周期日志'), findsOneWidget);
     expect(find.text('WebView 控制台日志'), findsOneWidget);
     expect(find.text('网络详细日志'), findsOneWidget);
+    expect(find.text('运行一次后台维护'), findsOneWidget);
     expect(find.text('通知测试'), findsOneWidget);
 
     // 可以切换开关更新 AppLogger 状态

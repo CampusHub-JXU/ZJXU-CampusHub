@@ -4,6 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
+import '../network/campus_query_operation.dart';
+import '../network/network_epoch.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'academic_cas_sso_adapter.dart';
@@ -11,6 +14,7 @@ import 'academic_request_identity.dart';
 import 'auth_failure.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
+import 'connect_mode_resolver.dart';
 import 'automatic_login.dart';
 import 'cas_auth_broker.dart';
 import 'credential_store.dart';
@@ -44,7 +48,17 @@ class AcademicAuthManualLoginRequiredException
 /// 恢复正在退避或等待人工验证码；保留同账号最后一次成功数据。
 class AcademicAuthRecoveryPendingException
     extends AcademicAuthExpiredException {
-  const AcademicAuthRecoveryPendingException();
+  const AcademicAuthRecoveryPendingException({
+    this.kind,
+    this.rateLimit,
+    this.reason,
+  });
+
+  final AuthFailureKind? kind;
+  final AuthRateLimitException? rateLimit;
+  final String? reason;
+
+  Duration? get retryAfter => rateLimit?.retryAfter;
 
   @override
   String toString() => '正在恢复教务登录，稍后自动重试';
@@ -57,12 +71,14 @@ class AcademicGuardedResponse<T> {
     required this.account,
     required this.revision,
     required this.epoch,
+    required this.networkEpoch,
   });
 
   final Response<T> response;
   final String? account;
   final int revision;
   final int? epoch;
+  final NetworkEpoch networkEpoch;
 
   AcademicSession? get session {
     final owner = account;
@@ -93,24 +109,27 @@ class AcademicAuthGuard {
 
   static final _recoveries = <Object, Future<_RecoveryLease>>{};
   static final _routeDecisions = <Object, Future<RouteFailureReason?>>{};
-  static const Duration _directToWebVpnStickyTtl = Duration(minutes: 3);
-  static ({Object key, ZhengfangMode mode, DateTime expiresAt})? _routeHint;
+  static final _academicRoute = Uri.parse(
+    ZhengfangAuth.directAcademicServiceUrl,
+  );
+  static final _routes = ConnectModeResolver.instance;
 
   @visibleForTesting
   static DateTime Function() debugNow = DateTime.now;
+  static DateTime now() => debugNow();
 
   static Object _stickyNetworkKey() => (
-    AcademicCasSsoAdapter.instance.networkGenerationProvider(),
+    AcademicCasSsoAdapter.instance.networkGeneration,
     CasAuthBroker.networkGeneration,
   );
 
   static void _clearRouteIfCurrent(Object key) {
-    if (_routeHint?.key == key) _routeHint = null;
+    _routes.forgetObservation(_academicRoute, owner: key);
   }
 
   /// 清除直连改道 WebVPN 的路由粘性缓存（如网络切换或测试重置）。
   static void clearRouteStickiness() {
-    _routeHint = null;
+    _routes.forgetObservation(_academicRoute);
   }
 
   /// 测试注入：替换静默自动登录动作（默认走 [AutomaticLoginService.instance]）。
@@ -206,7 +225,19 @@ class AcademicAuthGuard {
     required Future<Response<T>> Function(ZhengfangMode mode) request,
     required Object authExpiredException,
     AcademicSession? expectedSession,
+    bool replayOnNetworkChange = false,
   }) async {
+    if (replayOnNetworkChange) {
+      return CampusQueryOperation.read(
+        () => guardRoutedQuery(
+          owner: owner,
+          request: request,
+          authExpiredException: authExpiredException,
+          expectedSession: expectedSession,
+        ),
+        clock: debugNow,
+      );
+    }
     final auth = ZhengfangAuth.instance;
     if (auth.verifiedStudentId != owner) throw authExpiredException;
     if (expectedSession != null &&
@@ -235,12 +266,17 @@ class AcademicAuthGuard {
     final identity = currentAcademicIdentity;
     final unified = UnifiedAuthService.instance;
     final revision = unified.sessionRevision;
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     final dispatchedNetworkKey = _stickyNetworkKey();
     final routeKey = (dispatchedNetworkKey, identity, revision);
-    bool dispatchStillCurrent() =>
-        dispatchedNetworkKey == _stickyNetworkKey() &&
-        revision == unified.sessionRevision &&
-        identity == currentAcademicIdentity;
+    bool dispatchStillCurrent() {
+      epoch.check();
+      return dispatchedNetworkKey == _stickyNetworkKey() &&
+          revision == unified.sessionRevision &&
+          identity == currentAcademicIdentity;
+    }
+
     bool current() => unified.isLoggedIn && dispatchStillCurrent();
 
     final pending = _routeDecisions[routeKey];
@@ -249,13 +285,11 @@ class AcademicAuthGuard {
       if (!dispatchStillCurrent()) throw expired;
       if (failure != null) throw RouteFailure(failure);
     }
-    final hint = _routeHint;
-    final mode =
-        hint != null &&
-            hint.key == routeKey &&
-            debugNow().isBefore(hint.expiresAt)
-        ? hint.mode
-        : null;
+    final mode = _routes.observedMode(
+      _academicRoute,
+      owner: routeKey,
+      now: debugNow(),
+    );
     if (mode != ZhengfangMode.webVpn) {
       // One read-only query observes the route. Waiters still fetch their own data.
       final decision = mode == null && pending == null
@@ -277,22 +311,25 @@ class AcademicAuthGuard {
           if (decision != null &&
               first.statusCode == 200 &&
               !isAuthExpiredResponse(first)) {
-            _routeHint = (
-              key: routeKey,
-              mode: ZhengfangMode.direct,
-              expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+            _routes.recordBusinessMode(
+              _academicRoute,
+              ZhengfangMode.direct,
+              routeKey,
+              debugNow(),
             );
           }
           return first;
         }
         if (current()) {
-          _routeHint = (
-            key: routeKey,
-            mode: ZhengfangMode.webVpn,
-            expiresAt: debugNow().add(_directToWebVpnStickyTtl),
+          _routes.recordBusinessMode(
+            _academicRoute,
+            ZhengfangMode.webVpn,
+            routeKey,
+            debugNow(),
           );
         }
-      } on DioException catch (error) {
+      } on DioException catch (error, stack) {
+        epoch.allowFailureTranslation(error, stack);
         if (isRouteConnectionFailure(error)) {
           routeFailure = RouteFailureReason.connectionFailed;
         } else if (error.response?.statusCode == 429 ||
@@ -310,6 +347,13 @@ class AcademicAuthGuard {
     }
 
     if (!current()) throw expired;
+    if (mode != ZhengfangMode.webVpn &&
+        CampusQueryOperation.current?.claim(CampusQueryReplay.route) == false) {
+      // 路由重放预算耗尽不是网关故障：按有界恢复语义交还调用方。
+      throw const AcademicAuthRecoveryPendingException(
+        reason: 'route_replay_budget_exhausted',
+      );
+    }
     final adapter = AcademicCasSsoAdapter.instance;
     if (adapter.hasVerifiedProxySession) {
       try {
@@ -318,8 +362,11 @@ class AcademicAuthGuard {
         );
         if (!current()) throw expired;
         if (!isAuthExpiredResponse(response)) return response;
-      } on DioException catch (e) {
-        if (!CancelToken.isCancel(e)) {
+      } on DioException catch (e, stack) {
+        epoch.allowFailureTranslation(e, stack);
+        if (!CancelToken.isCancel(e) &&
+            AuthFailureClassifier.fromTransport(e) !=
+                AuthFailureKind.localBackpressure) {
           _clearRouteIfCurrent(routeKey);
         }
         rethrow;
@@ -327,27 +374,61 @@ class AcademicAuthGuard {
     }
     final session = await captureAcademicSession(identity);
     if (session == null || !current()) throw expired;
-    final result = await adapter.establishAcademicSession(
-      useWebVpn: true,
-      automatic: true,
-      expectedAcademicSession: session,
-      syncWebViewCookies: false,
+    if (CampusQueryOperation.current?.claim(CampusQueryReplay.authentication) ==
+        false) {
+      throw const AcademicAuthRecoveryPendingException(
+        reason: 'authentication_replay_budget_exhausted',
+      );
+    }
+    final result = await epoch.run(
+      () => adapter.establishAcademicSession(
+        useWebVpn: true,
+        automatic: true,
+        expectedAcademicSession: session,
+        syncWebViewCookies: false,
+      ),
     );
     if (!current()) throw expired;
     if (result is! AcademicCasSsoSuccess) {
-      _clearRouteIfCurrent(routeKey);
-      throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+      final failure = result is AcademicCasSsoFailure ? result : null;
+      final kind = failure?.kind;
+      switch (kind) {
+        case AuthFailureKind.localBackpressure ||
+            AuthFailureKind.serverRateLimited ||
+            AuthFailureKind.autoRecoveryCircuitOpen:
+          // 背压、服务端退避与熔断保留各自节奏，不得改写成网关故障。
+          throw AcademicAuthRecoveryPendingException(
+            kind: kind,
+            rateLimit: failure?.rateLimit,
+          );
+        case AuthFailureKind.casSessionExpired ||
+            AuthFailureKind.academicSessionExpired:
+          _clearRouteIfCurrent(routeKey);
+          throw expired;
+        case AuthFailureKind.staleOperation:
+          throw expired;
+        case AuthFailureKind.protocolParseError ||
+            AuthFailureKind.loginPageMisclassified ||
+            AuthFailureKind.sessionNotRetained:
+          throw CasProtocolException('CAS 交换返回协议异常');
+        default:
+          _clearRouteIfCurrent(routeKey);
+          throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+      }
     }
     try {
       final retry = await _safeRequest(() => request(ZhengfangMode.webVpn));
       if (!current()) throw expired;
       if (isAuthExpiredResponse(retry)) {
         _clearRouteIfCurrent(routeKey);
-        throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
+        throw expired;
       }
       return retry;
-    } on DioException catch (e) {
-      if (!CancelToken.isCancel(e)) {
+    } on DioException catch (e, stack) {
+      epoch.allowFailureTranslation(e, stack);
+      if (!CancelToken.isCancel(e) &&
+          AuthFailureClassifier.fromTransport(e) !=
+              AuthFailureKind.localBackpressure) {
         _clearRouteIfCurrent(routeKey);
       }
       rethrow;
@@ -370,6 +451,8 @@ class AcademicAuthGuard {
     required Object authExpiredException,
     AcademicSession? expectedSession,
   }) async {
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     final auth = ZhengfangAuth.instance;
     final revision = auth.sessionRevision;
     final account = auth.currentStudentId;
@@ -386,9 +469,19 @@ class AcademicAuthGuard {
       throw authExpiredException;
     }
 
-    final first = await _safeRequest(() => request(lease));
+    network.check();
+    final first = await network.run(() => _safeRequest(() => request(lease)));
     if (!await _leaseIsCurrent(lease)) throw authExpiredException;
+    network.check();
     if (isAuthExpiredResponse(first)) {
+      if (CampusQueryOperation.current?.claim(
+            CampusQueryReplay.authentication,
+          ) ==
+          false) {
+        throw const AcademicAuthRecoveryPendingException(
+          reason: 'authentication_replay_budget_exhausted',
+        );
+      }
       final key = (
         account,
         revision,
@@ -398,7 +491,9 @@ class AcademicAuthGuard {
       );
       final pending = _recoveries.putIfAbsent(
         key,
-        () => _recover(lease, const AcademicAuthExpiredException()),
+        () => network.run(
+          () => _recover(lease, const AcademicAuthExpiredException()),
+        ),
       );
       try {
         lease = await pending;
@@ -417,13 +512,17 @@ class AcademicAuthGuard {
       }
 
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
-      final retry = await _safeRequest(() => request(lease));
+      network.check();
+      final retry = await network.run(() => _safeRequest(() => request(lease)));
       if (!await _leaseIsCurrent(lease)) throw authExpiredException;
+      network.check();
       if (isAuthExpiredResponse(retry)) {
-        await auth.revokeExpiredSessionIfCurrent(
-          revision: lease.revision,
-          account: lease.account,
-          expectedEpoch: lease.epoch ?? -1,
+        await network.run(
+          () => auth.revokeExpiredSessionIfCurrent(
+            revision: lease.revision,
+            account: lease.account,
+            expectedEpoch: lease.epoch ?? -1,
+          ),
         );
         throw authExpiredException;
       }
@@ -432,6 +531,7 @@ class AcademicAuthGuard {
         account: lease.account,
         revision: lease.revision,
         epoch: lease.epoch,
+        networkEpoch: network,
       );
     }
     return AcademicGuardedResponse(
@@ -439,10 +539,13 @@ class AcademicAuthGuard {
       account: account,
       revision: revision,
       epoch: epoch,
+      networkEpoch: network,
     );
   }
 
   static Future<bool> _leaseIsCurrent(_RecoveryLease lease) async {
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     final auth = ZhengfangAuth.instance;
     if (auth.sessionRevision != lease.revision ||
         auth.currentStudentId != lease.account) {
@@ -451,6 +554,7 @@ class AcademicAuthGuard {
     final session = lease.session;
     if (session == null) return true;
     final current = await withCurrentAcademicSession(session, () async => true);
+    network.check();
     return current == true;
   }
 
@@ -469,6 +573,8 @@ class AcademicAuthGuard {
     _RecoveryLease start,
     Object expired,
   ) async {
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     final auth = ZhengfangAuth.instance;
     // 1. 若已有有效教务 cookie（如并发刚刷新完成），不发登录直接复核放行。
     final validated = await _validateDirectSession();
@@ -499,12 +605,15 @@ class AcademicAuthGuard {
         } else if (casRecovery.outcome == AutomaticLoginOutcome.busy ||
             casRecovery.outcome == AutomaticLoginOutcome.cooldown ||
             casRecovery.outcome == AutomaticLoginOutcome.failed) {
-          throw const AcademicAuthRecoveryPendingException();
+          throw AcademicAuthRecoveryPendingException(
+            reason: 'cas_recovery_${casRecovery.outcome.name}',
+          );
         } else if (casRecovery.outcome ==
             AutomaticLoginOutcome.manualRequired) {
           throw _expiredExceptionFor(expired, casRecovery.outcome);
         }
       }
+      network.check();
       if (sso is AcademicCasSsoSuccess) {
         return _leaseFromCasSuccess(sso, start: start, expired: expired);
       }
@@ -513,8 +622,12 @@ class AcademicAuthGuard {
             !await _leaseIsCurrent(start)) {
           throw expired;
         }
-        if (sso.kind.isRateLimitOrCircuit) {
-          throw const AcademicAuthRecoveryPendingException();
+        if (sso.kind.isRateLimitOrCircuit ||
+            sso.kind == AuthFailureKind.localBackpressure) {
+          throw AcademicAuthRecoveryPendingException(
+            kind: sso.kind,
+            rateLimit: sso.rateLimit,
+          );
         }
         casUnavailable =
             sso.kind.isNetworkRelated ||
@@ -527,6 +640,7 @@ class AcademicAuthGuard {
       start.account,
       expectedSession: start.session,
     );
+    network.check();
     if (attempt.outcome == AutomaticLoginOutcome.committed) {
       final receipt = attempt.receipt;
       final committedRevision = auth.sessionRevision;
@@ -551,7 +665,9 @@ class AcademicAuthGuard {
         attempt.outcome == AutomaticLoginOutcome.busy ||
         attempt.outcome == AutomaticLoginOutcome.cooldown ||
         attempt.outcome == AutomaticLoginOutcome.failed) {
-      throw const AcademicAuthRecoveryPendingException();
+      throw AcademicAuthRecoveryPendingException(
+        reason: 'academic_recovery_${attempt.outcome.name}',
+      );
     }
     await auth.revokeExpiredSessionIfCurrent(
       revision: start.revision,
@@ -635,6 +751,10 @@ class AcademicAuthGuard {
         academicSession: academicSession,
       );
     } catch (error, stackTrace) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        error,
+        stackTrace,
+      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '静默自动登录执行异常（${domain.wireName}）',
@@ -671,6 +791,10 @@ class AcademicAuthGuard {
         academicSession: expectedSession,
       );
     } catch (error, stackTrace) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        error,
+        stackTrace,
+      );
       AppLogger.instance.auth(
         LogLevel.warn,
         '静默自动登录执行异常',
@@ -734,10 +858,19 @@ class AcademicAuthGuard {
           await auth.validateSession(
             revokeOnInvalid: false,
             caller: 'academic_guard',
+            propagateBackpressure: true,
           ) ==
           true;
       return ok && _isSessionCurrent(auth, revision);
     } catch (e, s) {
+      CampusNetworkController.instance.operationEpoch.allowFailureTranslation(
+        e,
+        s,
+      );
+      if (AuthFailureClassifier.fromTransport(e) ==
+          AuthFailureKind.localBackpressure) {
+        rethrow;
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '教务直连会话校验异常',

@@ -8,9 +8,9 @@ import '../core/auth/zhengfang_auth.dart';
 import '../core/calendar/calendar_reminder_settings.dart';
 import '../core/calendar/course_reminder_channel.dart';
 import '../core/calendar/course_reminder_control.dart';
-import '../core/semester/current_term_resolver.dart';
+import '../core/semester/term_repository.dart';
 import '../core/semester/semester_calendar.dart';
-import '../core/system_surface/campus_data_change_bus.dart';
+import '../core/system_surface/domain_event_bus.dart';
 import '../features/schedule/schedule_service.dart';
 import 'calendar_event_projector.dart';
 
@@ -83,7 +83,9 @@ class CourseReminderCoordinator extends ChangeNotifier {
     );
     _auth.addListener(_onAuthChanged);
     _settings.addListener(_requestSync);
-    CampusDataChangeBus.instance.revision.addListener(_requestSync);
+    DomainEventBus.instance
+        .revision(CampusDomain.schedule)
+        .addListener(_requestSync);
     SemesterCalendar.instance.semesterStartDate.addListener(_requestSync);
     onAppResumed();
   }
@@ -136,7 +138,7 @@ class CourseReminderCoordinator extends ChangeNotifier {
       return;
     }
     final scope = _digest(['course-reminder-owner-v1', owner]);
-    final term = CurrentTermResolver.instance.knownCurrentTerm;
+    final term = TermRepository.instance.confirmedTerm;
     List<CourseReminderOccurrence>? reminders;
     if (term != null) {
       final snapshot = ScheduleService.instance.preferredSnapshot(

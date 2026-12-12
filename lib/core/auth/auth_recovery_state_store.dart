@@ -382,6 +382,12 @@ class AuthRecoveryStateStore {
   @visibleForTesting
   Future<Directory> Function()? debugDirectoryProvider;
 
+  /// 测试缝：跳过跨进程文件锁。仅在单 isolate 的 widget 测试里有意义
+  /// （与 `AuthSessionPersistence.debugDisableFileLock` 同款式），生产恒为
+  /// false；配合 `debugDirectoryProvider` 指向内存文件系统使用。
+  @visibleForTesting
+  bool debugDisableFileLock = false;
+
   AuthRecoverySnapshot _snapshot = AuthRecoverySnapshot.empty;
 
   @visibleForTesting
@@ -391,6 +397,7 @@ class AuthRecoveryStateStore {
   void debugReset() {
     _snapshot = AuthRecoverySnapshot.empty;
     debugDirectoryProvider = null;
+    debugDisableFileLock = false;
   }
 
   AuthRecoveryRecord recordFor(AuthRecoveryDomain domain) =>
@@ -838,6 +845,7 @@ class AuthRecoveryStateStore {
   }
 
   Future<T> _withLock<T>(Future<T> Function() action) async {
+    if (debugDisableFileLock) return action();
     final lock = await _lock();
     return lock.withLock(action);
   }

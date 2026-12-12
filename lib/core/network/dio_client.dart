@@ -7,7 +7,11 @@ import 'package:dio/io.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
+import '../auth/auth_session_persistence.dart';
+import '../auth/credential_store.dart';
+import 'webvpn_routes.dart';
 import 'android_direct_http_adapter.dart';
+import 'campus_epoch_interceptor.dart';
 import 'cookie_interceptor.dart';
 import 'network_settings.dart';
 import 'shared_persist_cookie_jar.dart';
@@ -83,9 +87,17 @@ class DioClient {
     final unifiedAuthCookieDir = await _resolveCookieDirectoryPath(
       _unifiedAuthCookieFolderName,
     );
-    PersistCookieJar createJar(String directory) => debugUseMemoryCookieStorage
-        ? PersistCookieJar(storage: _InMemoryCookieStorage())
-        : SharedPersistCookieJar(directory);
+    PersistCookieJar createJar(String directory) {
+      if (debugUseMemoryCookieStorage) {
+        return PersistCookieJar(storage: _InMemoryCookieStorage());
+      }
+      if (debugCookieDirectoryPathProvider != null &&
+          !AuthSessionPersistence.instance.hasFixtureDirectory) {
+        return PersistCookieJar(storage: FileStorage(directory));
+      }
+      return SharedPersistCookieJar(directory);
+    }
+
     _zhengfangCookieJar = createJar(zhengfangCookieDir);
     _unifiedAuthCookieJar = createJar(unifiedAuthCookieDir);
     _zhengfangDio = _createDio(
@@ -201,10 +213,15 @@ class DioClient {
     AppLogger.instance.network(LogLevel.info, '教务请求基础地址已更新为: $baseUrl');
   }
 
-  void _applyProxyMode(Dio client) {
-    final previous = client.httpClientAdapter;
+  /// Same physical binding, proxy policy and epoch interceptor as business
+  /// requests, with no Cookie jar or business/authentication interceptors.
+  Dio createCampusProbe(BaseOptions options) => Dio(options)
+    ..httpClientAdapter = _createAdapter()
+    ..interceptors.add(buildCampusEpochInterceptor());
+
+  HttpClientAdapter _createAdapter() {
     final ignoreSystemProxy = NetworkSettings.instance.ignoreSystemProxy.value;
-    client.httpClientAdapter = AndroidDirectHttpAdapter(
+    return AndroidDirectHttpAdapter(
       fallbackAdapter: IOHttpClientAdapter(
         createHttpClient: () {
           final httpClient = HttpClient();
@@ -215,10 +232,13 @@ class DioClient {
         },
       ),
     );
-    if (!identical(previous, client.httpClientAdapter)) {
-      // Close idle sockets only. force:true would abort in-flight requests.
-      previous.close();
-    }
+  }
+
+  void _applyProxyMode(Dio client) {
+    final previous = client.httpClientAdapter;
+    client.httpClientAdapter = _createAdapter();
+    // A proxy setting change allows in-flight requests to drain.
+    previous.close();
   }
 
   Dio _createDio({required PersistCookieJar jar, required String baseUrl}) {
@@ -237,6 +257,7 @@ class DioClient {
         validateStatus: (status) => status != null && status < 400,
       ),
     );
+    client.interceptors.add(buildCampusEpochInterceptor());
     client.interceptors.add(
       buildCookieInterceptor(jar, responseOriginOnly: true),
     );
@@ -308,6 +329,38 @@ class DioClient {
     );
     _applyProxyMode(client);
     return client;
+  }
+
+  Future<void> clearAuthDomainCookies(CredentialSessionDomain domain) async {
+    if (!isInitialized && AuthSessionPersistence.instance.usesSessionImage) {
+      await ensureInitialized();
+    }
+    if (!isInitialized) return;
+    const cas = 'newca.zjxu.edu.cn';
+    const academic = 'jwzx.zjxu.edu.cn';
+    final unifiedJar = unifiedAuthCookieJar;
+    final academicJar = zhengfangCookieJar;
+    Future<void> clear(PersistCookieJar jar, String host) async {
+      if (jar is SharedPersistCookieJar) {
+        await jar.revokeScope(host);
+      } else {
+        await jar.delete(Uri.https(host, '/'));
+      }
+    }
+
+    if (domain == CredentialSessionDomain.unified) {
+      await clear(unifiedJar, cas);
+      await clear(unifiedJar, WebVpnRoutes.host);
+    } else {
+      await clear(academicJar, academic);
+      if (unifiedJar is SharedPersistCookieJar) {
+        await unifiedJar.revokeScope(
+          WebVpnRoutes.host,
+          pathMatches: (path) =>
+              path.split('/').contains(WebVpnRoutes.academicHostPrefix),
+        );
+      }
+    }
   }
 
   String _elapsedTimeLabel(RequestOptions options) {

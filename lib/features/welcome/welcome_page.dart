@@ -33,6 +33,17 @@ const String welcomeCompletedPrefsKey = 'welcome_completed';
 /// 老版本升级用户也会在首帧后看到对应版本的「本次更新」与确认项。
 const String welcomeSeenRevisionPrefsKey = 'welcome_seen_revision';
 
+bool _hasLegacyAppState(SharedPreferences prefs) => prefs.getKeys().any((key) {
+  if (key == welcomeCompletedPrefsKey || key == welcomeSeenRevisionPrefsKey) {
+    return false;
+  }
+  // These keys are created by startup diagnostics or cache maintenance and do
+  // not prove that a user has already used the app.
+  return !key.startsWith('app_logger_') &&
+      !key.startsWith('mandatory_update_') &&
+      !key.startsWith('campus_maintenance_v1_');
+});
+
 /// 迎新页展示模式：首次引导全量清单 vs. 老用户升级新特性/确认页。
 enum WelcomePresentationMode { onboarding, whatsNew }
 
@@ -45,8 +56,9 @@ typedef WelcomeAction = void Function(NavigatorState navigator);
 class WelcomeFlow {
   WelcomeFlow._();
 
-  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性；3 = CAS-first 与校园网直连）。
-  static const int currentRevision = 3;
+  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性；3 = CAS-first；
+  /// 4 = 后台调度与系统设置指引）。
+  static const int currentRevision = 4;
 
   /// 当前在途 / 已完成的欢迎路由；用于去重并让调用方能 await 关闭。
   static Future<void>? _activeFlow;
@@ -59,6 +71,12 @@ class WelcomeFlow {
     final prefs = await SharedPreferences.getInstance();
     final completed = prefs.getBool(welcomeCompletedPrefsKey) == true;
     final seenRevision = prefs.getInt(welcomeSeenRevisionPrefsKey) ?? 0;
+    if (!completed && seenRevision == 0 && _hasLegacyAppState(prefs)) {
+      // A pre-wizard installation has no completion flag. Preserve it as an
+      // existing user and show the short What's New screen instead.
+      await prefs.setBool(welcomeCompletedPrefsKey, true);
+      return WelcomePresentationMode.whatsNew;
+    }
     if (!completed && seenRevision == 0) {
       return WelcomePresentationMode.onboarding;
     }
@@ -460,7 +478,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _handleBatteryTap() {
-    if (_backgroundStatus.isXiaomiFamily) {
+    if (_backgroundStatus.effectiveVendorFamily != 'generic') {
       return _openSettingsWithFallback(
         SystemSettingsTarget.appDetails,
         targetName: '应用详情页',
@@ -518,7 +536,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
     await showUnifiedAuthLoginModal(
       context,
       title: '登录校园一卡通',
-      description: '一次登录即可同步开通一卡通与教务服务',
       alsoEstablishAcademicSession: true,
     );
     if (!mounted) return;
@@ -586,7 +603,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
         key: const Key('welcome_dau_telemetry_row'),
         switchKey: const Key('welcome_dau_telemetry_switch'),
         title: '匿名活跃统计',
-        subtitle: '仅按天匿名计数，不含学号、账号或设备信息，随时可在设置关闭',
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
@@ -721,7 +737,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '一卡通 CAS 统一登录',
-                                        subtitle: '一次登录校园一卡通即可同步开通教务、成绩与课表服务',
                                         onTap: widget.onLoginShortcut == null
                                             ? null
                                             : () => _runAction(
@@ -735,7 +750,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: 'Android 原生校园网直连',
-                                        subtitle: '校内域名独立走物理直连并提供脱敏直连诊断',
                                       ),
                                       PlainListRow(
                                         leading: AppIconBadge(
@@ -745,11 +759,25 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '课前实时通知（Live Updates）',
-                                        subtitle: '支持课前倒计时通知与横幅 / 悬浮设置引导',
                                         onTap: widget.onCalendarShortcut == null
                                             ? null
                                             : () => _runAction(
                                                 widget.onCalendarShortcut!,
+                                              ),
+                                      ),
+                                      PlainListRow(
+                                        leading: AppIconBadge(
+                                          icon: Icons.battery_saver_outlined,
+                                          accentColor: cs.primary,
+                                          size: AppIconBadgeSize.small,
+                                        ),
+                                        title: '后台任务与系统设置',
+                                        onTap:
+                                            widget.onNotificationsShortcut ==
+                                                null
+                                            ? null
+                                            : () => _runAction(
+                                                widget.onNotificationsShortcut!,
                                               ),
                                       ),
                                     ],
@@ -780,7 +808,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '通知提醒',
-                                        subtitle: '接收课前提醒、成绩与校务公告',
                                         value: _loading
                                             ? '检查中…'
                                             : switch (_notificationsEnabled) {
@@ -808,7 +835,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '日历同步权限',
-                                        subtitle: '可选把课表导出到系统日历',
                                         value: _loading
                                             ? '检查中…'
                                             : switch (_calendarGranted) {
@@ -844,13 +870,16 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                               _batteryIgnoring == true,
                                           size: AppIconBadgeSize.small,
                                         ),
-                                        title: _backgroundStatus.isXiaomiFamily
-                                            ? '应用省电设置（可选）'
-                                            : 'Android 电池优化',
-                                        subtitle:
-                                            _backgroundStatus.isXiaomiFamily
-                                            ? '打开应用详情 → 省电策略，按需选择「无限制」'
-                                            : null,
+                                        title:
+                                            _backgroundStatus
+                                                    .effectiveVendorFamily ==
+                                                'xiaomi'
+                                            ? 'HyperOS 后台设置'
+                                            : _backgroundStatus
+                                                      .effectiveVendorFamily ==
+                                                  'generic'
+                                            ? 'Android 电池优化'
+                                            : '${_backgroundStatus.vendorDisplayName} 后台设置',
                                         value: _loading
                                             ? '检查中…'
                                             : _backgroundStatus.isXiaomiFamily
@@ -913,7 +942,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: '校园账号登录',
-                                        subtitle: '使用校园一卡通统一登录，自动开通教务与校园服务',
                                         value: _accountStatusValue,
                                         valueKey: const Key(
                                           'welcome_account_status',
@@ -934,7 +962,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                           size: AppIconBadgeSize.small,
                                         ),
                                         title: 'AI 助手配置',
-                                        subtitle: '课表问答与成绩解读（可选）',
                                         onTap: widget.onAiShortcut == null
                                             ? null
                                             : () => _runAction(

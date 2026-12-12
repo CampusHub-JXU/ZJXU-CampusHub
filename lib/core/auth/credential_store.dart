@@ -1,9 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
+
+import 'auth_session_persistence.dart';
+import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
 
 /// 会话持久化域。
 enum CredentialSessionDomain { unified, academic }
@@ -116,6 +123,10 @@ class CredentialStore {
   /// 不猜测、不复活；旧版多 key 会在缺失 v2 key 时迁移一次。
   Future<CredentialSessionEnvelope> readSessionEnvelope(
     CredentialSessionDomain domain,
+  ) => AuthSessionPersistence.instance.read(domain);
+
+  Future<CredentialSessionEnvelope> readLegacySessionEnvelope(
+    CredentialSessionDomain domain,
   ) async {
     final key = _sessionKey(domain);
     final raw = await _storage.read(key: key);
@@ -127,7 +138,7 @@ class CredentialStore {
   }
 
   /// 单 key 原子写入整个 envelope。凭据/密码不在此处，加密格式不受影响。
-  Future<void> writeSessionEnvelope(
+  Future<void> writeLegacySessionEnvelope(
     CredentialSessionDomain domain,
     CredentialSessionEnvelope envelope,
   ) async {
@@ -135,6 +146,97 @@ class CredentialStore {
       key: _sessionKey(domain),
       value: jsonEncode(envelope.toJson()),
     );
+  }
+
+  @Deprecated('Use AuthSessionPersistence for production writes')
+  Future<void> writeSessionEnvelope(
+    CredentialSessionDomain domain,
+    CredentialSessionEnvelope envelope,
+  ) => writeLegacySessionEnvelope(domain, envelope);
+
+  static const _keySessionImage = 'zjxu_session_image_v3_key';
+  static const _sessionChannel = MethodChannel(
+    CampusNetworkController.channelName,
+  );
+
+  Future<String> sealSessionEnvelope(
+    String key,
+    CredentialSessionEnvelope envelope,
+  ) async {
+    final json = jsonEncode(envelope.toJson());
+    if (Platform.isAndroid) {
+      return (await _sessionChannel.invokeMethod<String>(
+        'sealSessionEnvelope',
+        {'domain': key, 'value': json},
+      ))!;
+    }
+    final iv = _randomBytes(12);
+    var stored = await _storage.read(key: _keySessionImage);
+    if (stored == null) {
+      stored = base64Encode(_randomBytes(32));
+      await _storage.write(key: _keySessionImage, value: stored);
+    }
+    final cipher = GCMBlockCipher(AESEngine())
+      ..init(
+        true,
+        AEADParameters(
+          KeyParameter(base64Decode(stored)),
+          128,
+          iv,
+          utf8.encode(key),
+        ),
+      );
+    return base64Encode([...iv, ...cipher.process(utf8.encode(json))]);
+  }
+
+  Future<String> openSessionEnvelope(String key, String sealed) async {
+    if (Platform.isAndroid) {
+      return (await _sessionChannel.invokeMethod<String>(
+        'openSessionEnvelope',
+        {'domain': key, 'value': sealed},
+      ))!;
+    }
+    final stored = await _storage.read(key: _keySessionImage);
+    if (stored == null) throw const FormatException('Missing auth session key');
+    final payload = base64Decode(sealed);
+    if (payload.length < 28) {
+      throw const FormatException('Invalid auth session ciphertext');
+    }
+    final cipher = GCMBlockCipher(AESEngine())
+      ..init(
+        false,
+        AEADParameters(
+          KeyParameter(base64Decode(stored)),
+          128,
+          Uint8List.sublistView(payload, 0, 12),
+          utf8.encode(key),
+        ),
+      );
+    return utf8.decode(cipher.process(Uint8List.sublistView(payload, 12)));
+  }
+
+  Future<void> retireLegacySession(CredentialSessionDomain domain) async {
+    final unified = domain == CredentialSessionDomain.unified;
+    // Remove aliases before the v2 envelope so a downgraded reader cannot migrate them back.
+    for (final key in [
+      unified ? _keyUaAccountLegacy : _keyZfStudentIdLegacy,
+      unified ? _keyUaSessionActiveLegacy : _keyZfSessionActiveLegacy,
+      _sessionKey(domain),
+    ]) {
+      try {
+        await _storage.delete(key: key);
+      } catch (error, stackTrace) {
+        // The caller follows this with an unencrypted revocation tombstone in
+        // the session image. An unreadable Keystore entry must not deadlock an
+        // explicit logout or a fresh login.
+        AppLogger.instance.storage(
+          LogLevel.warn,
+          '旧版安全存储清理降级',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
   }
 
   String _sessionKey(CredentialSessionDomain domain) =>
@@ -157,7 +259,7 @@ class CredentialStore {
         ? CredentialSessionEnvelope(account: account, active: true)
         : const CredentialSessionEnvelope();
     if (hasLegacy) {
-      await writeSessionEnvelope(domain, envelope);
+      await writeLegacySessionEnvelope(domain, envelope);
       await _storage.delete(key: accountKey);
       await _storage.delete(key: activeKey);
     }

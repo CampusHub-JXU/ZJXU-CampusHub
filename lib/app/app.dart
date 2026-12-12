@@ -49,7 +49,7 @@ class JXUCampusHubApp extends StatefulWidget {
       rootNavigator,
       mode: mode,
       onLoginShortcut: (_) => appRouter.goNamed('my'),
-      onNotificationsShortcut: (_) => appRouter.pushNamed('desktop-background'),
+      onNotificationsShortcut: (_) => appRouter.pushNamed('permissions'),
       onCalendarShortcut: (_) => appRouter.pushNamed('settings'),
       onAiShortcut: (_) => unawaited(appRouter.pushNamed('ai-settings')),
     );

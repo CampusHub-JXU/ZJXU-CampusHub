@@ -11,7 +11,9 @@ import '../../core/auth/academic_request_identity.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
+import '../../core/network/campus_query_operation.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import 'grades_model.dart';
 import 'grade_release_notifications.dart';
 
@@ -42,6 +44,7 @@ class GradesService {
   /// 私有缓存内核（归属 / epoch / TTL / inflight / 条件落盘），与考试共用。
   final PrivateOwnerCache<List<GradeEntry>> _cache =
       PrivateOwnerCache<List<GradeEntry>>(
+        domain: CampusDomain.grades,
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
         retentionWindow: retentionWindow,
@@ -110,39 +113,42 @@ class GradesService {
     await DioClient.instance.ensureInitialized();
     final ts = DateTime.now().millisecondsSinceEpoch;
     try {
-      final items = <Map<String, dynamic>>[];
-      AcademicSession? settledSession;
-      String? previousPage;
-      for (var page = 1; ; page++) {
-        final query = await postZhengfangQuery(
-          path: '/cjcx/cjcx_cxDgXscj.html',
-          gnmkdm: 'N305005',
-          session: settledSession ?? run.session,
-          formBody:
-              'xnm=&xqm=&_search=false&nd=$ts'
-              '&queryModel.showCount=$pageSize&queryModel.currentPage=$page'
-              '&queryModel.sortName=&queryModel.sortOrder=asc&time=1',
-          authExpiredException: const GradesAuthExpiredException(),
-          unexpectedResponseException: const GradesRequestException(
-            '成绩响应异常，保留上次成功数据',
-          ),
-        );
-        // 多页必须出自同一会话：中途重登 / 换号则整次作废，不拼接新旧会话的页。
-        if (settledSession != null && settledSession != query.session) {
-          throw const GradesRequestException('登录状态已变化，请重新查询');
+      return await CampusQueryOperation.read(() async {
+        final items = <Map<String, dynamic>>[];
+        AcademicSession? settledSession;
+        String? previousPage;
+        for (var page = 1; ; page++) {
+          final query = await postZhengfangQuery(
+            path: '/cjcx/cjcx_cxDgXscj.html',
+            gnmkdm: 'N305005',
+            session: settledSession ?? run.session,
+            formBody:
+                'xnm=&xqm=&_search=false&nd=$ts'
+                '&queryModel.showCount=$pageSize&queryModel.currentPage=$page'
+                '&queryModel.sortName=&queryModel.sortOrder=asc&time=1',
+            authExpiredException: const GradesAuthExpiredException(),
+            unexpectedResponseException: const GradesRequestException(
+              '成绩响应异常，保留上次成功数据',
+            ),
+          );
+          // 多页必须出自同一会话：中途重登 / 换号则整次作废，不拼接新旧会话的页。
+          if (settledSession != null && settledSession != query.session) {
+            throw const GradesRequestException('登录状态已变化，请重新查询');
+          }
+          settledSession = query.session;
+          run.acceptNetworkEpoch(query.networkEpoch);
+          final pageItems = query.items.cast<Map<String, dynamic>>();
+          // 服务端不认 currentPage 而重复返回同一页时，不重复累计。
+          final fingerprint = jsonEncode(pageItems);
+          if (page > 1 && fingerprint == previousPage) break;
+          previousPage = fingerprint;
+          items.addAll(pageItems);
+          if (pageItems.length < pageSize || page >= maxPages) break;
         }
-        settledSession = query.session;
-        final pageItems = query.items.cast<Map<String, dynamic>>();
-        // 服务端不认 currentPage 而重复返回同一页时，不重复累计。
-        final fingerprint = jsonEncode(pageItems);
-        if (page > 1 && fingerprint == previousPage) break;
-        previousPage = fingerprint;
-        items.addAll(pageItems);
-        if (pageItems.length < pageSize || page >= maxPages) break;
-      }
 
-      final grades = items.map(GradeEntry.fromJson).toList();
-      return (value: grades, session: settledSession);
+        final grades = items.map(GradeEntry.fromJson).toList();
+        return (value: grades, session: settledSession);
+      });
     } on GradesAuthExpiredException {
       rethrow;
     } on AcademicAuthRecoveryPendingException {
@@ -179,6 +185,17 @@ class GradesService {
     String studentId,
     GradeEntry grade, {
     bool forceRefresh = false,
+    CancelToken? cancelToken,
+  }) => CampusQueryOperation.read(
+    () => _fetchGradeDetail(studentId, grade, forceRefresh: forceRefresh),
+    clock: AcademicAuthGuard.now,
+    cancelToken: cancelToken,
+  );
+
+  Future<GradeDetailResult> _fetchGradeDetail(
+    String studentId,
+    GradeEntry grade, {
+    required bool forceRefresh,
   }) async {
     final owner = studentId.trim();
     final identity = currentAcademicIdentity;
@@ -267,6 +284,8 @@ class GradesService {
               unavailableReason: '教务系统未公开该课程的分项成绩占比',
             )
           : GradeDetailResult(items: List.unmodifiable(items));
+      guarded.networkEpoch.check();
+      CampusQueryOperation.current?.check();
       _detailCache['$owner|${settledSession.revision}|$xnm|$xqm|$jxbId|${grade.courseName}'] =
           result;
       return result;

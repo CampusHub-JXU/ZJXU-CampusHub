@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../auth/background_session_gate.dart';
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 import '../notification/app_notification_service.dart';
 import 'notice_fetch_service.dart';
 import 'notice_model.dart';
@@ -91,10 +94,11 @@ class NoticeSyncService {
 
   DateTime _now() => (debugNow ?? DateTime.now)();
 
-  Future<NoticeSyncOutcome>? _inFlight;
+  (NetworkEpoch, Future<NoticeSyncOutcome>)? _inFlight;
 
   Future<NoticeSyncOutcome> sync({required NoticeSyncTrigger trigger}) {
-    final pending = _inFlight;
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    final pending = _inFlight?.$1 == epoch ? _inFlight?.$2 : null;
     if (pending != null) {
       if (!_bypassesCooldown(trigger)) return pending;
       // A joined automatic check may only have evaluated its eligibility.
@@ -103,10 +107,12 @@ class NoticeSyncService {
       );
     }
     late final Future<NoticeSyncOutcome> request;
-    request = _sync(trigger).whenComplete(() {
-      if (identical(_inFlight, request)) _inFlight = null;
-    });
-    return _inFlight = request;
+    request = TraceContext.run(() => epoch.run(() => _sync(trigger)))
+        .whenComplete(() {
+          if (identical(_inFlight?.$2, request)) _inFlight = null;
+        });
+    _inFlight = (epoch, request);
+    return request;
   }
 
   bool _bypassesCooldown(NoticeSyncTrigger trigger) =>
@@ -129,7 +135,10 @@ class NoticeSyncService {
       return const NoticeSyncOutcome(skipped: true);
     }
 
-    final firstPage = await NoticeService.instance.fetchNoticesRaw(page: 1);
+    final firstPage = await NoticeService.instance.fetchNoticesRaw(
+      page: 1,
+      source: NoticeFetchSource.sync,
+    );
     if (!firstPage.isOk) {
       // 业务数据零改动；lastAttemptAt 已在领取时记录（退避依据）。
       return NoticeSyncOutcome(skipped: false, fetchStatus: firstPage.status);
@@ -143,7 +152,15 @@ class NoticeSyncService {
       commit = await _buildIncrementalCommit(firstPage, now);
     }
 
-    final commitResult = await store.commitSync(commit);
+    final NoticeSyncCommitResult commitResult;
+    try {
+      commitResult = await store.commitSync(commit);
+    } on NetworkEpochChanged {
+      return const NoticeSyncOutcome(
+        skipped: false,
+        fetchStatus: NoticeFetchStatus.unavailable,
+      );
+    }
 
     final notified = await _notifyPending(trigger);
     return NoticeSyncOutcome(
@@ -164,7 +181,10 @@ class NoticeSyncService {
     final totalPages = firstPage.totalPages ?? 0;
     final hasSecondPage = totalPages >= _backfillMaxPage;
     final secondPage = hasSecondPage
-        ? await NoticeService.instance.fetchNoticesRaw(page: _backfillMaxPage)
+        ? await NoticeService.instance.fetchNoticesRaw(
+            page: _backfillMaxPage,
+            source: NoticeFetchSource.sync,
+          )
         : null;
 
     return NoticeSyncCommit(
@@ -201,7 +221,10 @@ class NoticeSyncService {
     var historic = const <Notice>[];
     var clearCursor = false;
     if (cursor != null) {
-      final page = await NoticeService.instance.fetchNoticesRaw(page: cursor);
+      final page = await NoticeService.instance.fetchNoticesRaw(
+        page: cursor,
+        source: NoticeFetchSource.sync,
+      );
       if (page.isOk) {
         historic = page.notices;
         clearCursor = true;

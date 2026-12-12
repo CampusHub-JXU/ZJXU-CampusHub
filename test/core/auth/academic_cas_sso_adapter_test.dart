@@ -14,6 +14,8 @@ import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/campus_query_operation.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 
@@ -227,6 +229,15 @@ void main() {
       ZhengfangMode.webVpn,
     ]);
     expect(gateways, 1);
+    expect(AcademicCasSsoAdapter.instance.hasVerifiedProxySession, isTrue);
+    final controller = CampusNetworkController.instance;
+    final previous = controller.generation;
+    addTearDown(controller.debugReset);
+    controller.observeNativeGeneration(previous + 1);
+    expect(AcademicCasSsoAdapter.instance.networkGeneration, previous + 1);
+    expect(AcademicCasSsoAdapter.instance.hasVerifiedProxySession, isFalse);
+    // Restore the test fixture before the existing injected-generation scenario.
+    controller.debugReset();
     // 新网络代次丢弃旧代理会话并清除直连改道粘性，原生查询独立重建，但保留现有教务身份版本。
     AcademicCasSsoAdapter.instance.networkGenerationProvider = () => 1;
     policy = true;
@@ -519,7 +530,7 @@ void main() {
     );
   });
 
-  test('single-flight 合并并发请求且只执行一次底层换票', () async {
+  test('single-flight 合并 100 个并发请求且只执行一次底层换票', () async {
     await seedActiveCas();
     final gate = Completer<void>();
     var casHits = 0;
@@ -563,23 +574,24 @@ void main() {
     DioClient.instance.unifiedAuthDio.httpClientAdapter = casAdapter;
     DioClient.instance.dio.httpClientAdapter = academicAdapter;
 
-    final f1 = AcademicCasSsoAdapter.instance.establishAcademicSession(
-      syncWebViewCookies: false,
-    );
-    final f2 = AcademicCasSsoAdapter.instance.establishAcademicSession(
-      syncWebViewCookies: false,
+    final flights = List.generate(
+      100,
+      (_) => AcademicCasSsoAdapter.instance.establishAcademicSession(
+        syncWebViewCookies: false,
+      ),
     );
     gate.complete();
-    final results = await Future.wait([f1, f2]);
+    final results = await Future.wait(flights);
     expect(casHits, 1);
     expect(bridgeHits, 1);
     expect(callbackHits, 1);
-    expect(results[0], isA<AcademicCasSsoSuccess>());
-    expect(results[1], isA<AcademicCasSsoSuccess>());
-    expect(
-      (results[0] as AcademicCasSsoSuccess).receipt,
-      same((results[1] as AcademicCasSsoSuccess).receipt),
-    );
+    for (final result in results) {
+      expect(result, isA<AcademicCasSsoSuccess>());
+    }
+    final firstReceipt = (results.first as AcademicCasSsoSuccess).receipt;
+    for (final result in results) {
+      expect((result as AcademicCasSsoSuccess).receipt, same(firstReceipt));
+    }
   });
 
   test('CAS 签票期间切网，旧 flight 停在桥接之前', () async {
@@ -625,6 +637,31 @@ void main() {
     expect(academicTransport.requestLog, isEmpty);
   });
 
+  test('expired operation budget after gateway emits no SSO HTTP', () async {
+    await seedActiveCas();
+    final cas = MockHttpClientAdapter();
+    final academic = MockHttpClientAdapter();
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = cas;
+    DioClient.instance.dio.httpClientAdapter = academic;
+    var now = DateTime.now();
+    CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
+      now = now.add(const Duration(seconds: 26));
+    };
+    addTearDown(() => CasRoutedAccess.debugGatewayEnsurer = null);
+    await expectLater(
+      CampusQueryOperation.read(
+        () => AcademicCasSsoAdapter.instance.establishAcademicSession(
+          useWebVpn: true,
+          syncWebViewCookies: false,
+        ),
+        clock: () => now,
+      ),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(cas.requestLog, isEmpty);
+    expect(academic.requestLog, isEmpty);
+  });
+
   test('HTTP 429 遵循 Retry-After 且不误杀 CAS 会话', () async {
     await seedActiveCas();
     final casAdapter = MockHttpClientAdapter()
@@ -642,10 +679,9 @@ void main() {
     final result = await AcademicCasSsoAdapter.instance
         .establishAcademicSession(syncWebViewCookies: false);
     expect(result, isA<AcademicCasSsoFailure>());
-    expect(
-      (result as AcademicCasSsoFailure).kind,
-      AuthFailureKind.serverRateLimited,
-    );
+    final failure = result as AcademicCasSsoFailure;
+    expect(failure.kind, AuthFailureKind.serverRateLimited);
+    expect(failure.rateLimit?.retryAfter, const Duration(seconds: 45));
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     expect(
       AuthRateLimiter.instance.remainingFor(

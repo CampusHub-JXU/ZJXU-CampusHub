@@ -9,8 +9,9 @@ import 'dart:io';
 /// CI）就赌输，表现为偶发的「表单没出现 / 选择没恢复」。内存实现的 future 只靠
 /// microtask 完成，`pump` 即可确定性放行，与机器负载无关。
 ///
-/// 只实现 `JsonCacheStore` 用到的面：`File.exists/readAsString/writeAsString/
-/// delete`、`Directory.exists/create/delete`；其它成员会 `noSuchMethod` 抛错，
+/// 只实现 `JsonCacheStore` / `AtomicJsonFile` 用到的面：
+/// `File.exists/readAsString/writeAsString/delete/rename(_sync)`、
+/// `Directory.exists/create/delete`；其它成员会 `noSuchMethod` 抛错，
 /// 避免静默偏离真实语义。
 class InMemoryFileIo {
   InMemoryFileIo();
@@ -106,6 +107,26 @@ class _MemFile implements File {
   Future<FileSystemEntity> delete({bool recursive = false}) async {
     _fs._files.remove(path);
     return this;
+  }
+
+  @override
+  Future<File> rename(String newPath) async {
+    final content = _fs._files.remove(path);
+    if (content == null) {
+      throw PathNotFoundException(path, const OSError('No such file', 2));
+    }
+    _fs._files[newPath] = content;
+    return File(newPath);
+  }
+
+  @override
+  File renameSync(String newPath) {
+    final content = _fs._files.remove(path);
+    if (content == null) {
+      throw PathNotFoundException(path, const OSError('No such file', 2));
+    }
+    _fs._files[newPath] = content;
+    return File(newPath);
   }
 
   @override

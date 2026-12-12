@@ -1,4 +1,5 @@
-import 'dart:io';
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,30 +7,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/calendar/calendar_sync_control.dart';
 import 'package:jxu_campus_hub/features/settings/calendar_legacy_cleanup_dialog.dart';
 
-import '../helpers/preview_support.dart';
+import '../../test/helpers/preview_support.dart';
 
 /// 遗留清理预览（Issue #48）的视觉渲染（预渲染脚本）。
 ///
-/// 默认 `flutter test` 全部 skip（零副作用、不写任何 golden）；由
-/// `tools/render_previews.ps1` 设置 `JXU_PREVIEW_RENDER=1` 并配合
-/// `flutter test --update-goldens test/preview/calendar_legacy_cleanup_preview_test.dart`
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
+/// `flutter test --update-goldens tools/previews/calendar_legacy_cleanup_preview_test.dart`
 /// 渲染为 `preview/render/*.png`（该目录已 gitignore，PNG 不入库）。
 ///
 /// 场景数据全部为**合成**数量与展示名：不含真实课程 / 学号 / 日历 id / opaqueId。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
     // 字体加载依赖真实事件循环，必须在 FakeAsync 之外完成。
-    if (!renderEnabled) return;
+
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, Future<void> Function(WidgetTester) body) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await body(tester);
-    }, skip: !renderEnabled);
+    });
   }
 
   Future<void> renderScene(

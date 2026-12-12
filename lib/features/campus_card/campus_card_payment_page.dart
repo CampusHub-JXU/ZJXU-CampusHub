@@ -369,11 +369,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
   }
 
   Future<void> _handleLogin() async {
-    final loggedIn = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录一卡通',
-      description: '登录一卡通后可出示付款码',
-    );
+    final loggedIn = await showUnifiedAuthLoginModal(context, title: '登录一卡通');
     if (loggedIn && mounted) _fetchCode();
   }
 

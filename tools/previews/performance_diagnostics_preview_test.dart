@@ -1,4 +1,5 @@
-import 'dart:io';
+// Preview scenes use test-only fixture hooks.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming;
@@ -7,32 +8,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/perf/frame_timing_collector.dart';
 import 'package:jxu_campus_hub/features/settings/performance_diagnostics_page.dart';
 
-import '../helpers/perf_frame_timing_support.dart';
-import '../helpers/preview_support.dart';
-import '../helpers/test_setup.dart';
+import '../../test/helpers/perf_frame_timing_support.dart';
+import '../../test/helpers/preview_support.dart';
+import '../../test/helpers/test_setup.dart';
 
 /// 「性能诊断」页视觉预览（预渲染脚本专用）。
 ///
-/// `flutter test` 默认整体 skip（零副作用）；由 `tools/render_previews.ps1`
-/// 设置 `JXU_PREVIEW_RENDER=1` 并配合
-/// `flutter test --update-goldens test/preview/performance_diagnostics_preview_test.dart`
+/// 使用 `flutter test tools/previews/ --update-goldens` 渲染。
+/// `flutter test --update-goldens tools/previews/performance_diagnostics_preview_test.dart`
 /// 渲染到 `preview/render/`。
 ///
 /// 只渲染程序化构造的状态（不读真实设备、不联网、不含任何身份信息）。
 void main() {
-  final bool renderEnabled = Platform.environment['JXU_PREVIEW_RENDER'] == '1';
-
   setUpAll(() async {
-    if (!renderEnabled) return;
     await setUpPreviewEnvironment();
   });
 
   void previewTest(String name, Future<void> Function(WidgetTester) body) {
     testWidgets('preview: $name', (tester) async {
-      if (!renderEnabled) return;
       await resetTestEnvironment();
       await body(tester);
-    }, skip: !renderEnabled);
+    });
   }
 
   FrameTimingCollector collectorWithResult() {

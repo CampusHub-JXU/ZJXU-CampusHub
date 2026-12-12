@@ -829,6 +829,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
             username,
             context.expectedEpoch,
             recoveryTicket: recoveryTicket,
+            cancelToken: cancelToken,
           );
           context.trace.recordEvent(
             stage: 'session_commit',
@@ -1102,6 +1103,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
     String account,
     int expectedEpoch, {
     AuthRecoveryTicket? recoveryTicket,
+    CancelToken? cancelToken,
   }) {
     if (recoveryTicket != null) {
       return AuthOperationCoordinator.instance.commitIsolatedSessionForTicket(
@@ -1118,6 +1120,7 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
       expectedEpoch: expectedEpoch,
       session: context.session,
       target: _cookieJar,
+      cancelToken: cancelToken,
     );
   }
 

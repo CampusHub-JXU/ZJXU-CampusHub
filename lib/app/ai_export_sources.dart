@@ -494,7 +494,10 @@ ExportModuleSource _noticesSource(DateTime Function() clock) {
     },
     fetch: ({required force}) => guardExportFetch(
       () => fetchNoticesForExport(
-        fetchPage: (page) => NoticeService.instance.fetchNoticesRaw(page: page),
+        fetchPage: (page) => NoticeService.instance.fetchNoticesRaw(
+          page: page,
+          source: NoticeFetchSource.aiExport,
+        ),
         now: clock(),
       ),
     ),
