@@ -226,9 +226,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(
-              kPlainListGutter,
+              AppSpacing.lg,
               12,
-              kPlainListGutter,
+              AppSpacing.lg,
               32,
             ),
             children: [

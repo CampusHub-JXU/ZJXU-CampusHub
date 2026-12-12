@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/network/webvpn_routes.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/theme/app_colors.dart';
@@ -359,6 +361,52 @@ void main() {
         throwsA(isA<CampusCardBillException>()),
       );
       expect(fakePlatform.lastHeadless?.disposed, isTrue);
+    });
+
+    test('same epoch joins initialization and retired work cannot dispose its replacement', () async {
+      const url = 'https://mobilehall.zjxu.edu.cn/webroot/decision/view/form';
+      final platform = _HeadlessBillFakePlatform(loadSequence: const [url]);
+      InAppWebViewPlatform.instance = platform;
+      final gateway = CampusCardBillGateway.instance..debugReset();
+      final network = CampusNetworkController.instance;
+      addTearDown(gateway.debugReset);
+      addTearDown(network.debugReset);
+      void select(int generation) => network.debugApplySnapshot(
+        CampusNetworkSnapshot.fromMap({
+          'generation': generation,
+          'hasPhysicalNetwork': true,
+        }),
+        notifyRateLimiter: false,
+      );
+      select(1);
+      final entered = Completer<void>();
+      final oldUrl = Completer<String>();
+      var prepares = 0;
+      gateway.debugUrlPreparer = () {
+        if (++prepares == 1) {
+          entered.complete();
+          return oldUrl.future;
+        }
+        return Future.value(url);
+      };
+      final first = gateway.debugReadyController();
+      final fail = expectLater(first, throwsA(isA<NetworkEpochChanged>()));
+      await entered.future;
+      final sameEpoch = gateway.debugReadyController();
+      final joinedFailure = expectLater(
+        sameEpoch,
+        throwsA(isA<NetworkEpochChanged>()),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(prepares, 1);
+      select(2);
+      final replacement = await gateway.debugReadyController();
+      final current = platform.lastHeadless!;
+      oldUrl.complete(url);
+      await Future.wait([fail, joinedFailure]);
+      expect(current.disposed, isFalse);
+      expect(await gateway.debugReadyController(), same(replacement));
+      expect(prepares, 2);
     });
 
     test('account switch invalidates previous FineReport WebView and never reuses A controller for B', () async {

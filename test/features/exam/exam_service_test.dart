@@ -16,7 +16,7 @@ import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/cache/private_cache_store.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/exam/exam_service.dart';
 
@@ -101,7 +101,7 @@ void main() {
     );
     await resetTestEnvironment();
     ConnectModeResolver.instance.directReachabilityChecker = () async => true;
-    await CurrentTermResolver.instance.debugReset();
+    await TermRepository.instance.debugReset();
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
         'test/$folderName';
     await DioClient.instance.ensureInitialized();

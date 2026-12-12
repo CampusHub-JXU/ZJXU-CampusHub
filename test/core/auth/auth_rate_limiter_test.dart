@@ -444,6 +444,51 @@ void main() {
     },
   );
 
+  test('reused generation after Android restart retains Retry-After and drops old DNS cooldown', () async {
+    final dir = await Directory.systemTemp.createTemp('auth_epoch_authority_');
+    addTearDown(() => dir.delete(recursive: true));
+    final now = DateTime.utc(2026, 12, 10);
+    AuthRateLimiter limiter(String authority) =>
+        AuthRateLimiter(
+            directoryProvider: () async => dir,
+            jitter: (_) => 0,
+            now: () => now,
+          )
+          ..observeNetworkAuthority(authority)
+          ..initializeNetworkGeneration(1);
+    const domain = AuthRecoveryDomain.cas;
+    final prior = limiter('first-process');
+    await prior.recordFailure(
+      domain,
+      account: 'dns',
+      reason: 'dns',
+      failureKind: AuthFailureKind.dnsOrConnectionFailed,
+    );
+    await prior.recordFailure(
+      domain,
+      account: 'server',
+      reason: '429',
+      serverRateLimited: true,
+      retryAfter: const Duration(seconds: 30),
+    );
+    await expectLater(
+      limiter('first-process').check(domain, account: 'dns'),
+      throwsA(isA<AuthRateLimitException>()),
+    );
+    final restarted = limiter('second-process');
+    await restarted.check(domain, account: 'dns');
+    await expectLater(
+      restarted.check(domain, account: 'server'),
+      throwsA(
+        isA<AuthRateLimitException>().having(
+          (e) => e.serverRateLimited,
+          'server rate limited',
+          true,
+        ),
+      ),
+    );
+  });
+
   test('onNetworkChanged clears network-related backoff while preserving server 429 and non-network limits', () async {
     final limiter = AuthRateLimiter(
       jitter: (_) => 0,

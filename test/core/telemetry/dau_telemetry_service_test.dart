@@ -44,7 +44,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  test('默认关闭时不发送任何统计请求', () async {
+  test('无偏好时默认开启并发送一次匿名统计', () async {
     final adapter = _RecordingAdapter();
     final dio = Dio()..httpClientAdapter = adapter;
     final service = DauTelemetryService(
@@ -57,8 +57,8 @@ void main() {
     await service.init();
     await service.reportIfNeeded();
 
-    expect(service.enabled, isFalse);
-    expect(adapter.requests, isEmpty);
+    expect(service.enabled, isTrue);
+    expect(adapter.requests, hasLength(1));
   });
 
   test('开启后按 Asia/Shanghai 自然日每天最多成功上报一次，次日轮换令牌', () async {
@@ -131,7 +131,7 @@ void main() {
     expect(prefs.getString(DauTelemetryService.lastDayStorageKey), isNull);
   });
 
-  test('首次弹窗选择暂不开启或允许统计后均标记不再重复弹窗', () async {
+  test('默认开启，主动关闭后重启仍关闭，允许后可上报', () async {
     final adapter = _RecordingAdapter();
     final dio = Dio()..httpClientAdapter = adapter;
     final service = DauTelemetryService(
@@ -142,7 +142,7 @@ void main() {
     );
 
     await service.init();
-    expect(service.shouldShowConsentPrompt, isTrue);
+    expect(service.shouldShowConsentPrompt, isFalse);
 
     await service.respondToConsentPrompt(false);
     expect(service.shouldShowConsentPrompt, isFalse);
@@ -158,6 +158,9 @@ void main() {
     );
     await reloaded.init();
     expect(reloaded.shouldShowConsentPrompt, isFalse);
+    expect(reloaded.enabled, isFalse);
+    await reloaded.reportIfNeeded();
+    expect(adapter.requests, isEmpty);
 
     // 清空后选择允许统计
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -168,7 +171,7 @@ void main() {
       versionProvider: () async => '1.2.0',
     );
     await allowService.init();
-    expect(allowService.shouldShowConsentPrompt, isTrue);
+    expect(allowService.shouldShowConsentPrompt, isFalse);
     await allowService.respondToConsentPrompt(true);
     await allowService.reportIfNeeded();
     expect(allowService.shouldShowConsentPrompt, isFalse);

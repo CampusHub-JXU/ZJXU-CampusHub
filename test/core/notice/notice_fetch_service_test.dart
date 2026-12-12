@@ -60,6 +60,39 @@ void main() {
     NoticeService.instance.debugReset();
   });
 
+  test('UI and export share one compatible in-flight page', () async {
+    final entered = Completer<void>();
+    final reply = Completer<ResponseBody>();
+    final requestedPages = <String?>[];
+    final service = _serviceWith(
+      MockHttpClientAdapter()..register('GET', '/list.jsp', (options) {
+        final page = options.uri.queryParameters['PAGENUM'];
+        requestedPages.add(page);
+        if (page == '4') {
+          return Future.value(ResponseBody.fromString(_listHtml, 200));
+        }
+        entered.complete();
+        return reply.future;
+      }),
+    );
+    final ui = service.fetchNoticesRaw(
+      page: 3,
+      source: NoticeFetchSource.notificationCenter,
+    );
+    await entered.future;
+    final export = service.fetchNoticesRaw(
+      page: 3,
+      source: NoticeFetchSource.aiExport,
+    );
+    expect((await service.fetchNoticesRaw(page: 4)).isOk, isTrue);
+    reply.complete(ResponseBody.fromString(_listHtml, 200));
+    expect((await Future.wait([ui, export])).map((result) => result.isOk), [
+      true,
+      true,
+    ]);
+    expect(requestedPages, ['3', '4']);
+  });
+
   group('html parsing', () {
     test('parses jwc notice list html into notice items', () {
       final notices = parseJwcNoticeListHtml(_listHtml);

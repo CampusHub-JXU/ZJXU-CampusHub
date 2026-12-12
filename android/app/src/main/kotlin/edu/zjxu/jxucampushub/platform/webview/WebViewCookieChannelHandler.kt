@@ -13,7 +13,7 @@ import io.flutter.plugin.common.StandardMethodCodec
  *   触发 Chromium Cookie 线程屏障，确保写入/删除在继续加载 WebView 前已完成。
  */
 class WebViewCookieChannelHandler : MethodChannel.MethodCallHandler {
-    fun register(messenger: BinaryMessenger) {
+    fun register(messenger: BinaryMessenger): MethodChannel {
         val taskQueue = messenger.makeBackgroundTaskQueue()
         val channel = MethodChannel(
             messenger,
@@ -22,6 +22,7 @@ class WebViewCookieChannelHandler : MethodChannel.MethodCallHandler {
             taskQueue,
         )
         channel.setMethodCallHandler(this)
+        return channel
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

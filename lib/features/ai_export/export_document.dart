@@ -1,5 +1,4 @@
-import '../../core/semester/current_term_resolver.dart';
-import '../../core/semester/schedule_term_context.dart';
+import '../../core/semester/term_repository.dart';
 import '../../core/semester/semester_calendar.dart';
 import 'export_model.dart';
 
@@ -33,8 +32,8 @@ class ExportEnvironment {
   final String? weekNote;
 
   static ExportEnvironment capture(DateTime now) {
-    final known = CurrentTermResolver.instance.knownCurrentTerm;
-    final term = known ?? ScheduleTermContext.current(now);
+    final snapshot = TermRepository.instance.snapshot;
+    final term = TermRepository.instance.currentTerm(now);
     final calendar = SemesterCalendar.instance;
     final before = calendar.isBeforeSemesterStart(now);
     final after = calendar.isAfterSemesterEnd(now);
@@ -43,7 +42,9 @@ class ExportEnvironment {
           '${term.academicYear}-${term.academicYear + 1} 学年${term.termLabel}',
       academicYear: term.academicYear,
       termCode: term.term,
-      termSource: known != null ? '教务系统识别' : '按日期推算，可能与教务不一致',
+      termSource: snapshot.state == TermState.confirmed
+          ? '教务系统识别'
+          : '按日期推算，可能与教务不一致',
       week: (before || after) ? null : calendar.weekForDate(now),
       weekNote: before
           ? '尚未开学'

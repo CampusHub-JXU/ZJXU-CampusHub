@@ -17,7 +17,7 @@ import 'package:jxu_campus_hub/core/notice/notice_model.dart';
 import 'package:jxu_campus_hub/core/notice/notice_sync_store.dart';
 import 'package:jxu_campus_hub/core/semester/china_public_holidays.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
-import 'package:jxu_campus_hub/core/system_surface/campus_data_change_bus.dart';
+import 'package:jxu_campus_hub/core/system_surface/domain_event_bus.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/core/theme/widgets/home_background_layer.dart';
@@ -70,7 +70,7 @@ void main() {
     HomeZoneController.instance.updateZone(0);
     await ScheduleService.instance.debugClearCache();
     CampusWidgetSync.instance.debugSetDebounce(Duration.zero);
-    CampusDataChangeBus.instance.debugReset();
+    DomainEventBus.instance.debugReset();
     PageTransitionActivity.instance.debugReset();
   });
 
@@ -813,18 +813,23 @@ void main() {
 
     expect(find.text('42 度'), findsNothing);
 
-    final bus = CampusDataChangeBus.instance;
-    final revisionBefore = bus.revision.value;
+    final bus = DomainEventBus.instance;
+    final revisionBefore = bus.revision(CampusDomain.dormElectricity).value;
+    final scheduleRevisionBefore = bus.revision(CampusDomain.schedule).value;
 
     // 数据写入点只更新内存缓存并 ping 总线；首页应从缓存采纳，不发网络。
     DormElectricityService.instance.debugSetCachedElectricity(
       42,
       updatedAt: DateTime.now(),
     );
-    bus.notifyChanged();
+    bus.publish(CampusDomain.dormElectricity);
     await tester.pump();
 
-    expect(bus.revision.value, revisionBefore + 1);
+    expect(
+      bus.revision(CampusDomain.dormElectricity).value,
+      revisionBefore + 1,
+    );
+    expect(bus.revision(CampusDomain.schedule).value, scheduleRevisionBefore);
     expect(find.text('42 度'), findsOneWidget);
     // 若走了网络会在 fake-async 区挂起并弹出错误，这里断言没有额外请求副作用。
     expect(find.byType(SnackBar), findsNothing);
@@ -832,7 +837,10 @@ void main() {
     // 广播回调不再回写总线：没有 notify → fetch → notify 循环。
     await tester.pump();
     await tester.pump();
-    expect(bus.revision.value, revisionBefore + 1);
+    expect(
+      bus.revision(CampusDomain.dormElectricity).value,
+      revisionBefore + 1,
+    );
   });
 
   testWidgets(
@@ -855,8 +863,8 @@ void main() {
         42,
         updatedAt: DateTime.now(),
       );
-      CampusDataChangeBus.instance.notifyChanged();
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.dormElectricity);
+      DomainEventBus.instance.publish(CampusDomain.dormElectricity);
       await tester.pump();
       expect(find.text('42 度'), findsNothing, reason: '转场期间不重建首页');
 
@@ -953,13 +961,13 @@ void main() {
       42,
       updatedAt: DateTime.now(),
     );
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.dormElectricity);
     await tester.pump();
     expect(find.text('42 度'), findsOneWidget);
 
     // 清空内存缓存后再广播：投影立刻回到占位符，证明只读缓存而非重新拉取。
     DormElectricityService.instance.debugSetCachedElectricity(null);
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.dormElectricity);
     await tester.pump();
 
     expect(find.text('42 度'), findsNothing);
@@ -984,7 +992,7 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: HomePage()));
       // 尚未 hydrate：广播被跳过（不提前采纳投影）。
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.dormElectricity);
       await tester.pump();
       // 缓存优先：电费已有通过 owner 校验的可展示值，冷启动照常显示，
       // 不被「正在恢复」遮住；只有没有值的校园卡显示恢复态。
@@ -998,7 +1006,7 @@ void main() {
       await tester.pump();
 
       // hydrate 完成后同一广播即可被采纳（内存缓存仍在）。
-      CampusDataChangeBus.instance.notifyChanged();
+      DomainEventBus.instance.publish(CampusDomain.dormElectricity);
       await tester.pump();
       expect(find.text('42 度'), findsOneWidget);
     },
@@ -1020,7 +1028,7 @@ void main() {
       42,
       updatedAt: DateTime.now(),
     );
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.dormElectricity);
     await tester.pump();
 
     expect(tester.takeException(), isNull);

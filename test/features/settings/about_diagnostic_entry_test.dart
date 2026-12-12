@@ -28,7 +28,7 @@ void main() {
       kPerfDiagnosticsEnabled ? findsOneWidget : findsNothing,
     );
     // 原有诊断入口不受影响。
-    expect(find.text('复制登录诊断日志'), findsOneWidget);
+    expect(find.text('导出诊断报告'), findsOneWidget);
   });
 
   testWidgets('未启用时关于页不出现性能诊断入口', (tester) async {

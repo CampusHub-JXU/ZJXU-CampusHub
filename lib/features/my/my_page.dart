@@ -16,18 +16,10 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
-import '../../shared/widgets/app_surface_style.dart';
-import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
 import 'profile_overview.dart';
 import 'widgets/profile_overview_section.dart';
-
-/// 版本号签名到底栏上缘的留白（底部 inset 已含 58dp `GlassNavBar` 高度）。
-const double _footerDockGap = 12;
-
-/// 磁贴之间的间距，与功能页磁贴网格同值。
-const double _tileGap = 8;
 
 /// 手动诊断测活的瞬时状态：进行中 / 有效 / 已失效 / 网络原因无法下结论。
 ///
@@ -166,7 +158,6 @@ class _MyPageState extends State<MyPage> {
       await showUnifiedAuthLoginModal(
         context,
         title: '登录一卡通',
-        description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
         alsoEstablishAcademicSession: true,
       );
       _onAuthChanged();
@@ -297,7 +288,6 @@ class _MyPageState extends State<MyPage> {
     await showUnifiedAuthLoginModal(
       context,
       title: '登录一卡通',
-      description: '登录后可查看一卡通余额与账单，并自动尝试同步教务会话',
       alsoEstablishAcademicSession: true,
     );
   }
@@ -454,7 +444,7 @@ class _MyPageState extends State<MyPage> {
       academicAuth.recordExplicitLogout,
     );
 
-    if (campusAuth.isLoggedIn) {
+    {
       final outcome = await _revokeSessionStep(
         LogoutStep.casSession,
         '统一认证会话撤销',
@@ -463,11 +453,11 @@ class _MyPageState extends State<MyPage> {
         CredentialSessionDomain.unified,
         () => campusAuth.sessionRevision,
         () => campusAuth.isLoggedIn ? campusAuth.currentAccount : null,
-        () => campusAuth.markLoggedOut(),
+        () => campusAuth.revokeSession(expectedEpoch: casFingerprint.epoch),
       );
       if (outcome == _RevokeOutcome.preserved) preserved.add('统一认证');
     }
-    if (academicAuth.isLoggedIn) {
+    {
       final outcome = await _revokeSessionStep(
         LogoutStep.academicSession,
         '教务会话撤销',
@@ -476,7 +466,9 @@ class _MyPageState extends State<MyPage> {
         CredentialSessionDomain.academic,
         () => academicAuth.sessionRevision,
         () => academicAuth.isLoggedIn ? academicAuth.currentStudentId : null,
-        () => academicAuth.logout(),
+        () => academicAuth.revokeSession(
+          expectedEpoch: academicFingerprint.epoch,
+        ),
       );
       if (outcome == _RevokeOutcome.preserved) preserved.add('教务');
     }
@@ -500,7 +492,7 @@ class _MyPageState extends State<MyPage> {
     CredentialSessionDomain domain,
     int Function() revisionOf,
     String? Function() identityOf,
-    Future<void> Function() effect,
+    Future<bool> Function() effect,
   ) async {
     try {
       final unchangedBefore = await _fingerprintUnchanged(
@@ -524,8 +516,7 @@ class _MyPageState extends State<MyPage> {
       );
       if (!unchangedAfter) return _RevokeOutcome.preserved;
 
-      await effect();
-      return _RevokeOutcome.revoked;
+      return await effect() ? _RevokeOutcome.revoked : _RevokeOutcome.preserved;
     } catch (error, stackTrace) {
       failures.add(label);
       AppLogger.instance.auth(
@@ -586,120 +577,116 @@ class _MyPageState extends State<MyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final loggedIn = _campusLoggedIn || _academicLoggedIn;
+    final campusId = UnifiedAuthService.instance.verifiedAccount;
+    final studentId = campusId ?? ZhengfangAuth.instance.verifiedStudentId;
+    final year = UserProfileController.instance.effectiveEnrollmentYear;
+    final badge = studentId != null && year != null ? '$year 级' : null;
+    Widget icon(IconData data) => AppIconBadge(
+      icon: data,
+      size: AppIconBadgeSize.small,
+      accentColor: Theme.of(context).colorScheme.primary,
+    );
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          slivers: [
-            // 内容不满一屏时撑到视口高度，让 [Spacer] 把底部版本号锚到
-            // 页面底缘；大字号/内容超屏时自然回退为普通滚动，避免外层
-            // IntrinsicHeight 每帧触发整页内在尺寸测量。
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  kPlainListGutter,
-                  AppSpacing.xl,
-                  kPlainListGutter,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _MyHeader(
-                      onLogout: loggedIn
-                          ? () => unawaited(_promptLogout())
-                          : null,
-                    ),
-                    // 身份摘要：仅已验证身份时展示，只读、不可编辑。
-                    // 学号/年级之外没有可靠来源（姓名/学院），不猜。
-                    if (loggedIn) const _IdentitySummary(),
-                    const SizedBox(height: AppSpacing.xl),
-                    const PlainSectionHeader('账号'),
-                    _PrimaryAccountCard(
-                      icon: Icons.badge_outlined,
-                      title: '一卡通',
-                      loggedIn: _campusLoggedIn,
-                      status: _statusLabel(_campusLoggedIn),
-                      statusKey: const Key('my_campus_status'),
-                      onTap: () => unawaited(_openCampusCardAction()),
-                      onLongPress: _campusLoggedIn
-                          ? () => unawaited(_openCampusCardSheet())
-                          : null,
-                    ),
-                    const SizedBox(height: _tileGap),
-                    _SecondaryAccountRow(
-                      icon: Icons.school_outlined,
-                      title: '教务系统',
-                      loggedIn: _academicLoggedIn,
-                      status: _statusLabel(_academicLoggedIn),
-                      statusKey: const Key('my_academic_status'),
-                      onTap: () => unawaited(_openAcademicAction()),
-                      onLongPress: () => unawaited(_openAcademicSheet()),
-                    ),
-                    if (loggedIn) ...[
-                      const SizedBox(height: _tileGap),
-                      ProfileOverviewSection(
-                        // 按当前已验证身份重建：换号时新 State 会重新读缓存、
-                        // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
-                        key: ValueKey('profile-overview-$_overviewIdentityKey'),
-                        enabled: loggedIn,
-                        loader: widget.overviewLoader,
-                        refresher: widget.overviewRefresher,
-                        needsAutoRefresh: widget.overviewNeedsAutoRefresh,
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.xl),
-                    const PlainSectionHeader('通用'),
-                    _MyTile(
-                      key: const Key('my_settings'),
-                      icon: Icons.settings_outlined,
-                      title: '设置',
-                      onTap: () async {
-                        await context.pushNamed('settings');
-                        await _refreshAfterReturn();
-                      },
-                    ),
-                    const SizedBox(height: _tileGap),
-                    _MyTile(
-                      key: const Key('my_feedback'),
-                      icon: Icons.feedback_outlined,
-                      title: '意见反馈',
-                      onTap: () => context.pushNamed('feedback'),
-                    ),
-                    const Spacer(),
-                    _buildFooter(context, cs),
-                  ],
-                ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xl,
+            AppSpacing.lg,
+            MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _MyHeader(
+                onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 底部签名：锚在悬浮导航条上方，点按进「关于」。
-  Widget _buildFooter(BuildContext context, ColorScheme cs) {
-    return Padding(
-      padding: EdgeInsets.only(
-        top: AppSpacing.xl,
-        bottom: MediaQuery.paddingOf(context).bottom + _footerDockGap,
-      ),
-      child: Center(
-        child: FutureBuilder<PackageInfo>(
-          future: _packageInfoFuture,
-          builder: (context, snapshot) => TextButton(
-            onPressed: () => context.pushNamed('about'),
-            style: TextButton.styleFrom(
-              foregroundColor: cs.onSurfaceVariant,
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-            child: Text(
-              snapshot.hasData ? '嘉兴大学 v${snapshot.data!.version}' : '嘉兴大学',
-            ),
+              const SizedBox(height: AppSpacing.xl),
+              PlainListGroup(
+                children: [
+                  GestureDetector(
+                    onLongPress: _campusLoggedIn
+                        ? () => unawaited(_openCampusCardSheet())
+                        : null,
+                    child: PlainListRow(
+                      leading: icon(Icons.badge_outlined),
+                      title: '一卡通',
+                      titleBadge: campusId == null ? null : badge,
+                      subtitle: campusId == null ? null : '学号 $campusId',
+                      value: _statusLabel(_campusLoggedIn),
+                      valueKey: const Key('my_campus_status'),
+                      emphasizeValue: !_campusLoggedIn,
+                      onTap: () => unawaited(_openCampusCardAction()),
+                    ),
+                  ),
+                  GestureDetector(
+                    onLongPress: () => unawaited(_openAcademicSheet()),
+                    child: PlainListRow(
+                      leading: icon(Icons.school_outlined),
+                      title: '教务系统',
+                      titleBadge: campusId == null ? badge : null,
+                      subtitle: campusId == null && studentId != null
+                          ? '学号 $studentId'
+                          : null,
+                      value: _statusLabel(_academicLoggedIn),
+                      valueKey: const Key('my_academic_status'),
+                      emphasizeValue: !_academicLoggedIn,
+                      onTap: () => unawaited(_openAcademicAction()),
+                    ),
+                  ),
+                ],
+              ),
+              if (loggedIn) ...[
+                const SizedBox(height: AppSpacing.md),
+                ProfileOverviewSection(
+                  // 按当前已验证身份重建：换号时新 State 会重新读缓存、
+                  // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
+                  key: ValueKey('profile-overview-$_overviewIdentityKey'),
+                  enabled: loggedIn,
+                  loader: widget.overviewLoader,
+                  refresher: widget.overviewRefresher,
+                  needsAutoRefresh: widget.overviewNeedsAutoRefresh,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    key: const Key('my_settings'),
+                    leading: icon(Icons.settings_outlined),
+                    title: '设置',
+                    onTap: () async {
+                      await context.pushNamed('settings');
+                      await _refreshAfterReturn();
+                    },
+                  ),
+                  PlainListRow(
+                    key: const Key('my_feedback'),
+                    leading: icon(Icons.feedback_outlined),
+                    title: '意见反馈',
+                    onTap: () => context.pushNamed('feedback'),
+                  ),
+                  FutureBuilder<PackageInfo>(
+                    future: _packageInfoFuture,
+                    builder: (context, snapshot) => PlainListRow(
+                      leading: icon(Icons.info_outline_rounded),
+                      title: '关于',
+                      value: snapshot.hasData
+                          ? 'v${snapshot.data!.version}'
+                          : null,
+                      onTap: () => context.pushNamed('about'),
+                    ),
+                  ),
+                  PlainListRow(
+                    leading: icon(Icons.favorite_border_rounded),
+                    title: '支持作者',
+                    onTap: () => _openSheet(sheet: const _SupportAuthorSheet()),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -827,306 +814,6 @@ class _MyHeader extends StatelessWidget {
   }
 }
 
-/// 主账号卡（「老大」）：一卡通 / 统一身份认证，全宽横向磁贴。
-///
-/// 徽标 + 标题 + 副标题（主账号语义）+ 本地会话状态，右侧淡色微箭头。
-/// 已登录带主色圆点，未登录把「去登录」染主色作为行动提示。
-class _PrimaryAccountCard extends StatelessWidget {
-  const _PrimaryAccountCard({
-    required this.icon,
-    required this.title,
-    required this.loggedIn,
-    required this.status,
-    required this.onTap,
-    this.onLongPress,
-    this.statusKey,
-  });
-
-  final IconData icon;
-  final String title;
-  final bool loggedIn;
-  final String status;
-  final Key? statusKey;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
-    return Semantics(
-      button: true,
-      label: title,
-      child: AppHardTileShell(
-        radius: AppRadius.control,
-        child: AppTileSurface(
-          borderRadius: radius,
-          padding: const EdgeInsets.all(16),
-          blurred: false,
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              AppIconBadge(
-                icon: icon,
-                accentColor: cs.primary,
-                size: AppIconBadgeSize.large,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.rowTitleStrong.copyWith(
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    _AccountStatusLine(
-                      loggedIn: loggedIn,
-                      status: status,
-                      statusKey: statusKey,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SecondaryAccountRow extends StatelessWidget {
-  const _SecondaryAccountRow({
-    required this.icon,
-    required this.title,
-    required this.loggedIn,
-    required this.status,
-    required this.onTap,
-    this.onLongPress,
-    this.statusKey,
-  });
-
-  final IconData icon;
-  final String title;
-  final bool loggedIn;
-  final String status;
-  final Key? statusKey;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
-    return Semantics(
-      button: true,
-      label: title,
-      child: AppHardTileShell(
-        radius: AppRadius.control,
-        child: AppTileSurface(
-          borderRadius: radius,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          blurred: false,
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              AppIconBadge(
-                icon: icon,
-                accentColor: cs.onSurfaceVariant,
-                size: AppIconBadgeSize.small,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appText.rowTitle.copyWith(height: 1.2),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _AccountStatusLine(
-                loggedIn: loggedIn,
-                status: status,
-                statusKey: statusKey,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 账号状态行：已登录带主色圆点 + 灰字，未登录「去登录」染主色作行动提示。
-class _AccountStatusLine extends StatelessWidget {
-  const _AccountStatusLine({
-    required this.loggedIn,
-    required this.status,
-    this.statusKey,
-  });
-
-  final bool loggedIn;
-  final String status;
-  final Key? statusKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (loggedIn) ...[
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: cs.primary,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6),
-        ],
-        Flexible(
-          child: Text(
-            status,
-            key: statusKey,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.appText.meta.copyWith(
-              fontSize: 12,
-              height: 1.25,
-              fontWeight: loggedIn ? null : FontWeight.w600,
-              color: loggedIn ? cs.onSurfaceVariant : cs.primary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 独立磁贴：与首页功能区宽磁贴同一配方（[AppHardTileShell] + [AppTileSurface]
-/// 实底无模糊 + 裸图标 + 标题 + 淡色微箭头）。
-class _MyTile extends StatelessWidget {
-  const _MyTile({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
-    return Semantics(
-      button: true,
-      label: title,
-      child: AppHardTileShell(
-        radius: AppRadius.control,
-        child: AppTileSurface(
-          borderRadius: radius,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          blurred: false,
-          onTap: onTap,
-          child: Row(
-            children: [
-              AppIconBadge(
-                icon: icon,
-                accentColor: cs.primary,
-                size: AppIconBadgeSize.medium,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.rowTitleStrong.copyWith(
-                        height: 1.2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 身份摘要：已验证身份时的只读一行（学号 · 年级），不做磁贴、不可点。
-///
-/// 学号取统一认证已验证账号、其次教务已验证学号；年级复用
-/// [UserProfileController.effectiveEnrollmentYear]（同样来自已验证身份）。
-/// 姓名 / 学院 / 专业在仓库里没有可靠持久来源，一律不展示、不猜测。
-class _IdentitySummary extends StatelessWidget {
-  const _IdentitySummary();
-
-  @override
-  Widget build(BuildContext context) {
-    final studentId =
-        UnifiedAuthService.instance.verifiedAccount ??
-        ZhengfangAuth.instance.verifiedStudentId;
-    final enrollmentYear =
-        UserProfileController.instance.effectiveEnrollmentYear;
-    final parts = <String>[
-      if (studentId != null) '学号 $studentId',
-      if (enrollmentYear != null) '$enrollmentYear 级',
-    ];
-    if (parts.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      key: const Key('my_identity'),
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        parts.join(' · '),
-        key: const Key('my_identity_text'),
-        style: context.appText.meta,
-      ),
-    );
-  }
-}
-
 /// 弹层证据行：标签在左、值在右。登录态类值染色由调用方决定。
 class _SheetEvidenceRow extends StatelessWidget {
   const _SheetEvidenceRow({
@@ -1204,6 +891,42 @@ class _SheetScaffold extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SupportAuthorSheet extends StatelessWidget {
+  const _SupportAuthorSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetScaffold(
+      title: '微信赞赏码',
+      evidence: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 370),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                child: Image.asset(
+                  'assets/brand/wechat_reward.png',
+                  fit: BoxFit.contain,
+                  semanticLabel: 'FHfanshu 的微信赞赏码',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+      actions: [
+        Text(
+          '截图后，可在微信扫一扫中从相册识别',
+          textAlign: TextAlign.center,
+          style: context.appText.secondary,
+        ),
+      ],
     );
   }
 }

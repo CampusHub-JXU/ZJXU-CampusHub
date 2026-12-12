@@ -207,6 +207,8 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
         account: expected,
         epoch: expectedEpoch,
       );
+    } on NetworkEpochChanged {
+      rethrow;
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
         LogLevel.warn,
@@ -260,59 +262,19 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     if (identityChanged) _notifyAuthListeners();
   }
 
-  /// 显式登出：**先本地持久撤销**，再 best-effort 网络清理；迟到的 cookie
-  /// 清理不会删除新登录建立的 cookie（revision 已变则跳过）。
+  /// Revoke the captured identity and its Cookie scope in one local transaction.
   Future<void> logout() async {
-    _touchSessionRevision();
-    final myRevision = _sessionRevision;
-    _sessionActive = false;
-    currentStudentId = null;
-
-    _invalidateAllChallenges();
-    _notifyAuthListeners();
-    try {
-      await AuthSessionPersistence.instance.revoke(
-        CredentialSessionDomain.academic,
-      );
-    } catch (error, stackTrace) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '教务登出持久撤销失败（不影响登出状态）',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-
-    try {
-      await DioClient.instance.ensureInitialized();
-      await _dio.post<void>('$_baseUrl/xtgl/login_logoutAccount.html');
-    } catch (_) {}
-
-    if (_sessionRevision != myRevision) {
-      // 期间发生了新登录/换号：不得删除新身份的 cookie。
-      AppLogger.instance.auth(LogLevel.debug, '教务登出清理跳过：revision 已变化');
-      return;
-    }
-    await _clearZhengfangCookies();
+    await revokeSession();
   }
 
-  Future<void> _clearZhengfangCookies() async {
-    final uris = [
-      Uri.parse('${ZhengfangAuth._directOrigin}/'),
-      Uri.parse(
-        '${ZhengfangAuth._directOrigin}${ZhengfangAuth._directLoginPath}',
-      ),
-      Uri.parse('${ZhengfangAuth._directBase}/'),
-      Uri.parse(
-        '${ZhengfangAuth._directOrigin}/jwglxt/xtgl/index_initMenu.html?jsdm=xs',
-      ),
-    ];
-
-    for (final uri in uris) {
-      final cookies = await _cookieJar.loadForRequest(uri);
-      if (cookies.isEmpty) continue;
-      await _cookieJar.delete(uri);
-    }
+  Future<bool> revokeSession({int? expectedEpoch}) async {
+    final revision = _sessionRevision;
+    final revoked = await AuthSessionPersistence.instance.revoke(
+      CredentialSessionDomain.academic,
+      expectedEpoch: expectedEpoch,
+    );
+    if (revoked && _sessionRevision == revision) _clearSessionInMemory();
+    return revoked;
   }
 
   @visibleForTesting

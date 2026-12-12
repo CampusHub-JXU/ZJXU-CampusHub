@@ -11,6 +11,34 @@ void main() {
     AppLogger.instance.debugReset();
   });
 
+  test(
+    'background initialization preserves the last foreground launch',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('background-logger-');
+      final logger = AppLogger.instance;
+      addTearDown(() async {
+        await logger.flushMinimalDiagnostics();
+        logger.debugReset();
+        await dir.delete(recursive: true);
+      });
+      logger.debugDirectoryProvider = () async => dir;
+      await logger.init();
+      await logger.recordStartupStage('run_app_started');
+      await logger.flushMinimalDiagnostics();
+      logger.debugReset();
+      logger.debugDirectoryProvider = () async => dir;
+      await logger.init(background: true);
+      final trail = await logger.readMinimalDiagnosticTrail();
+      expect(trail, contains('event=background_init'));
+      expect('event=launch_start'.allMatches(trail), hasLength(1));
+      logger.debugReset();
+      logger.debugDirectoryProvider = () async => dir;
+      await logger.init();
+      expect(logger.launchGeneration, 2);
+      expect(logger.previousStartupStage, 'run_app_started');
+    },
+  );
+
   test('scrubs session password phone and student id', () {
     AppLogger.instance.log(
       LogLevel.info,
@@ -157,6 +185,9 @@ void main() {
     expect(trail.single.error, 'password=[REDACTED]');
     expect(AppLogger.instance.entries, isEmpty);
     expect(AppLogger.instance.formatAuthTrail(), contains('[auth]'));
+    final report = AppLogger.instance.formatDiagnosticReport();
+    expect(report, contains('## 排障摘要（最近告警/错误 1 条）'));
+    expect(report, contains('教务登录失败'));
   });
 
   test('auth trail evicts oldest entries beyond capacity', () {

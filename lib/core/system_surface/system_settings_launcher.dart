@@ -49,6 +49,7 @@ class SystemBackgroundStatus {
     this.exactAlarmsAllowed,
     this.ignoringBatteryOptimizations,
     this.isXiaomiFamily = false,
+    this.vendorFamily = 'generic',
   });
 
   static const unknown = SystemBackgroundStatus(available: false);
@@ -59,6 +60,23 @@ class SystemBackgroundStatus {
   final bool? exactAlarmsAllowed;
   final bool? ignoringBatteryOptimizations;
   final bool isXiaomiFamily;
+
+  /// Normalized vendor family from Android. Unknown devices use `generic`.
+  final String vendorFamily;
+
+  String get effectiveVendorFamily =>
+      isXiaomiFamily && vendorFamily == 'generic' ? 'xiaomi' : vendorFamily;
+
+  String get vendorDisplayName => switch (effectiveVendorFamily) {
+    'xiaomi' => 'HyperOS',
+    'vivo' => 'OriginOS',
+    'oppo' => 'ColorOS',
+    'samsung' => 'One UI',
+    'huawei' => 'HarmonyOS',
+    'honor' => 'MagicOS',
+    'meizu' => 'Flyme',
+    _ => 'Android',
+  };
 }
 
 /// 系统设置原生能力网关（默认通过 JNIgen 直调 Kotlin，单测可注入 Fake）。
@@ -114,6 +132,7 @@ class _JniSystemSettingsGateway implements SystemSettingsGateway {
           exactAlarmsAllowed: exactAlarms?.booleanValue(),
           ignoringBatteryOptimizations: batteryOpt?.booleanValue(),
           isXiaomiFamily: snapshot.isXiaomiFamily,
+          vendorFamily: snapshot.vendorFamily.toDartString(),
         );
       },
       unavailable: SystemBackgroundStatus.unknown,

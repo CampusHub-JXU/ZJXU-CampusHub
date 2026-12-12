@@ -15,6 +15,7 @@ import 'package:jxu_campus_hub/core/auth/captcha_challenge.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 
@@ -1130,6 +1131,38 @@ void main() {
       isFalse,
     );
   });
+
+  test(
+    'retired network epoch cannot strand a committed stale session',
+    () async {
+      auth.debugSetSession(active: true, studentId: 'A');
+      final revision = auth.sessionRevision;
+      final receipt = await AuthSessionPersistence.instance.commit(
+        CredentialSessionDomain.academic,
+        account: 'A',
+        expectedEpoch: 0,
+      );
+      expect(receipt, isNotNull);
+      final retired = NetworkEpoch(41)..retire(42);
+
+      final revoked = await retired.run(
+        () => auth.revokeSessionIfCurrent(
+          revision: revision,
+          account: 'A',
+          expectedEpoch: receipt!.epoch,
+        ),
+      );
+
+      expect(revoked, isTrue);
+      expect(auth.isLoggedIn, isFalse);
+      expect(
+        (await CredentialStore.instance.readSessionEnvelope(
+          CredentialSessionDomain.academic,
+        )).active,
+        isFalse,
+      );
+    },
+  );
 
   test('同账号重登推进 epoch：旧撤销 no-op，内存与 disk envelope 保留', () async {
     auth.debugSetSession(active: true, studentId: 'A');

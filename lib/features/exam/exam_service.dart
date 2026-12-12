@@ -8,9 +8,11 @@ import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/academic_request_identity.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/cache/private_owner_cache.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/network/dio_client.dart';
-import '../../core/semester/current_term_resolver.dart';
+import '../../core/semester/term_repository.dart';
 import '../../core/semester/schedule_term_context.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 
 class ExamService {
   ExamService._();
@@ -28,6 +30,7 @@ class ExamService {
   /// 缓存值始终按考试日期排序（恢复与抓取一致）。
   final PrivateOwnerCache<List<ExamEntry>> _cache =
       PrivateOwnerCache<List<ExamEntry>>(
+        domain: CampusDomain.exam,
         store: SharedPreferencesPrivateCacheStore(cacheKey),
         refreshWindow: refreshWindow,
         retentionWindow: retentionWindow,
@@ -72,7 +75,7 @@ class ExamService {
   /// Restore exam cache from disk for the current explicit student identity.
   Future<bool> restoreCache() => _cache.restore(
     prepareScope: (owner) async {
-      await CurrentTermResolver.instance.resolve(
+      await TermRepository.instance.resolve(
         studentId: owner,
         allowNetwork: false,
       );
@@ -104,7 +107,7 @@ class ExamService {
       authExpired: () => const ExamAuthExpiredException(),
       identityChanged: () => const ExamRequestException('登录状态已变化，请重新查询'),
       prepareScope: () async {
-        await CurrentTermResolver.instance.resolve(studentId: current);
+        await TermRepository.instance.resolve(studentId: current);
       },
       fetch: _fetchExamsRemote,
     );
@@ -134,6 +137,7 @@ class ExamService {
           '考试响应异常，保留上次成功数据',
         ),
       );
+      run.acceptNetworkEpoch(query.networkEpoch);
       final exams =
           query.items
               .cast<Map<String, dynamic>>()
@@ -152,13 +156,13 @@ class ExamService {
         automaticLoginPaused: e.automaticLoginPaused,
       );
     } on DioException catch (e) {
+      if (NetworkEpochChanged.from(e) case final change?) throw change;
       throw ExamRequestException('获取考试信息失败：${e.message}');
     }
   }
 
   static ScheduleTermContext get _currentTerm =>
-      CurrentTermResolver.instance.knownCurrentTerm ??
-      ScheduleTermContext.current();
+      TermRepository.instance.currentTerm();
 
   static int _compareExams(ExamEntry a, ExamEntry b) {
     if (!a.hasDate && !b.hasDate) return 0;

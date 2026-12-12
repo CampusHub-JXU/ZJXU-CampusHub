@@ -9,6 +9,8 @@ import '../../core/academic/schedule_projection.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/network/campus_query_operation.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/semester/schedule_term_context.dart';
 import 'schedule_identity.dart';
 
@@ -80,16 +82,19 @@ class ScheduleRemoteSource {
   /// 造成身份变化则拒绝迟到响应。附表查询沿用已验证的身份和路线，不另起 guard。
   Future<({List<CourseEntry> courses, int revision, bool labComplete})>
   fetchSchedule(String studentId, int year, int term) async {
+    await DioClient.instance.ensureInitialized();
+    return CampusQueryOperation.read(
+      () => _fetchSchedule(studentId, year, term),
+      clock: AcademicAuthGuard.now,
+    );
+  }
+
+  Future<({List<CourseEntry> courses, int revision, bool labComplete})>
+  _fetchSchedule(String studentId, int year, int term) async {
     final identity = currentScheduleIdentity();
     if (identity == null || identity.owner != studentId) {
       throw const ScheduleAuthExpiredException();
     }
-    final startRevision = identity.revision;
-    await DioClient.instance.ensureInitialized();
-    if (!isScheduleIdentityCurrent(studentId, startRevision)) {
-      throw const ScheduleAuthExpiredException();
-    }
-
     AcademicGuardedResponse<dynamic> guarded;
     try {
       guarded = await AcademicAuthGuard.guardRoutedQuery<dynamic>(
@@ -116,13 +121,17 @@ class ScheduleRemoteSource {
         !isScheduleIdentityCurrent(studentId, guarded.revision)) {
       throw const ScheduleAuthExpiredException();
     }
+    guarded.networkEpoch.check();
     final main = _parseScheduleCourses(guarded.response);
-    final labs = await _loadLabSchedule(
-      studentId: studentId,
-      revision: guarded.revision,
-      year: year,
-      term: term,
+    final labs = await guarded.networkEpoch.run(
+      () => _loadLabSchedule(
+        studentId: studentId,
+        revision: guarded.revision,
+        year: year,
+        term: term,
+      ),
     );
+    guarded.networkEpoch.check();
     if (!isScheduleIdentityCurrent(studentId, guarded.revision)) {
       throw const ScheduleAuthExpiredException();
     }
@@ -201,7 +210,13 @@ class ScheduleRemoteSource {
         .toList();
   }
 
-  Future<List<CourseChangeRule>> fetchCourseChangeRules(
+  Future<List<CourseChangeRule>> fetchCourseChangeRules(String studentId) =>
+      CampusQueryOperation.read(
+        () => _fetchCourseChangeRules(studentId),
+        clock: AcademicAuthGuard.now,
+      );
+
+  Future<List<CourseChangeRule>> _fetchCourseChangeRules(
     String studentId,
   ) async {
     final identity = currentScheduleIdentity();

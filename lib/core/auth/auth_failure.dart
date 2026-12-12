@@ -38,6 +38,9 @@ enum AuthFailureKind {
   /// 请求超时（连接/发送/接收超时或显式 [TimeoutException]）。
   timeout,
 
+  /// The local transport rejected the request before sending it.
+  localBackpressure,
+
   /// 服务端 5xx 或校园服务内部异常。
   serverError,
 
@@ -179,7 +182,10 @@ class AuthFailureClassifier {
     CampusTransportErrorKind.networkUnavailable ||
     CampusTransportErrorKind.tlsFailed => AuthFailureKind.networkUnavailable,
     CampusTransportErrorKind.timeout => AuthFailureKind.timeout,
-    CampusTransportErrorKind.cleartextBlocked =>
+    CampusTransportErrorKind.localBackpressure =>
+      AuthFailureKind.localBackpressure,
+    CampusTransportErrorKind.cleartextBlocked ||
+    CampusTransportErrorKind.replayBlocked =>
       AuthFailureKind.transportPolicyBlocked,
     CampusTransportErrorKind.networkChanged ||
     CampusTransportErrorKind.cancelled => AuthFailureKind.staleOperation,

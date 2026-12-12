@@ -54,7 +54,7 @@ class InAppWebViewProxyBackend implements WebViewProxyBackend {
 }
 
 enum WebViewDirectRouteStatus {
-  /// 覆盖已生效：本进程 WebView 直连。
+  /// Chromium HTTP proxy override applied. Android TUN VPN routing still applies.
   applied,
 
   /// WebView 不支持 `PROXY_OVERRIDE`（或平台通道缺失）。
@@ -84,18 +84,18 @@ class WebViewDirectLease {
   }
 }
 
-/// 引用计数的「WebView 直连」覆盖。
+/// 引用计数的 Chromium HTTP 代理覆盖。Android TUN VPN 和物理出口仍归 Chromium / OS 管理。
 ///
 /// 背景：Dart `HttpClient` 在 `ignoreSystemProxy=true` 时强制 `DIRECT`，但
 /// WebView 默认跟随系统代理；教务（正方）会话疑似与出口 IP 绑定，探测走直连、
 /// H5 页面走代理会导致在网页内被要求重新登录。[startGlobal] 在
 /// `ignoreSystemProxy=true`（默认）期间持有常驻租约，让本 App 全部 WebView 与
-/// Dart 同走直连；教务 H5 入口页另持一个租约兜底（如环境代理例外场景）。
+/// Dart 一样忽略 HTTP 代理；教务 H5 入口页另持一个租约。
 ///
 /// - 第一个租约设置覆盖，最后一个租约释放时清除；重叠页面 / 快速重进不会提前清除。
 /// - Android `ProxyController` 是**进程级**覆盖（插件文档：used by all WebViews
 ///   in the app），只影响本应用自己的 WebView，不影响其它应用 / 系统设置；
-///   但租约存续期间本进程所有 WebView（含 epay100 隐藏 WebView）都会直连。
+///   租约覆盖本进程所有 WebView（含隐藏的 epay100 WebView）的 HTTP 代理。
 /// - 所有状态迁移经 [SerialQueue] 串行，保证 set / clear 不交错。
 class WebViewDirectRoute {
   WebViewDirectRoute({

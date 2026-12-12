@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +15,7 @@ import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
+import 'package:jxu_campus_hub/core/auth/webview_cookie_bridge.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
@@ -27,20 +27,19 @@ import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/my/my_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 
+import '../../helpers/in_memory_file_io.dart';
 import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/fake_inappwebview.dart';
 
 /// 推进「我的」页显式登出链直至自然结束（或 [until] 成立）。
 ///
-/// widget 测试跑在 FakeAsync 区，`AuthRecoveryStateStore` 的文件 IO future
-/// 不会完成（同 `dorm_electricity_settings_page_test` 的 `_settleCatalog`），
-/// `pumpAndSettle` 会被拖到超时。这里用 `runAsync` 真实事件窗口放行磁盘
-/// 读写，再用假时时钟推进 best-effort 链的后续步骤。
+/// 登出链的持久化走内存文件系统替身（见 `initAcademicLivenessMock`），其
+/// future 只靠 microtask 完成，因此纯假时钟 `pump` 即可确定性推进，不再需要
+/// `runAsync` 的真实事件窗口去赌磁盘读写在预算内完成（那种赌法在 CI 高负载下
+/// 会输，见 docs/agents/testing.md）。
 ///
-/// [rounds] 是有界上限而非固定等待：[until] 成立即返回。全量套件负载下真实
-/// 事件窗口会被挤压，预算留足余量（约 6 秒真实时间）避免断言抢跑。
+/// [rounds] 是有界上限而非固定等待：[until] 成立即返回。
 Future<void> _settleLogout(
   WidgetTester tester, {
   int rounds = 300,
@@ -48,9 +47,6 @@ Future<void> _settleLogout(
 }) async {
   for (var i = 0; i < rounds; i++) {
     if (until != null && until()) return;
-    await tester.runAsync<void>(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
@@ -64,9 +60,18 @@ bool _logoutFullyDone() {
       !ZhengfangAuth.instance.isLoggedIn;
 }
 
+/// 冲刷替身：立刻返回 unavailable，不产生 5s 超时定时器。
+class _NoopFlushBackend implements WebViewCookieFlushBackend {
+  const _NoopFlushBackend();
+
+  @override
+  Future<WebViewCookieFlushResult> flush({
+    List<String> probeUrls = const [],
+  }) async => WebViewCookieFlushResult.unavailable;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
   setUpAll(() {
     // 进门户前的 syncCookiesToWebView 需要 WebView Cookie 平台实现；
     // 测试用内存假实现（与 webview_page_test 等同一模式）。
@@ -109,6 +114,13 @@ void main() {
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
         '/my_page_test/$folderName/';
     DioClient.instance.debugUseMemoryCookieStorage = true;
+    // 登出会冲刷 WebView Cookie：默认后端走原生通道并挂 5s 超时定时器，
+    // widget 测试里该定时器会一直悬着（`pumpAndSettle` 不推进纯定时器），
+    // 触发「A Timer is still pending」。替身立刻返回，语义与测试环境的
+    // MissingPluginException 一致（unavailable），且不残留定时器。
+    WebViewCookieBridge.instance.debugBackendOverride =
+        const _NoopFlushBackend();
+    addTearDown(WebViewCookieBridge.instance.debugReset);
     await DioClient.instance.ensureInitialized();
     final adapter = MockHttpClientAdapter();
     DioClient.instance.dio.httpClientAdapter = adapter;
@@ -116,7 +128,7 @@ void main() {
   }
 
   /// 显式登出用例的公共现场：两域已登录、离线网络/存储替身、
-  /// AuthRecoveryStateStore 真实文件 IO 的独立临时目录。
+  /// AuthRecoveryStateStore 走内存文件系统替身（纯 microtask 完成）。
   Future<void> initLogoutStage() async {
     final adapter = await initAcademicLivenessMock();
     adapter.register(
@@ -134,16 +146,21 @@ void main() {
     UnifiedAuthService.instance.debugSessionValidator = (_) async => true;
     ZhengfangAuth.instance.debugSetSession(active: true, studentId: '20250001');
 
-    final tempDir = Directory.systemTemp.createTempSync('my_page_logout_test');
+    // 持久化移入内存文件系统：假时钟 pump 即可确定性放行，不再赌真实磁盘
+    // IO 在 _settleLogout 预算内完成（机器忙 / CI 高负载下会输，见
+    // docs/agents/testing.md 与 test/helpers/in_memory_file_io.dart）。
+    // 跨进程文件锁在单 isolate 测试里无意义且 POSIX 路径走 FFI 绕过
+    // IOOverrides，故一并禁用（与 AuthSessionPersistence 同款测试缝）。
+    final memoryIo = InMemoryFileIo()..install();
+    final storeRoot = memoryIo.createRoot('my_page_logout_test');
     addTearDown(() {
       AuthRecoveryStateStore.instance.debugReset();
-      try {
-        tempDir.deleteSync(recursive: true);
-      } catch (_) {}
+      memoryIo.uninstall();
     });
     AuthRecoveryStateStore.instance.debugReset();
+    AuthRecoveryStateStore.instance.debugDisableFileLock = true;
     AuthRecoveryStateStore.instance.debugDirectoryProvider = () async =>
-        tempDir;
+        storeRoot;
   }
 
   /// 长按打开教务管理弹层。
@@ -283,9 +300,15 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: MyPage()));
         await tester.pump();
 
-        // Phase 2：身份摘要展示已验证身份（学号 + 年级），只读不可编辑。
-        expect(find.byKey(const Key('my_identity')), findsOneWidget);
-        expect(find.textContaining('2025001'), findsOneWidget);
+        final id = find.text('学号 2025001');
+        expect(id, findsOneWidget);
+        final title = tester.getTopLeft(find.text('一卡通'));
+        expect(tester.getTopLeft(id).dx, title.dx);
+        expect(tester.getTopLeft(id).dy, greaterThan(title.dy));
+        expect(
+          tester.getBottomLeft(id).dy,
+          lessThan(tester.getTopLeft(find.text('教务系统')).dy),
+        );
         expect(find.textContaining('2025 级'), findsOneWidget);
       },
     );
@@ -321,13 +344,16 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pump();
 
-      expect(find.textContaining('20250001'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('学号 20250001')).dy,
+        greaterThan(tester.getTopLeft(find.text('教务系统')).dy),
+      );
     });
 
     testWidgets('hidden entirely when logged out', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pump();
-      expect(find.byKey(const Key('my_identity')), findsNothing);
+      expect(find.textContaining('学号 '), findsNothing);
     });
 
     testWidgets('omits enrollment year when it cannot be derived', (
@@ -387,45 +413,37 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: MyPage()));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
     expect(find.text('一卡通'), findsOneWidget);
     expect(find.text('教务系统'), findsOneWidget);
-    expect(find.text('账号'), findsOneWidget);
-    expect(find.text('通用'), findsOneWidget);
+    expect(find.text('账号'), findsNothing);
+    expect(find.text('通用'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'account section renders primary 一卡通 card above secondary 教务 row',
-    (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: MyPage()));
-      await tester.pumpAndSettle();
+  testWidgets('账号入口与两个账号状态右对齐', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MyPage()));
+    await tester.pumpAndSettle();
 
-      expect(find.text('账号'), findsOneWidget);
-      expect(find.text('统一身份认证 · 主账号'), findsNothing);
-      expect(find.text('由一卡通统一认证派生'), findsNothing);
+    expect(tester.getTopLeft(find.text('我的')).dx, 16);
+    expect(find.text('账号'), findsNothing);
+    expect(find.text('统一身份认证 · 主账号'), findsNothing);
+    expect(find.text('由一卡通统一认证派生'), findsNothing);
 
-      final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
-      final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
-      expect(primaryTop, lessThan(secondaryTop));
+    final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
+    final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
+    expect(primaryTop, lessThan(secondaryTop));
 
-      final primarySurface = tester.getSize(
-        find.ancestor(
-          of: find.text('一卡通'),
-          matching: find.byType(AppTileSurface),
-        ),
-      );
-      final secondarySurface = tester.getSize(
-        find.ancestor(
-          of: find.text('教务系统'),
-          matching: find.byType(AppTileSurface),
-        ),
-      );
-      // 主卡更高更重，次级行更紧凑。
-      expect(primarySurface.height, greaterThan(secondarySurface.height));
-      expect(tester.takeException(), isNull);
-    },
-  );
+    final left = tester.getTopLeft(find.text('一卡通')).dx;
+    for (final title in ['教务系统', '设置', '意见反馈', '关于', '支持作者']) {
+      expect(tester.getTopLeft(find.text(title)).dx, left, reason: title);
+    }
+    expect(
+      tester.getTopRight(find.byKey(const Key('my_campus_status'))).dx,
+      tester.getTopRight(find.byKey(const Key('my_academic_status'))).dx,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('logged-in academic row shows status without a subtitle', (
     tester,
@@ -461,7 +479,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -474,7 +492,53 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('我的页可直接查看赞赏码和关于页', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const MyPage()),
+        GoRoute(
+          path: '/about',
+          name: 'about',
+          builder: (_, _) => const Scaffold(body: Text('关于页')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        theme: ThemeData.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final support = find.text('支持作者');
+    final code = find.image(const AssetImage('assets/brand/wechat_reward.png'));
+    expect(code, findsNothing);
+    await tester.ensureVisible(support);
+    await tester.tap(support);
+    await tester.pumpAndSettle();
+    expect(code, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(code, findsNothing);
+    final about = find.textContaining('关于');
+    await tester.ensureVisible(about);
+    await tester.tap(about);
+    await tester.pumpAndSettle();
+    expect(find.text('关于页'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1186,7 +1250,7 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('my_identity')), findsNothing);
+      expect(find.textContaining('学号 '), findsNothing);
       expect(find.byKey(const Key('my_logout')), findsNothing);
       expect(tester.takeException(), isNull);
     });

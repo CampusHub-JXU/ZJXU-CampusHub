@@ -11,28 +11,42 @@ import '../logging/app_logger.dart';
 import '../network/dio_client.dart';
 import 'schedule_term_context.dart';
 
-/// [CurrentTermResolver.resolveWithStatus] 的解析结果。
+/// 当前学期知识的四态生命周期（Phase 4 RFC 语义）。
 ///
-/// [context] 是识别出的当前学年学期；[authExpired] 明确表示教务登录态失效
-/// （901 / 302 / 303 / 401 / 403 或返回正方登录页）。两者互斥：认证过期时
-/// [context] 必为 null；未登录、身份不符或非认证失败时 [authExpired] 为
-/// false。
-class CurrentTermResolution {
-  const CurrentTermResolution({this.context, this.authExpired = false});
+/// - [unloaded]：当前身份在本进程内尚未完成任何一次解析尝试；
+/// - [confirmed]：持有教务系统核实（在线解析或 owner 绑定的持久缓存）
+///   且在有效期内的当前学期；
+/// - [degraded]：解析尝试未取得核实学期（未登录 / 网络 / 页面结构异常），
+///   当前按日期推算使用；
+/// - [invalid]：解析明确判定教务登录态失效（901 / 302 / 303 / 401 / 403
+///   或登录页），且没有仍有效的已确认学期可保留；需重新认证后再次解析。
+enum TermState { unloaded, confirmed, degraded, invalid }
 
-  /// 识别出的当前学期；null 表示未识别。
+/// [TermRepository.snapshot] 的四态视图。
+class TermSnapshot {
+  const TermSnapshot({required this.state, this.context});
+
+  final TermState state;
+
+  /// 仅在 [TermState.confirmed] 时非空；其余状态没有可证实的学期。
   final ScheduleTermContext? context;
 
-  /// 是否明确命中教务登录态失效。
-  final bool authExpired;
+  /// 是否明确命中教务登录态失效（[TermState.invalid]）。
+  bool get authExpired => state == TermState.invalid;
+
+  @override
+  String toString() =>
+      'TermSnapshot(${state.name}${context == null ? '' : ', $context'})';
 }
 
-/// 从教务系统解析真实的当前学年学期。
+/// 当前学期唯一权威仓库。
 ///
-/// 课表查询首页 `/kbcx/xskbcx_cxXskbcxIndex.html` 的 `#xnm` / `#xqm`
-/// 下拉框中带 `selected` 的选项，即教务系统认定的当前学年学期。
-/// 解析失败（未登录、网络异常、页面结构变化）时返回 null，
-/// 由调用方回退到 [ScheduleTermContext.current] 的日期推算。
+/// 吸收旧 `CurrentTermResolver` 的持久化、内存缓存、账号 / 身份修订隔离、
+/// 在途合并与失败保留语义，并以四态快照对外表达「当前学期知识」的状态。
+/// 业务与协调器一律消费本仓库，不再各自调用解析器或独立做日期兜底。
+///
+/// 学期来源：课表查询首页 `/kbcx/xskbcx_cxXskbcxIndex.html` 的 `#xnm` /
+/// `#xqm` 下拉框中带 `selected` 的选项，即教务系统认定的当前学年学期。
 ///
 /// 缓存绑定已验证教务账号，请求另绑定身份修订号
 /// [ZhengfangAuth.sessionRevision]。显式传入的 `studentId` 必须与当前
@@ -40,10 +54,10 @@ class CurrentTermResolution {
 /// 内存与持久缓存一律不可见，await 边界之后身份变化的迟到响应既不落盘
 /// 也不返回。持久 envelope 只做 owner 归属校验（进程内 revision 不跨
 /// 进程持久化），不宣称跨 isolate 的即时一致。
-class CurrentTermResolver {
-  CurrentTermResolver._();
+class TermRepository {
+  TermRepository._();
 
-  static final CurrentTermResolver instance = CurrentTermResolver._();
+  static final TermRepository instance = TermRepository._();
 
   static const _storageKey = 'zjxu_current_term_context_v1';
   static const _cacheTtl = Duration(hours: 12);
@@ -59,96 +73,81 @@ class CurrentTermResolver {
   String? _persistedJson;
   bool _restored = false;
 
-  /// 已识别的当前学期（仅内存缓存，同步读取，不触发网络）。
+  /// 最近一次解析尝试落定的身份；身份（含 revision）不匹配即视为未加载。
+  ({String owner, int revision})? _attempted;
+  bool _authExpired = false;
+
+  /// 丢弃 / 无效请求的统一结果：绝不携带任何可证实学期（防跨身份泄漏）。
+  static const _noResult = TermSnapshot(state: TermState.unloaded);
+
+  /// 四态快照：同步读取，不触发网络。
   ///
-  /// 只返回当前已验证账号自身且未过期的缓存值：
-  /// 登出 / 切账号后立即返回 null，不会展示旧 owner 的学期。
-  ScheduleTermContext? get knownCurrentTerm {
+  /// 已确认学期只属于当前已验证账号且未过期；登出 / 切账号后立即回落
+  /// [TermState.unloaded]，不会展示旧 owner 的学期。
+  TermSnapshot get snapshot {
     final identity = _currentIdentity();
-    if (identity == null) {
-      _memory = null;
-      return null;
+    if (identity == null) return const TermSnapshot(state: TermState.unloaded);
+    final memory = _memoryCache(owner: identity.owner);
+    if (memory != null) {
+      return TermSnapshot(state: TermState.confirmed, context: memory);
     }
-    final entry = _memory;
-    if (entry == null) return null;
-    if (entry.owner != identity.owner) {
-      _memory = null;
-      return null;
+    final attempted = _attempted;
+    if (attempted == null ||
+        attempted.owner != identity.owner ||
+        attempted.revision != identity.revision) {
+      return const TermSnapshot(state: TermState.unloaded);
     }
-    if (DateTime.now().difference(entry.resolvedAt) >= _cacheTtl) {
-      _memory = null;
-      return null;
-    }
-    return entry.context;
+    return _authExpired
+        ? const TermSnapshot(state: TermState.invalid)
+        : const TermSnapshot(state: TermState.degraded);
   }
 
-  /// 解析当前学年学期（兼容入口）：内存缓存 -> 未过期的持久缓存 -> 在线解析。
-  ///
-  /// 全部失败（未登录、身份不符、网络 / 页面结构异常、认证过期）时返回
-  /// null。需要区分「认证过期」时改用 [resolveWithStatus]。
-  Future<ScheduleTermContext?> resolve({
-    String? studentId,
-    bool forceRefresh = false,
-    bool allowNetwork = true,
-  }) async {
-    final resolution = await resolveWithStatus(
-      studentId: studentId,
-      forceRefresh: forceRefresh,
-      allowNetwork: allowNetwork,
-    );
-    return resolution.context;
-  }
+  /// 已确认的当前学期（仅内存缓存，同步读取，不触发网络）。
+  ScheduleTermContext? get confirmedTerm => snapshot.context;
 
-  /// 解析当前学年学期并返回状态。
+  /// 当前用于展示 / 查询的学期：已确认值优先，否则按日期推算。
   ///
-  /// - [CurrentTermResolution.context] 非空表示识别成功（缓存命中或在线解析）。
-  /// - [CurrentTermResolution.authExpired] 为 true 表示教务明确返回登录态
-  ///   失效（901 / 302 / 303 / 401 / 403 或 200 登录页），调用方应引导重新
-  ///   登录；此时 context 为 null。
-  /// - 未登录、显式 `studentId` 与当前已登录账号不一致、网络 / 页面结构
-  ///   异常等一律返回 `context == null && authExpired == false`。
+  /// 显式 [now] 仅用于确定性测试 / 显式时钟路径，生产调用不传。
+  ScheduleTermContext currentTerm([DateTime? now]) =>
+      snapshot.context ?? ScheduleTermContext.current(now);
+
+  /// 解析当前学年学期并落定四态。
   ///
-  /// 显式 `studentId` 与当前账号不一致时既不复用缓存也不发起请求；身份在
-  /// await 边界变化后，迟到结果不会写入内存 / 持久缓存，也不会返回给新账号。
-  Future<CurrentTermResolution> resolveWithStatus({
+  /// 流程：内存缓存 -> 未过期的持久缓存 -> 在线解析；同身份并发调用共享
+  /// 同一次远端解析。刷新失败不会清掉仍然有效的已确认学期。
+  Future<TermSnapshot> resolve({
     String? studentId,
     bool forceRefresh = false,
     bool allowNetwork = true,
   }) async {
     final identity = _currentIdentity();
-    if (identity == null) return const CurrentTermResolution();
+    if (identity == null) return _noResult;
 
     final requested = studentId?.trim();
     if (requested != null &&
         requested.isNotEmpty &&
         requested != identity.owner) {
-      return const CurrentTermResolution();
+      return _noResult;
     }
 
     final owner = identity.owner;
     final revision = identity.revision;
 
-    if (!forceRefresh) {
-      final memory = _memoryCache(owner: owner);
-      if (memory != null) return CurrentTermResolution(context: memory);
-
-      final persisted = await _persistedCache(owner: owner, revision: revision);
-      if (persisted != null) return CurrentTermResolution(context: persisted);
-      if (!allowNetwork) return const CurrentTermResolution();
-      // 读取持久缓存期间的 await 边界：身份变化后不再复用 / 发请求。
-      if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
-      }
-
-      final existing = _inflight;
-      if (existing != null &&
-          existing.owner == owner &&
-          existing.revision == revision) {
-        return existing.future;
-      }
+    // 强刷也先恢复有效缓存，供在线解析失败时保留。
+    final cached =
+        _memoryCache(owner: owner) ??
+        await _persistedCache(owner: owner, revision: revision);
+    if (!_isIdentityCurrent(owner: owner, revision: revision)) {
+      return _noResult;
     }
+    if (!allowNetwork || (!forceRefresh && cached != null)) return snapshot;
 
-    if (!allowNetwork) return const CurrentTermResolution();
+    final existing = _inflight;
+    if (existing != null &&
+        existing.owner == owner &&
+        existing.revision == revision) {
+      return existing.future;
+    }
     final request = _InFlightTermRequest(
       owner: owner,
       revision: revision,
@@ -161,6 +160,33 @@ class CurrentTermResolver {
       }),
     );
     return request.future;
+  }
+
+  /// 落定一次解析结果：身份仍是同一 owner + revision 才记录状态。
+  ///
+  /// 失败时若仍存在有效的已确认学期，保持 [TermState.confirmed] 并返回旧值
+  /// （刷新失败绝不丢失可用的旧学期）。
+  TermSnapshot _settle({
+    required String owner,
+    required int revision,
+    required bool authExpired,
+    ScheduleTermContext? context,
+  }) {
+    if (!_isIdentityCurrent(owner: owner, revision: revision)) {
+      return _noResult;
+    }
+    _attempted = (owner: owner, revision: revision);
+    _authExpired = authExpired && context == null;
+    if (context != null) {
+      return TermSnapshot(state: TermState.confirmed, context: context);
+    }
+    final memory = _memoryCache(owner: owner);
+    if (memory != null) {
+      return TermSnapshot(state: TermState.confirmed, context: memory);
+    }
+    return _authExpired
+        ? const TermSnapshot(state: TermState.invalid)
+        : const TermSnapshot(state: TermState.degraded);
   }
 
   ({String owner, int revision})? _currentIdentity() {
@@ -241,7 +267,7 @@ class CurrentTermResolver {
     _restored = true;
   }
 
-  Future<CurrentTermResolution> _fetchCurrentTerm({
+  Future<TermSnapshot> _fetchCurrentTerm({
     required String owner,
     required int revision,
   }) async {
@@ -254,10 +280,10 @@ class CurrentTermResolver {
         '教务学期解析初始化失败，回退日期推算',
         error: error,
       );
-      return const CurrentTermResolution();
+      return _settle(owner: owner, revision: revision, authExpired: false);
     }
     if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-      return const CurrentTermResolution();
+      return _noResult;
     }
 
     try {
@@ -293,45 +319,50 @@ class CurrentTermResolver {
 
       // await 边界：身份已变化时丢弃迟到响应，不落盘也不返回。
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
+        return _noResult;
       }
       // 本域 GET 不走 guardRequest（不触发自动登录 / OCR），只识别过期状态。
       if (AcademicAuthGuard.isAuthExpiredResponse(resp)) {
         AppLogger.instance.debug(
           '教务学期解析跳过（登录态失效，HTTP ${resp.statusCode ?? 0}）',
         );
-        return const CurrentTermResolution(authExpired: true);
+        return _settle(owner: owner, revision: revision, authExpired: true);
       }
       if (AcademicAuthGuard.responseRouteFailure(resp) != null) {
-        return const CurrentTermResolution();
+        return _settle(owner: owner, revision: revision, authExpired: false);
       }
       final statusCode = resp.statusCode ?? 0;
       if (statusCode != 200) {
         AppLogger.instance.warn('教务学期解析失败（HTTP $statusCode），回退日期推算');
-        return const CurrentTermResolution();
+        return _settle(owner: owner, revision: revision, authExpired: false);
       }
 
       final context = parseCurrentTermFromIndexHtml(resp.data ?? '');
       if (context == null) {
         AppLogger.instance.warn('教务学期解析失败（页面结构变化），回退日期推算');
-        return const CurrentTermResolution();
+        return _settle(owner: owner, revision: revision, authExpired: false);
       }
 
       await _store(context: context, owner: owner, revision: revision);
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
+        return _noResult;
       }
       AppLogger.instance.info('教务系统当前学期识别成功: ${context.key}');
-      return CurrentTermResolution(context: context);
+      return _settle(
+        owner: owner,
+        revision: revision,
+        authExpired: false,
+        context: context,
+      );
     } on DioException catch (error) {
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
+        return _noResult;
       }
       final response = error.response;
       if (response != null &&
           AcademicAuthGuard.isAuthExpiredResponse(response)) {
         AppLogger.instance.debug('教务学期解析跳过（登录态失效）');
-        return const CurrentTermResolution(authExpired: true);
+        return _settle(owner: owner, revision: revision, authExpired: true);
       }
       AppLogger.instance.log(
         LogLevel.warn,
@@ -339,10 +370,10 @@ class CurrentTermResolver {
         '教务学期解析网络异常，回退日期推算',
         error: error,
       );
-      return const CurrentTermResolution();
+      return _settle(owner: owner, revision: revision, authExpired: false);
     } catch (error) {
       if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return const CurrentTermResolution();
+        return _noResult;
       }
       AppLogger.instance.log(
         LogLevel.warn,
@@ -350,7 +381,7 @@ class CurrentTermResolver {
         '教务学期解析异常，回退日期推算',
         error: error,
       );
-      return const CurrentTermResolution();
+      return _settle(owner: owner, revision: revision, authExpired: false);
     }
   }
 
@@ -451,7 +482,7 @@ class CurrentTermResolver {
     return pattern.firstMatch(html)?.group(1);
   }
 
-  /// 清空内存 / 持久缓存与在途请求标记（测试钩子）。
+  /// 清空内存 / 持久缓存、在途请求标记与四态记录（测试钩子）。
   ///
   /// 重置后允许重新从磁盘读取（便于测试预置持久 envelope）。
   @visibleForTesting
@@ -460,6 +491,8 @@ class CurrentTermResolver {
     _inflight = null;
     _persistedJson = null;
     _restored = false;
+    _attempted = null;
+    _authExpired = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_storageKey);
   }
@@ -486,5 +519,5 @@ class _InFlightTermRequest {
 
   final String owner;
   final int revision;
-  final Future<CurrentTermResolution> future;
+  final Future<TermSnapshot> future;
 }

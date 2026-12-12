@@ -8,6 +8,28 @@ class _Platform extends WorkmanagerPlatform {
   final events = <String>[];
   bool failInstall = false;
   @override
+  Future<void> registerOneOffTask(
+    String uniqueName,
+    String taskName, {
+    Map<String, dynamic>? inputData,
+    Duration? initialDelay,
+    Constraints? constraints,
+    ExistingWorkPolicy? existingWorkPolicy,
+    BackoffPolicy? backoffPolicy,
+    Duration? backoffPolicyDelay,
+    String? tag,
+    OutOfQuotaPolicy? outOfQuotaPolicy,
+    ForegroundServiceConfig? foregroundServiceConfig,
+  }) async {
+    expect(uniqueName, isNot(campusBackgroundMaintenanceTask));
+    expect(taskName, campusBackgroundMaintenanceTask);
+    expect(initialDelay, const Duration(seconds: 8));
+    expect(existingWorkPolicy, ExistingWorkPolicy.keep);
+    expect(inputData?['debugManual'], true);
+    events.add('manual');
+  }
+
+  @override
   Future<void> registerPeriodicTask(
     String uniqueName,
     String taskName, {
@@ -46,6 +68,11 @@ void main() {
     WorkmanagerPlatform.instance = platform;
   });
   tearDown(() => WorkmanagerPlatform.instance = original);
+
+  test('manual debug run leaves periodic maintenance intact', () async {
+    await BackgroundTaskService.instance.scheduleDebugMaintenance();
+    expect(platform.events, ['manual']);
+  });
 
   test('replacement installs before all legacy jobs are cancelled', () async {
     await scheduleCampusBackgroundMaintenance();

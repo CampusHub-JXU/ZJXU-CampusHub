@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_file_lock.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/notice/notice_model.dart';
 import 'package:jxu_campus_hub/core/notice/notice_sync_store.dart';
@@ -291,41 +293,43 @@ void main() {
     File lockFile() =>
         File('${tempDir.path}${Platform.pathSeparator}notice_sync_state.lock');
 
-    test('legacy empty lock file is recovered instead of blocking', () async {
-      // 旧版本 fcntl 实现遗留的空锁文件：必须在空锁宽限期内回收（而非
-      // 等满 60s 陈旧阈值），升级后首次取锁不应被旧版残留卡住。宽限期
-      // 只为活跃写者的毫秒级 token 写入窗口留余量。
+    test('legacy empty lock file is ignored instead of blocking', () async {
+      // 旧版 token 文件不再是权威锁。保留它可避免删除稳定路径，
+      // 新实现只在旁边的 `.guard` sidecar 上持有 OS 文件锁。
       await lockFile().create();
       await storeA.reload();
-      expect(lockFile().existsSync(), isFalse);
+      expect(lockFile().existsSync(), isTrue);
     });
 
-    test('live foreign lock blocks until released', () async {
+    test('live OS lock blocks until released', () async {
       final lock = lockFile();
-      await lock.create();
-      await lock.writeAsString('foreign-holder', flush: true);
-      // 手动刷新 mtime，确保被视为活跃持有者（而非陈旧残留）。
-      await lock.setLastModified(DateTime.now());
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final holder = AuthFileLock(lockFile: lock).withLock(() async {
+        entered.complete();
+        await release.future;
+      });
+      await entered.future;
 
       var completed = false;
       final reloading = storeA.reload().then((_) => completed = true);
       await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(completed, isFalse, reason: '活跃锁必须阻塞其他写者');
-      await lock.delete();
+      expect(completed, isFalse, reason: '活跃 OS 锁必须阻塞其他写者');
+      release.complete();
+      await holder;
       await reloading;
       expect(completed, isTrue);
     });
 
-    test('aged foreign lock is recovered', () async {
-      final lock = lockFile();
-      await lock.create();
-      await lock.writeAsString('dead-holder', flush: true);
-      await lock.setLastModified(
+    test('aged sidecar without a holder does not block', () async {
+      final guard = File('${lockFile().path}.guard');
+      await guard.writeAsString('unlocked sidecar', flush: true);
+      await guard.setLastModified(
         DateTime.now().subtract(const Duration(seconds: 61)),
       );
 
       await storeA.reload();
-      expect(lock.existsSync(), isFalse);
+      expect(guard.existsSync(), isTrue);
     });
   });
 

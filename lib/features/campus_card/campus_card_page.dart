@@ -864,11 +864,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
     _loginModalDepth++;
     final bool loggedIn;
     try {
-      loggedIn = await showUnifiedAuthLoginModal(
-        context,
-        title: '登录统一认证',
-        description: '登录后可查询校园卡余额',
-      );
+      loggedIn = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     } finally {
       _loginModalDepth--;
     }

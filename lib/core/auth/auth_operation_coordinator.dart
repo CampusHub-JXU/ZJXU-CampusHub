@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../logging/app_logger.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 
 import 'auth_failure.dart';
 import 'auth_rate_limiter.dart';
@@ -20,9 +22,11 @@ export 'auth_recovery_decision.dart' show AuthRecoveryDecision;
 
 /// 取消不合作的交换到达 abort 窗口时抛出的内部信号。
 class _ExchangeHandle {
-  _ExchangeHandle(this.token);
+  _ExchangeHandle(this.token, this.epoch);
 
   final CancelToken token;
+
+  final NetworkEpoch epoch;
 
   /// 被人工登录接管取消（区别于 deadline/调用方取消）。
   bool preempted = false;
@@ -121,7 +125,10 @@ class AuthOperationCoordinator {
   int? get networkGeneration => _rateLimiter.networkGeneration;
 
   final _flights =
-      <(AuthRecoveryDomain, Object, Object, Type), _AutomaticFlight<dynamic>>{};
+      <
+        (AuthRecoveryDomain, Object, Object, Type, NetworkEpoch),
+        _AutomaticFlight<dynamic>
+      >{};
 
   void cancelAutomaticFlights(Object scope) {
     for (final entry in _flights.entries) {
@@ -142,7 +149,9 @@ class AuthOperationCoordinator {
     final existingCancellation =
         callerCancelToken?.cancelError ?? backgroundCancelToken?.cancelError;
     if (existingCancellation != null) throw existingCancellation;
-    final key = (domain, scope, compatibilityKey, T);
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
+    final key = (domain, scope, compatibilityKey, T, epoch);
     var flight = _flights[key] as _AutomaticFlight<T>?;
     if (flight == null || flight.token.isCancelled) {
       final draining = [
@@ -151,6 +160,7 @@ class AuthOperationCoordinator {
             entry.value.result.then<void>((_) {}, onError: (Object _) {}),
       ];
       final next = _AutomaticFlight<T>();
+      final detach = epoch.cancelOnRetirement(next.token);
       _flights[key] = next;
       if (backgroundCancelToken != null) {
         unawaited(
@@ -164,8 +174,13 @@ class AuthOperationCoordinator {
           await Future.wait(draining);
           final cancelled = next.token.cancelError;
           if (cancelled != null) throw cancelled;
-          return await action(next.token);
+          return await epoch.run(() async {
+            final value = await action(next.token);
+            epoch.check();
+            return value;
+          });
         } finally {
+          detach();
           next.settled = true;
           if (identical(_flights[key], next)) _flights.remove(key);
         }
@@ -189,12 +204,17 @@ class AuthOperationCoordinator {
   }
 
   void onNetworkChanged(int generation) {
-    final previous = _rateLimiter.networkGeneration;
-    if (previous != null && generation <= previous) return;
     final priorRecovery = _networkRecovery;
     final limiterRecovery = _rateLimiter.onNetworkChanged(generation);
     for (final exchange in _activeExchanges.values) {
-      exchange.token.cancel('automatic exchange network changed');
+      if (!exchange.epoch.isCurrent || exchange.epoch.id < generation) {
+        exchange.token.cancel(
+          NetworkEpochChanged(
+            attempted: exchange.epoch.id,
+            observed: generation,
+          ),
+        );
+      }
     }
     _networkRecovery = () async {
       try {
@@ -227,9 +247,14 @@ class AuthOperationCoordinator {
   debugCredentialLoader;
 
   @visibleForTesting
+  Future<void> Function(AuthRecoveryDomain domain)?
+  debugBeforeManualHoldPersist;
+
+  @visibleForTesting
   void debugReset() {
     debugDirectoryProvider = null;
     debugCredentialLoader = null;
+    debugBeforeManualHoldPersist = null;
     _runningExchanges.clear();
     _activeExchanges.clear();
     _networkRecovery = null;
@@ -240,6 +265,7 @@ class AuthOperationCoordinator {
     }
     _manualTimers.clear();
     _manualHolders.clear();
+    _manualHoldPersists.clear();
   }
 
   // ── opt-in / 退出 / 失败 ──────────────────────────────────────────
@@ -282,7 +308,10 @@ class AuthOperationCoordinator {
     String? account,
     Duration? cooldown,
   }) async {
-    if (kind == AuthFailureKind.staleOperation) return;
+    if (kind == AuthFailureKind.staleOperation ||
+        kind == AuthFailureKind.localBackpressure) {
+      return;
+    }
     final effectiveCooldown =
         cooldown ??
         await _rateLimiter.recordFailure(
@@ -357,6 +386,7 @@ class AuthOperationCoordinator {
 
   final _manualHolders = <AuthRecoveryDomain, int>{};
   final _manualTimers = <AuthRecoveryDomain, Timer>{};
+  final _manualHoldPersists = <AuthRecoveryDomain, Future<void>>{};
 
   /// 同时为多个域获取人工持有窗口（如 CAS-first 登录同时暂停 CAS 与教务自动恢复）。
   Future<void> Function() acquireManualAttempts(
@@ -390,11 +420,11 @@ class AuthOperationCoordinator {
         '人工登录开始，取消在途自动恢复（${domain.wireName}）',
       );
     }
-    unawaited(_persistManualHold(domain));
+    _scheduleManualHoldPersist(domain);
     _manualTimers.putIfAbsent(
       domain,
       () => Timer.periodic(const Duration(minutes: 1), (_) {
-        unawaited(_persistManualHold(domain));
+        _scheduleManualHoldPersist(domain);
       }),
     );
     var released = false;
@@ -407,6 +437,11 @@ class AuthOperationCoordinator {
       } else {
         _manualHolders.remove(domain);
         _manualTimers.remove(domain)?.cancel();
+        final pending = _manualHoldPersists[domain];
+        if (pending != null) await pending;
+        // A new holder can acquire while the previous write drains. Keep the
+        // newly persisted hold instead of letting the old release clear it.
+        if ((_manualHolders[domain] ?? 0) > 0) return;
         try {
           await endManualAttempt(domain);
         } catch (error, stackTrace) {
@@ -421,8 +456,24 @@ class AuthOperationCoordinator {
     };
   }
 
+  void _scheduleManualHoldPersist(AuthRecoveryDomain domain) {
+    final previous = _manualHoldPersists[domain];
+    final pending = (previous ?? Future<void>.value()).then(
+      (_) => _persistManualHold(domain),
+    );
+    _manualHoldPersists[domain] = pending;
+    unawaited(
+      pending.whenComplete(() {
+        if (identical(_manualHoldPersists[domain], pending)) {
+          _manualHoldPersists.remove(domain);
+        }
+      }),
+    );
+  }
+
   Future<void> _persistManualHold(AuthRecoveryDomain domain) async {
     try {
+      await debugBeforeManualHoldPersist?.call(domain);
       await beginManualAttempt(domain);
     } catch (error, stackTrace) {
       AppLogger.instance.auth(
@@ -470,6 +521,7 @@ class AuthOperationCoordinator {
     required CredentialSessionDomain sessionDomain,
     required IsolatedAuthSession session,
     required CookieJar target,
+    int? expectedUnifiedEpoch,
   }) async {
     if (_manualHolders.containsKey(ticket.domain)) return null;
     if (_sessionDomainFor(ticket.domain) != sessionDomain) return null;
@@ -489,6 +541,8 @@ class AuthOperationCoordinator {
               expectedEpoch: expectedSessionEpoch,
               session: session,
               target: target,
+              expectedUnifiedEpoch: expectedUnifiedEpoch,
+              cancelToken: exchange?.token,
             ),
     );
   }
@@ -542,10 +596,11 @@ class AuthOperationCoordinator {
     bool rethrowExchangeErrors = false,
     DateTime? now,
   }) async {
+    final epoch = CampusNetworkController.instance.operationEpoch;
     final effectiveAbortAfter =
         exchangeAbortAfter ?? exchangeDeadline + const Duration(seconds: 30);
 
-    if (callerCancelToken?.isCancelled ?? false) {
+    if (!epoch.isCurrent || (callerCancelToken?.isCancelled ?? false)) {
       return const AuthAutomaticOutcome(decision: AuthRecoveryDecision.aborted);
     }
     // 同 isolate 非重入：取消不合作的交换真正结束前不再开始第二次。
@@ -582,6 +637,11 @@ class AuthOperationCoordinator {
         return AuthAutomaticOutcome<T>(decision: decision);
       }
 
+      if (!epoch.isCurrent) {
+        return const AuthAutomaticOutcome(
+          decision: AuthRecoveryDecision.aborted,
+        );
+      }
       final ticket = await _store.beginAttempt(
         domain,
         account: account,
@@ -605,15 +665,23 @@ class AuthOperationCoordinator {
         );
       }
 
-      Future<AuthAutomaticOutcome<T>> abortCaller() async {
+      Future<AuthAutomaticOutcome<T>> endWithoutFailure({
+        AuthRecoveryDecision decision = AuthRecoveryDecision.aborted,
+        Object? error,
+        T? value,
+      }) async {
         await _store.clearTicket(domain, ticketId: ticket.id);
         return AuthAutomaticOutcome<T>(
-          decision: AuthRecoveryDecision.aborted,
+          decision: decision,
           ticket: ticket,
+          error: error,
+          value: value,
         );
       }
 
-      if (callerCancelToken?.isCancelled ?? false) return await abortCaller();
+      if (!epoch.isCurrent || (callerCancelToken?.isCancelled ?? false)) {
+        return await endWithoutFailure();
+      }
 
       final cancelToken = CancelToken();
       final networkGeneration = _rateLimiter.networkGeneration;
@@ -622,10 +690,12 @@ class AuthOperationCoordinator {
           (kind.isNetworkRelated &&
               networkGeneration != _rateLimiter.networkGeneration) ||
           kind == AuthFailureKind.staleOperation && !deadlineExceeded;
-      final handle = _ExchangeHandle(cancelToken);
+      final detach = epoch.cancelOnRetirement(cancelToken);
+      final handle = _ExchangeHandle(cancelToken, epoch);
       _activeExchanges[domain] = handle;
       // 调用方取消或被人工接管：都只清 ticket，不计失败、不冷却。
       bool abandoned() =>
+          !epoch.isCurrent ||
           handle.preempted ||
           networkGeneration != _rateLimiter.networkGeneration ||
           (callerCancelToken?.isCancelled ?? false);
@@ -654,7 +724,7 @@ class AuthOperationCoordinator {
 
       exchangePending = true;
       final exchangeFuture = Future<T>.sync(
-        () => exchange(ticket, cancelToken),
+        () => epoch.run(() => exchange(ticket, cancelToken)),
       );
       // 无论 runAutomatic 是否提前返回，running 标记都只在**真实交换结束**、
       // 且事务体也已结束时才移除；这样取消不合作的交换不会让第二次交换并发进入。
@@ -664,6 +734,7 @@ class AuthOperationCoordinator {
         } catch (_) {
           // 错误由下方 await/timeout 分支处理。
         } finally {
+          detach();
           deadlineTimer?.cancel();
           if (identical(_activeExchanges[domain], handle)) {
             _activeExchanges.remove(domain);
@@ -686,7 +757,7 @@ class AuthOperationCoordinator {
         );
       } on _ExchangeAborted {
         if (abandoned() || staleFailure(AuthFailureKind.timeout)) {
-          return await abortCaller();
+          return await endWithoutFailure();
         }
         final cooldown =
             recoveryCooldown ??
@@ -713,7 +784,7 @@ class AuthOperationCoordinator {
           error: const _ExchangeAborted(),
         );
       } catch (error) {
-        if (abandoned()) return await abortCaller();
+        if (abandoned()) return await endWithoutFailure();
         if (error is AuthRateLimitException) {
           await _store.clearTicket(domain, ticketId: ticket.id);
           if (rethrowExchangeErrors) rethrow;
@@ -726,7 +797,15 @@ class AuthOperationCoordinator {
         final failureKind = deadlineExceeded
             ? AuthFailureKind.timeout
             : AuthFailureClassifier.fromTransport(error);
-        if (staleFailure(failureKind)) return await abortCaller();
+        if (failureKind == AuthFailureKind.localBackpressure) {
+          final busy = await endWithoutFailure(
+            decision: AuthRecoveryDecision.busy,
+            error: error,
+          );
+          if (rethrowExchangeErrors) rethrow;
+          return busy;
+        }
+        if (staleFailure(failureKind)) return await endWithoutFailure();
         final cooldown =
             recoveryCooldown ??
             await _rateLimiter.recordFailure(
@@ -762,7 +841,7 @@ class AuthOperationCoordinator {
         }
       }
 
-      if (abandoned()) return await abortCaller();
+      if (abandoned()) return await endWithoutFailure();
 
       // 唯一提交点是真实 challenge 提交（typed ticket commit）；这里只接受它
       // 产出的真实 receipt，绝不用 bool 代表「已提交」，也不再二次写 metadata。
@@ -779,7 +858,13 @@ class AuthOperationCoordinator {
         final kind = deadlineExceeded
             ? AuthFailureKind.timeout
             : failureOf?.call(value) ?? AuthFailureKind.unknown;
-        if (staleFailure(kind)) return await abortCaller();
+        if (kind == AuthFailureKind.localBackpressure) {
+          return await endWithoutFailure(
+            decision: AuthRecoveryDecision.busy,
+            value: value,
+          );
+        }
+        if (staleFailure(kind)) return await endWithoutFailure();
         final identityFailure = kind == AuthFailureKind.invalidCredentials;
         final cooldown =
             recoveryCooldown ??

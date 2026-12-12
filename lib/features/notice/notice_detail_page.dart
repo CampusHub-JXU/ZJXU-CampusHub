@@ -76,11 +76,7 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
   }
 
   Future<void> _login() async {
-    final ok = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可查看通知公告与校园公告',
-    );
+    final ok = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (ok && mounted) await _load();
   }
 

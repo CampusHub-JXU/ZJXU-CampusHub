@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
+import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
@@ -28,8 +29,11 @@ class ProtectedWebEntryPreparer {
     bool ensureServiceSession = true,
     String gatewayTimeoutMessage = '网关暂时无法连接',
     String authTimeoutMessage = '统一认证暂时无法连接',
-  }) async {
+  }) => CampusNetworkController.instance.operationEpoch.run(() async {
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
     await DioClient.instance.ensureInitialized();
+    network.check();
     final auth = UnifiedAuthService.instance;
     await auth.restoreSession(syncWebViewCookies: false);
     if (!auth.isLoggedIn) {
@@ -37,7 +41,7 @@ class ProtectedWebEntryPreparer {
     }
 
     final authRevision = auth.sessionRevision;
-    final netGeneration = CasAuthBroker.networkGeneration;
+    network.check();
     final deadline = DateTime.now().add(CasAuthBroker.defaultResourceBudget);
     final target = Uri.parse(targetUrl);
 
@@ -45,9 +49,7 @@ class ProtectedWebEntryPreparer {
       if (auth.sessionRevision != authRevision || !auth.isLoggedIn) {
         throw const CasAuthExpiredException();
       }
-      if (CasAuthBroker.networkGeneration != netGeneration) {
-        throw TimeoutException('网络已切换，请重试');
-      }
+      network.check();
     }
 
     Future<CasRoute> prepareRoute({required bool requireWebVpn}) async {
@@ -57,7 +59,6 @@ class ProtectedWebEntryPreparer {
           targetUrl: targetUrl,
           preferredMode: requireWebVpn ? ZhengfangMode.webVpn : null,
           allowReverseFallback: !requireWebVpn,
-          rethrowGatewayAuthExpired: true,
           deadline: deadline,
         );
       } on RouteFailure catch (error) {
@@ -143,5 +144,5 @@ class ProtectedWebEntryPreparer {
     await auth.syncCookiesToWebViewForUrl(cookieUrl, verify: true);
     checkStillCurrent();
     return url;
-  }
+  });
 }

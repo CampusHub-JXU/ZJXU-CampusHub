@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/academic_auth_guard.dart';
@@ -11,13 +12,18 @@ import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
+import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/android_direct_http_adapter.dart';
+import 'package:jxu_campus_hub/core/network/campus_query_operation.dart';
+import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 import 'package:jxu_campus_hub/core/network/network_settings.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
+import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
 
@@ -102,6 +108,54 @@ void main() {
     AcademicAuthGuard.clearRouteStickiness();
     AcademicAuthGuard.debugNow = DateTime.now;
     ConnectModeResolver.instance.debugReset();
+  });
+
+  test('native queue saturation stays local through the academic guard and proxy classification', () async {
+    const student = '2025000001';
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+    var nativeSends = 0;
+    var exchanges = 0;
+    AcademicAuthGuard.debugAutomaticLoginOverride =
+        (_, {String? expectedAccount}) async {
+          exchanges++;
+          return AutomaticLoginOutcome.failed;
+        };
+    final dio = Dio()
+      ..httpClientAdapter = AndroidDirectHttpAdapter(
+        isAndroidProvider: () => true,
+        channelInvoker: (method, _) async {
+          expect(method, 'send');
+          nativeSends++;
+          throw PlatformException(code: 'transport_busy', message: '校园直连队列已满');
+        },
+      );
+    addTearDown(dio.close);
+    final modes = <ZhengfangMode>[];
+    await expectLater(
+      AcademicAuthGuard.guardRoutedQuery<String>(
+        owner: student,
+        authExpiredException: const AcademicAuthExpiredException(),
+        request: (mode) {
+          modes.add(mode);
+          return dio.get<String>('https://jwzx.zjxu.edu.cn/jwglxt/');
+        },
+      ),
+      throwsA(
+        isA<DioException>().having(
+          (e) => (
+            AuthFailureClassifier.fromTransport(e).name,
+            isRouteConnectionFailure(e),
+            shouldRetryWithSystemProxyForError(e, ignoreSystemProxy: true),
+          ),
+          'classifier and route gates',
+          ('localBackpressure', false, false),
+        ),
+      ),
+    );
+    expect(nativeSends, 1);
+    expect(modes, [ZhengfangMode.direct]);
+    expect(exchanges, 0);
+    expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
   });
 
   test(
@@ -1119,6 +1173,243 @@ void main() {
       expect(envelope.active, isTrue, reason: '并发同账号重登的新会话不得被撤销');
       expect(envelope.account, 'A');
       expect(envelope.epoch, newer!.epoch);
+    });
+  });
+
+  group('queryDirectFirst gateway-path failure semantics', () {
+    const student = '2025000001';
+    final proxyLocation = WebVpnCompat.instance.buildProxyUrl(
+      'https://jwzx.zjxu.edu.cn/jwglxt/xsxy/xsxyqk_cxXsxyqk.html',
+    );
+
+    Response<String> directRedirect() => Response<String>(
+      requestOptions: RequestOptions(
+        path: 'https://jwzx.zjxu.edu.cn/jwglxt/xsxy/xsxyqk_cxXsxyqk.html',
+      ),
+      statusCode: 302,
+      headers: Headers.fromMap({
+        'location': [proxyLocation],
+      }),
+    );
+
+    Future<void> seedAcademicSession() async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'U2025',
+      );
+      addTearDown(UnifiedAuthService.instance.debugReset);
+      AuthSessionPersistence.instance.debugDisableFileLock = true;
+      final epoch = await AuthSessionPersistence.instance.readEpoch(
+        CredentialSessionDomain.academic,
+      );
+      await AuthSessionPersistence.instance.commit(
+        CredentialSessionDomain.academic,
+        account: student,
+        expectedEpoch: epoch,
+      );
+      AcademicCasSsoAdapter.instance.debugReset();
+      addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+    }
+
+    test('route replay budget exhaustion stays a bounded-retry signal, not a gateway failure', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: student);
+      UnifiedAuthService.instance.debugSetSession(
+        active: true,
+        account: 'U2025',
+      );
+      addTearDown(UnifiedAuthService.instance.debugReset);
+      addTearDown(AcademicCasSsoAdapter.instance.debugReset);
+      await expectLater(
+        CampusQueryOperation.read(() async {
+          expect(
+            CampusQueryOperation.current!.claim(CampusQueryReplay.route),
+            isTrue,
+          );
+          return AcademicAuthGuard.queryDirectFirst<String>((mode) async {
+            expect(mode, ZhengfangMode.direct);
+            return directRedirect();
+          }, const _Marker());
+        }),
+        throwsA(
+          isA<AcademicAuthRecoveryPendingException>().having(
+            (e) => e.reason,
+            'reason',
+            'route_replay_budget_exhausted',
+          ),
+        ),
+      );
+    });
+
+    for (final (kind, matcher) in <(AuthFailureKind, Matcher)>[
+      (
+        AuthFailureKind.serverRateLimited,
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.serverRateLimited,
+        ),
+      ),
+      (
+        AuthFailureKind.autoRecoveryCircuitOpen,
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.autoRecoveryCircuitOpen,
+        ),
+      ),
+      (
+        AuthFailureKind.localBackpressure,
+        isA<AcademicAuthRecoveryPendingException>().having(
+          (e) => e.kind,
+          'kind',
+          AuthFailureKind.localBackpressure,
+        ),
+      ),
+      (
+        AuthFailureKind.dnsOrConnectionFailed,
+        isA<RouteFailure>().having(
+          (e) => e.reason,
+          'reason',
+          RouteFailureReason.webVpnGatewayFailed,
+        ),
+      ),
+      (
+        AuthFailureKind.serverError,
+        isA<RouteFailure>().having(
+          (e) => e.reason,
+          'reason',
+          RouteFailureReason.webVpnGatewayFailed,
+        ),
+      ),
+    ]) {
+      test('gateway SSO $kind keeps its own semantics', () async {
+        await seedAcademicSession();
+        const retryAfter = Duration(seconds: 45);
+        final limit = kind == AuthFailureKind.serverRateLimited
+            ? AuthRateLimitException(
+                remaining: retryAfter,
+                reason: 'http_429',
+                attempt: 1,
+                circuitOpen: false,
+                serverRateLimited: true,
+              )
+            : null;
+        final failure = AcademicCasSsoFailure(
+          '换票失败',
+          kind: kind,
+          rateLimit: limit,
+        );
+        AcademicCasSsoAdapter.instance.debugEstablishOverride = ({
+          required bool automatic,
+          required bool syncWebViewCookies,
+          recoveryTicket,
+          expectedAcademicSession,
+          CancelToken? cancelToken,
+        }) async => failure;
+        Matcher expected = matcher;
+        if (limit != null) {
+          final pending = isA<AcademicAuthRecoveryPendingException>();
+          expected = allOf(
+            matcher,
+            pending.having((e) => e.rateLimit, 'rateLimit', same(limit)),
+            pending.having((e) => e.retryAfter, 'retryAfter', retryAfter),
+          );
+        }
+        await expectLater(
+          AcademicAuthGuard.queryDirectFirst<String>((mode) async {
+            if (mode == ZhengfangMode.direct) return directRedirect();
+            return Response<String>(
+              requestOptions: RequestOptions(path: '/ok'),
+              statusCode: 200,
+            );
+          }, const _Marker()),
+          throwsA(expected),
+        );
+      });
+    }
+
+    for (final kind in [
+      AuthFailureKind.casSessionExpired,
+      AuthFailureKind.academicSessionExpired,
+      AuthFailureKind.staleOperation,
+    ]) {
+      test(
+        'gateway SSO $kind surfaces as auth expiry, not a gateway failure',
+        () async {
+          await seedAcademicSession();
+          AcademicCasSsoAdapter.instance.debugEstablishOverride = ({
+            required bool automatic,
+            required bool syncWebViewCookies,
+            recoveryTicket,
+            expectedAcademicSession,
+            CancelToken? cancelToken,
+          }) async => AcademicCasSsoFailure('会话状态变化', kind: kind);
+          final marker = _Marker();
+          await expectLater(
+            AcademicAuthGuard.queryDirectFirst<String>(
+              (mode) async => directRedirect(),
+              marker,
+            ),
+            throwsA(same(marker)),
+          );
+        },
+      );
+    }
+
+    test('gateway SSO protocol failure stays a protocol exception', () async {
+      await seedAcademicSession();
+      AcademicCasSsoAdapter.instance.debugEstablishOverride =
+          ({
+            required bool automatic,
+            required bool syncWebViewCookies,
+            recoveryTicket,
+            expectedAcademicSession,
+            CancelToken? cancelToken,
+          }) async => const AcademicCasSsoFailure(
+            '协议异常',
+            kind: AuthFailureKind.protocolParseError,
+          );
+      await expectLater(
+        AcademicAuthGuard.queryDirectFirst<String>(
+          (mode) async => directRedirect(),
+          const _Marker(),
+        ),
+        throwsA(isA<CasProtocolException>()),
+      );
+    });
+
+    test('a still-expired WebVPN retry surfaces auth expiry, not a gateway failure', () async {
+      await seedAcademicSession();
+      AcademicCasSsoAdapter.instance.debugEstablishOverride =
+          ({
+            required bool automatic,
+            required bool syncWebViewCookies,
+            recoveryTicket,
+            expectedAcademicSession,
+            CancelToken? cancelToken,
+          }) async {
+            final epochBefore = await AuthSessionPersistence.instance.readEpoch(
+              CredentialSessionDomain.academic,
+            );
+            final receipt = await AuthSessionPersistence.instance.commit(
+              CredentialSessionDomain.academic,
+              account: student,
+              expectedEpoch: epochBefore,
+            );
+            return AcademicCasSsoSuccess(studentId: student, receipt: receipt!);
+          };
+      final marker = _Marker();
+      await expectLater(
+        AcademicAuthGuard.queryDirectFirst<String>((mode) async {
+          if (mode == ZhengfangMode.direct) return directRedirect();
+          return Response<String>(
+            requestOptions: RequestOptions(path: '/expired'),
+            statusCode: 901,
+          );
+        }, marker),
+        throwsA(same(marker)),
+      );
     });
   });
 }

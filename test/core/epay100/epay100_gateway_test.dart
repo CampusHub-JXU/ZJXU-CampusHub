@@ -6,6 +6,8 @@ import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/epay100/epay100_gateway.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 
 import '../../helpers/test_setup.dart';
 import '../../helpers/credential_store_test_ext.dart';
@@ -149,6 +151,40 @@ void main() {
   });
 
   group('入队身份固定与启动生命周期（gated transport）', () {
+    test(
+      'network retirement settles a held WebView boot with zero RPC',
+      () async {
+        final network = CampusNetworkController.instance;
+        addTearDown(network.debugReset);
+        void publish(int generation) => network.debugApplySnapshot(
+          CampusNetworkSnapshot.fromMap({
+            'generation': generation,
+            'hasPhysicalNetwork': true,
+          }),
+          notifyRateLimiter: false,
+        );
+
+        publish(1);
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        _gateway.debugReset();
+        final gate = Completer<void>();
+        _gateway.debugStartupGate = gate;
+
+        final operation = _gateway.call(
+          'app.electric.getRoomBalance',
+          const {},
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        publish(2);
+
+        _gateway.debugStartupGate = null;
+        gate.complete();
+        await expectLater(operation, throwsA(isA<NetworkEpochChanged>()));
+        expect(_gateway.debugRpcSendCount, 0);
+        expect(_gateway.debugBoundAccount, isNull);
+      },
+    );
+
     test('已登录入队后 no-op notifyListeners() 不递增 epoch 也不误判失效', () async {
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
       _gateway.debugReset();
@@ -166,7 +202,7 @@ void main() {
 
       _gateway.debugStartupGate = null;
       gate.complete();
-      await expectLater(op, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(op, throwsA(isA<EpayGatewayException>()));
       expect(_gateway.debugAuthEpoch, epochAtEnqueue);
       expect(_gateway.debugBoundAccount, 'A');
     });
@@ -186,7 +222,7 @@ void main() {
       gate.complete();
       // 测试环境 startup 在 CAS 校验处失败；关键断言：已登录时 startup
       // 不做 restoreSession，epoch 不被推进，入队身份 (A, N) 不失配。
-      await expectLater(op, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(op, throwsA(isA<EpayGatewayException>()));
       expect(_gateway.debugAuthEpoch, epochAtEnqueue);
       expect(_gateway.debugBoundAccount, 'A');
       expect(_gateway.debugRpcSendCount, 0);
@@ -211,7 +247,7 @@ void main() {
       expect(UnifiedAuthService.instance.currentAccount, 'A');
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
       expect(_gateway.debugBoundAccount, 'A');
-      await expectLater(op, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(op, throwsA(isA<EpayGatewayException>()));
       expect(_gateway.debugRpcSendCount, 0);
     });
 
@@ -254,7 +290,7 @@ void main() {
       // startup 正常绑定 A；随后在 CAS 校验处因测试环境失败。
       expect(_gateway.debugBoundAccount, 'A');
       expect(_gateway.debugAuthEpoch, epochAtEnqueue + 1);
-      await expectLater(op, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(op, throwsA(isA<EpayGatewayException>()));
       expect(_gateway.debugRpcSendCount, 0);
     });
 
@@ -284,7 +320,7 @@ void main() {
       final opB = _gateway.call('app.electric.getAreaList', const {});
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(_gateway.debugBoundAccount, 'B');
-      await expectLater(opB, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(opB, throwsA(isA<EpayGatewayException>()));
       expect(_gateway.debugRpcSendCount, 0);
     });
 
@@ -341,7 +377,7 @@ void main() {
         ]).timeout(const Duration(seconds: 2)),
         completes,
       );
-      await expectLater(opA, throwsA(isA<EpaySessionUnavailableException>()));
+      await expectLater(opA, throwsA(isA<EpayGatewayException>()));
       await expectLater(opB, throwsA(isA<EpaySessionUnavailableException>()));
       expect(_gateway.debugRpcSendCount, 0);
     });

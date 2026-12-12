@@ -219,9 +219,10 @@ void main() {
 
       expect(find.text('2025-2026'), findsOneWidget);
       expect(find.text('最新'), findsNothing);
-      expect(find.text('总分'), findsNothing);
+      expect(find.text('总分'), findsOneWidget);
       expect(find.text('86.5'), findsOneWidget);
-      expect(find.text('等级'), findsNothing);
+      // 等级用 meta 标签 + 统一状态标签呈现（DESIGN.md 状态词汇），不再是 26sp 正文。
+      expect(find.text('等级'), findsOneWidget);
       expect(find.text('良好'), findsOneWidget);
 
       expect(find.text('50 米跑'), findsOneWidget);
@@ -529,11 +530,7 @@ void main() {
     ]);
     expect(
       tester.getBottomLeft(_yearTrigger).dy,
-      lessThan(
-        tester
-            .getTopLeft(find.byKey(const Key('physical_test_primary_readout')))
-            .dy,
-      ),
+      lessThan(tester.getTopLeft(_readout('总分')).dy),
     );
     expect(find.text('2024-2025'), findsNothing);
     expect(find.text('2023-2024'), findsNothing);
@@ -774,7 +771,7 @@ void main() {
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
 
-    expect(find.text('2025-2026'), findsOneWidget);
+    expect(_readout('2025-2026'), findsOneWidget);
     expect(_yearTrigger, findsNothing);
   });
 

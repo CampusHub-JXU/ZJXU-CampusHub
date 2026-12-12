@@ -13,6 +13,7 @@ import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/isolated_auth_session.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
 
 Future<Directory> _tempDir() =>
     Directory.systemTemp.createTemp('auth_op_coordinator_test_');
@@ -236,6 +237,33 @@ void main() {
   });
 
   test(
+    'manual release drains pending hold persistence before ending',
+    () async {
+      final persistStarted = Completer<void>();
+      final allowPersist = Completer<void>();
+      coordinator.debugBeforeManualHoldPersist = (_) async {
+        persistStarted.complete();
+        await allowPersist.future;
+      };
+
+      final release = coordinator.acquireManualAttempt(AuthRecoveryDomain.cas);
+      await persistStarted.future;
+
+      var released = false;
+      final releaseDone = release().then((_) => released = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(released, isFalse, reason: '人工持有窗口的持久化未完成时不得提前释放');
+
+      allowPersist.complete();
+      await releaseDone;
+      expect(
+        (await store.read(AuthRecoveryDomain.cas)).manualHoldUntil,
+        isNull,
+      );
+    },
+  );
+
+  test(
     'commits only for a real receipt produced inside the exchange',
     () async {
       await enable();
@@ -411,6 +439,43 @@ void main() {
     gate.complete();
     final first = await firstFuture;
     expect(first.decision, AuthRecoveryDecision.committed);
+  });
+
+  test('local backpressure ends a recovery ticket without retry or failure accounting', () async {
+    await enable();
+    var exchanges = 0;
+    final outcome = await coordinator.runAutomatic<SessionCommitResult?>(
+      domain: AuthRecoveryDomain.cas,
+      account: 'A',
+      exchange: (_, _) async {
+        exchanges++;
+        throw DioException(
+          requestOptions: RequestOptions(),
+          error: const CampusTransportException(
+            kind: CampusTransportErrorKind.localBackpressure,
+            message: 'local queue full',
+          ),
+        );
+      },
+      receiptOf: (value) => value,
+    );
+    expect(exchanges, 1);
+    expect(outcome.decision, AuthRecoveryDecision.busy);
+    expect(
+      AuthFailureClassifier.fromTransport(outcome.error),
+      AuthFailureKind.localBackpressure,
+    );
+    final record = await store.read(AuthRecoveryDomain.cas);
+    expect(record.failureCount, 0);
+    expect(record.activeAttempt, isNull);
+    expect(record.cooldownUntil, isNull);
+    expect(
+      await coordinator.automaticEligibility(
+        AuthRecoveryDomain.cas,
+        account: 'A',
+      ),
+      AuthRecoveryDecision.proceed,
+    );
   });
 
   test('exchange deadline cancels the token and fails the exchange', () async {

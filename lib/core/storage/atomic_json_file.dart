@@ -56,15 +56,30 @@ class AtomicJsonFile {
 
   /// 临时文件 + rename 原子替换。每次写入用独立临时名：POSIX rename 语义
   /// 下共享临时名会让并发写者互相搬走对方的文件（ENOENT）。
-  static Future<void> write(File target, Object? json) async {
+  static Future<void> write(
+    File target,
+    Object? json, {
+    void Function()? beforeReplace,
+    Future<void> Function()? beforePublish,
+    bool synchronousReplace = false,
+    Future<void> Function(File temporary)? publish,
+  }) async {
     final tmp = File(
       '${target.path}.${DateTime.now().microsecondsSinceEpoch}'
       '-${_random.nextInt(0x7fffffff)}.tmp',
     );
-    await tmp.writeAsString(jsonEncode(json), flush: true);
     try {
-      await tmp.rename(target.path);
-    } on FileSystemException {
+      await tmp.writeAsString(jsonEncode(json), flush: true);
+      await beforePublish?.call();
+      beforeReplace?.call();
+      if (publish != null) {
+        await publish(tmp);
+      } else if (synchronousReplace) {
+        tmp.renameSync(target.path);
+      } else {
+        await tmp.rename(target.path);
+      }
+    } catch (_) {
       try {
         if (await tmp.exists()) await tmp.delete();
       } catch (_) {}

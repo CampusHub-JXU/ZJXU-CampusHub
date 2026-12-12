@@ -583,7 +583,11 @@ class UnifiedAuthProtectedWebViewPageState
   }
 
   Future<void> _onRouteMismatch(String targetUrl) async {
-    if (!mounted) return;
+    if (!mounted ||
+        _activeNetworkGeneration !=
+            CampusNetworkController.instance.generation) {
+      return;
+    }
     AppLogger.instance.webview(
       LogLevel.warn,
       '受保护 WebView 命中路由不一致（预期直连，网页跳转到 WebVPN）',
@@ -634,6 +638,10 @@ class UnifiedAuthProtectedWebViewPageState
     InAppWebViewController controller,
     String currentUrl,
   ) async {
+    if (_activeNetworkGeneration !=
+        CampusNetworkController.instance.generation) {
+      return false;
+    }
     if (isWebViewAuthBounceUrl(currentUrl)) {
       // Android 可在下一跳开始后才报告 CAS 的 load-stop。
       if (_pendingCampusHandoff == Uri.tryParse(currentUrl) &&

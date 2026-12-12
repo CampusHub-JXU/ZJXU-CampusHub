@@ -22,6 +22,8 @@ extension on ScheduleRemoteSource {
     var rowsRead = 0;
     try {
       for (var page = 1; page <= _maxLabPages; page++) {
+        // 每页复查总预算：多跳分页不得绕过外层操作的统一 deadline。
+        CampusQueryOperation.current?.check();
         if (!isScheduleIdentityCurrent(studentId, revision)) return null;
         final response = await AcademicAuthGuard.queryDirectFirst(
           (mode) => auth
@@ -90,7 +92,9 @@ extension on ScheduleRemoteSource {
         }
         if (page == pages) return rowsRead == rows ? courses : null;
       }
-    } on DioException {
+    } on DioException catch (error, stack) {
+      NetworkEpoch.scoped?.allowFailureTranslation(error, stack);
+      CampusQueryOperation.current?.check();
       return null;
     } on FormatException {
       return null;

@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/network/campus_network_controller.dart';
+import '../../core/network/network_epoch.dart';
 import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
@@ -14,7 +16,7 @@ import '../../core/cache/cache_policy.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import 'campus_card_bill_gateway.dart';
 import 'campus_card_consumption.dart';
 
@@ -170,7 +172,7 @@ class CampusCardService {
 
   CampusCardConsumptionSummary? _cachedConsumption;
   String? _cachedConsumptionOwner;
-  Future<CampusCardConsumptionSummary?>? _consumptionFlight;
+  (NetworkEpoch, Future<CampusCardConsumptionSummary?>)? _consumptionFlight;
 
   /// 旧「充值流水」预览进程内缓存（遗留内嵌区块专用，见 [CampusCardBillEntry]）。
   List<CampusCardBillEntry>? _cachedBillEntries;
@@ -365,7 +367,7 @@ class CampusCardService {
     _lastUpdated = DateTime.now();
     _cachedOwner = owner;
     _cachedEpoch = _validEpoch;
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.campusCard);
   }
 
   double? clearCachedBalance() {
@@ -696,7 +698,7 @@ class CampusCardService {
     _cachedOwner = account;
     _cachedEpoch = request.guard.durableEpoch;
     _validEpoch = request.guard.durableEpoch;
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.campusCard);
     return true;
   }
 
@@ -878,6 +880,7 @@ class CampusCardService {
     bool forceRefresh = false,
     ValueChanged<CampusCardConsumptionSummary>? onCached,
   }) async {
+    final network = CampusNetworkController.instance.operationEpoch;
     final owner = _currentAccount;
     if (owner == null) return null;
     final revisionAtRead = _authRevision;
@@ -909,26 +912,31 @@ class CampusCardService {
     if (generation != _identityEpoch) return null;
     final cached = cachedConsumption;
     if (cached != null) onCached?.call(cached);
+    if (!network.isCurrent) return null;
     final pending = _consumptionFlight;
-    if (pending != null) return pending;
+    if (pending?.$1 == network) return pending!.$2;
     if (!forceRefresh && cached != null && !consumptionCacheIsStale) {
       return cached;
     }
-    final flight = _loadConsumption(
-      owner,
-      revisionAtRead,
-      durable.epoch,
-      generation,
+    final flight = network.run(
+      () => _loadConsumption(
+        network,
+        owner,
+        revisionAtRead,
+        durable.epoch,
+        generation,
+      ),
     );
-    _consumptionFlight = flight;
+    _consumptionFlight = (network, flight);
     try {
       return await flight;
     } finally {
-      if (identical(_consumptionFlight, flight)) _consumptionFlight = null;
+      if (identical(_consumptionFlight?.$2, flight)) _consumptionFlight = null;
     }
   }
 
   Future<CampusCardConsumptionSummary?> _loadConsumption(
+    NetworkEpoch network,
     String owner,
     int revisionAtRead,
     int epoch,
@@ -943,13 +951,14 @@ class CampusCardService {
               expectedDurableEpoch: epoch,
             ));
       if (summary == null) return null;
-      if (_identityEpoch != generation) return null;
+      if (!network.isCurrent || _identityEpoch != generation) return null;
       final saved = await AuthSessionPersistence.instance
           .withCurrentSession<bool>(
             CredentialSessionDomain.unified,
             account: owner,
             expectedEpoch: epoch,
             action: () async {
+              network.check();
               if (_identityEpoch != generation) return false;
               try {
                 await _consumptionStore.write(
@@ -966,7 +975,7 @@ class CampusCardService {
               return true;
             },
           );
-      if (_identityEpoch != generation) return null;
+      if (!network.isCurrent || _identityEpoch != generation) return null;
       if (saved != true) {
         _failClosedAuthRequired(
           account: owner,
@@ -1010,7 +1019,7 @@ class CampusCardService {
       // 返回 HTML 错误页 / 空页多半是网关底层 WebView 会话失效或尚未登录，
       // 丢弃当前网关会话以便下次重试重建，避免卡死在错误页上。
       if (debugBillRawFetcher == null) {
-        await invalidateBillGateway();
+        await CampusCardBillGateway.instance.invalidateFor(raw);
       }
       rethrow;
     }

@@ -22,21 +22,18 @@ class PersonalizationHomeSection extends StatelessWidget {
               key: const Key('personalization_emblem'),
               listenable: controller.emblemWatermarkEnabled,
               title: '校徽水印',
-              subtitle: '状态区右下角',
               onChanged: controller.setEmblemWatermarkEnabled,
             ),
             _switch(
               key: const Key('personalization_full_day'),
               listenable: controller.fullDayCoursesEnabled,
               title: '今日全部课程',
-              subtitle: '开启最多 6 条，关闭最多 3 条',
               onChanged: controller.setFullDayCoursesEnabled,
             ),
             _switch(
               key: const Key('personalization_campus_notice'),
               listenable: controller.homeCampusNoticeEnabled,
               title: '教务处公告',
-
               onChanged: controller.setHomeCampusNoticeEnabled,
             ),
           ],
@@ -49,7 +46,6 @@ class PersonalizationHomeSection extends StatelessWidget {
     required Key key,
     required ValueNotifier<bool> listenable,
     required String title,
-    String? subtitle,
     required ValueChanged<bool> onChanged,
   }) {
     return ValueListenableBuilder<bool>(
@@ -57,7 +53,6 @@ class PersonalizationHomeSection extends StatelessWidget {
       builder: (context, enabled, _) => PlainSwitchRow(
         switchKey: key,
         title: title,
-        subtitle: subtitle,
         value: enabled,
         onChanged: onChanged,
       ),

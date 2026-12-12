@@ -12,9 +12,10 @@ import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
 import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
-import 'package:jxu_campus_hub/core/semester/current_term_resolver.dart';
+import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
 import 'package:jxu_campus_hub/core/academic/effective_week_courses.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
@@ -34,7 +35,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await ScheduleService.instance.restoreCache();
     await ScheduleService.instance.debugClearCache();
-    await CurrentTermResolver.instance.debugReset();
+    await TermRepository.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
     AcademicAuthGuard.debugAutomaticLoginOverride = null;
     AcademicAuthGuard.debugAutomaticLoginReceiptOverride = null;
@@ -149,6 +150,77 @@ void main() {
         forceRefresh: true,
       );
     }
+
+    test(
+      'switching during lab pagination replays the whole schedule',
+      () async {
+        loginAs(student);
+        final network = CampusNetworkController.instance;
+        addTearDown(network.debugReset);
+        void publish(int generation) => network.debugApplySnapshot(
+          CampusNetworkSnapshot.fromMap({
+            'generation': generation,
+            'hasPhysicalNetwork': true,
+            'transportType': generation == 3 ? 'wifi' : 'cellular',
+          }),
+          notifyRateLimiter: false,
+        );
+        publish(3);
+        final started = Completer<void>();
+        final delayed = Completer<ResponseBody>();
+        final sent = <(int, String)>[];
+        final adapter = MockHttpClientAdapter()
+          ..register('POST', mainPath, (_) async {
+            sent.add((network.generation, 'main'));
+            return ResponseBody.fromString(
+              jsonEncode(
+                _scheduleJson([_courseJson('main-${network.generation}')]),
+              ),
+              200,
+              headers: headers,
+            );
+          })
+          ..register('POST', _labPath, (_) async {
+            sent.add((network.generation, 'lab'));
+            if (network.generation == 3) {
+              started.complete();
+              return delayed.future;
+            }
+            return ResponseBody.fromString(
+              jsonEncode(
+                _labPage(1, 1, 1, [
+                  _labRow('1', 'COURSE1', 'lab-new', 'new', '星期三 [8节 5周]'),
+                ]),
+              ),
+              200,
+              headers: headers,
+            );
+          });
+        final pending = refresh(adapter);
+        await started.future;
+        publish(4);
+        delayed.complete(
+          ResponseBody.fromString(
+            jsonEncode(
+              _labPage(1, 1, 1, [
+                _labRow('2', 'COURSE1', 'lab-old', 'old', '星期三 [8节 5周]'),
+              ]),
+            ),
+            200,
+            headers: headers,
+          ),
+        );
+        final result = await pending;
+        expect(result.didRefresh, isTrue);
+        expect(result.snapshot?.labScheduleSynced, isTrue);
+        expect(
+          result.snapshot?.courses.map((item) => item.courseName),
+          unorderedEquals(['main-4', 'lab-new']),
+        );
+        expect(sent, [(3, 'main'), (3, 'lab'), (4, 'main'), (4, 'lab')]);
+        expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+      },
+    );
 
     test('同步多页：补漏、逐周去重，保留同名理论及其余周次', () async {
       loginAs(student);

@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
+import '../network/campus_network_controller.dart';
+import '../network/network_epoch.dart';
 import 'auth_failure.dart';
 import 'auth_file_lock.dart';
 import 'auth_recovery_state_store.dart';
@@ -28,9 +30,11 @@ class AuthRateLimitException
     required this.attempt,
     required this.circuitOpen,
     this.serverRateLimited = false,
+    Duration? retryAfter,
     AuthFailureKind? failureKind,
     String? message,
-  }) : failureKind =
+  }) : retryAfter = retryAfter ?? remaining,
+       failureKind =
            failureKind ??
            (serverRateLimited
                ? AuthFailureKind.serverRateLimited
@@ -46,6 +50,7 @@ class AuthRateLimitException
            );
 
   final Duration remaining;
+  final Duration retryAfter;
   final String reason;
   final int attempt;
   final bool circuitOpen;
@@ -89,6 +94,7 @@ class _RateLimitBucketState {
     this.lastReason = '',
     this.lastFailureKind = AuthFailureKind.unknown,
     this.networkGeneration,
+    this.networkAuthority,
   });
 
   int failures;
@@ -99,6 +105,7 @@ class _RateLimitBucketState {
   String lastReason;
   AuthFailureKind lastFailureKind;
   int? networkGeneration;
+  String? networkAuthority;
 
   Map<String, dynamic> toJson() => {
     'failures': failures,
@@ -107,6 +114,7 @@ class _RateLimitBucketState {
     'lastReason': lastReason,
     'lastFailureKind': lastFailureKind.name,
     if (networkGeneration != null) 'networkGeneration': networkGeneration,
+    if (networkAuthority != null) 'networkAuthority': networkAuthority,
   };
 
   factory _RateLimitBucketState.fromJson(Map<String, dynamic> json) {
@@ -123,6 +131,10 @@ class _RateLimitBucketState {
       lastReason: lastReason is String ? lastReason : '',
       lastFailureKind: _parseKind(kindName),
       networkGeneration: netGen is int ? netGen : null,
+      networkAuthority: switch (json['networkAuthority']) {
+        final String value => value,
+        _ => null,
+      },
     );
   }
 
@@ -187,10 +199,17 @@ class AuthRateLimiter {
 
   final Map<String, _RateLimitBucketState> _buckets = {};
   final _inflight =
-      <(String, AuthRequestOrigin, int?, String, Type), Future<dynamic>>{};
+      <
+        (String, AuthRequestOrigin, NetworkEpoch, String, Type),
+        Future<dynamic>
+      >{};
   Future<void> _ioChain = Future<void>.value();
-  int? _networkGeneration;
-  int? get networkGeneration => _networkGeneration;
+  // Independent limiter fixtures have no native snapshot authority.
+  int? _fixtureGeneration;
+  String? _networkAuthority;
+  int? get networkGeneration => identical(this, instance)
+      ? CampusNetworkController.instance.generation
+      : _fixtureGeneration;
 
   static String bucketKey(AuthRecoveryDomain domain, {String? account}) {
     final normalized = account?.trim();
@@ -321,6 +340,7 @@ class AuthRateLimiter {
     required String reason,
     Duration? fallbackRemaining,
     bool serverRateLimited = false,
+    Duration? retryAfter,
   }) {
     final key = serverRateLimited
         ? serverBucketKey(domain, account: account)
@@ -332,6 +352,7 @@ class AuthRateLimiter {
         : (fallbackRemaining ?? const Duration(seconds: 1));
     return AuthRateLimitException(
       remaining: effectiveWait,
+      retryAfter: retryAfter,
       reason: reason,
       attempt: math.max(1, bucket?.failures ?? 1),
       circuitOpen: !serverRateLimited && (bucket?.circuitOpen ?? false),
@@ -416,13 +437,13 @@ class AuthRateLimiter {
     String? account,
     AuthRequestOrigin origin = AuthRequestOrigin.automatic,
   }) async {
+    final epoch = NetworkEpoch.scoped;
+    epoch?.check();
     final keys = _keysToCheck(domain, account: account, origin: origin);
     if (debugDisableFilePersistence) return _checkKeysSync(keys);
-    final generation = _networkGeneration;
     final persistedBuckets = await _readPersistedBuckets();
-    if (generation != _networkGeneration) {
-      return check(domain, account: account, origin: origin);
-    }
+    epoch?.check();
+    final generation = networkGeneration;
     if (persistedBuckets == null) return _checkKeysSync(keys);
     for (final key in keys) {
       final existing = _buckets[key];
@@ -432,6 +453,13 @@ class AuthRateLimiter {
         continue;
       }
       final persisted = _RateLimitBucketState.fromJson(value);
+      if (_networkAuthority != null &&
+          _isResettableNetworkFailure(key, persisted) &&
+          (persisted.networkAuthority != _networkAuthority ||
+              persisted.networkGeneration != generation)) {
+        if (existing?.hasMonotonic == false) _buckets.remove(key);
+        continue;
+      }
       final persistedWait = _remainingFromBucket(persisted);
       final existingWait = existing == null
           ? Duration.zero
@@ -494,6 +522,7 @@ class AuthRateLimiter {
     AuthFailureKind failureKind = AuthFailureKind.unknown,
     int? networkGeneration,
   }) async {
+    if (failureKind == AuthFailureKind.localBackpressure) return Duration.zero;
     if (!serverRateLimited && origin == AuthRequestOrigin.manual) {
       AppLogger.instance.auth(
         LogLevel.info,
@@ -505,11 +534,11 @@ class AuthRateLimiter {
     final effectiveKind = serverRateLimited
         ? AuthFailureKind.serverRateLimited
         : failureKind;
-    final generation = networkGeneration ?? _networkGeneration;
+    final generation = networkGeneration ?? this.networkGeneration;
     final networkFailure = effectiveKind.isNetworkRelated;
     if (networkFailure &&
-        _networkGeneration != null &&
-        generation != _networkGeneration) {
+        this.networkGeneration != null &&
+        generation != this.networkGeneration) {
       return Duration.zero;
     }
     final key = serverRateLimited
@@ -543,6 +572,7 @@ class AuthRateLimiter {
     bucket.lastReason = reason;
     bucket.lastFailureKind = effectiveKind;
     bucket.networkGeneration = networkFailure ? generation : null;
+    bucket.networkAuthority = networkFailure ? _networkAuthority : null;
 
     AppLogger.instance.auth(
       LogLevel.warn,
@@ -561,17 +591,17 @@ class AuthRateLimiter {
   /// 网络切换后清除「仅由网络/DNS/VPN 引起」的客户端自动退避，
   /// 保留已打开的熔断、服务端 429/503 限流与非网络失败状态。
   Future<void> onNetworkChanged(int newGeneration) async {
-    if (_networkGeneration != null && newGeneration <= _networkGeneration!) {
-      return;
+    if (!identical(this, instance)) {
+      if (_fixtureGeneration != null && newGeneration <= _fixtureGeneration!) {
+        return;
+      }
+      _fixtureGeneration = newGeneration;
     }
-    _networkGeneration = newGeneration;
     bool isOldNetworkFailure(String key, _RateLimitBucketState bucket) =>
-        (key.startsWith('network:') ||
-            (!key.startsWith('server_rl:') &&
-                bucket.failures == 1 &&
-                bucket.lastFailureKind.isNetworkRelated)) &&
-        !bucket.circuitOpen &&
-        bucket.networkGeneration != newGeneration;
+        _isResettableNetworkFailure(key, bucket) &&
+        (bucket.networkGeneration != newGeneration ||
+            (_networkAuthority != null &&
+                bucket.networkAuthority != _networkAuthority));
     _buckets.removeWhere(isOldNetworkFailure);
     if (!debugDisableFilePersistence) {
       await _deletePersistedBuckets(
@@ -582,8 +612,25 @@ class AuthRateLimiter {
     }
   }
 
+  bool _isResettableNetworkFailure(String key, _RateLimitBucketState bucket) =>
+      !bucket.circuitOpen &&
+      (key.startsWith('network:') ||
+          (!key.startsWith('server_rl:') &&
+              bucket.failures == 1 &&
+              bucket.lastFailureKind.isNetworkRelated));
+
+  void observeNetworkAuthority(String? authority) {
+    if (authority == null || authority == _networkAuthority) return;
+    _networkAuthority = authority;
+    _buckets.removeWhere(
+      (key, bucket) =>
+          _isResettableNetworkFailure(key, bucket) &&
+          bucket.networkAuthority != authority,
+    );
+  }
+
   void initializeNetworkGeneration(int generation) {
-    _networkGeneration ??= generation;
+    if (!identical(this, instance)) _fixtureGeneration ??= generation;
   }
 
   /// 认证成功或凭据更新后重置对应域和账号的客户端退避。
@@ -612,10 +659,12 @@ class AuthRateLimiter {
     CancelToken? cancelToken,
   }) async {
     cancelToken.throwIfCancelled();
+    final epoch = CampusNetworkController.instance.operationEpoch;
+    epoch.check();
     final fullKey = (
       bucketKey(domain, account: account),
       origin,
-      _networkGeneration,
+      epoch,
       flightKey,
       T,
     );
@@ -623,13 +672,10 @@ class AuthRateLimiter {
     if (future == null) {
       future = () async {
         await check(domain, account: account, origin: origin);
-        if (fullKey.$3 != _networkGeneration) {
-          throw DioException.requestCancelled(
-            requestOptions: RequestOptions(),
-            reason: 'authentication network changed',
-          );
-        }
-        return action();
+        epoch.check();
+        final result = await epoch.run(action);
+        epoch.check();
+        return result;
       }();
       _inflight[fullKey] = future;
       // 清理必须同时监听成功与失败：whenComplete 返回的新 Future 会重新抛出
@@ -658,7 +704,8 @@ class AuthRateLimiter {
   void debugReset() {
     _buckets.clear();
     _inflight.clear();
-    _networkGeneration = null;
+    _fixtureGeneration = null;
+    _networkAuthority = null;
     _ioChain = Future<void>.value();
     debugDirectoryProvider = null;
     debugDisableFilePersistence = false;

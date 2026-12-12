@@ -594,13 +594,21 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                       ],
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.md),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: AppStatusTag(levelLabel, tone: levelTone),
+                  const SizedBox(width: AppSpacing.lg),
+                  Expanded(
+                    flex: 4,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('等级', style: text.meta),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: AppStatusTag(levelLabel, tone: levelTone),
+                        ),
+                      ],
                     ),
                   ),
                 ],

@@ -14,7 +14,7 @@ import 'package:jxu_campus_hub/core/notice/notice_sync_store.dart';
 import 'package:jxu_campus_hub/core/semester/china_public_holidays.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
-import 'package:jxu_campus_hub/core/system_surface/campus_data_change_bus.dart';
+import 'package:jxu_campus_hub/core/system_surface/domain_event_bus.dart';
 import 'package:jxu_campus_hub/core/system_surface/campus_widget_bridge.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_controller.dart';
 import 'package:jxu_campus_hub/features/dorm_electricity/dorm_electricity_service.dart';
@@ -45,11 +45,11 @@ void main() {
     debugChinaPublicHolidaysOverride = null;
     CampusWidgetBridge.instance.setGatewayForTesting(null);
     CampusWidgetSync.instance.debugReset();
-    CampusDataChangeBus.instance.debugReset();
+    DomainEventBus.instance.debugReset();
   });
 
   test('校园数据变化会触发一次去凭据的桌面投影推送', () async {
-    CampusDataChangeBus.instance.notifyChanged();
+    DomainEventBus.instance.publish(CampusDomain.schedule);
     await pumpEventQueue();
 
     expect(pushes, hasLength(1));

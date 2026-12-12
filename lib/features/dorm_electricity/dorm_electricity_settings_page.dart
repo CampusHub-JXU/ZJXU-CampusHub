@@ -213,7 +213,6 @@ class _DormElectricitySettingsPageState
       loggedIn = await showUnifiedAuthLoginModal(
         context,
         title: '登录一卡通',
-        description: '登录一卡通后在后台完成电费认证，当前页面仍保持原生界面',
         barrierDismissible: true,
       );
     } finally {

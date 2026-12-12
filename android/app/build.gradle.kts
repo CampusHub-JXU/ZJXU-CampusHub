@@ -18,6 +18,7 @@ fun envOrProp(envKey: String, propKey: String): String {
         ?: keystoreProps.getProperty(propKey, "")
 }
 
+val unsignedCandidate = System.getenv("JXU_UNSIGNED_CANDIDATE") == "true"
 val releaseKeystorePath = envOrProp("KEYSTORE_FILE", "storeFile")
 val releaseSigningInputs = mapOf(
     "KEYSTORE_FILE/storeFile" to releaseKeystorePath,
@@ -100,7 +101,10 @@ gradle.taskGraph.whenReady {
     val requestsReleaseBuild = allTasks.any { task ->
         task.project == project && task.name.contains("Release", ignoreCase = true)
     }
-    if (requestsReleaseBuild) {
+    if (requestsReleaseBuild && unsignedCandidate && releaseSigningInputs.values.any { it.isNotBlank() }) {
+        throw GradleException("Unsigned candidate requires an environment without signing credentials")
+    }
+    if (requestsReleaseBuild && !unsignedCandidate) {
         val missingInputs = releaseSigningInputs
             .filterValues { it.isBlank() }
             .keys

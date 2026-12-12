@@ -10,6 +10,8 @@ enum CampusTransportErrorKind {
   timeout,
   networkChanged,
   cancelled,
+  localBackpressure,
+  replayBlocked,
 
   /// Android 网络安全策略（Cleartext / 明文白名单）拒绝了该请求。
   /// 属于**永久性配置错误**：同参数重试不会成功，且不得据此判定登录失效。

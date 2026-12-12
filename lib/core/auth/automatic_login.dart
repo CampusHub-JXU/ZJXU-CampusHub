@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 
 import '../captcha/captcha_recognizer.dart';
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
+import '../network/network_epoch.dart';
 import '../network/cancel_token_x.dart';
 import '../update/mandatory_update_controller.dart';
 import 'auth_failure.dart';
@@ -167,6 +169,23 @@ class AutomaticLoginService {
     String? expectedAccount,
     CancelToken? cancelToken,
     AcademicSession? academicSession,
+  }) => TraceContext.run(() async {
+    TraceContext.event('auto_login_start');
+    final result = await _attemptWithReceipt(
+      domain,
+      expectedAccount: expectedAccount,
+      cancelToken: cancelToken,
+      academicSession: academicSession,
+    );
+    TraceContext.event('auto_login_end', status: result.outcome.name);
+    return result;
+  });
+
+  Future<AutomaticLoginAttemptResult> _attemptWithReceipt(
+    AuthRecoveryDomain domain, {
+    String? expectedAccount,
+    CancelToken? cancelToken,
+    AcademicSession? academicSession,
   }) async {
     if (MandatoryUpdateController.instance.isBlocked) {
       return const AutomaticLoginAttemptResult(
@@ -285,6 +304,10 @@ class AutomaticLoginService {
         },
       );
     } catch (error, stackTrace) {
+      NetworkEpoch.scoped?.allowFailureTranslation(error, stackTrace);
+      if (NetworkEpochChanged.from(error) case final change?) {
+        Error.throwWithStackTrace(change, stackTrace);
+      }
       AppLogger.instance.auth(
         LogLevel.warn,
         '静默自动登录执行失败（${domain.wireName}）',

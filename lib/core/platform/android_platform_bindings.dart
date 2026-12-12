@@ -619,7 +619,7 @@ extension type SystemBackgroundStatusSnapshot._(jni$_.JObject _$this)
   static const jni$_.JType<SystemBackgroundStatusSnapshot> type =
       $SystemBackgroundStatusSnapshot$Type$();
   static final _id_new$ = _class.constructorId(
-    r'(Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;Z)V',
+    r'(Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZLjava/lang/String;)V',
   );
 
   static final _new$ =
@@ -634,6 +634,7 @@ extension type SystemBackgroundStatusSnapshot._(jni$_.JObject _$this)
                     jni$_.Pointer<jni$_.Void>,
                     jni$_.Pointer<jni$_.Void>,
                     jni$_.Int32,
+                    jni$_.Pointer<jni$_.Void>,
                   )
                 >,
               )
@@ -647,21 +648,24 @@ extension type SystemBackgroundStatusSnapshot._(jni$_.JObject _$this)
               jni$_.Pointer<jni$_.Void>,
               jni$_.Pointer<jni$_.Void>,
               core$_.int,
+              jni$_.Pointer<jni$_.Void>,
             )
           >();
 
-  /// from: `public void <init>(java.lang.Boolean boolean, java.lang.Boolean boolean1, java.lang.Boolean boolean2, boolean z)`
+  /// from: `public void <init>(java.lang.Boolean boolean, java.lang.Boolean boolean1, java.lang.Boolean boolean2, boolean z, java.lang.String string)`
   /// The returned object must be released after use, by calling the [release] method.
   factory SystemBackgroundStatusSnapshot(
     jni$_.JBoolean? boolean,
     jni$_.JBoolean? boolean1,
     jni$_.JBoolean? boolean2,
     core$_.bool z,
+    jni$_.JString string,
   ) {
     final _$$classRef = _class.reference;
     final _$boolean = boolean?.reference ?? jni$_.jNullReference;
     final _$boolean1 = boolean1?.reference ?? jni$_.jNullReference;
     final _$boolean2 = boolean2?.reference ?? jni$_.jNullReference;
+    final _$string = string.reference;
     return _new$(
       _$$classRef.pointer,
       _id_new$.pointer,
@@ -669,6 +673,7 @@ extension type SystemBackgroundStatusSnapshot._(jni$_.JObject _$this)
       _$boolean1.pointer,
       _$boolean2.pointer,
       z ? 1 : 0,
+      _$string.pointer,
     ).object<SystemBackgroundStatusSnapshot>();
   }
 }
@@ -793,6 +798,35 @@ extension SystemBackgroundStatusSnapshot$$Methods
       _$$selfRef.pointer,
       _id_get$isXiaomiFamily.pointer,
     ).boolean;
+  }
+
+  static final _id_get$vendorFamily = SystemBackgroundStatusSnapshot._class
+      .instanceMethodId(r'getVendorFamily', r'()Ljava/lang/String;');
+
+  static final _get$vendorFamily =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `public final java.lang.String getVendorFamily()`
+  /// The returned object must be released after use, by calling the [release] method.
+  jni$_.JString get vendorFamily {
+    final _$$selfRef = reference;
+    return _get$vendorFamily(
+      _$$selfRef.pointer,
+      _id_get$vendorFamily.pointer,
+    ).object<jni$_.JString>();
   }
 }
 

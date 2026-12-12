@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/auth/auth_failure.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
 import 'package:jxu_campus_hub/core/auth/cas_routed_access.dart';
@@ -11,6 +11,9 @@ import 'package:jxu_campus_hub/core/auth/connect_mode_resolver.dart';
 import 'package:jxu_campus_hub/core/auth/credential_store.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
+import 'package:jxu_campus_hub/core/network/campus_transport_exception.dart';
+import 'package:jxu_campus_hub/core/network/campus_network_controller.dart';
+import 'package:jxu_campus_hub/core/network/network_epoch.dart';
 import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/network/route_failure.dart';
 
@@ -139,6 +142,44 @@ void main() {
     );
   });
 
+  test(
+    'busy gateway neither reprobes direct nor restarts on route invalidation',
+    () async {
+      final resolver = ConnectModeResolver.instance;
+      var directProbes = 0;
+      resolver.directVerdictChecker = (_) async {
+        directProbes++;
+        return RouteVerdict.direct;
+      };
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
+        if (++gatewayCalls == 1) resolver.invalidate();
+        throw DioException(
+          requestOptions: RequestOptions(),
+          error: const CampusTransportException(
+            kind: CampusTransportErrorKind.localBackpressure,
+            message: 'local queue full',
+          ),
+        );
+      };
+      await expectLater(
+        CasRoutedAccess.prepare(
+          service: CasService.physicalTest,
+          targetUrl: 'http://jkjy.zjxu.edu.cn/weixin/main.jsp',
+          preferredMode: ZhengfangMode.webVpn,
+        ),
+        throwsA(
+          isA<DioException>().having(
+            AuthFailureClassifier.fromTransport,
+            'kind',
+            AuthFailureKind.localBackpressure,
+          ),
+        ),
+      );
+      expect(gatewayCalls, 1);
+      expect(directProbes, 0);
+    },
+  );
+
   test('网关失败只重探一次，直连确认可用后返回直连路由', () async {
     const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';
     var probes = 0;
@@ -146,7 +187,12 @@ void main() {
         ++probes == 1 ? RouteVerdict.webVpnRedirected : RouteVerdict.direct;
     CasRoutedAccess.debugGatewayEnsurer = (_, _) async {
       gatewayCalls++;
-      throw TimeoutException('mock gateway timeout');
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(
+          path: 'https://webvpn.zjxu.edu.cn/login',
+        ),
+        reason: 'fixture gateway offline',
+      );
     };
 
     final route = await CasRoutedAccess.prepare(
@@ -159,54 +205,59 @@ void main() {
     expect(gatewayCalls, 1);
   });
 
-  test('网关失败且直连仍被改道时保留网关错误', () async {
-    const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';
-    ConnectModeResolver.instance.directVerdictChecker = (_) async =>
-        RouteVerdict.webVpnRedirected;
-    CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
-        throw StateError('mock malformed redirect');
-    await expectLater(
-      CasRoutedAccess.prepare(
-        service: CasService.physicalTest,
-        targetUrl: target,
-      ),
-      throwsA(
-        isA<RouteFailure>().having(
-          (error) => error.reason,
-          'reason',
-          RouteFailureReason.webVpnGatewayFailed,
-        ),
-      ),
-    );
-  });
+  test(
+    'CAS protocol failure is preserved and cannot trigger direct fallback',
+    () async {
+      const target = 'http://jkjy.zjxu.edu.cn/weixin/main.jsp';
+      var probes = 0;
+      ConnectModeResolver.instance.directVerdictChecker = (_) async {
+        probes++;
+        return RouteVerdict.webVpnRedirected;
+      };
+      final malformed = CasProtocolException('fixture malformed redirect');
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async => throw malformed;
+      await expectLater(
+        CasRoutedAccess.prepare(targetUrl: target),
+        throwsA(same(malformed)),
+      );
+      expect(probes, 1);
+    },
+  );
 
-  test('网关落回 WebVPN 登录页时按网关失败处理，不冒充登录/会话过期', () async {
-    CasRoutedAccess.debugGatewayEnsurer = null;
-    CasAuthBroker.debugGetResourceOverride =
-        (url, {dio, needsLogin, cancelToken, timeout, deadline}) async {
-          final response = Response<List<int>>(
-            requestOptions: RequestOptions(
-              path: 'https://webvpn.zjxu.edu.cn/login',
-            ),
-            statusCode: 200,
-            data: utf8.encode('<form id="fm1"></form>'),
-          );
-          if (needsLogin?.call(response) ?? false) {
-            throw const CasAuthExpiredException();
-          }
-          return response;
-        };
-    addTearDown(() => CasAuthBroker.debugGetResourceOverride = null);
+  test(
+    'WebVPN login bounce is a gateway failure without expiring CAS',
+    () async {
+      CasRoutedAccess.debugGatewayEnsurer = null;
+      final adapter = MockHttpClientAdapter()
+        ..registerText(
+          'GET',
+          Uri.parse(CasService.webVpnGateway.serviceUrl).path,
+          '<html><form id="fm1"></form></html>',
+          statusCode: 503,
+        );
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+      await expectLater(
+        CasRoutedAccess.ensureGateway(null, null),
+        throwsA(
+          isA<RouteFailure>().having(
+            (error) => error.reason,
+            'reason',
+            RouteFailureReason.webVpnGatewayFailed,
+          ),
+        ),
+      );
+      expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    },
+  );
+
+  test('gateway preparation preserves an explicit CAS expiry', () async {
+    CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
+        throw const CasAuthExpiredException();
 
     await expectLater(
       CasRoutedAccess.ensureGateway(null, null),
-      throwsA(
-        isA<RouteFailure>().having(
-          (error) => error.reason,
-          'reason',
-          RouteFailureReason.webVpnGatewayFailed,
-        ),
-      ),
+      throwsA(isA<CasAuthExpiredException>()),
     );
   });
 
@@ -482,7 +533,7 @@ void main() {
 
     await expectLater(
       CasRoutedAccess.ensureGateway(null, null),
-      throwsA(isA<RouteFailure>()),
+      throwsA(isA<CasProtocolException>()),
     );
     expect(sinkHits, 0);
     expect(adapter.requestLog, ['GET ${gateway.path}', 'GET /cas/login']);
@@ -536,6 +587,8 @@ void main() {
   test('持久 epoch 或网络代次变化后拒绝旧兑换并开启新 flight', () async {
     final auth = UnifiedAuthService.instance;
     final store = AuthSessionPersistence.instance;
+    final controller = CampusNetworkController.instance;
+    addTearDown(controller.debugReset);
     const domain = CredentialSessionDomain.unified;
     for (final changeEpoch in [true, false]) {
       final firstStarted = Completer<void>();
@@ -563,11 +616,20 @@ void main() {
           expectedEpoch: await store.readEpoch(domain),
         );
       } else {
-        ConnectModeResolver.instance.invalidate();
+        controller.debugApplySnapshot(
+          CampusNetworkSnapshot.fromMap({
+            'generation': controller.generation + 1,
+            'hasPhysicalNetwork': true,
+          }),
+          notifyRateLimiter: false,
+        );
       }
+      final oldResult = changeEpoch
+          ? expectLater(oldFlight, completion(CasSessionStatus.unknown))
+          : expectLater(oldFlight, throwsA(isA<NetworkEpochChanged>()));
       expect(await ensure(), CasSessionStatus.active);
       firstResult.complete(true);
-      expect(await oldFlight, CasSessionStatus.unknown);
+      await oldResult;
       expect(validations, 2);
     }
   });

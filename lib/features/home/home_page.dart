@@ -11,7 +11,7 @@ import '../../core/notice/notice_detail.dart';
 import '../../core/notice/notice_model.dart';
 import '../../core/notice/notice_sync_store.dart';
 import '../../core/semester/semester_calendar.dart';
-import '../../core/system_surface/campus_data_change_bus.dart';
+import '../../core/system_surface/domain_event_bus.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_theme_controller.dart';
 import '../../core/theme/app_typography.dart';
@@ -178,7 +178,10 @@ class _HomePageState extends State<HomePage> {
     ApkUpdateController.instance.state.addListener(_onUpdateStateChanged);
     NoticeSyncStore.instance.inboxHead.addListener(_onNoticeHeadChanged);
     _noticeHead = NoticeSyncStore.instance.inboxHead.value;
-    CampusDataChangeBus.instance.revision.addListener(_onCampusDataChanged);
+    DomainEventBus.instance.addListener(
+      CampusDomain.values,
+      _onCampusDataChanged,
+    );
     _scrollController.addListener(_onScrollChanged);
     HomeZoneController.instance
       ..scrollToTop = _scrollToTop
@@ -200,7 +203,10 @@ class _HomePageState extends State<HomePage> {
     );
     ApkUpdateController.instance.state.removeListener(_onUpdateStateChanged);
     NoticeSyncStore.instance.inboxHead.removeListener(_onNoticeHeadChanged);
-    CampusDataChangeBus.instance.revision.removeListener(_onCampusDataChanged);
+    DomainEventBus.instance.removeListener(
+      CampusDomain.values,
+      _onCampusDataChanged,
+    );
     _scrollController.removeListener(_onScrollChanged);
     HomeZoneController.instance
       ..scrollToTop = null
@@ -442,7 +448,7 @@ class _HomePageState extends State<HomePage> {
   /// 校园卡余额刷新：真实任务生命周期驱动资产行状态。
   ///
   /// 有新鲜缓存时直接展示、不发网络；否则计入在途计数（`_campusCardInFlight`）
-  /// 并发起真实请求。值只在服务成功落盘后由 `CampusDataChangeBus` 回流，
+  /// 并发起真实请求。值只在服务成功落盘后由 `DomainEventBus` 回流，
   /// 本方法只维护「在途 / 已尝试」信号与失败提示，绝不写死字符串。
   /// await 前捕获认证世代，登出 / 换号后迟到的旧 owner 结果一律丢弃。
   Future<void> _refreshCampusCardBalance({bool forceRefresh = false}) async {

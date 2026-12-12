@@ -160,7 +160,10 @@ void main() {
 
     expect(mainSource, contains('AppLogger.instance.init'));
     expect(mainSource, contains('collectAndRecordExitInfo'));
-    expect(loggerSource, contains('minimal_diag.log'));
+    expect(
+      read('lib/core/logging/minimal_diagnostic_store.dart'),
+      contains('minimal_diag.log'),
+    );
     expect(loggerSource, contains('diagnosticCaptureActive'));
     expect(activitySource, contains('AppExitInfoChannelHandler'));
     expect(exitSource, contains('ApplicationExitInfo'));

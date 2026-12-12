@@ -4,7 +4,12 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 
 import '../logging/app_logger.dart';
+import '../logging/request_trace.dart';
 import 'cancel_token_x.dart';
+import 'android_direct_http_adapter.dart';
+import 'campus_network_controller.dart';
+import 'campus_query_operation.dart';
+import 'network_epoch.dart';
 import 'cookie_interceptor.dart';
 import 'network_settings.dart';
 import 'proxy_mode.dart';
@@ -26,27 +31,38 @@ Future<Response<T>> sendWithSystemProxyFallback<T>({
   CancelToken? cancelToken,
   Duration? timeout,
 }) async {
-  Uri? requestUri;
+  RequestOptions? captured;
+  final epoch = CampusNetworkController.instance.operationEpoch;
+  final query = CampusQueryOperation.current;
 
   Future<Response<T>> send(Dio client) async {
+    epoch.check();
     cancelToken.throwIfCancelled();
+    query?.token.throwIfCancelled();
     final token = CancelToken();
-    unawaited(cancelToken?.whenCancel.then((error) => token.cancel(error)));
+    var settled = false;
+    void cancel(DioException error) {
+      if (!settled) token.cancel(error);
+    }
+
+    unawaited(cancelToken?.whenCancel.then(cancel));
+    unawaited(query?.token.whenCancel.then(cancel));
     // 同一 Dio 上可能有并发发送：只认带本次派生 token 的请求，免得别的请求
     // 覆盖 requestUri、让回退判定用错 URI。
     final capture = InterceptorsWrapper(
       onRequest: (options, handler) {
         if (identical(options.cancelToken, token)) {
-          requestUri = options.uri;
+          captured = options;
         }
         handler.next(options);
       },
     );
     client.interceptors.add(capture);
     try {
-      final future = request(client, token);
+      final future = epoch.run(() => request(client, token));
       return timeout == null ? await future : await future.timeout(timeout);
     } finally {
+      settled = true;
       client.interceptors.remove(capture);
       // Future.timeout/cancel 必须同时取消底层请求，避免 socket 悬挂。
       token.cancel('$label finished');
@@ -56,22 +72,36 @@ Future<Response<T>> sendWithSystemProxyFallback<T>({
   try {
     return await send(primary);
   } catch (error) {
+    if (NetworkEpochChanged.from(error) != null) rethrow;
+    epoch.check();
     cancelToken.throwIfCancelled();
     final retryable = shouldRetryWithSystemProxyForError(
       error,
       ignoreSystemProxy: NetworkSettings.instance.ignoreSystemProxy.value,
     );
     if (!retryable) rethrow;
-    final target =
-        requestUri ?? (error is DioException ? error.requestOptions.uri : null);
-    if (target == null || await resolveHttpProxyForUri(target) == null) {
+    final options =
+        captured ?? (error is DioException ? error.requestOptions : null);
+    final method = options?.method.toUpperCase();
+    final handshake = describeSystemProxyRetryReason(error) == 'TLS 握手失败';
+    // A receive timeout or generic socket error may follow a committed POST.
+    if (method != 'GET' && method != 'HEAD' && !handshake) rethrow;
+    final target = options?.uri;
+    // Android campus fallback is confined to the native adapter's pre-send
+    // Fake-IP evidence. A generic environment proxy cannot replace it.
+    if (target == null ||
+        (CampusNetworkController.instance.usesAndroidTransport &&
+            AndroidDirectHttpAdapter.isCampusUri(target)) ||
+        await resolveHttpProxyForUri(target) == null) {
       rethrow;
     }
+    epoch.check();
     final reason = describeSystemProxyRetryReason(error);
     AppLogger.instance.auth(
       LogLevel.warn,
       '$label 直连失败（$reason），尝试通过 HTTP_PROXY 环境代理重试',
     );
+    TraceContext.event('system_proxy_fallback', generation: epoch.id);
     final fallback = createFallback();
     try {
       return await send(fallback);

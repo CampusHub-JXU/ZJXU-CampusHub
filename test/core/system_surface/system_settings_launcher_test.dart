@@ -130,6 +130,31 @@ void main() {
   });
 
   group('getStatus', () {
+    test('vendor family maps to the system-facing display name', () {
+      const expected = <String, String>{
+        'xiaomi': 'HyperOS',
+        'vivo': 'OriginOS',
+        'oppo': 'ColorOS',
+        'samsung': 'One UI',
+        'huawei': 'HarmonyOS',
+        'honor': 'MagicOS',
+        'meizu': 'Flyme',
+        'generic': 'Android',
+      };
+
+      for (final entry in expected.entries) {
+        expect(
+          SystemBackgroundStatus(vendorFamily: entry.key).vendorDisplayName,
+          entry.value,
+          reason: entry.key,
+        );
+      }
+      expect(
+        const SystemBackgroundStatus(isXiaomiFamily: true).vendorDisplayName,
+        'HyperOS',
+      );
+    });
+
     test('委派给 gateway 并原样返回状态', () async {
       final gateway = _FakeSystemSettingsGateway()
         ..status = const SystemBackgroundStatus(

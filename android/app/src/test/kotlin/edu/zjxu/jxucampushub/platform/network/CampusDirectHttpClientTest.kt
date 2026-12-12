@@ -11,12 +11,21 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 class CampusDirectHttpClientTest {
+    private val session = CampusDirectHttpClient.Session()
+
+    private fun CampusDirectHttpClient.send(request: CampusDirectRequest): CampusDirectResponse {
+        val response = CompletableFuture<Result<CampusDirectResponse>>()
+        enqueueSend(session, request) { response.complete(it) }
+        return response.get(20, TimeUnit.SECONDS).getOrThrow()
+    }
+
     private class TestProvider : CampusNetworkProvider {
         var physicalNetworks: List<PhysicalNetworkDescriptor> = listOf(
             PhysicalNetworkDescriptor(
@@ -195,13 +204,204 @@ class CampusDirectHttpClientTest {
             }
 
             assertTrue(started.await(2, TimeUnit.SECONDS))
-            Thread.sleep(100)
-            client.cancel("req-cancel")
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertTrue(client.cancel(session, "req-cancel"))
             val caught = future.get(5, TimeUnit.SECONDS)
             executor.shutdownNow()
 
             assertNotNull(caught)
             assertEquals(CampusDirectHttpClient.ERROR_CANCELLED, caught!!.code)
+        }
+    }
+
+    @Test
+    fun `switch retires a blocked old call and a late eviction leaves current call running`() {
+        val oldSeen = CountDownLatch(1)
+        val newSeen = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    (if (request.path == "/old") oldSeen else newSeen).countDown()
+                    check(release.await(15, TimeUnit.SECONDS))
+                    return MockResponse().setBody("ok")
+                }
+            }
+            val provider = TestProvider()
+            val selector = CampusNetworkSelector(provider).apply { start() }
+            val client = CampusDirectHttpClient(selector, true, { FakeBoundTransport() })
+            val worker = Executors.newFixedThreadPool(2)
+            fun request(path: String) = CampusDirectRequest(
+                path, "GET", server.url(path).toString(), emptyMap(), null, 5_000, 15_000,
+            )
+            try {
+                val old = worker.submit<String?> {
+                    try {
+                        client.send(request("/old"))
+                        null
+                    } catch (error: CampusDirectTransportException) {
+                        error.code
+                    }
+                }
+                assertTrue(oldSeen.await(5, TimeUnit.SECONDS))
+                provider.physicalNetworks = listOf(provider.physicalNetworks.single().copy(handle = 8L))
+                provider.fireChange()
+                val current = worker.submit<Int> { client.send(request("/new")).statusCode }
+                assertTrue(newSeen.await(5, TimeUnit.SECONDS))
+                val oldCode = old.get(5, TimeUnit.SECONDS)
+                assertTrue(oldCode == "cancelled" || oldCode == "generation_changed")
+                client.retireOlderThan(2)
+                release.countDown()
+                assertEquals(200, current.get(5, TimeUnit.SECONDS))
+                assertEquals(2, server.requestCount)
+            } finally {
+                release.countDown()
+                worker.shutdownNow()
+            }
+        }
+    }
+
+    @Test
+    fun `early cancel and stale or future generations never send`() {
+        MockWebServer().use { server ->
+            val provider = TestProvider()
+            val selector = CampusNetworkSelector(provider).apply { start() }
+            val client = CampusDirectHttpClient(selector, true, { FakeBoundTransport() })
+            val request = CampusDirectRequest(
+                "req", "POST", server.url("/write").toString(), emptyMap(), byteArrayOf(1), 5_000, 5_000,
+            )
+            assertFalse(client.cancel(session, request.requestId))
+            assertEquals("cancelled", assertThrows(CampusDirectTransportException::class.java) {
+                client.send(request)
+            }.code)
+            provider.physicalNetworks = listOf(provider.physicalNetworks.single().copy(handle = 8L))
+            provider.fireChange()
+            for (expected in listOf(1L, 3L)) {
+                val error = assertThrows(CampusDirectTransportException::class.java) {
+                    client.send(request.copy(expectedGeneration = expected))
+                }
+                assertEquals("generation_changed", error.code)
+                assertEquals(2L, error.generation)
+                assertEquals(false, error.requestHeadersStarted)
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `cancel or switch while preparing prevents any old request from being sent`() {
+        for (cancel in listOf(true, false)) {
+            MockWebServer().use { server ->
+                val preparing = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val provider = TestProvider()
+                val selector = CampusNetworkSelector(provider).apply { start() }
+                val client = CampusDirectHttpClient(selector, true, { handle ->
+                    if (handle == 7L) {
+                        preparing.countDown()
+                        check(release.await(10, TimeUnit.SECONDS))
+                    }
+                    FakeBoundTransport()
+                })
+                val old = CompletableFuture<Result<CampusDirectResponse>>()
+                val request = CampusDirectRequest(
+                    "pending", "POST", server.url("/write").toString(), emptyMap(), byteArrayOf(1), 5_000, 5_000,
+                )
+                try {
+                    client.enqueueSend(session, request) { old.complete(it) }
+                    assertTrue(preparing.await(5, TimeUnit.SECONDS))
+                    if (cancel) {
+                        assertTrue(client.cancel(session, request.requestId))
+                    } else {
+                        provider.physicalNetworks = listOf(provider.physicalNetworks.single().copy(handle = 8L))
+                        provider.fireChange()
+                        server.enqueue(MockResponse().setBody("current"))
+                        val current = client.send(request.copy(requestId = "current", expectedGeneration = 2L))
+                        assertEquals(2L, current.networkGeneration)
+                        assertEquals(1, server.requestCount)
+                    }
+                    release.countDown()
+                    val error = old.get(5, TimeUnit.SECONDS).exceptionOrNull() as CampusDirectTransportException
+                    assertEquals(if (cancel) "cancelled" else "generation_changed", error.code)
+                    assertEquals(false, error.requestHeadersStarted)
+                    assertEquals(if (cancel) 0 else 1, server.requestCount)
+                } finally {
+                    release.countDown()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `closing a session aborts its call and preserves the same request ID in another session`() {
+        MockWebServer().use { server ->
+            val started = CountDownLatch(2)
+            val release = CountDownLatch(1)
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    started.countDown()
+                    check(release.await(15, TimeUnit.SECONDS))
+                    return MockResponse().setBody("ok")
+                }
+            }
+            val selector = CampusNetworkSelector(TestProvider()).apply { start() }
+            val client = CampusDirectHttpClient(selector, true, { FakeBoundTransport() })
+            val otherSession = CampusDirectHttpClient.Session()
+            val request = CampusDirectRequest(
+                "same", "GET", server.url("/").toString(), emptyMap(), null, 5_000, 15_000,
+            )
+            val a = CompletableFuture<Result<CampusDirectResponse>>()
+            val b = CompletableFuture<Result<CampusDirectResponse>>()
+            try {
+                client.enqueueSend(session, request) { a.complete(it) }
+                client.enqueueSend(otherSession, request) { b.complete(it) }
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                client.cancelForSession(session)
+                val failure = a.get(5, TimeUnit.SECONDS).exceptionOrNull() as CampusDirectTransportException
+                assertEquals("cancelled", failure.code)
+                assertFalse(b.isDone)
+                release.countDown()
+                assertEquals(200, b.get(5, TimeUnit.SECONDS).getOrThrow().statusCode)
+                assertEquals(2, server.requestCount)
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun `validation and IPv6 completion do not interrupt a call to the same network`() {
+        MockWebServer().use { server ->
+            val reached = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    reached.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    return MockResponse().setBody("ok")
+                }
+            }
+            val provider = TestProvider().apply {
+                physicalNetworks = listOf(physicalNetworks.single().copy(validated = false))
+            }
+            val selector = CampusNetworkSelector(provider).apply { start() }
+            val client = CampusDirectHttpClient(selector, true, { FakeBoundTransport() })
+            val response = CompletableFuture<Result<CampusDirectResponse>>()
+            try {
+                client.enqueueSend(session, CampusDirectRequest(
+                    "running", "GET", server.url("/").toString(), emptyMap(), null, 5_000, 15_000,
+                )) { response.complete(it) }
+                assertTrue(reached.await(5, TimeUnit.SECONDS))
+                provider.physicalNetworks = listOf(provider.physicalNetworks.single().copy(validated = true, hasIpv6 = true))
+                provider.fireChange()
+                assertEquals(1L, selector.currentGeneration)
+                assertTrue(selector.currentSnapshot().validated)
+                assertTrue(selector.currentSnapshot().hasIpv6)
+                release.countDown()
+                assertEquals(200, response.get(5, TimeUnit.SECONDS).getOrThrow().statusCode)
+            } finally {
+                release.countDown()
+            }
         }
     }
 
@@ -397,6 +597,50 @@ class CampusDirectHttpClientTest {
             }
             assertEquals(CampusDirectHttpClient.ERROR_FAKE_IP_DETECTED, ex.code)
             assertEquals(0, server.requestCount)
+            assertEquals(false, ex.requestHeadersStarted)
+        }
+    }
+
+    @Test
+    fun `503 retry after zero never resends a non-idempotent POST`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setResponseCode(200))
+            server.start()
+            val selector = CampusNetworkSelector(TestProvider()).apply { start() }
+            val client = CampusDirectHttpClient(
+                selector, allowLoopbackForTests = true,
+                testBoundTransportProvider = { FakeBoundTransport() },
+            )
+            val result = client.send(CampusDirectRequest(
+                "no-replay", "POST", server.url("/submit").toString(), emptyMap(),
+                "a=1".toByteArray(), 3000, 3000,
+            ))
+            assertEquals(1, server.requestCount)
+            assertEquals(503, result.statusCode)
+            assertEquals("a=1", server.takeRequest().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `503 retry after zero never resends a bodyless write`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setResponseCode(200))
+            server.start()
+            val client = CampusDirectHttpClient(
+                CampusNetworkSelector(TestProvider()).apply { start() }, allowLoopbackForTests = true,
+                testBoundTransportProvider = { FakeBoundTransport() },
+            )
+            val result = assertThrows(CampusDirectTransportException::class.java) {
+                client.send(CampusDirectRequest(
+                    "no-replay-bodyless", "DELETE", server.url("/submit").toString(), emptyMap(),
+                    null, 3000, 3000,
+                ))
+            }
+            assertEquals(1, server.requestCount)
+            assertEquals(CampusDirectHttpClient.ERROR_REPLAY_BLOCKED, result.code)
+            assertEquals(true, result.requestHeadersStarted)
         }
     }
 
@@ -436,10 +680,10 @@ class CampusDirectHttpClientTest {
                 client.send(
                     CampusDirectRequest(
                         requestId = "req-fakeip-followup",
-                        method = "POST",
+                        method = "GET",
                         url = followUpUrl,
                         headers = emptyMap(),
-                        body = "a=1".toByteArray(),
+                        body = null,
                         connectTimeoutMs = 3_000,
                         receiveTimeoutMs = 3_000,
                     ),

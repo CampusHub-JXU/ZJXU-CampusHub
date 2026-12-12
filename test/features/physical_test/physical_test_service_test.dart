@@ -1359,7 +1359,7 @@ void main() {
     test('网关回登录页时按网关失败处理，不发业务请求且保留统一认证', () async {
       forceWebVpn();
       CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
-          throw const CasAuthExpiredException();
+          throw RouteFailure(RouteFailureReason.webVpnGatewayFailed);
       final adapter = MockHttpClientAdapter();
       final service = PhysicalTestService.instance
         ..debugSetDio(_dioWith(adapter));
@@ -1376,6 +1376,21 @@ void main() {
       );
       expect(adapter.requestLog, isEmpty);
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+    });
+
+    test('网关准备明确认证失效时不改写为网关故障', () async {
+      forceWebVpn();
+      CasRoutedAccess.debugGatewayEnsurer = (_, _) async =>
+          throw const CasAuthExpiredException();
+      final adapter = MockHttpClientAdapter();
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter));
+
+      await expectLater(
+        service.fetchSnapshot(),
+        throwsA(isA<CasAuthExpiredException>()),
+      );
+      expect(adapter.requestLog, isEmpty);
     });
   });
 

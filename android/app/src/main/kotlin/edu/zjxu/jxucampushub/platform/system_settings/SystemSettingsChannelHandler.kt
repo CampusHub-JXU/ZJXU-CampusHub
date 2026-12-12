@@ -27,6 +27,7 @@ class SystemBackgroundStatusSnapshot(
     val exactAlarmsAllowed: Boolean?,
     val ignoringBatteryOptimizations: Boolean?,
     val isXiaomiFamily: Boolean,
+    val vendorFamily: String,
 )
 
 @Keep
@@ -74,6 +75,7 @@ class SystemSettingsChannelHandler(private val activity: Activity) {
             exactAlarmsAllowed = exactAlarmsAllowed,
             ignoringBatteryOptimizations = ignoringBatteryOptimizations,
             isXiaomiFamily = isMiuiLikeDevice(),
+            vendorFamily = vendorFamily(),
         )
     }
 
@@ -201,6 +203,24 @@ class SystemSettingsChannelHandler(private val activity: Activity) {
             brand.contains("xiaomi") ||
             brand.contains("redmi") ||
             brand.contains("poco")
+    }
+
+    private fun vendorFamily(): String {
+        val manufacturer = Build.MANUFACTURER.lowercase()
+        val brand = Build.BRAND.lowercase()
+        val value = "$manufacturer $brand"
+        return when {
+            value.contains("xiaomi") || value.contains("redmi") || value.contains("poco") ->
+                "xiaomi"
+            value.contains("vivo") || value.contains("iqoo") -> "vivo"
+            value.contains("oppo") || value.contains("oneplus") || value.contains("realme") ->
+                "oppo"
+            value.contains("samsung") -> "samsung"
+            value.contains("huawei") -> "huawei"
+            value.contains("honor") -> "honor"
+            value.contains("meizu") -> "meizu"
+            else -> "generic"
+        }
     }
 
     /**

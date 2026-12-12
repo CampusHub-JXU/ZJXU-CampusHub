@@ -7,6 +7,7 @@ import '../../core/actions/campus_action_ids.dart';
 import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/system_surface/campus_widget_bridge.dart';
 import '../../core/system_surface/widget_refresh_state.dart';
+import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
@@ -79,9 +80,9 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
   Future<void> _loadPreviews() async {
     final generation = _generation;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    // PlainListGroup 内边距：卡片两侧 kPlainListGutter + 组内 padding 16×2。
+    // PlainListGroup 内边距：卡片两侧 AppSpacing.lg + 组内 padding 16×2。
     final contentWidth =
-        MediaQuery.sizeOf(context).width - kPlainListGutter * 2 - 32;
+        MediaQuery.sizeOf(context).width - AppSpacing.lg * 2 - 32;
     final previews = <CampusWidgetSize, Uint8List>{};
     for (final size in CampusWidgetSize.values) {
       final widthDp = size == CampusWidgetSize.small
@@ -105,9 +106,9 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
       appBar: AppAppBar(title: const Text('桌面组件'), leading: const BackButton()),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          kPlainListGutter,
+          AppSpacing.lg,
           16,
-          kPlainListGutter,
+          AppSpacing.lg,
           32,
         ),
         children: [

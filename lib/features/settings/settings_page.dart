@@ -16,7 +16,7 @@ import '../../core/calendar/calendar_sync_models.dart';
 import '../../core/calendar/course_reminder_channel.dart';
 import '../../core/calendar/course_reminder_control.dart';
 import '../../core/notification/app_notification_service.dart';
-import '../../core/semester/current_term_resolver.dart';
+import '../../core/semester/term_repository.dart';
 import '../../core/semester/schedule_term_context.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
@@ -140,7 +140,7 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<void> _resolveTerm() async {
-    final resolved = await CurrentTermResolver.instance.resolve();
+    final resolved = (await TermRepository.instance.resolve()).context;
     // The settings route is snapshot during its push/pop transition. Keep the
     // async read out of that interval so it cannot invalidate the snapshot.
     await PageTransitionActivity.instance.whenIdle();
@@ -283,7 +283,6 @@ class _SettingsPageState extends State<SettingsPage>
         key: const Key('dau_telemetry_switch_row'),
         switchKey: const Key('dau_telemetry_switch'),
         title: '匿名活跃统计',
-        subtitle: '仅按天匿名计数，不含学号、账号或设备信息',
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
@@ -418,7 +417,7 @@ class _SettingsPageState extends State<SettingsPage>
         ),
       ),
       _SettingsSearchEntry(
-        keywords: '首页个性化 首页 个性化 壁纸 流体 背景 图标 视效',
+        keywords: '首页个性化 首页 个性化 壁纸 流体 背景 视效',
         builder: (context) {
           final personalization = PersonalizationController.instance;
           return ListenableBuilder(
@@ -550,13 +549,6 @@ class _SettingsPageState extends State<SettingsPage>
         builder: (context) =>
             PlainListRow(title: '重放新手引导', onTap: () => _replayWelcome(context)),
       ),
-      _SettingsSearchEntry(
-        keywords: '关于与诊断 关于 诊断 日志 反馈 开发者 版本',
-        builder: (context) => PlainListRow(
-          title: '关于与诊断',
-          onTap: () => context.pushNamed('about'),
-        ),
-      ),
     ];
 
     return [
@@ -583,7 +575,7 @@ class _SettingsPageState extends State<SettingsPage>
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(
-          maxWidth: SettingsPage._contentMaxWidth - 2 * kPlainListGutter,
+          maxWidth: SettingsPage._contentMaxWidth - 2 * AppSpacing.lg,
         ),
         child: child,
       ),
@@ -629,9 +621,9 @@ class _SettingsPageState extends State<SettingsPage>
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(
-              kPlainListGutter,
+              AppSpacing.lg,
               AppSpacing.md,
-              kPlainListGutter,
+              AppSpacing.lg,
               32,
             ),
             sliver: SliverList.list(
@@ -712,10 +704,6 @@ class _SettingsPageState extends State<SettingsPage>
                         PlainListRow(
                           title: '重放新手引导',
                           onTap: () => _replayWelcome(context),
-                        ),
-                        PlainListRow(
-                          title: '关于与诊断',
-                          onTap: () => context.pushNamed('about'),
                         ),
                       ],
                     ),
@@ -1542,12 +1530,12 @@ class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
             0.0,
             (constraints.maxWidth - SettingsPage._contentMaxWidth) / 2.0,
           );
-          final expandedLeft = sideInset + kPlainListGutter;
+          final expandedLeft = sideInset + AppSpacing.lg;
           final collapsedLeft = hasBackButton
               ? math.max(expandedLeft, 56.0)
               : expandedLeft;
           final searchLeft = lerpDouble(expandedLeft, collapsedLeft, t)!;
-          final searchRight = sideInset + kPlainListGutter;
+          final searchRight = expandedLeft;
 
           return Stack(
             clipBehavior: Clip.none,
