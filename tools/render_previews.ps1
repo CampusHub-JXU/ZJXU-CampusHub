@@ -17,11 +17,9 @@ Set-Location (Join-Path $PSScriptRoot "..")
 
 New-Item -ItemType Directory -Force -Path "preview/render" | Out-Null
 
-$env:JXU_PREVIEW_RENDER = "1"
-
 $flutterArgs = @(
   "test",
-  "test/preview/preview_render_test.dart",
+  "tools/previews",
   "--update-goldens"
 )
 if ($Filter -ne "") {
@@ -30,7 +28,6 @@ if ($Filter -ne "") {
 
 & $FlutterExe @flutterArgs
 $exitCode = $LASTEXITCODE
-Remove-Item Env:JXU_PREVIEW_RENDER -ErrorAction SilentlyContinue
 
 if ($exitCode -ne 0) {
   Write-Host ""

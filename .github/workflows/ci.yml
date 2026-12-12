@@ -1,345 +1,255 @@
-name: CI Test
+name: Verify
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '.vscode/**'
-      - '.gitignore'
-      - 'LICENSE'
-  pull_request:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '.vscode/**'
-      - '.gitignore'
-      - 'LICENSE'
   workflow_dispatch:
     inputs:
-      run_apk_build:
-        description: Run optional Android APK build smoke test
-        required: false
-        default: false
-        type: boolean
-      with_coverage:
-        description: Collect test coverage (slower; off for push / PR)
-        required: false
-        default: false
-        type: boolean
+      expected_sha:
+        description: Full SHA of the selected branch or tag
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-test-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: full-quality-${{ github.sha }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: '3.50.0'
+  PYTHON_VERSION: '3.13'
+  EXPECTED_SHA: ${{ inputs.expected_sha }}
 
 jobs:
-  feedback-worker:
-    name: Feedback Worker Tests And Build
+  target:
+    name: Verify Dispatch Target
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: workers/feedback
+    timeout-minutes: 3
+    steps:
+      - name: Confirm event SHA
+        run: test "$EXPECTED_SHA" = "$GITHUB_SHA"
+
+  checks:
+    name: Format, Analyze And Diagnostics
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install -r tools/ci/requirements.txt
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: python tools/verify.py --profile full --suite checks --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-checks
+          path: |
+            build/verification/checks.json
+            build/test_diagnostics/
+
+  test:
+    name: Flutter Test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: python tools/verify.py --profile full --suite flutter --shard "$SHARD" --expected-sha "$GITHUB_SHA"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-flutter-${{ matrix.shard }}
+          path: build/verification/flutter.json
+
+  android:
+    name: Android JVM Tests And APK Smoke
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Free disk space for Android builds
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: python tools/verify.py --profile full --suite android --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-android
+          path: build/verification/android.json
+      - run: python tools/verify.py --profile full --suite apk-smoke --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-apk-smoke
+          path: build/verification/apk-smoke.json
+
+  update-native-tests:
+    name: Update Native Host Tests
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - run: python tools/verify.py --profile full --suite native --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-native
+          path: build/verification/native.json
+
+  feedback-worker:
+    name: Feedback Worker Tests And Build
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - uses: actions/setup-node@v5
         with:
           node-version: '26'
           cache: npm
           cache-dependency-path: workers/feedback/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npx cf build
+      - run: python tools/verify.py --profile full --suite feedback --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-feedback
+          path: build/verification/feedback.json
 
   telemetry-worker:
     name: Telemetry Worker Tests And Check
+    needs: target
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: workers/telemetry
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - uses: actions/setup-node@v5
         with:
           node-version: '26'
-      - run: npm run check
-      - run: npm test
+      - run: python tools/verify.py --profile full --suite telemetry --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-telemetry
+          path: build/verification/telemetry.json
 
-  checks:
-    name: Format, Analyze And Diagnostics
+  network-fault:
+    name: Network Fault Tests
+    needs: target
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
-
-      - name: Detect Android build inputs
-        id: changed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "build_android=${{ inputs.run_apk_build }}" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          base_ref=""
-          if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            base_ref="HEAD^1"
-          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            base_ref="${{ github.event.before }}"
-          fi
-          if [ -z "${base_ref}" ]; then
-            echo "build_android=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          changed=$(git diff --no-renames --name-only "${base_ref}" HEAD)
-          if grep -Eq '^(android/|packages/|pubspec\.(yaml|lock)$|\.github/workflows/ci\.yml$)' <<<"${changed}"; then
-            echo "build_android=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "build_android=false" >> "${GITHUB_OUTPUT}"
-          fi
-
-      - name: Set up Java
-        if: steps.changed.outputs.build_android == 'true'
-        uses: actions/setup-java@v5
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-
-      - name: Print tool versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter --version
-          dart --version
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed lib test integration_test
-
-      - name: Parse workflow YAML files
-        shell: bash
-        run: |
-          set -euo pipefail
-          ruby -e 'require "yaml"; Dir[".github/workflows/*.{yml,yaml}"].sort.each { |path| YAML.load_file(path); puts "parsed #{path}" }'
-
-      - name: Validate release workflow target
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/release_contract.py public-tree
-          python3 -m unittest tools/test_release_contract.py
-          if [ "${GITHUB_REPOSITORY}" = CampusHub-JXU/ZJXU-CampusHub ]; then
-            python3 tools/release_contract.py public-policy-sync
-          fi
-          if [ -f .github/workflows/release-to-public-github.yml ]; then
-            python3 tools/check_release_workflow.py
-            python3 -m unittest tools/test_check_release_workflow.py
-          else
-            echo "Public repository checkout: skipping private release workflow checks"
-          fi
-
-      - name: Test APK delta generation
-        run: python3 -m unittest tools/apk_delta/test_generate_deltas.py
-
-      - name: Analyze project source
-        run: flutter analyze
-
-      - name: Run test diagnostics
-        shell: bash
-        run: |
-          set -euo pipefail
-          python tools/test_diagnostics.py --self-test
-          python tools/test_diagnostics.py --output build/test_diagnostics --fail-on error
-
-      - name: Summarize test diagnostics
+      - run: python tools/verify.py --profile full --suite network-fault --expected-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
         if: always()
-        shell: bash
-        run: |
-          if [ -f build/test_diagnostics/test_diagnostics.md ]; then
-            cat build/test_diagnostics/test_diagnostics.md >> "${GITHUB_STEP_SUMMARY}"
-          fi
-
-      - name: Upload test diagnostics artifact
-        if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: test-diagnostics
-          path: build/test_diagnostics/
-          if-no-files-found: ignore
+          name: verification-network-fault
+          path: build/verification/network-fault.json
 
-      - name: Use upstream Gradle distribution on GitHub-hosted runners
-        if: steps.changed.outputs.build_android == 'true' && runner.environment == 'github-hosted'
-        shell: bash
-        run: sed -i 's@mirrors.cloud.tencent.com/gradle/@services.gradle.org/distributions/@' android/gradle/wrapper/gradle-wrapper.properties
-
-      - name: Assemble debug APK
-        if: steps.changed.outputs.build_android == 'true'
-        run: flutter build apk --debug
-
-      - name: Run Android app unit tests
-        if: steps.changed.outputs.build_android == 'true'
-        working-directory: android
-        run: ./gradlew :app:testDebugUnitTest
-
-      - name: Check that the minimal ONNX Runtime is packaged
-        if: steps.changed.outputs.build_android == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The captcha OCR plugin consumes a local minimal ORT AAR
-          # (packages/campus_captcha_ocr/android/maven-repo/); make sure AGP merged its
-          # native libs and the ORT-format model into the app for every ABI.
-          apk="build/app/outputs/flutter-apk/app-debug.apk"
-          listing="$(unzip -l "${apk}")"
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            for lib in libonnxruntime.so libonnxruntime4j_jni.so; do
-              grep -q " lib/${abi}/${lib}$" <<<"${listing}" || { echo "Missing lib/${abi}/${lib} in ${apk}" >&2; exit 1; }
-            done
-          done
-          grep -q " assets/captcha_ocr/common_old_alnum.ort$" <<<"${listing}" || { echo "Missing .ort captcha model in ${apk}" >&2; exit 1; }
-          grep -E " lib/[^/]+/libonnxruntime.*\.so$| assets/captcha_ocr/" <<<"${listing}"
-
-  test:
-    name: Flutter Test (shard ${{ matrix.shard }}/2)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Run test shard
-        # Shard by file rather than with `--total-shards`: test's own sharding
-        # splits individual tests, so every shard would still compile every
-        # file (about half of the suite's cost). Each test file runs in its own
-        # process (singletons are per-process); test/flutter_test_config.dart
-        # gives every process its own temp dir, so default concurrency is safe.
-        # Coverage adds ~75% and is only collected on manual dispatch.
-        shell: bash
-        env:
-          WITH_COVERAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.with_coverage == true }}
-        run: |
-          set -euo pipefail
-          find test -name '*_test.dart' | LC_ALL=C sort | awk -v n=2 -v i=${{ matrix.shard }} '(NR - 1) % n == i - 1' > "$RUNNER_TEMP/tests.txt"
-          mapfile -t files < "$RUNNER_TEMP/tests.txt"
-          test "${#files[@]}" -gt 0
-          echo "Shard ${{ matrix.shard }}/2: ${#files[@]} test files"
-          if [ "${WITH_COVERAGE}" = "true" ]; then
-            flutter test --coverage "${files[@]}"
-          else
-            flutter test "${files[@]}"
-          fi
-
-      - name: Upload coverage artifact
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.with_coverage == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-lcov-shard-${{ matrix.shard }}
-          path: coverage/lcov.info
-          if-no-files-found: ignore
-
-  # Aggregate status under the historical job name so branch protection that
-  # requires "Flutter Analyze And Test" keeps covering analyze and every shard.
-  flutter-test:
-    name: Flutter Analyze And Test
-    if: always()
-    needs: [checks, test, update-native-tests, feedback-worker, telemetry-worker]
+  verify-gate:
+    name: Verify Gate
+    if: ${{ always() }}
+    needs: [target, checks, android, test, update-native-tests, feedback-worker, telemetry-worker, network-fault]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
     steps:
-      - name: Check required jobs
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"
-
-  # Production update-lifecycle Kotlin (state machine / store / manager) compiled
-  # and run on the JVM against Android stubs; no Android SDK, emulator or Flutter.
-  # run.py never downloads, so a throwaway Gradle project first fills the Gradle
-  # module cache with the Kotlin compiler jars it needs (the Kotlin version is
-  # read from android/settings.gradle.kts, no second pin).
-  update-native-tests:
-    name: Update Native Host Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v5
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Cache Kotlin compiler jars
-        uses: actions/cache@v4
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
-          path: ~/.gradle/caches/modules-2
-          key: update-native-tests-${{ runner.os }}-${{ hashFiles('android/settings.gradle.kts', 'tools/update_native_tests/ci/build.gradle.kts') }}
-
-      - name: Resolve Kotlin compiler jars into the Gradle cache
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The runner image ships Gradle; fall back to a pinned download if not.
-          if ! command -v gradle >/dev/null 2>&1; then
-            curl -fsSL -o "${RUNNER_TEMP}/gradle.zip" https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
-            unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${RUNNER_TEMP}"
-            export PATH="${RUNNER_TEMP}/gradle-9.3.1/bin:${PATH}"
-          fi
-          gradle --version
-          for attempt in 1 2 3; do
-            if gradle -p tools/update_native_tests/ci --no-daemon --console=plain -q resolveUpdateNativeTestDeps; then
-              exit 0
-            fi
-            echo "Resolve attempt ${attempt} failed; retrying" >&2
-            sleep 10
-          done
-          echo "Could not resolve the Kotlin compiler jars" >&2
-          exit 1
-
-      - name: Run update native host tests
-        shell: bash
-        run: python3 tools/update_native_tests/run.py
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verification-*
+          path: build/verification-lanes
+      - run: python tools/ci/verification_evidence.py build/verification-lanes
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-evidence-${{ github.run_attempt }}
+          path: build/verification-evidence.json
