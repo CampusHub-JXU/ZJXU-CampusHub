@@ -33,7 +33,7 @@
 - 体测成绩是原生数据链路（`lib/features/physical_test/`，不挂 WebView）：CAS service 用注册的 `CasService.physicalTest`（`http://jkjy.zjxu.edu.cn/weixin/login.jsp`）；菜单页 `/weixin/main.jsp` 与历年明细 GET 按资源经 `CasAuthBroker.getResource` 访问（资源 URL 不得传给 `CasSession.ensure`），`/spQuery` POST（`healthscore` / `scoreTotal`）用统一认证 Dio 直接发送到同一资源 URL，WebVPN 模式经 `jkjy.zjxu.edu.cn` host 映射重建代理地址；两路都以 `CasAuthBroker.isCasLoginExchange` 判定登录 bounce。身份（hidden `stuNo` / `schoolid`）只从菜单页读取，校验后才用于查询 body；历年明细只接受同 origin、`/spQuery`、`scoreDetails` 且身份一致的链接，并用可信 year/term 重建 URL。bounce 仅恢复会话后重试一次，再次命中判 `CasAuthExpiredException` 且不得 `markLoggedOut`；会话绑定账号 + auth-epoch，登出/换号清缓存并拒绝迟到结果。
 - Never log plaintext credentials, tokens, or cookies.
 - 日志中已对学号、密码、手机号、JSESSIONID 做正则脱敏（见 `AppLogger._scrub`）。
-- release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），「设置 → 关于与诊断 → 复制登录诊断日志」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
+- release 包没有常规日志：`AppLogger` 另有**始终开启的内存认证轨迹**（auth 类 info+，经 `_scrub` 脱敏、无堆栈、容量 300、不落盘，进程被杀即丢），「设置 → 关于与诊断 → 导出诊断报告」导出。auth 日志消息不得包含密码、验证码答案或 OCR 结果。
 
 ## 网络代际与认证提交
 

@@ -116,8 +116,8 @@ void main() {
     expect(find.text('教务系统'), findsNothing);
     expect(find.text('统一认证'), findsNothing);
 
-    await scrollSettingsTo(tester, find.text('关于与诊断'));
-    expect(find.text('关于与诊断'), findsOneWidget);
+    await scrollSettingsTo(tester, find.text('重放新手引导'));
+    expect(find.text('关于与诊断'), findsNothing);
   });
 
   testWidgets('顶部搜索框支持过滤设置项并可清空恢复', (tester) async {
@@ -143,6 +143,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('纯黑模式'), findsWidgets);
     expect(find.text('主题与材质 › 显示与排版'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '图标');
+    await tester.pumpAndSettle();
+    expect(find.text('应用图标'), findsOneWidget);
+    expect(find.text('主题与材质 › 应用图标'), findsOneWidget);
+    expect(find.text('首页个性化'), findsNothing);
 
     // 「首页个性化 › 首页内容」下的校徽水印。
     await tester.enterText(find.byType(TextField), '校徽水印');
@@ -393,10 +399,10 @@ void main() {
 
     await pumpPage(tester, const SettingsPage());
 
-    // 内容列限宽 640，列表左右各留 kPlainListGutter(20) 内边距。
+    // 搜索框与列表共用 640 宽的内容列，左右各留 16。
     expect(
       tester.getSize(find.byType(PlainListGroup).first).width,
-      640 - 2 * kPlainListGutter,
+      640 - 2 * 16,
     );
   });
 
@@ -432,14 +438,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await scrollSettingsTo(tester, find.text('关于与诊断'));
+    await scrollSettingsTo(tester, find.text('重放新手引导'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('设置页不再直接暴露调试日志分段（已迁往关于页隐藏入口）', (tester) async {
     await pumpPage(tester, const SettingsPage());
-    await scrollSettingsTo(tester, find.text('关于与诊断'));
+    await scrollSettingsTo(tester, find.text('重放新手引导'));
 
     expect(find.text('调试日志'), findsNothing);
     expect(find.text('最低日志级别'), findsNothing);
@@ -507,6 +513,9 @@ void main() {
 
     await tester.enterText(searchField, '关于');
     await tester.pumpAndSettle();
-    expect(find.text('关于与诊断'), findsOneWidget);
+    expect(find.text('关于与诊断'), findsNothing);
+    await tester.enterText(searchField, '开发者');
+    await tester.pumpAndSettle();
+    expect(find.text('开发者与发布页'), findsNothing);
   });
 }

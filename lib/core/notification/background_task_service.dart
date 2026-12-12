@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:workmanager/workmanager.dart';
 
@@ -23,6 +24,20 @@ class BackgroundTaskService {
     uniqueName: campusBackgroundMaintenanceTask,
     frequency: const Duration(hours: 1),
   );
+
+  Future<void> scheduleDebugMaintenance() async {
+    if (!kDebugMode || defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError('Android debug only');
+    }
+    // Give the tester time to background the app and release the foreground session.
+    await Workmanager().registerOneOffTask(
+      '$campusBackgroundMaintenanceTask.debug',
+      campusBackgroundMaintenanceTask,
+      initialDelay: const Duration(seconds: 8),
+      existingWorkPolicy: ExistingWorkPolicy.keep,
+      inputData: const {'debugManual': true},
+    );
+  }
 
   /// 初始化时区数据与 WorkManager。
   ///

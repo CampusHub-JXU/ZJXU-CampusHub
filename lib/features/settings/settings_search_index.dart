@@ -1,5 +1,3 @@
-import '../../core/perf/frame_timing_collector.dart';
-
 /// 设置搜索索引：覆盖各设置子页面里的具体设置项，使设置页搜索框可以
 /// 直达子页面。主页自身的条目在 `settings_page.dart` 内定义（需要页内
 /// 状态与动作）；本表只负责「跳转到某个子页面」的叶子项。
@@ -68,6 +66,13 @@ const List<SettingsSearchChild> kSettingsSearchIndex = [
     routeName: 'appearance-theme',
   ),
 
+  SettingsSearchChild(
+    title: '应用图标',
+    keywords: '黑白互换 跟随主题色 嘉大红 图标样式 icon launcher',
+    breadcrumb: '主题与材质 › 应用图标',
+    routeName: 'appearance-theme',
+  ),
+
   // ── 首页个性化（appearance-personalization）───────────────────────────
   SettingsSearchChild(
     title: '壁纸',
@@ -76,9 +81,9 @@ const List<SettingsSearchChild> kSettingsSearchIndex = [
     routeName: 'appearance-personalization',
   ),
   SettingsSearchChild(
-    title: '流体 Shader',
+    title: '流体背景',
     keywords: '动态背景 效果 流体 动画 shader 耗电 液态',
-    breadcrumb: '首页个性化 › 效果',
+    breadcrumb: '首页个性化 › 壁纸',
     routeName: 'appearance-personalization',
   ),
   SettingsSearchChild(
@@ -97,12 +102,6 @@ const List<SettingsSearchChild> kSettingsSearchIndex = [
     title: '教务处公告',
     keywords: '公告 教务 通知 首页公告 jw 教务处',
     breadcrumb: '首页个性化 › 首页内容',
-    routeName: 'appearance-personalization',
-  ),
-  SettingsSearchChild(
-    title: '应用图标',
-    keywords: '黑白互换 跟随主题色 嘉大红 图标样式 icon launcher',
-    breadcrumb: '首页个性化 › 应用图标',
     routeName: 'appearance-personalization',
   ),
 
@@ -181,45 +180,5 @@ const List<SettingsSearchChild> kSettingsSearchIndex = [
         '大模型 接口 配置 服务 llm provider apikey temperature',
     breadcrumb: 'AI 模型与接口',
     routeName: 'ai-settings',
-  ),
-
-  // ── 关于与诊断（about）────────────────────────────────────────────────
-  SettingsSearchChild(
-    title: '开发者与发布页',
-    keywords: '开发者 github 发布页 作者 主页 项目地址 release',
-    breadcrumb: '关于与诊断 › 开发者',
-    routeName: 'about',
-  ),
-  SettingsSearchChild(
-    title: '联系邮箱',
-    keywords: '邮箱 联系 反馈 邮件 email mail 作者',
-    breadcrumb: '关于与诊断 › 开发者',
-    routeName: 'about',
-  ),
-  SettingsSearchChild(
-    title: '复制登录诊断日志',
-    keywords: '复制 登录 诊断 日志 脱敏 排障 copy log',
-    breadcrumb: '关于与诊断 › 诊断',
-    routeName: 'about',
-  ),
-  SettingsSearchChild(
-    title: '导出诊断日志',
-    keywords: '导出 诊断 日志 markdown 报告 登录轨迹 export log report',
-    breadcrumb: '关于与诊断 › 诊断',
-    routeName: 'about',
-  ),
-  SettingsSearchChild(
-    title: '记录完整诊断日志',
-    keywords: '记录 完整 诊断 日志 详细 capture',
-    breadcrumb: '关于与诊断 › 诊断',
-    routeName: 'about',
-  ),
-  SettingsSearchChild(
-    title: '性能诊断',
-    keywords: '性能 诊断 帧时 掉帧 卡顿 perf performance frame',
-    breadcrumb: '关于与诊断 › 诊断',
-    routeName: 'about',
-    // 与 about 页一致：未以 --dart-define 启用 JXU_PERF_DIAGNOSTICS 时不出现在索引。
-    visible: kPerfDiagnosticsEnabled,
   ),
 ];

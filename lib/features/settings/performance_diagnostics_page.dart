@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/perf/frame_timing_collector.dart';
 import '../../core/perf/frame_timing_report.dart';
 import '../../core/perf/frame_timing_stats.dart';
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/personalization_controller.dart';
 import '../../shared/widgets/app_app_bar.dart';
@@ -202,12 +203,7 @@ class _PerformanceDiagnosticsPageState
     return Scaffold(
       appBar: const AppAppBar(title: Text('性能诊断')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          kPlainListGutter,
-          8,
-          kPlainListGutter,
-          32,
-        ),
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 32),
         children: [
           _buildIntro(context),
           const SizedBox(height: kPlainListGroupGap),

@@ -333,11 +333,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
   }
 
   Future<void> _promptUnifiedLogin() async {
-    final loggedIn = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录一卡通',
-      description: '请先完成统一认证登录后使用畅行嘉大',
-    );
+    final loggedIn = await showUnifiedAuthLoginModal(context, title: '登录一卡通');
     if (!mounted) return;
     if (!loggedIn) {
       _showPrompt(_EntryPrompt.cancelled);

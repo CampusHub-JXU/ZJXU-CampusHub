@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -155,14 +156,50 @@ class FeedbackService {
     );
   }
 
-  /// 生成脱敏诊断日志；超出传输上限时保留末尾最新部分。
+  /// 超限时按整行保留开头的环境、摘要和末尾的最新证据。
   Future<String> collectDiagnostics(String appVersion) async {
     final report = redactFeedbackDiagnostics(
       await AppLogger.instance.buildDiagnosticReport(appVersion: appVersion),
     );
     if (report.length <= maxDiagnosticsChars) return report;
-    const prefix = '[...早期日志已截断]\n';
-    return '$prefix${report.substring(report.length - maxDiagnosticsChars + prefix.length)}';
+    const marker = '\n> 中间日志已截断\n\n';
+    const budget = maxDiagnosticsChars - marker.length;
+    final fence = RegExp(r'(`{3,}|~{3,})(.*)');
+    var opener = '';
+    var closer = '';
+    var headEnd = 0;
+    var headClose = '';
+    var tailStart = report.length;
+    var tailOpen = '';
+
+    // 截断提示放在代码块外，尾部恢复原围栏长度和语言标记。
+    var start = 0;
+    while (start < report.length) {
+      final end = report.indexOf('\n', start) + 1;
+      if (end == 0) break;
+      final match = fence.matchAsPrefix(report, start);
+      if (match != null) {
+        if (closer.isEmpty) {
+          opener = '${match[0]}\n';
+          closer = match[1]!;
+        } else if (match[1]!.startsWith(closer) && match[2]!.trim().isEmpty) {
+          opener = closer = '';
+        }
+      }
+      start = end;
+      if (end + closer.length + 1 <= budget ~/ 3) {
+        headEnd = end;
+        headClose = closer.isEmpty ? '' : '$closer\n';
+      }
+      final remaining = budget - headEnd - headClose.length - opener.length;
+      if (report.length - end <= remaining) {
+        tailStart = end;
+        tailOpen = opener;
+        break;
+      }
+    }
+    return '${report.substring(0, headEnd)}$headClose$marker'
+        '$tailOpen${report.substring(tailStart)}';
   }
 
   /// 构造本地兜底 Markdown 文本（网络失败时供用户复制到群聊/邮件）。
@@ -306,9 +343,24 @@ String redactFeedbackDiagnostics(String report) {
     '[REDACTED]',
   );
   result = result.replaceAll(
-    RegExp(r'\b[^\s@]+@[^\s@]+\.[^\s@]+\b'),
+    RegExp(r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b'),
     '[邮箱已移除]',
   );
   result = result.replaceAll(RegExp(r'\d{10,18}[\dXx]?'), '[号码已移除]');
-  return result;
+  if (result == report) return result;
+
+  // 二次脱敏可能覆盖 JSON 引号，不能用原文修复。
+  final original = report.split('\n');
+  final lines = result.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i] == original[i]) continue;
+    final source = original[i].trim();
+    if (!source.startsWith('{') || !source.endsWith('}')) continue;
+    try {
+      jsonDecode(lines[i]);
+    } on FormatException {
+      lines[i] = '{"redacted":true}';
+    }
+  }
+  return lines.join('\n');
 }

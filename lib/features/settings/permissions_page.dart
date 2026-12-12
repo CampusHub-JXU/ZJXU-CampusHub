@@ -6,6 +6,7 @@ import '../../core/calendar/calendar_sync_channel.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
+import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
@@ -106,9 +107,9 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          kPlainListGutter,
+          AppSpacing.lg,
           16,
-          kPlainListGutter,
+          AppSpacing.lg,
           32,
         ),
         children: [
@@ -155,7 +156,6 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
       ),
       PlainListRow(
         title: '桌面快捷方式权限',
-        subtitle: '如系统提供此权限，可在设置中开启',
         onTap: () => _openShortcutSettings(context),
       ),
     ];
@@ -188,10 +188,10 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
                 SystemSettingsTarget.exactAlarms,
               ),
       ),
-      if (system.isXiaomiFamily)
+      if (system.vendorFamily != 'generic')
         PlainListRow(
-          title: '应用省电设置（HyperOS）',
-          subtitle: '打开应用详情 → 省电策略，按需选择「无限制」',
+          title: '${system.vendorDisplayName} 后台设置',
+          value: '去设置',
           onTap: () =>
               _openSystemSettings(context, SystemSettingsTarget.appDetails),
         ),

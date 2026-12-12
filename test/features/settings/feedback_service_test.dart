@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/features/settings/feedback_service.dart';
 
 class _StubAdapter implements HttpClientAdapter {
@@ -226,6 +227,56 @@ void main() {
       expect(calls, 1);
     },
   );
+
+  test('long diagnostics retain summary and whole recent JSON lines', () async {
+    final logger = AppLogger.instance;
+    logger.debugReset();
+    addTearDown(logger.debugReset);
+    logger.loggingEnabled.value = false;
+    logger.auth(LogLevel.warn, 'summary-marker github_pat_fakeSecret123');
+    final rows = [
+      for (var i = 0; i < 400; i++)
+        jsonEncode({'seq': i, 'text': '诊断\u{1F50E}' * 20, 'code': '```'}),
+    ];
+    logger.auth(LogLevel.info, 'trace-start\n${rows.join('\n')}');
+    final report = await FeedbackService().collectDiagnostics(
+      testEnv.appVersion,
+    );
+    expect(
+      report.length,
+      lessThanOrEqualTo(FeedbackService.maxDiagnosticsChars),
+    );
+    expect(report.contains(testEnv.appVersion), isTrue);
+    expect(report.contains('排障摘要'), isTrue);
+    expect(report.contains('summary-marker'), isTrue);
+    expect(report.contains('github_pat_fakeSecret123'), isFalse);
+    expect(report.contains('已截断'), isTrue);
+    expect(report.contains(rows.last), isTrue);
+    expect(utf8.decode(utf8.encode(report)) == report, isTrue);
+    String? fence;
+    for (final line in const LineSplitter().convert(report)) {
+      final delimiter = RegExp(r'^(`{3,})\w*$').firstMatch(line);
+      if (delimiter != null) {
+        if (fence != null) expect(line, fence);
+        fence = fence == null ? delimiter[1] : null;
+      } else if (line.contains('\u{1F50E}') || line.startsWith('{"seq":')) {
+        expect(fence, isNotNull);
+        expect(line, rows[jsonDecode(line)['seq'] as int]);
+      } else if (line.startsWith('{')) {
+        expect(jsonDecode(line), isA<Map>());
+      } else if (line.contains('已截断')) {
+        expect(fence, isNull);
+      }
+    }
+    expect(fence, isNull);
+  });
+
+  test('secondary redaction keeps sensitive JSON records parseable', () {
+    const row = '{"message":"user@example.invalid","status":"failed"}';
+    final result = redactFeedbackDiagnostics(row);
+    expect(result, isNot(contains('user@example.invalid')));
+    expect(jsonDecode(result), isA<Map>());
+  });
 
   test('report defense removes persisted headers, credentials and tokens', () {
     const raw =

@@ -5,6 +5,7 @@ import '../../../core/theme/text_scale_controller.dart';
 import '../../../shared/widgets/app_feedback.dart';
 import '../../../shared/widgets/plain_list.dart';
 import 'hsv_color_picker_sheet.dart';
+import 'personalization_icon_section.dart';
 import 'theme_color_list.dart';
 import 'theme_mode_thumbnails.dart';
 
@@ -54,6 +55,8 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
               onSelectPreset: _ctrl.setPaletteIndex,
               onTapCustom: () => _openCustomColorPicker(prefs),
             ),
+            const SizedBox(height: kPlainListGroupGap),
+            const PersonalizationIconSection(),
             const SizedBox(height: kPlainListGroupGap),
             const PlainSectionHeader('显示与排版'),
             PlainListGroup(

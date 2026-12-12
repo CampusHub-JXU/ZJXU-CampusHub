@@ -72,9 +72,9 @@ class _FeedbackHubPageState extends State<FeedbackHubPage> {
       appBar: const AppAppBar(title: Text('意见反馈')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          kPlainListGutter,
+          AppSpacing.lg,
           AppSpacing.sm,
-          kPlainListGutter,
+          AppSpacing.lg,
           AppSpacing.xl,
         ),
         children: [

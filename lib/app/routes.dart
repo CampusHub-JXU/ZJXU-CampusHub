@@ -314,7 +314,7 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => WelcomePage(
         onLoginShortcut: (_) => context.goNamed('my'),
         onNotificationsShortcut: (_) =>
-            unawaited(context.pushNamed('desktop-background')),
+            unawaited(context.pushNamed('permissions')),
         // 日历页主动作：向导关闭后自然回到设置页，无需额外导航
         // （与重放调用方原行为一致）。
         onCalendarShortcut: (_) {},

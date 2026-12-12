@@ -133,34 +133,20 @@ class TermRepository {
     final owner = identity.owner;
     final revision = identity.revision;
 
-    if (!forceRefresh) {
-      final memory = _memoryCache(owner: owner);
-      if (memory != null) {
-        return TermSnapshot(state: TermState.confirmed, context: memory);
-      }
-
-      final persisted = await _persistedCache(owner: owner, revision: revision);
-      if (persisted != null) {
-        return TermSnapshot(state: TermState.confirmed, context: persisted);
-      }
-      // 读取持久缓存期间的 await 边界：身份变化后不再复用 / 发请求。
-      if (!_isIdentityCurrent(owner: owner, revision: revision)) {
-        return _noResult;
-      }
-      if (!allowNetwork) {
-        return _settle(owner: owner, revision: revision, authExpired: false);
-      }
-
-      final existing = _inflight;
-      if (existing != null &&
-          existing.owner == owner &&
-          existing.revision == revision) {
-        return existing.future;
-      }
+    // 强刷也先恢复有效缓存，供在线解析失败时保留。
+    final cached =
+        _memoryCache(owner: owner) ??
+        await _persistedCache(owner: owner, revision: revision);
+    if (!_isIdentityCurrent(owner: owner, revision: revision)) {
+      return _noResult;
     }
+    if (!allowNetwork || (!forceRefresh && cached != null)) return snapshot;
 
-    if (!allowNetwork) {
-      return _settle(owner: owner, revision: revision, authExpired: false);
+    final existing = _inflight;
+    if (existing != null &&
+        existing.owner == owner &&
+        existing.revision == revision) {
+      return existing.future;
     }
     final request = _InFlightTermRequest(
       owner: owner,

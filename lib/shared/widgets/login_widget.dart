@@ -859,7 +859,6 @@ class _LoginWidgetState extends State<LoginWidget> {
         else
           UnifiedAuthLoginWidget(
             title: '登录一卡通',
-            description: '使用一卡通账号即可同步登录教务系统',
             skipSessionPreflight: true,
             showHeader: false,
             padding: EdgeInsets.zero,

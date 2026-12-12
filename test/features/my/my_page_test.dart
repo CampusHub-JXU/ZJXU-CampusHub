@@ -27,7 +27,6 @@ import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/my/my_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 
 import '../../helpers/in_memory_file_io.dart';
 import '../../helpers/mock_http_client_adapter.dart';
@@ -301,9 +300,15 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: MyPage()));
         await tester.pump();
 
-        // Phase 2：身份摘要展示已验证身份（学号 + 年级），只读不可编辑。
-        expect(find.byKey(const Key('my_identity')), findsOneWidget);
-        expect(find.textContaining('2025001'), findsOneWidget);
+        final id = find.text('学号 2025001');
+        expect(id, findsOneWidget);
+        final title = tester.getTopLeft(find.text('一卡通'));
+        expect(tester.getTopLeft(id).dx, title.dx);
+        expect(tester.getTopLeft(id).dy, greaterThan(title.dy));
+        expect(
+          tester.getBottomLeft(id).dy,
+          lessThan(tester.getTopLeft(find.text('教务系统')).dy),
+        );
         expect(find.textContaining('2025 级'), findsOneWidget);
       },
     );
@@ -339,13 +344,16 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pump();
 
-      expect(find.textContaining('20250001'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('学号 20250001')).dy,
+        greaterThan(tester.getTopLeft(find.text('教务系统')).dy),
+      );
     });
 
     testWidgets('hidden entirely when logged out', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pump();
-      expect(find.byKey(const Key('my_identity')), findsNothing);
+      expect(find.textContaining('学号 '), findsNothing);
     });
 
     testWidgets('omits enrollment year when it cannot be derived', (
@@ -405,45 +413,37 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: MyPage()));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
     expect(find.text('一卡通'), findsOneWidget);
     expect(find.text('教务系统'), findsOneWidget);
-    expect(find.text('账号'), findsOneWidget);
-    expect(find.text('通用'), findsOneWidget);
+    expect(find.text('账号'), findsNothing);
+    expect(find.text('通用'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'account section renders primary 一卡通 card above secondary 教务 row',
-    (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: MyPage()));
-      await tester.pumpAndSettle();
+  testWidgets('账号入口与两个账号状态右对齐', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MyPage()));
+    await tester.pumpAndSettle();
 
-      expect(find.text('账号'), findsOneWidget);
-      expect(find.text('统一身份认证 · 主账号'), findsNothing);
-      expect(find.text('由一卡通统一认证派生'), findsNothing);
+    expect(tester.getTopLeft(find.text('我的')).dx, 16);
+    expect(find.text('账号'), findsNothing);
+    expect(find.text('统一身份认证 · 主账号'), findsNothing);
+    expect(find.text('由一卡通统一认证派生'), findsNothing);
 
-      final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
-      final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
-      expect(primaryTop, lessThan(secondaryTop));
+    final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
+    final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
+    expect(primaryTop, lessThan(secondaryTop));
 
-      final primarySurface = tester.getSize(
-        find.ancestor(
-          of: find.text('一卡通'),
-          matching: find.byType(AppTileSurface),
-        ),
-      );
-      final secondarySurface = tester.getSize(
-        find.ancestor(
-          of: find.text('教务系统'),
-          matching: find.byType(AppTileSurface),
-        ),
-      );
-      // 主卡更高更重，次级行更紧凑。
-      expect(primarySurface.height, greaterThan(secondarySurface.height));
-      expect(tester.takeException(), isNull);
-    },
-  );
+    final left = tester.getTopLeft(find.text('一卡通')).dx;
+    for (final title in ['教务系统', '设置', '意见反馈', '关于', '支持作者']) {
+      expect(tester.getTopLeft(find.text(title)).dx, left, reason: title);
+    }
+    expect(
+      tester.getTopRight(find.byKey(const Key('my_campus_status'))).dx,
+      tester.getTopRight(find.byKey(const Key('my_academic_status'))).dx,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('logged-in academic row shows status without a subtitle', (
     tester,
@@ -479,7 +479,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -492,7 +492,53 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('my_identity')), findsNothing);
+    expect(find.textContaining('学号 '), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('我的页可直接查看赞赏码和关于页', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const MyPage()),
+        GoRoute(
+          path: '/about',
+          name: 'about',
+          builder: (_, _) => const Scaffold(body: Text('关于页')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        theme: ThemeData.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final support = find.text('支持作者');
+    final code = find.image(const AssetImage('assets/brand/wechat_reward.png'));
+    expect(code, findsNothing);
+    await tester.ensureVisible(support);
+    await tester.tap(support);
+    await tester.pumpAndSettle();
+    expect(code, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(code, findsNothing);
+    final about = find.textContaining('关于');
+    await tester.ensureVisible(about);
+    await tester.tap(about);
+    await tester.pumpAndSettle();
+    expect(find.text('关于页'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1204,7 +1250,7 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: MyPage()));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('my_identity')), findsNothing);
+      expect(find.textContaining('学号 '), findsNothing);
       expect(find.byKey(const Key('my_logout')), findsNothing);
       expect(tester.takeException(), isNull);
     });

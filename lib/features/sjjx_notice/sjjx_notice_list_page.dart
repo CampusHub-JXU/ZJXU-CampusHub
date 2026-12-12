@@ -85,11 +85,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
   }
 
   Future<void> _presentLoginPrompt() async {
-    final ok = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可查看实践通知',
-    );
+    final ok = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (ok && mounted) {
       await _loadNotices();
     }

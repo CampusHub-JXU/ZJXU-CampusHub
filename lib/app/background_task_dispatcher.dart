@@ -7,6 +7,7 @@
 
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../core/async/run_isolated.dart';
@@ -37,16 +38,19 @@ Future<List<CourseEntry>> _loadSecondClassroomCourses() async {
 
 @pragma('vm:entry-point')
 void appBackgroundTaskDispatcher() {
-  Workmanager().executeTask((task, _) async {
+  Workmanager().executeTask((task, inputData) async {
     DartPluginRegistrant.ensureInitialized();
-    return dispatchCampusBackgroundTask(task);
+    return dispatchCampusBackgroundTask(
+      task,
+      manual: kDebugMode && inputData?['debugManual'] == true,
+    );
   });
 }
 
-Future<bool> dispatchCampusBackgroundTask(String task) =>
+Future<bool> dispatchCampusBackgroundTask(String task, {bool manual = false}) =>
     TraceContext.run(() async {
       try {
-        await AppLogger.instance.init();
+        await AppLogger.instance.init(background: true);
       } catch (error, stackTrace) {
         AppLogger.instance.storage(
           LogLevel.warn,
@@ -55,7 +59,7 @@ Future<bool> dispatchCampusBackgroundTask(String task) =>
           stackTrace: stackTrace,
         );
       }
-      TraceContext.event('background_start');
+      TraceContext.event('background_start', status: manual ? 'manual' : null);
       final result = await runCampusBackgroundTask(task);
       TraceContext.event('background_end', status: result.status.name);
       await AppLogger.instance.flushMinimalDiagnostics();
@@ -65,7 +69,8 @@ Future<bool> dispatchCampusBackgroundTask(String task) =>
             : LogLevel.info,
         LogCategory.bootstrap,
         '后台任务 ${result.status.name} reason=${result.reason} '
-        'retry=${result.retry} traceId=${TraceContext.currentId}',
+        'retry=${result.retry} traceId=${TraceContext.currentId}'
+        '${manual ? ' source=manual' : ''}',
       );
       if (result.status == BackgroundWorkStatus.failed) {
         // WorkManager maps callback errors to failure and false to retry.

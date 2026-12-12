@@ -389,12 +389,12 @@ class HomeTodaySection extends StatelessWidget {
                   bottom: verticalPad,
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
+                      alignment: Alignment.centerLeft,
                       child: Text(
                         primaryTime,
                         maxLines: 1,
@@ -405,7 +405,7 @@ class HomeTodaySection extends StatelessWidget {
                       const SizedBox(height: 3),
                       FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
+                        alignment: Alignment.centerLeft,
                         child: Text(
                           secondaryTime,
                           maxLines: 1,

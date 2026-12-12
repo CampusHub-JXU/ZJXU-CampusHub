@@ -82,6 +82,27 @@ void main() {
     expect(await WelcomeFlow.shouldShow(), isFalse);
   });
 
+  testWidgets('没有向导标记的旧安装显示版本更新而不重放完整引导', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'app_theme_mode': 'dark',
+      'app_logger_launch_generation': 12,
+    });
+
+    expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.whatsNew);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(welcomeCompletedPrefsKey), isTrue);
+    expect(prefs.getString('app_theme_mode'), 'dark');
+  });
+
+  testWidgets('只有启动诊断键的全新安装仍进入首次引导', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'app_logger_launch_generation': 1,
+      'mandatory_update_fetched_at_ms_v1': 1,
+    });
+
+    expect(await WelcomeFlow.resolveMode(), WelcomePresentationMode.onboarding);
+  });
+
   testWidgets('单页清单结构完整展示分组配置、隐私开关与主操作按钮', (tester) async {
     await pumpHost(tester);
 
@@ -130,13 +151,18 @@ void main() {
     expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
     expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('后台任务与系统设置'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
 
+    expect(DauTelemetryService.instance.enabled, isTrue);
+    await tester.ensureVisible(
+      find.byKey(const Key('welcome_dau_telemetry_switch')),
+    );
     await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
     await tester.pumpAndSettle();
-    expect(DauTelemetryService.instance.enabled, isTrue);
+    expect(DauTelemetryService.instance.enabled, isFalse);
 
     await tester.tap(find.text('继续使用'));
     await tester.pumpAndSettle();
@@ -179,13 +205,18 @@ void main() {
     expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
     expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('后台任务与系统设置'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
 
+    expect(DauTelemetryService.instance.enabled, isTrue);
+    await tester.ensureVisible(
+      find.byKey(const Key('welcome_dau_telemetry_switch')),
+    );
     await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
     await tester.pumpAndSettle();
-    expect(DauTelemetryService.instance.enabled, isTrue);
+    expect(DauTelemetryService.instance.enabled, isFalse);
 
     await tester.tap(find.text('继续使用'));
     await tester.pumpAndSettle();
@@ -239,13 +270,18 @@ void main() {
     expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
     expect(find.text('Android 原生校园网直连'), findsOneWidget);
     expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
+    expect(find.text('后台任务与系统设置'), findsOneWidget);
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
 
+    expect(DauTelemetryService.instance.enabled, isTrue);
+    await tester.ensureVisible(
+      find.byKey(const Key('welcome_dau_telemetry_switch')),
+    );
     await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
     await tester.pumpAndSettle();
-    expect(DauTelemetryService.instance.enabled, isTrue);
+    expect(DauTelemetryService.instance.enabled, isFalse);
 
     await tester.tap(find.text('继续使用'));
     await tester.pumpAndSettle();
@@ -461,7 +497,7 @@ void main() {
             .data,
         '去设置',
       );
-      await tester.tap(find.text('应用省电设置（可选）'));
+      await tester.tap(find.text('HyperOS 后台设置'));
       await tester.pumpAndSettle();
       expect(openedTargets, [SystemSettingsTarget.appDetails]);
     },
@@ -691,7 +727,7 @@ void main() {
       AppPreferencesController.instance.state.themeMode,
       AppThemePreference.dark,
     );
-    expect(find.text('使用校园一卡通统一登录，自动开通教务与校园服务'), findsOneWidget);
+    expect(find.text('登录后可查看一卡通余额与课表'), findsNothing);
   });
 
   testWidgets('升级用户保留既有偏好并仅展示新特性，跳过不会触发任何日历写入', (tester) async {

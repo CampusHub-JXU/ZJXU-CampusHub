@@ -106,7 +106,7 @@ void main() {
     expect(find.text('首页内容'), findsOneWidget);
   });
 
-  testWidgets('老版本已看过迎新但未看过新版修订号时弹出版本更新引导并可勾选统计', (tester) async {
+  testWidgets('老版本已看过迎新但未看过新版修订号时弹出版本更新引导并可关闭统计', (tester) async {
     SharedPreferences.setMockInitialValues({'welcome_completed': true});
     await pumpApp(
       tester,
@@ -119,13 +119,14 @@ void main() {
     expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
 
+    expect(DauTelemetryService.instance.enabled, isTrue);
     await tester.tap(find.byKey(const Key('welcome_dau_telemetry_switch')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('继续使用'));
     await tester.pumpAndSettle();
 
     expect(find.byType(WelcomePage), findsNothing);
-    expect(DauTelemetryService.instance.enabled, isTrue);
+    expect(DauTelemetryService.instance.enabled, isFalse);
     expect(await WelcomeFlow.resolveMode(), isNull);
   });
 

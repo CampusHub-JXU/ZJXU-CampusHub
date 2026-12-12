@@ -183,11 +183,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   }
 
   Future<void> _presentLoginPrompt() async {
-    final loggedIn = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可查看体测成绩',
-    );
+    final loggedIn = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (loggedIn && mounted) {
       await _load();
     }

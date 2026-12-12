@@ -522,6 +522,59 @@ jQuery("#xqm").val("12");
       expect(adapter.requestLog, ['GET $termEndpoint']);
     });
 
+    test(
+      'a cache-only lookup does not erase a known expired session',
+      () async {
+        login('A');
+        final adapter = adapterReturning('', statusCode: 901);
+        useAdapter(adapter);
+        final repo = TermRepository.instance;
+        expect((await repo.resolve()).state, TermState.invalid);
+        expect(
+          (await repo.resolve(allowNetwork: false)).state,
+          TermState.invalid,
+        );
+        expect(repo.snapshot.state, TermState.invalid);
+        expect(adapter.requestLog, hasLength(1));
+      },
+    );
+
+    test(
+      'cold forced refresh keeps a valid persisted term on failure',
+      () async {
+        await seedEnvelope(
+          owner: 'A',
+          context: termContextA,
+          resolvedAt: DateTime.now(),
+        );
+        login('A');
+        final adapter = adapterReturning('', statusCode: 503);
+        useAdapter(adapter);
+        final result = await TermRepository.instance.resolve(
+          forceRefresh: true,
+        );
+        expect(adapter.requestLog, hasLength(1));
+        expect(result.state, TermState.confirmed);
+        expect(result.context, termContextA);
+      },
+    );
+
+    test('concurrent forced refreshes share the same online lookup', () async {
+      login('A');
+      final adapter = adapterReturning(termHtmlA);
+      useAdapter(adapter);
+      final repo = TermRepository.instance;
+      final results = await Future.wait([
+        repo.resolve(forceRefresh: true),
+        repo.resolve(forceRefresh: true),
+      ]);
+      expect(
+        results.map((result) => result.context),
+        everyElement(termContextA),
+      );
+      expect(adapter.requestLog, hasLength(1));
+    });
+
     test('forceRefresh bypasses the owner cache and refetches', () async {
       login('A');
       final adapter = adapterReturning(termHtmlA);

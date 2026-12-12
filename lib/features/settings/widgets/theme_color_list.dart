@@ -104,7 +104,11 @@ class ThemeColorList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
                   AnimatedContainer(
                     duration: duration,
@@ -135,7 +139,6 @@ class ThemeColorList extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Spacer(),
                   Text(
                     _formatHex(activeSeed),
                     style: context.appText.meta.copyWith(

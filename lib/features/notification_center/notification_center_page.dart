@@ -356,11 +356,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   }
 
   Future<void> _presentLoginPrompt() async {
-    final ok = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可同步教务处通知公告',
-    );
+    final ok = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (!ok || !mounted) return;
     _resetOlder();
     final outcome = await NoticeSyncService.instance.sync(
@@ -672,11 +668,7 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
   }
 
   Future<void> _presentLoginPrompt() async {
-    final ok = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可查看实践通知',
-    );
+    final ok = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (ok && mounted) {
       await _load();
     }

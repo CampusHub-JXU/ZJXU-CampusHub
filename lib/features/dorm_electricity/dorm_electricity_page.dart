@@ -612,11 +612,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   }
 
   Future<void> _loginAndRetry() async {
-    final loggedIn = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录一卡通',
-      description: '登录一卡通后在后台完成电费认证，当前页面仍保持原生界面',
-    );
+    final loggedIn = await showUnifiedAuthLoginModal(context, title: '登录一卡通');
     if (!mounted || !loggedIn) return;
 
     await _service.invalidateGatewaySession();

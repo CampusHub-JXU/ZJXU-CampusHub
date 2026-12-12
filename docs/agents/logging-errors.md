@@ -12,8 +12,11 @@
 ## Diagnostic Log Export
 - `auth` 类 info+ 日志始终进入内存认证轨迹（300 条，Release 也保留）；异常等 `force` 日志也会进入普通缓冲。
 - Release 完整诊断日志默认关闭；「关于 → 诊断 → 记录完整诊断日志」写入 `app_logger_diagnostic_capture`，开启后所有分类按 `LogConfig` 进入 500 条内存缓冲并追加到应用私有目录 `logs/app_YYYYMMDD.log`（保留 3 天）。Debug 构建始终记录。
-- 「关于 → 诊断」提供复制登录诊断日志与「导出诊断日志」：后者生成 `JXU-diagnostics-<时间>.md`，经系统分享发出；分享不可用时回退复制全文。报告含环境元数据、认证轨迹、非认证日志以及开启采集时今天的持久化日志尾部（最后 200 行，可能重复）。
-- 报告只读本机、不联网、不上传；所有条目沿用 `AppLogger._scrub`。新增日志字段必须继续走脱敏，不得写入密码、验证码答案、Cookie、ticket、完整学号等。
+- 「关于 → 诊断」提供单一「导出诊断报告」入口：生成 `JXU-diagnostics-<时间>.md`，经系统分享发出；分享不可用时回退复制全文。报告含环境元数据、排障摘要、认证轨迹、非认证日志以及开启采集时今天的持久化日志尾部（最后 200 行，可能重复）。
+- 先看排障摘要里的 JSONL，最多 20 条告警和错误，按时间升序。用 `traceId` 对照校园直连传输轨迹和最小轨迹的 `cid`，再看失败阶段、重试次数和网络代际。摘要为空时仍需查跨重启轨迹，尤其是未开完整采集的 Release 包。
+- 后台任务用 `init(background: true)` 记录 `background_init`，保留前台启动代际和上次启动阶段。
+- `app_logger.dart` 保留入口和采集开关。字段类型见 `log_models.dart`，脱敏见 `log_redaction.dart`，导出见 `diagnostic_report.dart`。最小轨迹和完整日志分别由 `minimal_diagnostic_store.dart` 和 `daily_log_store.dart` 管理。
+- 生成报告只读本机，不联网。新增字段必须经过脱敏，不得写入密码、验证码答案、Cookie、ticket、完整学号等。公开反馈会再脱敏，超过 25,000 字符时按整行保留开头和末尾。
 
 ## Error Handling
 - Catch `DioException` for network failures with user-friendly messages.

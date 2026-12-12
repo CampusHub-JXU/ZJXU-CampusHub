@@ -37,11 +37,7 @@ Future<bool> defaultExportLoginHandler(
     case ExportAuthDomain.academic:
       return showAcademicSystemLoginModal(context);
     case ExportAuthDomain.unified:
-      return showUnifiedAuthLoginModal(
-        context,
-        title: '登录统一认证',
-        description: '登录后可获取教务处通知与体测成绩',
-      );
+      return showUnifiedAuthLoginModal(context, title: '登录统一认证');
     case ExportAuthDomain.session:
       await context.pushNamed('second-classroom');
       return false;

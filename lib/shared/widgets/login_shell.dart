@@ -227,15 +227,18 @@ class LoginShell extends StatelessWidget {
                                   letterSpacing: -0.3,
                                 ),
                               ),
-                              const SizedBox(height: AppSpacing.sm),
-                              Text(
-                                description,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                  height: 1.5,
+                              if (description.isNotEmpty) ...[
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  description,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    height: 1.5,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 24),
+                                const SizedBox(height: 24),
+                              ] else
+                                const SizedBox(height: AppSpacing.lg),
                               child,
                             ],
                           ),
@@ -256,7 +259,7 @@ class LoginShell extends StatelessWidget {
 Future<bool> showUnifiedAuthLoginModal(
   BuildContext context, {
   String title = '登录一卡通',
-  String description = '登录后可进入一卡通、服务大厅等服务',
+  String description = '',
   String serviceUrl = UnifiedAuthService.defaultServiceUrl,
   LoginSessionPreflight? sessionPreflight,
   bool alsoEstablishAcademicSession = false,
@@ -325,9 +328,7 @@ Future<bool> showAcademicSystemLoginModal(
     pageBuilder: (dialogContext, animation0, secondaryAnimation0) {
       return LoginShell(
         title: '登录教务系统',
-        description: initialLegacyDirect
-            ? '使用学号和教务密码登录'
-            : '使用一卡通统一身份认证，无需单独输入教务密码',
+        description: initialLegacyDirect ? '请输入学号和教务密码' : '',
         badgeText: '教务系统',
         onClose: barrierDismissible
             ? () => Navigator.of(dialogContext, rootNavigator: true).pop(false)

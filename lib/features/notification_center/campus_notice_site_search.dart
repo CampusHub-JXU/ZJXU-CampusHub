@@ -116,11 +116,7 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
   }
 
   Future<void> _login() async {
-    final ok = await showUnifiedAuthLoginModal(
-      context,
-      title: '登录统一认证',
-      description: '登录后可搜索教务处全部通知',
-    );
+    final ok = await showUnifiedAuthLoginModal(context, title: '登录统一认证');
     if (ok && mounted) _schedule();
   }
 

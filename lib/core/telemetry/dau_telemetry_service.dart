@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 
-/// 匿名日活统计服务（默认关闭，仅用户明确授权后启用）。
+/// 匿名日活统计服务（默认开启，保留用户选择）。
 ///
 /// 隐私边界：
 /// - 使用与校园会话完全隔离的独立 [Dio] 实例，不携带任何教务 / CAS Cookie；
@@ -108,10 +108,13 @@ class DauTelemetryService extends ChangeNotifier {
     _inFlightReport = null;
   }
 
+  static bool _readEnabled(SharedPreferences prefs) =>
+      prefs.getBool(enabledStorageKey) ?? true;
+
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final nextEnabled = prefs.getBool(enabledStorageKey) ?? false;
+      final nextEnabled = _readEnabled(prefs);
       final nextPromptHandled = prefs.getBool(promptHandledStorageKey) ?? false;
       final nextLastDay = prefs.getString(lastDayStorageKey);
       final changed =
@@ -186,7 +189,7 @@ class DauTelemetryService extends ChangeNotifier {
       if (_lastReportedDay == today) return;
 
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(enabledStorageKey) != true) return;
+      if (!_readEnabled(prefs)) return;
       if (prefs.getString(lastDayStorageKey) == today) {
         _lastReportedDay = today;
         return;
@@ -201,6 +204,7 @@ class DauTelemetryService extends ChangeNotifier {
 
       final dailyToken = deriveDailyToken(secret, today);
       final appVersion = await _versionProvider();
+      if (!_enabled) return;
       final response = await _dio.post<Object?>(
         _endpointUrl,
         data: <String, Object?>{
