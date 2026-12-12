@@ -65,8 +65,8 @@ jobs:
         env:
           JXU_UNSIGNED_CANDIDATE: 'true'
         run: |
-          flutter pub get
-          flutter build apk --release --no-pub --split-per-abi --target-platform android-arm64,android-arm \
+          # Release-mode plugin registration excludes dev-only integration_test.
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm \
             --obfuscate --split-debug-info="$RUNNER_TEMP/dart-symbols"
       - name: Verify ORT and record input digests
         if: ${{ !inputs.verify_only }}
