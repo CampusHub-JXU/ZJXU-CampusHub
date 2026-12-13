@@ -255,7 +255,7 @@ def verify_ci(sha, repo=PUBLIC, branch='main'):
     path = f'repos/{repo}/actions'
     runs = gh_api(f'{path}/workflows/ci.yml/runs?branch={branch}&head_sha={sha}&per_page=100')['workflow_runs']
     runs = [run for run in runs if run['head_sha'] == sha and run['head_branch'] == branch
-            and run['event'] == 'workflow_dispatch' and run['path'] == '.github/workflows/ci.yml'
+            and run['event'] in ('push', 'workflow_dispatch') and run['path'] == '.github/workflows/ci.yml'
             and run['head_repository']['full_name'] == repo]
     require(bool(runs), f'No {repo}@{branch} CI run for the exact commit')
     run = max(runs, key=lambda result: result['id'])

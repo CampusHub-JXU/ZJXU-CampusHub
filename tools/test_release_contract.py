@@ -93,7 +93,10 @@ class ReleaseContractTest(unittest.TestCase):
             contract.verify_ci(self.sha)
         self.assertIn('/runs/12/attempts/2/jobs?', api.call_args_list[1].args[0])
         self.assertIn('verification-evidence-2', download.call_args.args[0])
-        for event in ('push', 'pull_request'):
+        with patch.object(contract, 'gh_api', side_effect=[{'workflow_runs': [dict(run, event='push')]}, {'jobs': jobs}]), \
+                patch.object(contract.subprocess, 'run'), patch.object(contract, 'read_json', return_value=evidence):
+            contract.verify_ci(self.sha)
+        for event in ('pull_request',):
             with self.subTest(event=event), patch.object(contract, 'gh_api', return_value={
                 'workflow_runs': [dict(run, event=event)],
             }), self.assertRaisesRegex(ValueError, 'No .* exact commit'):
