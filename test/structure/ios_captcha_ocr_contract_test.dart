@@ -11,8 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// (missing plugin registration, model copy drift, softened input gates).
 void main() {
   const packageRoot = 'packages/campus_captcha_ocr';
-  const androidAssets =
-      '$packageRoot/android/src/main/assets/captcha_ocr';
+  const androidAssets = '$packageRoot/android/src/main/assets/captcha_ocr';
   const iosPackage = '$packageRoot/ios/campus_captcha_ocr';
   const iosSources = '$iosPackage/Sources/campus_captcha_ocr';
   const iosResources = '$iosSources/Resources';
@@ -36,7 +35,8 @@ void main() {
       reason: 'The package is no longer Android-only.',
     );
     expect(
-      RegExp(r'ios:\s*\n\s*pluginClass: CampusCaptchaOcrPlugin').hasMatch(pubspec),
+      RegExp(r'ios:\s*\n\s*pluginClass: CampusCaptchaOcrPlugin')
+          .hasMatch(pubspec),
       isTrue,
       reason: 'Missing the ios plugin entry in pubspec.yaml.',
     );
@@ -113,7 +113,10 @@ void main() {
   test('iOS engine mirrors the Android channel contract and gates', () {
     final plugin = read('$iosSources/CampusCaptchaOcrPlugin.swift');
     expect(plugin, contains('edu.zjxu.jxucampushub/captcha_ocr'));
-    expect(plugin, contains('private static let methodRecognize = "recognize"'));
+    expect(
+      plugin,
+      contains('private static let methodRecognize = "recognize"'),
+    );
     // Same wire argument names as Android: the Dart facade is platform-blind.
     expect(plugin, contains('private static let argBytes = "bytes"'));
     expect(
@@ -140,7 +143,11 @@ void main() {
     final engine = read('$iosSources/DdddocrEngine.swift');
     expect(engine, contains('import OnnxRuntimeBindings'));
     expect(engine, contains('private static let expectedCharsetSize = 63'));
-    expect(engine, contains('"\\u{0}"'), reason: 'blank must stay class index 0.');
+    expect(
+      engine,
+      contains('"\\u{0}"'),
+      reason: 'blank must stay class index 0.',
+    );
     expect(
       plugin,
       contains('private static let modelResource = "common_old_alnum"'),
@@ -157,7 +164,8 @@ void main() {
     expect(
       workflow,
       contains('IOS_SOURCES: $iosSources'),
-      reason: 'The workflow must compile the package sources at their real path.',
+      reason:
+          'The workflow must compile the package sources at their real path.',
     );
     for (final source in [
       'CtcDecoder.swift',
