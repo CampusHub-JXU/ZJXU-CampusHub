@@ -1,74 +1,38 @@
 import { defineConfig } from 'vitepress'
 
-const zhSidebar = {
-  '/guide/android': [
-    {
-      text: 'Android',
-      items: [
-        { text: '安装与系统设置', link: '/guide/android' }
-      ]
-    }
-  ],
-  '/guide/ios': [
-    {
-      text: 'iOS',
-      items: [
-        { text: '安装与续签', link: '/guide/ios' }
-      ]
-    }
-  ],
-  '/faq/network': [
-    {
-      text: '网络与登录',
-      items: [
-        { text: '校园网络与教务登录', link: '/faq/network' }
-      ]
-    }
-  ],
-  '/faq/features': [
-    {
-      text: '功能 FAQ',
-      items: [
-        { text: '功能说明与故障排查', link: '/faq/features' }
-      ]
-    }
-  ]
-}
+const zhSidebar = [
+  {
+    text: '安装指南',
+    items: [
+      { text: 'Android 安装与保活', link: '/guide/android' },
+      { text: 'iOS 自签与续签', link: '/guide/ios' }
+    ]
+  },
+  {
+    text: '常见问题',
+    items: [
+      { text: '校园网络与教务登录', link: '/faq/network' },
+      { text: '功能说明与故障排查', link: '/faq/features' }
+    ]
+  }
+]
 
-const enSidebar = {
-  '/en/guide/android': [
-    {
-      text: 'Android',
-      items: [
-        { text: 'Installation and system settings', link: '/en/guide/android' }
-      ]
-    }
-  ],
-  '/en/guide/ios': [
-    {
-      text: 'iOS',
-      items: [
-        { text: 'Installation and renewal', link: '/en/guide/ios' }
-      ]
-    }
-  ],
-  '/en/faq/network': [
-    {
-      text: 'Network and login',
-      items: [
-        { text: 'Campus network and academic login', link: '/en/faq/network' }
-      ]
-    }
-  ],
-  '/en/faq/features': [
-    {
-      text: 'Feature FAQ',
-      items: [
-        { text: 'Features and troubleshooting', link: '/en/faq/features' }
-      ]
-    }
-  ]
-}
+const enSidebar = [
+  {
+    text: 'Installation',
+    items: [
+      { text: 'Android Guide', link: '/en/guide/android' },
+      { text: 'iOS Sideloading', link: '/en/guide/ios' }
+    ]
+  },
+  {
+    text: 'FAQ',
+    items: [
+      { text: 'Network & Login', link: '/en/faq/network' },
+      { text: 'Features & Troubleshooting', link: '/en/faq/features' }
+    ]
+  }
+]
 
 export default defineConfig({
   base: '/ZJXU-CampusHub/docs/',
@@ -139,7 +103,8 @@ export default defineConfig({
     }
   },
   themeConfig: {
-    siteTitle: 'CampusHub · 嘉兴大学',
+    logo: 'https://campushub-jxu.github.io/ZJXU-CampusHub/ios/icon.png',
+    siteTitle: false,
     search: {
       provider: 'local',
       options: {
