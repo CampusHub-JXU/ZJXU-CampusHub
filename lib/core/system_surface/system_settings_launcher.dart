@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:jni/jni.dart';
 
 import '../logging/app_logger.dart';
@@ -142,23 +143,93 @@ class _JniSystemSettingsGateway implements SystemSettingsGateway {
   }
 }
 
-/// 系统设置 launcher（Android 经 JNIgen 直调 `SystemSettingsChannelHandler`）。
+class _MethodChannelSystemSettingsGateway implements SystemSettingsGateway {
+  const _MethodChannelSystemSettingsGateway();
+
+  static const _channel = MethodChannel(
+    'edu.zjxu.jxucampushub/system_settings',
+  );
+
+  @override
+  Future<SystemSettingsOpenResult> open(
+    SystemSettingsTarget target, {
+    String? channelId,
+  }) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('open', {
+        'target': target.name,
+        'channelId': channelId,
+      });
+      return SystemSettingsLauncher.parseOpenResult(raw is String ? raw : null);
+    } on MissingPluginException {
+      return SystemSettingsOpenResult.unavailable;
+    } on PlatformException {
+      return SystemSettingsOpenResult.unavailable;
+    } catch (_) {
+      return SystemSettingsOpenResult.unavailable;
+    }
+  }
+
+  @override
+  Future<SystemBackgroundStatus> getStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getStatus');
+      if (raw is! Map) return SystemBackgroundStatus.unknown;
+      final available = raw['available'];
+      if (available is! bool || !available) {
+        return SystemBackgroundStatus.unknown;
+      }
+      final notificationsEnabled = raw['notificationsEnabled'];
+      final exactAlarmsAllowed = raw['exactAlarmsAllowed'];
+      final ignoringBatteryOptimizations = raw['ignoringBatteryOptimizations'];
+      final isXiaomiFamily = raw['isXiaomiFamily'];
+      final vendorFamily = raw['vendorFamily'];
+      return SystemBackgroundStatus(
+        available: true,
+        notificationsEnabled: notificationsEnabled is bool
+            ? notificationsEnabled
+            : null,
+        exactAlarmsAllowed: exactAlarmsAllowed is bool
+            ? exactAlarmsAllowed
+            : null,
+        ignoringBatteryOptimizations: ignoringBatteryOptimizations is bool
+            ? ignoringBatteryOptimizations
+            : null,
+        isXiaomiFamily: isXiaomiFamily is bool ? isXiaomiFamily : false,
+        vendorFamily: vendorFamily is String ? vendorFamily : 'generic',
+      );
+    } on MissingPluginException {
+      return SystemBackgroundStatus.unknown;
+    } on PlatformException {
+      return SystemBackgroundStatus.unknown;
+    } catch (_) {
+      return SystemBackgroundStatus.unknown;
+    }
+  }
+}
+
+SystemSettingsGateway _defaultSystemSettingsGateway() =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+    ? const _MethodChannelSystemSettingsGateway()
+    : const _JniSystemSettingsGateway();
+
+/// 系统设置 launcher（Android 经 JNIgen 直调 `SystemSettingsChannelHandler`，iOS 走 MethodChannel）。
 ///
 /// 只负责把用户带到对应设置页：**打开成功不代表权限已授予**，调用方不得据此
 /// 改写权限状态；本类不修改任何权限，也不申请危险权限。
 ///
-/// 非 Android / 测试环境或原生异常一律降级为 [SystemSettingsOpenResult.unavailable]，
+/// 非支持平台 / 测试环境或原生异常一律降级为 [SystemSettingsOpenResult.unavailable]，
 /// 不向 UI 抛出平台异常。
 class SystemSettingsLauncher {
   SystemSettingsLauncher._();
 
   static final SystemSettingsLauncher instance = SystemSettingsLauncher._();
 
-  SystemSettingsGateway _gateway = const _JniSystemSettingsGateway();
+  SystemSettingsGateway _gateway = _defaultSystemSettingsGateway();
 
   @visibleForTesting
   void setGatewayForTesting(SystemSettingsGateway? gateway) {
-    _gateway = gateway ?? const _JniSystemSettingsGateway();
+    _gateway = gateway ?? _defaultSystemSettingsGateway();
   }
 
   /// 打开 [target] 对应的系统设置页。

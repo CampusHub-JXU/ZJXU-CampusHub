@@ -206,8 +206,15 @@ void main() {
     expect(native.calls, isEmpty);
   }, timeout: perTestTimeout);
 
-  testWidgets('iOS 不展示写入系统日历磁贴，也不调用原生', (tester) async {
+  testWidgets('iOS 默认展示写入系统日历磁贴且未开启时不调用原生，桌面端不展示', (tester) async {
     await pumpSettingsPage(tester, platform: TargetPlatform.iOS);
+    await revealSyncRow(tester);
+
+    expect(find.text('写入系统日历'), findsOneWidget);
+    expect(syncSwitchValue(tester), isFalse);
+    expect(native.calls, isEmpty);
+
+    await pumpSettingsPage(tester, platform: TargetPlatform.macOS);
 
     expect(find.text('主题与材质'), findsOneWidget);
     expect(find.text('写入系统日历'), findsNothing);

@@ -27,7 +27,7 @@ Dart 侧必须把 `MissingPluginException`
 | `.../app_icon` | `lib/core/system_surface/app_icon_switcher.dart` | `setIconAlias` / `getIconAlias` | 按 `<activity-alias>` 切换 Android 桌面自适应图标（青瓷·黛瓦 / 嘉大红 / 红黑 / 8 套预设主题色） |
 | `.../campus_network` | `lib/core/network/campus_network_controller.dart`、`android_direct_http_adapter.dart`、`campus_network_diagnostics.dart` | `getSnapshot` / `send` / `cancel` / `runDiagnostics` / `onNetworkChanged` | 仅对校园 `*.zjxu.edu.cn` 走原生物理网络直连（OkHttp + `Network.getAllByName` + `socketFactory`，`Proxy.NO_PROXY`，不调用 `bindProcessToNetwork`）；详见 `docs/network-architecture.md` |
 | `.../webview_cookie` | `lib/core/auth/webview_cookie_bridge.dart` | `flush` | 后台 TaskQueue 触发 Android `CookieManager.flush()` 及 `hasCookies` / `getCookie` 线程屏障，确保写入/删除在加载 WebView 前已完成 |
-| `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android 插件，自动注册） |
+| `.../captcha_ocr` | `lib/core/captcha/captcha_recognizer.dart` | `recognize` | 本地离线验证码 OCR（Android / iOS 插件，自动注册） |
 
 ## WeChat (`.../wechat`)
 
@@ -141,6 +141,7 @@ Dart 侧必须把 `MissingPluginException`
 - 通道契约：方法 `recognize`，参数 `bytes`(PNG/JPEG 图片字节) + `expectedLength`(仅 4 或 6)，原生返回候选列表（每项 `text` / `confidence`）；其中 `confidence` 是 ddddocr 全帧 mean-max-softmax 的序列统计量，**不是**逐字符置信度，也不代表识别准确率；无可信值时返回 `null` 而非伪造数值。
 - 识别全程内存：`BitmapFactory` 解码，输入体积/像素上限有界，**不落任何临时文件**，也不记录图片或识别答案（答案不得写日志、不缓存、不持久化）。
 - Dart 门面 `lib/core/captcha/captcha_recognizer.dart` 只接受去空白后长度与字符集（`[A-Za-z0-9]`）合法的候选；多候选歧义（大小写不敏感比较后文本不同）、超时、`MissingPluginException`（非 Android / 测试环境）、`PlatformException` 一律返回 `null`，调用方按「需重试 / 人工兜底」处理，**不得猜测**。
+- iOS（2026-12 起）：同一通道、同一份模型与字符集、同一套解码，Dart 门面与 `AutomaticLoginService` 无需分支即可在 iOS 走静默自动登录。原生实现改为 **Swift Package**（`ios/campus_captcha_ocr/Package.swift`）而不是 podspec：Flutter 3.50 默认开启 Swift Package Manager，会自动把它加进 `FlutterGeneratedPluginSwiftPackage`；CocoaPods 路线目前不可用（微软 `download.onnxruntime.ai` 自 2026-11-20 起证书错误 + 全量 404，`onnxruntime-c` / `onnxruntime-objc` 装不上）。因此 iOS 的 ORT 用 masicai 镜像包 `onnxruntime-swift-package-manager` `1.28.1`（ORT 1.28.0，library-format xcframework，GitHub Release），模型 `.ort` 仍是 1.30.0 导出、但 1.28.0 可正常加载且 logits 与 1.30.0 逐位一致（CI 的 `ios-darwin-checks` 用 ORT 1.28.0 实测加载 + 形状断言守住这条）。Swift 侧结构：`Sources/campus_captcha_ocr/`（通道 / 引擎 / 解码 / 预处理 / CTC）+ `Resources/`（与 Android asset 逐字节一致的模型副本）。纯 Swift 内核对固定向量自检（`tool/captcha_ocr_selftest/`），资源一致性与模型可加载性在 `ios-darwin-checks` 里比对。**iOS 尚未在真机验收**：通道契约由结构性测试与 CI 编译守住，端到端自动登录需要装 `feat/ios-mvp` 的 IPA 实测。
 - 该通道是「新增通道」重大变更，已同步 AGENTS.md；插件有独立 `dart analyze` 与 Gradle 检查，Dart 侧测试见 `test/core/captcha/captcha_recognizer_test.dart`。
 
 ## 共享约定

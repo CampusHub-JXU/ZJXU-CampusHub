@@ -4,6 +4,9 @@
 
 一个把课表、成绩、校园卡、服务大厅什么的一堆东西放到同一个 App 里的 Flutter 项目。
 
+- **下载入口（Android APK & iOS IPA）**：https://campushub-jxu.github.io/ZJXU-CampusHub/
+- **使用与排障文档（中 / EN）**：https://campushub-jxu.github.io/ZJXU-CampusHub/docs/
+
 ## Quick Start
 
 ### 1. 准备环境

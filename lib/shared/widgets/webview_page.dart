@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -723,6 +725,18 @@ class _WebViewPageState extends State<WebViewPage> {
       userAgent: request.userAgent,
       referer: _currentUrl,
     );
+
+    if (!enqueued && defaultTargetPlatform == TargetPlatform.iOS) {
+      final opened = await openInExternalBrowser(url, logPrefix: 'WebView 附件');
+      AppLogger.instance.webview(
+        opened ? LogLevel.info : LogLevel.warn,
+        'WebView 附件 iOS 浏览器降级${opened ? '成功' : '失败'}: '
+        '${urlLocationForLog(url)}',
+      );
+      if (!mounted) return;
+      _showHint(opened ? '已在浏览器中打开：$fileName' : '下载失败，请重试');
+      return;
+    }
 
     AppLogger.instance.webview(
       enqueued ? LogLevel.info : LogLevel.warn,

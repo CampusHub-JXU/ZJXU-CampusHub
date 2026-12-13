@@ -42,7 +42,16 @@ class CampusWidgetSync {
     // 主题色是桌面组件强调色（快照 theme）的来源：改色后立即重推。
     AppThemeController.instance.seedColor.addListener(requestSync);
     UnifiedAuthService.instance.addListener(requestSync);
-    ZhengfangAuth.instance.addListener(requestSync);
+    ZhengfangAuth.instance.addListener(_onAcademicAuthChanged);
+  }
+
+  void _onAcademicAuthChanged() {
+    if (ZhengfangAuth.instance.isLoggedIn) {
+      _debouncer.cancel();
+      unawaited(syncNow());
+    } else {
+      requestSync();
+    }
   }
 
   /// 请求一次（debounced）同步；从缓存读取，不触发网络。
