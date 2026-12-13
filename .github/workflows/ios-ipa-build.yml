@@ -302,7 +302,15 @@ jobs:
         with:
           path: _pages_site
 
-      - name: Deploy GitHub Pages
-        if: ${{ inputs.deploy_pages == true }}
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: build-ios-ipa
+    if: ${{ inputs.deploy_pages == true }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
