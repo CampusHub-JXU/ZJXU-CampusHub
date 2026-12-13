@@ -505,6 +505,7 @@ class _SettingsPageState extends State<SettingsPage>
               ),
       ),
       _SettingsSearchEntry(
+        androidOnly: true,
         keywords: '桌面组件 桌面 组件 小组件 快捷方式 课表 widget',
         builder: (context) => PlainListRow(
           title: '桌面组件',
@@ -512,6 +513,7 @@ class _SettingsPageState extends State<SettingsPage>
         ),
       ),
       _SettingsSearchEntry(
+        androidOnly: true,
         keywords: '权限与后台 权限 后台 保活 通知 日历 闹钟 电池 自启动 快捷方式',
         builder: (context) => PlainListRow(
           title: '权限与后台',
@@ -530,6 +532,7 @@ class _SettingsPageState extends State<SettingsPage>
         builder: _buildCheckUpdateRow,
       ),
       _SettingsSearchEntry(
+        androidOnly: true,
         keywords: '更新下载线路 更新 下载 线路 节点 自动 r2 cloudflare edgeone',
         builder: (_) => const _UpdateRouteRow(),
       ),
@@ -675,14 +678,17 @@ class _SettingsPageState extends State<SettingsPage>
                     _SettingsListGroup(
                       children: [
                         const PreferredCampusRow(),
-                        PlainListRow(
-                          title: '桌面组件',
-                          onTap: () => context.pushNamed('desktop-background'),
-                        ),
-                        PlainListRow(
-                          title: '权限与后台',
-                          onTap: () => context.pushNamed('permissions'),
-                        ),
+                        if (isAndroid) ...[
+                          PlainListRow(
+                            title: '桌面组件',
+                            onTap: () =>
+                                context.pushNamed('desktop-background'),
+                          ),
+                          PlainListRow(
+                            title: '权限与后台',
+                            onTap: () => context.pushNamed('permissions'),
+                          ),
+                        ],
                         PlainListRow(
                           title: 'AI 模型与接口',
                           onTap: () => context.pushNamed('ai-settings'),
@@ -695,7 +701,7 @@ class _SettingsPageState extends State<SettingsPage>
                     _SettingsListGroup(
                       children: [
                         _buildCheckUpdateRow(context),
-                        const _UpdateRouteRow(),
+                        if (isAndroid) const _UpdateRouteRow(),
                         _buildDauTelemetryRow(context),
                         PlainListRow(
                           title: '清除离线缓存',

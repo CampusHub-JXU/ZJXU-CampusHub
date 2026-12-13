@@ -1,0 +1,81 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    branches:
+      - 'feat/ios-*'
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Flutter build mode (release or profile)
+        required: false
+        default: release
+        type: choice
+        options:
+          - release
+          - profile
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.0'
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned IPA (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Print toolchain versions
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Build iOS app (no codesign)
+        run: |
+          MODE="${{ inputs.build_mode || 'release' }}"
+          flutter build ios "--${MODE}" --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Runner.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/ios/ipa-staging
+          mkdir -p build/ios/ipa-staging/Payload
+          cp -R "$APP_PATH" build/ios/ipa-staging/Payload/Runner.app
+          VERSION="$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '-')"
+          IPA_NAME="JXU-CampusHub-${VERSION}-ios-unsigned.ipa"
+          (cd build/ios/ipa-staging && zip -r -q "../${IPA_NAME}" Payload)
+          echo "IPA_PATH=build/ios/${IPA_NAME}" >> "$GITHUB_ENV"
+          echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
+          ls -lh "build/ios/${IPA_NAME}"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_PATH }}
+          retention-days: 14

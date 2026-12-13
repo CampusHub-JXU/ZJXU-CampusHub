@@ -15,6 +15,7 @@ import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
+import '../../shared/widgets/external_url_launcher.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/system_downloader.dart';
 import '../../shared/widgets/app_popup_menu_button.dart';
@@ -118,6 +119,17 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
       );
     } on MissingPluginException {
       enqueued = false;
+    }
+    if (!enqueued && defaultTargetPlatform == TargetPlatform.iOS) {
+      final opened = await openInExternalBrowser(
+        attachment.url,
+        logPrefix: '通知附件下载',
+      );
+      AppFeedback.toastOn(
+        messenger,
+        opened ? '已在浏览器中打开：${attachment.name}' : '下载失败，请重试',
+      );
+      return;
     }
     AppFeedback.toastOn(
       messenger,

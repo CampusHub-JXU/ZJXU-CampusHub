@@ -75,6 +75,8 @@ dev_dependencies:
 flutter_launcher_icons:
   image_path: "tools/brand/app_icon_master.png"
   android: true
+  ios: true
+  remove_alpha_ios: true
   adaptive_icon_background: "#CFDADF"
   adaptive_icon_foreground: "tools/brand/app_icon_foreground.png"
   adaptive_icon_foreground_inset: 0
