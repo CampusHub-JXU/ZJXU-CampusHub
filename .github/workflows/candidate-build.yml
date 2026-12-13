@@ -23,6 +23,7 @@ permissions:
 env:
   RELEASE_TAG: ${{ inputs.tag }}
   PUBLIC_COMMIT_SHA: ${{ inputs.public_commit_sha }}
+  FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
   ORT_MINIMAL_LIB_MAX_KIB: '6144'
 
 jobs:

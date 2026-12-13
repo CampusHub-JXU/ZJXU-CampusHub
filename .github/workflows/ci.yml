@@ -129,8 +129,10 @@ jobs:
     name: Android JVM Tests And APK Smoke
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 50
+    env:
+      FLUTTER_STORAGE_BASE_URL: ${{ github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master' && 'https://storage.flutter-io.cn' || 'https://storage.googleapis.com' }}
     steps:
       - name: Free disk space for Android builds
         if: runner.environment == 'github-hosted'
