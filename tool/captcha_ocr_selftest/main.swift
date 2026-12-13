@@ -161,7 +161,7 @@ expectEqual(red.width, 64, "preprocessor upscales 1x1 to width 64")
 expectEqual(red.values.count, 64 * 64, "preprocessor 1x1 tensor size")
 let redLuma = (Double(255 * 299) / 1000.0).rounded() / 255.0
 expect(
-    red.values.allSatisfy { abs($0 - redLuma) < 1e-6 },
+    red.values.allSatisfy { abs(Double($0) - redLuma) < 1e-6 },
     "preprocessor ITU-R 601-2 luma for pure red"
 )
 
