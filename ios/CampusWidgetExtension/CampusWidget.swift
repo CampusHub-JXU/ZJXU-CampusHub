@@ -49,7 +49,9 @@ private enum CampusWidgetSharedReader {
 
         func append(_ group: String) {
             let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return }
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else {
+                return
+            }
             candidates.append(trimmed)
         }
 
@@ -123,6 +125,7 @@ private enum CampusWidgetSharedReader {
             kSecReturnData as String: kCFBooleanTrue as Any,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
@@ -147,10 +150,20 @@ private enum CampusWidgetDate {
         return formatter
     }()
 
+    static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
     static func parse(_ value: String?) -> Date? {
         guard let value, !value.isEmpty else {
             return nil
         }
+
         return formatter.date(from: value)
     }
 
@@ -161,6 +174,21 @@ private enum CampusWidgetDate {
         formatter.timeZone = TimeZone.current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
+    }
+
+    static func time(_ date: Date) -> String {
+        timeFormatter.string(from: date)
+    }
+
+    static func weekday(_ date: Date) -> String {
+        let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let weekday = Calendar.current.component(.weekday, from: date)
+        return names[max(0, min(names.count - 1, weekday - 1))]
+    }
+
+    static func shortDate(_ date: Date) -> String {
+        let calendar = Calendar.current
+        return "\(calendar.component(.month, from: date))/\(calendar.component(.day, from: date))"
     }
 }
 
@@ -173,9 +201,7 @@ private struct WidgetCourse: Decodable {
     let locationText: String
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         startAt = try container.decodeIfPresent(
             String.self,
@@ -229,7 +255,16 @@ private struct WidgetCourse: Decodable {
         guard let startDate, let endDate else {
             return false
         }
+
         return startDate <= date && date < endDate
+    }
+
+    var fallbackTimeText: String {
+        guard let startDate, let endDate else {
+            return timeText
+        }
+
+        return "\(CampusWidgetDate.time(startDate))-\(CampusWidgetDate.time(endDate))"
     }
 }
 
@@ -240,9 +275,7 @@ private struct WidgetDay: Decodable {
     let courses: [WidgetCourse]
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         date = try container.decodeIfPresent(
             String.self,
@@ -281,9 +314,7 @@ private struct WidgetExam: Decodable {
     let locationText: String
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         startAt = try container.decodeIfPresent(
             String.self,
@@ -318,6 +349,26 @@ private struct WidgetExam: Decodable {
         case courseName
         case locationText
     }
+
+    var startDate: Date? {
+        CampusWidgetDate.parse(startAt)
+    }
+
+    var endDate: Date? {
+        CampusWidgetDate.parse(endAt)
+    }
+
+    var isRelevant: Bool {
+        guard let startDate else {
+            return false
+        }
+
+        if let endDate {
+            return endDate > Date()
+        }
+
+        return startDate > Date()
+    }
 }
 
 private struct WidgetMetric: Decodable {
@@ -327,9 +378,7 @@ private struct WidgetMetric: Decodable {
     let low: Bool
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         hasData = try container.decodeIfPresent(
             Bool.self,
@@ -379,12 +428,14 @@ private struct WidgetMetric: Decodable {
     }
 
     var displayValue: String {
-        if balance.isEmpty == false {
+        if !balance.isEmpty {
             return balance
         }
-        if value.isEmpty == false {
+
+        if !value.isEmpty {
             return value
         }
+
         return "—"
     }
 }
@@ -393,9 +444,7 @@ private struct WidgetNotices: Decodable {
     let unreadCount: Int
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         unreadCount = try container.decodeIfPresent(
             Int.self,
@@ -422,6 +471,7 @@ private struct WidgetTheme: Decodable {
 private struct WidgetSnapshot: Decodable {
     let schemaVersion: Int
     let generatedAt: String?
+    let emptyState: String?
     let emptyStateText: String?
     let todayTitle: String
     let weekLabel: String
@@ -433,9 +483,7 @@ private struct WidgetSnapshot: Decodable {
     let theme: WidgetTheme?
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(
-            keyedBy: CodingKeys.self
-        )
+        let container = try decoder.container(keyedBy: CodingKeys.self)
 
         schemaVersion = try container.decodeIfPresent(
             Int.self,
@@ -445,6 +493,11 @@ private struct WidgetSnapshot: Decodable {
         generatedAt = try container.decodeIfPresent(
             String.self,
             forKey: .generatedAt
+        )
+
+        emptyState = try container.decodeIfPresent(
+            String.self,
+            forKey: .emptyState
         )
 
         emptyStateText = try container.decodeIfPresent(
@@ -496,6 +549,7 @@ private struct WidgetSnapshot: Decodable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
         case generatedAt
+        case emptyState
         case emptyStateText
         case todayTitle
         case weekLabel
@@ -510,6 +564,7 @@ private struct WidgetSnapshot: Decodable {
     static let empty = WidgetSnapshot(
         schemaVersion: 2,
         generatedAt: nil,
+        emptyState: "noCache",
         emptyStateText: "打开 App 加载课表",
         todayTitle: "今天",
         weekLabel: "",
@@ -524,6 +579,7 @@ private struct WidgetSnapshot: Decodable {
     private init(
         schemaVersion: Int,
         generatedAt: String?,
+        emptyState: String?,
         emptyStateText: String?,
         todayTitle: String,
         weekLabel: String,
@@ -536,6 +592,7 @@ private struct WidgetSnapshot: Decodable {
     ) {
         self.schemaVersion = schemaVersion
         self.generatedAt = generatedAt
+        self.emptyState = emptyState
         self.emptyStateText = emptyStateText
         self.todayTitle = todayTitle
         self.weekLabel = weekLabel
@@ -552,19 +609,48 @@ private struct WidgetSnapshot: Decodable {
         return days.first { $0.date == key }
     }
 
-    func nextCourse(at date: Date) -> WidgetCourse? {
-        for day in days {
-            for course in day.courses {
-                guard let endDate = course.endDate else {
-                    continue
+    func allCourses() -> [WidgetCourse] {
+        days
+            .flatMap(\.courses)
+            .sorted {
+                guard
+                    let lhs = $0.startDate,
+                    let rhs = $1.startDate
+                else {
+                    return false
                 }
 
-                if endDate > date {
-                    return course
-                }
+                return lhs < rhs
             }
+    }
+
+    func nextCourse(at date: Date) -> WidgetCourse? {
+        allCourses().first { course in
+            guard let endDate = course.endDate else {
+                return false
+            }
+
+            return endDate > date
         }
-        return nil
+    }
+
+    var emptyMessage: String {
+        if let emptyStateText, !emptyStateText.isEmpty {
+            return emptyStateText
+        }
+
+        switch emptyState {
+        case "notLoggedIn":
+            return "登录教务后显示课表"
+        case "noCache":
+            return "打开 App 加载课表"
+        case "beforeSemester":
+            return "学期尚未开始"
+        case "afterSemester":
+            return "本学期已结束"
+        default:
+            return "暂无课表"
+        }
     }
 }
 
@@ -600,7 +686,6 @@ private struct CampusWidgetProvider: TimelineProvider {
         let now = Date()
         let snapshot = loadSnapshot()
         let dates = timelineDates(snapshot: snapshot, now: now)
-
         let entries = dates.map {
             CampusWidgetEntry(date: $0, snapshot: snapshot)
         }
@@ -646,6 +731,7 @@ private struct CampusWidgetProvider: TimelineProvider {
             guard let date, date >= now, date <= horizon else {
                 return
             }
+
             timestamps.insert(Int(date.timeIntervalSince1970))
         }
 
@@ -656,6 +742,11 @@ private struct CampusWidgetProvider: TimelineProvider {
                 append(course.startDate)
                 append(course.endDate)
             }
+        }
+
+        for exam in snapshot.exams {
+            append(exam.startDate)
+            append(exam.endDate)
         }
 
         if let tomorrow = Calendar.current.date(
@@ -672,23 +763,75 @@ private struct CampusWidgetProvider: TimelineProvider {
     }
 }
 
+private struct WidgetCourseRow: Identifiable {
+    let id: Int
+    let course: WidgetCourse?
+    let dateLabel: String?
+}
+
+private struct WidgetHero {
+    let course: WidgetCourse?
+    let isOngoing: Bool
+    let status: String
+    let pill: String
+}
+
 private struct CampusWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
 
     let entry: CampusWidgetEntry
 
+    private var accent: Color {
+        let value = colorScheme == .dark
+            ? entry.snapshot.theme?.accentDark
+            : entry.snapshot.theme?.accentLight
+
+        return Color(hex: value ?? "#0E7490")
+    }
+
+    private var surfaceColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#1C1D21")
+            : Color(hex: "#FFFFFF")
+    }
+
+    private var blockColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#26272C")
+            : Color(hex: "#F2F3F5")
+    }
+
+    private var trackColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#2E3036")
+            : Color(hex: "#E4E6EB")
+    }
+
+    private var primaryColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#F2F2F4")
+            : Color(hex: "#141518")
+    }
+
+    private var secondaryColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#A3A4AB")
+            : Color(hex: "#5E6068")
+    }
+
+    private var warningColor: Color {
+        colorScheme == .dark
+            ? Color(hex: "#FF9A5C")
+            : Color(hex: "#B8460E")
+    }
+
     var body: some View {
         content
-            .padding(12)
+            .padding(family == .systemSmall ? 14 : 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .widgetURL(CampusWidgetContract.deepLink)
-            .modifier(
-                WidgetSurface(
-                    color: colorScheme == .dark
-                        ? Color(red: 0.08, green: 0.10, blue: 0.12)
-                        : Color(red: 0.97, green: 0.98, blue: 0.98)
-                )
-            )
+            .modifier(WidgetSurface(color: surfaceColor))
     }
 
     @ViewBuilder
@@ -696,67 +839,165 @@ private struct CampusWidgetEntryView: View {
         switch family {
         case .systemSmall:
             smallContent
-
         case .systemMedium:
             mediumContent
-
         case .systemLarge:
             largeContent
-
         default:
             mediumContent
         }
     }
 
-    private var accent: Color {
-        let hex = colorScheme == .dark
-            ? entry.snapshot.theme?.accentDark
-            : entry.snapshot.theme?.accentLight
+    private func hero(at date: Date) -> WidgetHero {
+        let courses = entry.snapshot.allCourses()
 
-        return Color(hex: hex ?? "#0E7490")
+        if let ongoing = courses.first(where: { $0.isOngoing(at: date) }) {
+            let pill = ongoing.endDate.map {
+                "\(CampusWidgetDate.time($0)) 下课"
+            } ?? ongoing.fallbackTimeText
+
+            return WidgetHero(
+                course: ongoing,
+                isOngoing: true,
+                status: "进行中",
+                pill: pill
+            )
+        }
+
+        if let today = entry.snapshot.day(on: date),
+           let nextToday = today.courses
+               .filter({
+                   guard let start = $0.startDate else {
+                       return false
+                   }
+
+                   return start > date
+               })
+               .sorted(by: { lhs, rhs in
+                   (lhs.startDate ?? .distantFuture)
+                       < (rhs.startDate ?? .distantFuture)
+               })
+               .first {
+            let pill = nextToday.startDate.map {
+                "\(CampusWidgetDate.time($0)) 上课"
+            } ?? nextToday.fallbackTimeText
+
+            return WidgetHero(
+                course: nextToday,
+                isOngoing: false,
+                status: "下一节课",
+                pill: pill
+            )
+        }
+
+        if let future = courses.first(where: {
+            guard let start = $0.startDate else {
+                return false
+            }
+
+            return start > date
+        }) {
+            let pill = future.startDate.map {
+                "\(CampusWidgetDate.weekday($0)) \(CampusWidgetDate.time($0))"
+            } ?? future.fallbackTimeText
+
+            return WidgetHero(
+                course: future,
+                isOngoing: false,
+                status: "下一节课",
+                pill: pill
+            )
+        }
+
+        let hasTodayCourses = entry.snapshot.day(on: date)?
+            .courses
+            .isEmpty == false
+
+        return WidgetHero(
+            course: nil,
+            isOngoing: false,
+            status: hasTodayCourses ? "今日已结束" : "下一节课",
+            pill: hasTodayCourses ? "暂无后续课程" : "打开 App"
+        )
     }
 
     @ViewBuilder
     private var smallContent: some View {
-        let course = entry.snapshot.nextCourse(at: entry.date)
+        let current = hero(at: entry.date)
 
-        VStack(alignment: .leading, spacing: 6) {
-            Label("下一节课", systemImage: "calendar")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(accent)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(current.isOngoing ? accent : secondaryColor)
+                    .frame(width: 6, height: 6)
 
-            Spacer(minLength: 0)
-
-            if let course {
-                Text(course.courseName)
-                    .font(.system(size: 16, weight: .bold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
-
-                Text(
-                    course.isOngoing(at: entry.date)
-                        ? "进行中 · \(course.timeText)"
-                        : course.timeText
-                )
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-                Text(course.locationText)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                Text(current.status)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(
+                        current.isOngoing ? accent : secondaryColor
+                    )
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Spacer(minLength: 4)
+
+                Text(current.pill)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(accent.opacity(
+                        colorScheme == .dark ? 0.14 : 0.08
+                    ))
+                    .clipShape(Capsule())
+            }
+
+            Spacer(minLength: 2)
+
+            if let course = current.course {
+                HStack(alignment: .top, spacing: 9) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(current.isOngoing ? accent : accent.opacity(0.55))
+                        .frame(width: 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(course.courseName)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(primaryColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .allowsTightening(true)
+
+                        Text(course.fallbackTimeText)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(
+                                current.isOngoing ? accent : secondaryColor
+                            )
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+
+                        Text("地点  \(course.locationText)")
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundColor(secondaryColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                }
             } else {
                 Text(
-                    entry.snapshot.emptyStateText
-                        ?? "今天没有后续课程"
+                    entry.snapshot.schemaVersion == 2
+                        ? entry.snapshot.emptyMessage
+                        : "打开 App 更新组件"
                 )
-                .font(.system(size: 14, weight: .semibold))
-                .lineLimit(3)
-                .minimumScaleFactor(0.8)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(primaryColor)
+                .lineLimit(2)
+                .minimumScaleFactor(0.72)
             }
+
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -764,169 +1005,520 @@ private struct CampusWidgetEntryView: View {
     @ViewBuilder
     private var mediumContent: some View {
         let day = entry.snapshot.day(on: entry.date)
-        let courses = day?.courses ?? []
+        let rows = mediumRows(at: entry.date)
+        let holiday = day?.holidayName?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ) ?? ""
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
                 Text(entry.snapshot.todayTitle)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Text(day?.weekLabel ?? entry.snapshot.weekLabel)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundColor(secondaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                if !holiday.isEmpty {
+                    Text(holiday)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(accent.opacity(
+                            colorScheme == .dark ? 0.14 : 0.08
+                        ))
+                        .clipShape(Capsule())
+                }
             }
 
-            if let holidayName = day?.holidayName {
-                Text(holidayName)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(accent)
-            }
-
-            if courses.isEmpty {
+            if rows.isEmpty {
                 Spacer(minLength: 0)
 
                 Text(
-                    day?.holidayName
-                        ?? entry.snapshot.emptyStateText
-                        ?? "今天没有课程"
+                    holiday.isEmpty
+                        ? entry.snapshot.emptyMessage
+                        : holiday
                 )
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(secondaryColor)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
 
                 Spacer(minLength: 0)
             } else {
-                ForEach(
-                    Array(courses.prefix(4).enumerated()),
-                    id: \.offset
-                ) { item in
-                    let course = item.element
-
-                    HStack(spacing: 8) {
-                        Text(course.timeText)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(
-                                course.isOngoing(at: entry.date)
-                                    ? accent
-                                    : .secondary
-                            )
-                            .frame(width: 78, alignment: .leading)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(course.courseName)
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1)
-
-                            Text(course.locationText)
-                                .font(.system(size: 10))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 0)
+                ForEach(rows) { row in
+                    if let course = row.course {
+                        mediumCourseRow(course)
+                    } else if let dateLabel = row.dateLabel {
+                        Text(dateLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(secondaryColor)
+                            .lineLimit(1)
+                            .padding(.top, 2)
                     }
                 }
+
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func mediumCourseRow(_ course: WidgetCourse) -> some View {
+        let ongoing = course.isOngoing(at: entry.date)
+
+        HStack(spacing: 7) {
+            Capsule()
+                .fill(ongoing ? accent : accent.opacity(0.42))
+                .frame(width: 4)
+
+            Text(course.fallbackTimeText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(ongoing ? accent : secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 72, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(course.courseName)
+                    .font(.system(size: 14, weight: ongoing ? .bold : .medium))
+                    .foregroundColor(ongoing ? accent : primaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+
+                Text(course.locationText)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundColor(ongoing ? accent : secondaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+
+            Spacer(minLength: 2)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(
+            ongoing
+                ? accent.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                : Color.clear
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder
     private var largeContent: some View {
-        let day = entry.snapshot.day(on: entry.date)
-        let nextCourse = entry.snapshot.nextCourse(at: entry.date)
+        let current = hero(at: entry.date)
+        let exam = nearestExam(at: entry.date)
+        let rows = largeRows(at: entry.date, hero: current.course)
 
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("校园总览")
-                        .font(.system(size: 20, weight: .bold))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("校园总览")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(1)
 
-                    Text(day?.weekLabel ?? entry.snapshot.weekLabel)
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
+                Spacer(minLength: 4)
 
                 Text(entry.snapshot.todayTitle)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(accent)
-            }
-
-            if let nextCourse {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(
-                        nextCourse.isOngoing(at: entry.date)
-                            ? "当前课程"
-                            : "下一节课"
-                    )
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(accent)
-
-                    Text(nextCourse.courseName)
-                        .font(.system(size: 19, weight: .bold))
-                        .lineLimit(2)
-
-                    Text(
-                        "\(nextCourse.timeText) · "
-                            + nextCourse.locationText
-                    )
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
                     .lineLimit(1)
-                }
-            } else {
+
                 Text(
-                    entry.snapshot.emptyStateText
-                        ?? "今天没有后续课程"
+                    entry.snapshot.day(on: entry.date)?.weekLabel
+                        ?? entry.snapshot.weekLabel
                 )
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.secondary)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundColor(secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
 
-            HStack(spacing: 8) {
-                metric(
+            HStack(alignment: .top, spacing: 9) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(current.isOngoing ? accent : accent.opacity(0.55))
+                    .frame(width: 4)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(current.status)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(
+                            current.isOngoing ? accent : secondaryColor
+                        )
+                        .lineLimit(1)
+
+                    if let course = current.course {
+                        Text(course.courseName)
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundColor(primaryColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .allowsTightening(true)
+
+                        Text(
+                            "\(course.fallbackTimeText) · \(course.locationText)"
+                        )
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundColor(secondaryColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    } else {
+                        Text(entry.snapshot.emptyMessage)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(primaryColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+            }
+
+            if let course = current.course,
+               current.isOngoing,
+               let startDate = course.startDate,
+               let endDate = course.endDate,
+               endDate > startDate {
+                let progress = min(
+                    1,
+                    max(
+                        0,
+                        entry.date.timeIntervalSince(startDate)
+                            / endDate.timeIntervalSince(startDate)
+                    )
+                )
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(trackColor)
+
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: proxy.size.width * progress)
+                    }
+                }
+                .frame(height: 4)
+            }
+
+            if !rows.isEmpty {
+                Text("接下来")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(secondaryColor)
+                    .lineLimit(1)
+
+                ForEach(rows) { row in
+                    if let course = row.course {
+                        largeCourseRow(course)
+                    } else if let dateLabel = row.dateLabel {
+                        Text(dateLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(secondaryColor)
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            if let exam {
+                HStack(spacing: 7) {
+                    Image(systemName: "calendar.badge.exclamationmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(accent)
+
+                    Text("最近考试")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(accent)
+                        .lineLimit(1)
+
+                    Text(exam.courseName)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(primaryColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+
+                    Spacer(minLength: 2)
+
+                    Text(exam.timeText)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(secondaryColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(accent.opacity(
+                    colorScheme == .dark ? 0.14 : 0.08
+                ))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 6) {
+                metricTile(
                     title: "校园卡",
                     value: entry.snapshot.campusCard.displayValue,
                     warning: entry.snapshot.campusCard.low
                 )
 
-                metric(
-                    title: "宿舍电量",
+                metricTile(
+                    title: "寝室电费",
                     value: entry.snapshot.electricity.displayValue,
                     warning: entry.snapshot.electricity.low
                 )
-            }
 
-            HStack(spacing: 8) {
-                Text("考试 \(entry.snapshot.exams.count)")
-                Text("通知 \(entry.snapshot.notices.unreadCount)")
+                noticeTile
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func largeCourseRow(_ course: WidgetCourse) -> some View {
+        HStack(spacing: 7) {
+            Text(course.fallbackTimeText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 72, alignment: .leading)
+
+            Text(course.courseName)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(primaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+
+            Spacer(minLength: 2)
+
+            Text(course.locationText)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundColor(secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
     }
 
-    private func metric(
+    @ViewBuilder
+    private func metricTile(
         title: String,
         value: String,
         warning: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
+                .font(.system(size: 10, weight: .regular))
+                .foregroundColor(secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
 
             Text(value)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(warning ? .orange : .primary)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(warning ? warningColor : primaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+        }
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(warning ? warningColor.opacity(0.14) : blockColor)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var noticeTile: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("未读公告")
+                .font(.system(size: 10, weight: .regular))
+                .foregroundColor(secondaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+
+            Text("\(entry.snapshot.notices.unreadCount)")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(
+                    entry.snapshot.notices.unreadCount > 0
+                        ? accent
+                        : primaryColor
+                )
                 .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(accent.opacity(0.10))
-        .cornerRadius(10)
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(
+            entry.snapshot.notices.unreadCount > 0
+                ? accent.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                : blockColor
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func mediumRows(at date: Date) -> [WidgetCourseRow] {
+        let all = entry.snapshot.allCourses()
+        let todayKey = CampusWidgetDate.key(for: date)
+        var rows = [WidgetCourseRow]()
+        var nextId = 0
+
+        let todayCourses = all.filter { course in
+            guard
+                let start = course.startDate,
+                let end = course.endDate
+            else {
+                return false
+            }
+
+            return CampusWidgetDate.key(for: start) == todayKey && end > date
+        }
+
+        for course in todayCourses {
+            rows.append(
+                WidgetCourseRow(
+                    id: nextId,
+                    course: course,
+                    dateLabel: nil
+                )
+            )
+            nextId += 1
+        }
+
+        let futureDays = entry.snapshot.days
+            .sorted { $0.date < $1.date }
+            .filter { $0.date > todayKey }
+
+        for day in futureDays {
+            let courses = day.courses.filter {
+                guard let end = $0.endDate else {
+                    return false
+                }
+
+                return end > date
+            }
+
+            guard !courses.isEmpty else {
+                continue
+            }
+
+            let dateLabel = courses.first?.startDate.map {
+                "\(CampusWidgetDate.weekday($0)) \(CampusWidgetDate.shortDate($0))"
+            }
+
+            rows.append(
+                WidgetCourseRow(
+                    id: nextId,
+                    course: nil,
+                    dateLabel: dateLabel
+                )
+            )
+            nextId += 1
+
+            for course in courses {
+                rows.append(
+                    WidgetCourseRow(
+                        id: nextId,
+                        course: course,
+                        dateLabel: nil
+                    )
+                )
+                nextId += 1
+            }
+        }
+
+        var result = Array(rows.prefix(5))
+        while result.last?.course == nil {
+            result.removeLast()
+        }
+
+        return result
+    }
+
+    private func largeRows(
+        at date: Date,
+        hero: WidgetCourse?
+    ) -> [WidgetCourseRow] {
+        let remaining = entry.snapshot.allCourses().filter {
+            guard let end = $0.endDate else {
+                return false
+            }
+
+            return end > date
+        }
+
+        let startIndex: Int
+        if let hero,
+           let heroStart = hero.startDate {
+            startIndex = remaining.firstIndex {
+                $0.startDate == heroStart
+                    && $0.courseName == hero.courseName
+            }.map { $0 + 1 } ?? 0
+        } else {
+            startIndex = 0
+        }
+
+        let courses = Array(remaining.dropFirst(startIndex))
+        var rows = [WidgetCourseRow]()
+        var nextId = 100
+
+        for course in courses.prefix(4) {
+            let dateLabel: String?
+            if let startDate = course.startDate,
+               CampusWidgetDate.key(for: startDate)
+                   != CampusWidgetDate.key(for: date) {
+                dateLabel = "\(CampusWidgetDate.weekday(startDate)) \(CampusWidgetDate.shortDate(startDate))"
+            } else {
+                dateLabel = nil
+            }
+
+            if let dateLabel,
+               rows.last?.dateLabel != dateLabel {
+                rows.append(
+                    WidgetCourseRow(
+                        id: nextId,
+                        course: nil,
+                        dateLabel: dateLabel
+                    )
+                )
+                nextId += 1
+            }
+
+            rows.append(
+                WidgetCourseRow(
+                    id: nextId,
+                    course: course,
+                    dateLabel: nil
+                )
+            )
+            nextId += 1
+        }
+
+        var result = Array(rows.prefix(4))
+        while result.last?.course == nil {
+            result.removeLast()
+        }
+
+        return result
+    }
+
+    private func nearestExam(at date: Date) -> WidgetExam? {
+        entry.snapshot.exams.first { exam in
+            guard let start = exam.startDate else {
+                return false
+            }
+
+            if let end = exam.endDate {
+                return end > date
+            }
+
+            return start > date
+        }
     }
 }
 
@@ -935,7 +1527,7 @@ private struct WidgetSurface: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOSApplicationExtension 17.0, *) {
+        if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
                 color
             }

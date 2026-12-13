@@ -159,25 +159,44 @@ jobs:
           path: ${{ env.IPA_PATH }}
           retention-days: 14
 
+      - name: Set up Node.js for VitePress docs
+        if: ${{ inputs.deploy_pages == true }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build VitePress FAQ docs
+        if: ${{ inputs.deploy_pages == true }}
+        working-directory: website/docs
+        run: |
+          npm install --no-audit --no-fund
+          npm run docs:build
+
       - name: Stage GitHub Pages site
         if: ${{ inputs.deploy_pages == true }}
         shell: bash
         run: |
           rm -rf _pages_site
-          mkdir -p _pages_site/ios
-          cp -R docs/ios/. _pages_site/ios/
-          cat <<'EOF' > _pages_site/index.html
+          mkdir -p _pages_site/ios _pages_site/docs
+          cp website/landing/index.html _pages_site/index.html
+          cp docs/ios/source.json _pages_site/ios/source.json
+          cp docs/ios/icon.png _pages_site/ios/icon.png
+          if [ -f docs/ios/CampusHub-latest.ipa ]; then
+            cp docs/ios/CampusHub-latest.ipa _pages_site/ios/CampusHub-latest.ipa
+          fi
+          cp -R website/docs/.vitepress/dist/. _pages_site/docs/
+          cat <<'EOF' > _pages_site/ios/index.html
           <!doctype html>
           <html lang="zh-CN">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="refresh" content="0; url=./ios/">
+            <meta http-equiv="refresh" content="0; url=../?platform=ios">
             <title>CampusHub iOS</title>
-            <script>location.replace("./ios/" + location.search + location.hash);</script>
+            <script>location.replace("../?platform=ios" + location.hash);</script>
           </head>
           <body>
-            <p>正在跳转到 <a href="./ios/">CampusHub iOS 下载与自签引导页</a>…</p>
+            <p>正在跳转到 <a href="../?platform=ios">CampusHub iOS 下载入口</a>…</p>
           </body>
           </html>
           EOF

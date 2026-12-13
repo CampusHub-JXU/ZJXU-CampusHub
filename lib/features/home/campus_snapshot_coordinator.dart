@@ -86,8 +86,14 @@ class CampusSnapshotCoordinator {
   bool courseLoggedInForCache(bool hasScheduleCache) =>
       isAcademicLoggedIn || hasScheduleCache;
 
-  Future<ScheduleRefreshResult> refreshSchedule() async {
-    final result = await ScheduleService.instance.refreshCurrentSchedule();
+  Future<ScheduleRefreshResult> refreshSchedule({
+    bool forceRefresh = false,
+  }) async {
+    final result = forceRefresh
+        ? await ScheduleService.instance.loadScheduleSnapshot(
+            forceRefresh: true,
+          )
+        : await ScheduleService.instance.refreshCurrentSchedule();
     final hasScheduleCache = result.snapshot?.hasData ?? false;
     return ScheduleRefreshResult(
       snapshot: result.snapshot,

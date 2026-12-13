@@ -49,7 +49,9 @@ private enum CampusWidgetSharedStore {
 
         func append(_ group: String) {
             let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return }
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else {
+                return
+            }
             candidates.append(trimmed)
         }
 
@@ -101,13 +103,19 @@ private enum CampusWidgetSharedStore {
 
         for group in resolvedAppGroups() {
             if let defaults = UserDefaults(suiteName: group) {
-                defaults.set(rawJSON, forKey: CampusWidgetNativeContract.snapshotKey)
+                defaults.set(
+                    rawJSON,
+                    forKey: CampusWidgetNativeContract.snapshotKey
+                )
                 wroteAny = true
             }
         }
 
         if let data = rawJSON.data(using: .utf8) {
-            if writeKeychain(data, accessGroup: resolvedKeychainAccessGroup()) {
+            if writeKeychain(
+                data,
+                accessGroup: resolvedKeychainAccessGroup()
+            ) {
                 wroteAny = true
             }
         }
@@ -126,7 +134,9 @@ private enum CampusWidgetSharedStore {
             }
         }
 
-        if let value = readKeychain(accessGroup: resolvedKeychainAccessGroup()),
+        if let value = readKeychain(
+            accessGroup: resolvedKeychainAccessGroup()
+        ),
            !value.isEmpty {
             return value
         }
@@ -143,6 +153,7 @@ private enum CampusWidgetSharedStore {
             kSecAttrService as String: CampusWidgetNativeContract.keychainService,
             kSecAttrAccount as String: CampusWidgetNativeContract.snapshotKey,
         ]
+
         if let accessGroup {
             baseQuery[kSecAttrAccessGroup as String] = accessGroup
         }
@@ -151,7 +162,8 @@ private enum CampusWidgetSharedStore {
 
         var addQuery = baseQuery
         addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        addQuery[kSecAttrAccessible as String] =
+            kSecAttrAccessibleAfterFirstUnlock
 
         let status = SecItemAdd(addQuery as CFDictionary, nil)
         return status == errSecSuccess
@@ -165,6 +177,7 @@ private enum CampusWidgetSharedStore {
             kSecReturnData as String: kCFBooleanTrue as Any,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
@@ -176,6 +189,153 @@ private enum CampusWidgetSharedStore {
         }
 
         return String(data: data, encoding: .utf8)
+    }
+}
+
+private enum CampusWidgetStorageDiagnostics {
+    struct Report {
+        let appGroupsFound: Int
+        let keychainStatus: OSStatus
+        let teamIdPresent: Bool
+    }
+
+    static func current() -> Report {
+        let entitlements = provisioningEntitlements()
+        let candidates = appGroupCandidates(
+            entitlements: entitlements
+        )
+
+        let appGroupsFound = candidates.filter {
+            FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: $0
+            ) != nil
+        }.count
+
+        let teamIdPresent = {
+            guard
+                let teamId = entitlements?[
+                    "com.apple.developer.team-identifier"
+                ] as? String
+            else {
+                return false
+            }
+
+            return !teamId.isEmpty
+        }()
+
+        let keychainStatus = readKeychainStatus(
+            accessGroup: resolvedKeychainAccessGroup(
+                entitlements: entitlements
+            )
+        )
+
+        return Report(
+            appGroupsFound: appGroupsFound,
+            keychainStatus: keychainStatus,
+            teamIdPresent: teamIdPresent
+        )
+    }
+
+    private static func provisioningEntitlements() -> [String: Any]? {
+        guard
+            let url = Bundle.main.url(
+                forResource: "embedded",
+                withExtension: "mobileprovision"
+            ),
+            let data = try? Data(contentsOf: url),
+            let raw = String(data: data, encoding: .isoLatin1),
+            let start = raw.range(of: "<plist"),
+            let end = raw.range(of: "</plist>")
+        else {
+            return nil
+        }
+
+        let plistText = String(raw[start.lowerBound..<end.upperBound])
+        guard
+            let plistData = plistText.data(using: .utf8),
+            let plist = try? PropertyListSerialization.propertyList(
+                from: plistData,
+                options: [],
+                format: nil
+            ) as? [String: Any]
+        else {
+            return nil
+        }
+
+        return plist["Entitlements"] as? [String: Any]
+    }
+
+    private static func appGroupCandidates(
+        entitlements: [String: Any]?
+    ) -> [String] {
+        var candidates = [String]()
+        var seen = Set<String>()
+
+        func append(_ value: String) {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else {
+                return
+            }
+
+            candidates.append(trimmed)
+        }
+
+        if let groups = Bundle.main.object(
+            forInfoDictionaryKey: "ALTAppGroups"
+        ) as? [String] {
+            groups.forEach(append)
+        }
+
+        if let groups = entitlements?[
+            "com.apple.security.application-groups"
+        ] as? [String] {
+            groups.forEach(append)
+        }
+
+        append(CampusWidgetNativeContract.appGroup)
+        return candidates
+    }
+
+    private static func resolvedKeychainAccessGroup(
+        entitlements: [String: Any]?
+    ) -> String? {
+        guard let entitlements else {
+            return nil
+        }
+
+        if let teamId = entitlements[
+            "com.apple.developer.team-identifier"
+        ] as? String,
+           !teamId.isEmpty {
+            return "\(teamId).\(CampusWidgetNativeContract.keychainSharedSuffix)"
+        }
+
+        if let appId = entitlements["application-identifier"] as? String,
+           let dotIndex = appId.firstIndex(of: ".") {
+            let prefix = String(appId[..<dotIndex])
+            if !prefix.isEmpty {
+                return "\(prefix).\(CampusWidgetNativeContract.keychainSharedSuffix)"
+            }
+        }
+
+        return nil
+    }
+
+    private static func readKeychainStatus(
+        accessGroup: String?
+    ) -> OSStatus {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: CampusWidgetNativeContract.keychainService,
+            kSecAttrAccount as String: CampusWidgetNativeContract.snapshotKey,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+
+        return SecItemCopyMatching(query as CFDictionary, nil)
     }
 }
 
@@ -263,10 +423,16 @@ final class WidgetChannelHandler: NSObject {
         }
 
         guard CampusWidgetSharedStore.write(rawJSON) else {
+            let diagnostic = CampusWidgetStorageDiagnostics.current()
+
             result(
                 FlutterError(
                     code: "shared_storage_unavailable",
-                    message: "Neither App Group nor shared Keychain storage is available",
+                    message:
+                        "Neither App Group nor shared Keychain storage is available; "
+                        + "appGroupsFound=\(diagnostic.appGroupsFound), "
+                        + "keychainStatus=\(diagnostic.keychainStatus), "
+                        + "teamIdPresent=\(diagnostic.teamIdPresent)",
                     details: nil
                 )
             )
@@ -290,7 +456,8 @@ final class WidgetChannelHandler: NSObject {
                 ]
 
                 for configuration in configurations
-                    where configuration.kind == CampusWidgetNativeContract.widgetKind {
+                    where configuration.kind
+                        == CampusWidgetNativeContract.widgetKind {
                     switch configuration.family {
                     case .systemSmall:
                         installed["small", default: 0] += 1

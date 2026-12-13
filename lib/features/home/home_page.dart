@@ -308,7 +308,9 @@ class _HomePageState extends State<HomePage> {
     _academicGeneration++;
     _reAdoptPrivateProjection();
     if (_isBootstrapReady) {
-      _refreshNextCourse();
+      unawaited(
+        _refreshNextCourse(forceRefresh: ZhengfangAuth.instance.isLoggedIn),
+      );
     }
   }
 
@@ -422,11 +424,13 @@ class _HomePageState extends State<HomePage> {
     CampusWidgetSync.instance.requestSync();
   }
 
-  Future<void> _refreshNextCourse() async {
+  Future<void> _refreshNextCourse({bool forceRefresh = false}) async {
     if (!_isBootstrapReady) return;
     final authGuard = _academicGeneration;
     try {
-      final result = await _snapshotCoordinator.refreshSchedule();
+      final result = await _snapshotCoordinator.refreshSchedule(
+        forceRefresh: forceRefresh,
+      );
       if (!mounted || authGuard != _academicGeneration) return;
 
       setState(() {

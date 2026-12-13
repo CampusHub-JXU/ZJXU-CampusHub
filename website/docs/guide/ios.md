@@ -1,0 +1,185 @@
+# iOS 安装与续签
+
+CampusHub 支持 iOS 15.5 及以上版本。iOS 版本没有 App Store 分发，需要使用免费 Apple ID 侧载 IPA。
+
+免费 Apple ID 不需要 Apple Developer Program 账号，也不需要付费开发者账号。免费签名通常需要每 7 天重新签名。
+
+## 准备工作
+
+- iPhone 或 iPad 使用 iOS 15.5 及以上版本。
+- 一个 Apple ID。
+- CampusHub IPA。
+- Windows 或 macOS 电脑。
+- Windows 安装方式需要带数据传输功能的 MFi 线缆。
+- Windows 需要安装 Apple 官方 iTunes 桌面版。不要使用 Microsoft Store 版本。
+
+从[下载入口](../)获取最新 IPA。不要从第三方 IPA 站获取安装包。
+
+## 方式一：使用 Sideloadly
+
+[Sideloadly 官方网站](https://sideloadly.io/)提供 Windows 和 macOS 版本。
+
+### Windows 准备
+
+1. 卸载或退出 Microsoft Store 版 iTunes。
+2. 从 Apple 官方渠道安装非 Microsoft Store 版 iTunes。
+3. 使用 MFi 线缆连接 iPhone。
+4. 解锁 iPhone。
+5. 手机上出现“信任此电脑”时选择“信任”，输入设备密码。
+6. 确认 iTunes 可以识别设备。
+7. 下载并打开 Sideloadly。
+
+如果电脑无法识别 iPhone，先更换数据线或 USB 接口，再确认 iTunes 版本和“信任此电脑”状态。
+
+### 安装 IPA
+
+1. 打开 Sideloadly。
+2. 将 CampusHub IPA 拖入 IPA 区域。
+3. 在设备列表中选择 iPhone。
+4. 输入 Apple ID。
+5. 点击 `Start`。
+6. 按提示完成 Apple ID 验证。
+7. 等待安装完成。
+
+Apple ID 密码由 Sideloadly 用于签名流程。建议使用 Apple ID 专用密码或在完成侧载后检查 Apple ID 的登录设备和安全设置。
+
+### 信任开发者证书
+
+安装完成后，在 iPhone 上打开：
+
+```text
+设置 → 通用 → VPN 与设备管理
+```
+
+在“开发者 App”中选择与侧载使用的 Apple ID 对应的条目，点击“信任”，再次确认。
+
+### 开启开发者模式
+
+iOS 16 及以上版本可能需要开启开发者模式：
+
+```text
+设置 → 隐私与安全性 → 开发者模式
+```
+
+1. 开启“开发者模式”。
+2. 按提示重启设备。
+3. 重启后确认开启。
+4. 再次打开 CampusHub。
+
+如果“开发者模式”没有显示，先完成一次侧载并重新打开设置页面。
+
+### 7 天重新签名
+
+免费 Apple ID 的签名通常有效期为 7 天。
+
+在到期前：
+
+1. 使用同一个 Apple ID。
+2. 连接 iPhone 与电脑。
+3. 打开 Sideloadly。
+4. 重新选择同一个 IPA。
+5. 点击 `Start` 覆盖安装。
+6. 如有提示，再次信任证书。
+
+重新签名时不要先删除 CampusHub。使用同一个 Apple ID 和相同应用标识覆盖安装，可以保留本地数据。删除应用会删除应用沙盒中的本地数据。
+
+## Sideloadly 免费账号与小组件
+
+Sideloadly 使用免费 Apple ID 签名时会移除 App Groups 能力。
+
+因此：
+
+- CampusHub 主应用可以使用。
+- WidgetKit 桌面小组件不能正常共享主应用数据。
+- App 内课表、成绩等功能不受此限制。
+- 需要小组件时，使用 SideStore、AltStore 或支持 App Groups 的付费签名证书。
+
+## 方式二：使用 SideStore
+
+SideStore 支持通过 Wi-Fi 进行 7 天刷新，并且支持免费的 App Group。使用 SideStore 安装 CampusHub 后，可以使用 WidgetKit 桌面小组件。
+
+安装 SideStore 前，请按照 [SideStore 官方安装文档](https://docs.sidestore.io/docs/installation/install)完成首次安装、设备配对和信任。
+
+### 首次使用 SideStore
+
+1. 按 SideStore 官方文档完成首次安装。
+2. 在 iPhone 上信任 SideStore 的开发者证书。
+3. 按文档要求开启开发者模式。
+4. 完成 SideStore 的配对文件或无线连接设置。
+5. 确认 iPhone 与电脑处于同一个 Wi-Fi 网络。
+6. 打开 SideStore 并登录用于签名的 Apple ID。
+7. 在 `My Apps` 中确认 SideStore 显示剩余有效期。
+
+SideStore 的无线刷新依赖 Wi-Fi 和其配套的本地连接设置。首次安装或配对文件失效时，重新按官方文档处理。
+
+### 添加 CampusHub 软件源
+
+1. 打开 CampusHub 下载入口。
+2. 点击“SideStore 源”。
+3. 如果系统询问是否使用 SideStore 打开，确认打开。
+4. 在 SideStore 中添加软件源。
+5. 找到 CampusHub。
+6. 点击安装或更新。
+
+也可以在 SideStore 中使用软件源地址添加。以下载入口当前显示的地址为准。
+
+### 无线续签
+
+1. 在签名到期前连接 Wi-Fi。
+2. 确认 SideStore 所需的本地连接服务已开启。
+3. 打开 SideStore。
+4. 进入 `My Apps`。
+5. 点击 CampusHub 或 SideStore 右侧显示的剩余天数。
+6. 完成刷新或重新签名。
+7. 确认剩余有效期重新变为 7 天左右。
+
+不要等到应用已经无法打开后才首次刷新。SideStore 官方文档会随系统版本调整具体配对步骤。
+
+## 添加 CampusHub 小组件
+
+使用 SideStore 或支持 App Groups 的签名方式安装后：
+
+1. 打开 CampusHub。
+2. 完成教务登录和课表同步。
+3. 返回 iPhone 主屏幕。
+4. 长按桌面空白处，点击左上角“添加”。
+5. 搜索 CampusHub。
+6. 选择小、中或大尺寸。
+7. 点击“添加小组件”。
+8. 点击“完成”。
+
+小组件需要主应用已经写入课表数据。首次添加后如果为空，打开 CampusHub 刷新课表，再等待系统刷新小组件。
+
+## 常见问题
+
+### 应用显示“无法验证”
+
+打开：
+
+```text
+设置 → 通用 → VPN 与设备管理
+```
+
+信任对应 Apple ID 的开发者证书。iOS 16 及以上再检查开发者模式。
+
+### 7 天后无法打开
+
+重新用同一个 Apple ID 签名。不要先删除旧应用。Sideloadly 使用电脑重新覆盖安装，SideStore 使用 Wi-Fi 刷新。
+
+### 重新签名后数据还在吗
+
+使用同一个 Apple ID、相同应用标识覆盖安装时，应用数据通常会保留。删除应用、修改应用标识或使用不同签名方式可能导致数据无法继续使用。
+
+重要数据应自行备份。不要把 Apple ID、密码、配对文件或私有签名材料发给他人。
+
+### 小组件没有显示
+
+确认：
+
+1. 使用的是 SideStore、AltStore 或支持 App Groups 的签名方式。
+2. CampusHub 已完成课表同步。
+3. 已从主屏幕重新添加小组件。
+4. iOS 已允许 CampusHub 刷新。
+5. 没有使用 Sideloadly 免费 Apple ID 签名。
+
+Sideloadly 免费 Apple ID 会移除 App Groups，因此不能用于 CampusHub WidgetKit 小组件。

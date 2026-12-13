@@ -1,0 +1,132 @@
+:root {
+  --vp-c-brand-1: #e10600;
+  --vp-c-brand-2: #bd0500;
+  --vp-c-brand-3: #ff241a;
+  --vp-c-brand-soft: rgba(225, 6, 0, 0.12);
+
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-soft: #f5f5f3;
+  --vp-c-bg-alt: #eeeeeb;
+  --vp-c-divider: #deded9;
+  --vp-c-divider-light: #ecece8;
+
+  --vp-c-text-1: #0a0a0a;
+  --vp-c-text-2: #4d4d4d;
+  --vp-c-text-3: #777772;
+
+  --vp-font-family-base:
+    "Helvetica Neue",
+    Helvetica,
+    "PingFang SC",
+    "Microsoft YaHei",
+    Arial,
+    sans-serif;
+  --vp-font-family-mono:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+
+  --vp-sidebar-width: 250px;
+  --vp-c-gutter: 24px;
+}
+
+.dark {
+  --vp-c-brand-1: #ff4b43;
+  --vp-c-brand-2: #ff6b64;
+  --vp-c-brand-3: #e10600;
+  --vp-c-brand-soft: rgba(255, 75, 67, 0.16);
+
+  --vp-c-bg: #0b0b0b;
+  --vp-c-bg-soft: #151513;
+  --vp-c-bg-alt: #1b1b18;
+  --vp-c-divider: #343431;
+  --vp-c-divider-light: #282825;
+
+  --vp-c-text-1: #f4f4f0;
+  --vp-c-text-2: #b5b5ae;
+  --vp-c-text-3: #85857e;
+}
+
+body {
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.VPNavBar {
+  border-bottom: 1px solid var(--vp-c-divider-light);
+}
+
+.VPNavBarTitle .title {
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.VPHero .name {
+  color: var(--vp-c-text-1);
+  font-weight: 800;
+  letter-spacing: -0.065em;
+}
+
+.VPHero .text {
+  color: var(--vp-c-brand-1);
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+
+.VPHero .tagline {
+  color: var(--vp-c-text-2);
+}
+
+.VPButton.brand {
+  border-color: var(--vp-c-brand-1);
+  background-color: var(--vp-c-brand-1);
+}
+
+.VPButton.brand:hover {
+  border-color: var(--vp-c-brand-2);
+  background-color: var(--vp-c-brand-2);
+}
+
+.VPFeature {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 0;
+  background: var(--vp-c-bg);
+}
+
+.VPFeature:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  letter-spacing: -0.045em;
+}
+
+.vp-doc h2 {
+  border-top-color: var(--vp-c-divider);
+}
+
+.vp-doc a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.vp-doc div[class*="language-"] {
+  border-radius: 0;
+}
+
+.vp-doc .custom-block {
+  border-radius: 0;
+}
+
+.VPSidebar {
+  border-right: 1px solid var(--vp-c-divider-light);
+}
+
+.VPFooter {
+  border-top: 1px solid var(--vp-c-divider-light);
+}
