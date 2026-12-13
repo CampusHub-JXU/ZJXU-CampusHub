@@ -28,24 +28,17 @@ A free Apple ID signature expires after 7 days. Re-sign CampusHub with the same 
 
 Sideloadly with a free Apple ID does not include App Groups. CampusHub WidgetKit widgets therefore do not work with this installation method.
 
-## SideStore
+## AltStore (Recommended for Widgets)
 
-SideStore supports wireless refreshing over Wi-Fi every 7 days after the initial setup.
-
-It also supports free App Groups, so CampusHub WidgetKit widgets work when installed through SideStore with **Keep App Extensions** selected.
-
-> **Note on LocalDevVPN / StosVPN:** Apple has removed `LocalDevVPN` and `StosVPN` from the App Store. Use the official **WireGuard** app from the App Store with `SideStore.conf` instead.
+AltStore requires no local VPN or pairing files and natively supports free App Groups (`ALTAppGroups`) and **Keep App Extensions**, so CampusHub WidgetKit widgets work out of the box.
 
 ### Setup & Installation
 
-1. Connect your iPhone via USB and install SideStore (along with its pairing file) using [iloader](https://github.com/nab138/iloader/releases/latest) or the [official SideStore guide](https://docs.sidestore.io/docs/installation/install).
-2. Trust the developer profile in **Settings > General > VPN & Device Management** and ensure **Developer Mode** is enabled.
-3. Install **WireGuard** from the App Store.
-4. Open SideStore, sign in with the same Apple ID, and go to **Settings > User Customizations**:
-   - Enable **EMProxy (WireGuard) Server**;
-   - Tap **Export WireGuard Config** to save `SideStore.conf` (or download [SideStore.conf](https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf)).
-5. Import `SideStore.conf` into **WireGuard**, connect to **Wi-Fi**, and turn the tunnel on.
-6. Return to SideStore > **My Apps** and tap `7 DAYS` next to SideStore to complete the initial refresh.
-7. Add the CampusHub SideStore source from the download portal and install CampusHub, choosing **Keep App Extensions** when prompted.
+1. On Windows, install the non-Microsoft-Store versions of **iTunes** and **iCloud** from Apple (direct links are on [altstore.io](https://altstore.io/)). In iTunes, enable **Sync with this iPhone over Wi-Fi** for wireless refreshing.
+2. Install [AltServer](https://altstore.io/), connect your iPhone via USB, click the AltServer tray icon > **Install AltStore** > select your iPhone, and sign in with your Apple ID.
+3. On your iPhone, trust the developer profile in **Settings > General > VPN & Device Management** and enable **Developer Mode** under **Privacy & Security** (iOS 16+).
+4. Open the CampusHub download portal in Safari, tap **AltStore source**, add the source, and install CampusHub — choose **Keep App Extensions** when prompted.
 
-Refresh both SideStore and CampusHub over Wi-Fi (with the WireGuard tunnel enabled) before the 7-day signature expires.
+Refresh apps in AltStore (**My Apps > Refresh All**) within 7 days while your computer running AltServer is on the same Wi-Fi (or connected via USB).
+
+> **Note on SideStore:** SideStore 0.6.x relies on `LocalDevVPN` / `StosVPN`, which Apple has removed from the App Store. If you already have a working SideStore setup, you can still use the **SideStore source** link and choose **Keep App Extensions**.
