@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - 'feat/ios-*'
+    paths-ignore:
+      - 'website/**'
+      - 'README.md'
+      - 'docs/r2-apk-distribution.md'
   workflow_dispatch:
     inputs:
       build_mode:
@@ -104,6 +108,88 @@ jobs:
           echo "BUILD_VERSION=${BUILD_VERSION}" >> "$GITHUB_ENV"
           ls -lh "build/ios/${IPA_NAME}"
 
+      - name: Upload IPA to Cloudflare R2 (best effort)
+        continue-on-error: true
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DOWNLOAD_BASE_URL: https://download.fhfanshu.xyz
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_PAGER: ''
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          set +x
+
+          skip() {
+            echo "R2_IPA_STATUS=skipped" >> "${GITHUB_ENV}"
+            echo "::notice::Skipping Cloudflare R2 IPA mirror: $1"
+            exit 0
+          }
+          fail() {
+            echo "R2_IPA_STATUS=failed" >> "${GITHUB_ENV}"
+            echo "::warning::Cloudflare R2 IPA mirror failed: $1. Falling back to GitHub Pages URL."
+            exit 0
+          }
+
+          missing=()
+          [ -n "${R2_ACCOUNT_ID}" ] || missing+=(R2_ACCOUNT_ID)
+          [ -n "${AWS_ACCESS_KEY_ID}" ] || missing+=(R2_ACCESS_KEY_ID)
+          [ -n "${AWS_SECRET_ACCESS_KEY}" ] || missing+=(R2_SECRET_ACCESS_KEY)
+          [ -n "${R2_BUCKET}" ] || missing+=(R2_BUCKET)
+          if [ "${#missing[@]}" -ne 0 ]; then
+            skip "missing secrets: ${missing[*]}"
+          fi
+
+          for tool in aws curl shasum; do
+            command -v "${tool}" >/dev/null 2>&1 || fail "required tool unavailable: ${tool}"
+          done
+
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          base_url="${R2_DOWNLOAD_BASE_URL%/}"
+          object_key="ios/v${APP_VERSION}/${IPA_NAME}"
+          local_size="$(wc -c < "${IPA_PATH}" | tr -d ' ')"
+          local_sha="$(shasum -a 256 "${IPA_PATH}" | awk '{print $1}')"
+
+          if ! aws s3 cp "${IPA_PATH}" "s3://${R2_BUCKET}/${object_key}" \
+            --endpoint-url "${endpoint}" \
+            --content-type "application/octet-stream" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --only-show-errors; then
+            fail "upload of ${object_key} failed"
+          fi
+
+          head_out="$(aws s3api head-object \
+            --bucket "${R2_BUCKET}" \
+            --key "${object_key}" \
+            --endpoint-url "${endpoint}" \
+            --query '[ContentLength, ContentType]' \
+            --output text)" || fail "head-object of ${object_key} failed"
+          read -r remote_size remote_type <<<"${head_out}"
+          [ "${remote_size}" = "${local_size}" ] || fail "stored size mismatch (${remote_size} != ${local_size})"
+          [ "${remote_type}" = "application/octet-stream" ] || fail "stored content type mismatch (${remote_type})"
+
+          public_url="${base_url}/${object_key}"
+          tmp_ipa="$(mktemp)"
+          trap 'rm -f "${tmp_ipa}"' EXIT
+          if ! curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+            --retry 3 --retry-delay 3 --retry-all-errors \
+            --connect-timeout 30 --max-time 600 \
+            --output "${tmp_ipa}" "${public_url}"; then
+            fail "public HTTPS download verification failed for ${public_url}"
+          fi
+          remote_sha="$(shasum -a 256 "${tmp_ipa}" | awk '{print $1}')"
+          [ "${remote_sha}" = "${local_sha}" ] || fail "public SHA-256 mismatch"
+
+          echo "R2_IPA_STATUS=uploaded" >> "${GITHUB_ENV}"
+          echo "R2_IPA_URL=${public_url}" >> "${GITHUB_ENV}"
+          echo "::notice::Verified Cloudflare R2 IPA mirror: ${public_url}"
+
       - name: Update SideStore / AltStore source JSON
         env:
           RELEASE_NOTES: ${{ github.event.head_commit.message || 'Automated iOS build' }}
@@ -128,24 +214,29 @@ jobs:
                   "developerName": "CampusHub-JXU",
                   "subtitle": "嘉兴大学校园服务",
                   "localizedDescription": "嘉兴大学 CampusHub iOS 免费自签版本。",
-                  "tintColor": "#0E7490",
+                  "tintColor": "#9E1F2E",
               })
           app = apps[0]
+          pages_ipa = os.environ["PAGES_BASE_URL"] + "/ios/CampusHub-latest.ipa"
+          r2_ipa = os.environ.get("R2_IPA_URL", "").strip()
           app["iconURL"] = os.environ["PAGES_BASE_URL"] + "/ios/icon.png"
           notes = os.environ.get("RELEASE_NOTES", "").strip() or "Automated iOS build"
-          app["versions"] = [{
+          version_entry = {
               "version": os.environ["APP_VERSION"],
               "buildVersion": os.environ["BUILD_VERSION"],
               "date": datetime.now(timezone.utc)
                   .replace(microsecond=0)
                   .isoformat()
                   .replace("+00:00", "Z"),
-              "downloadURL": os.environ["PAGES_BASE_URL"] + "/ios/CampusHub-latest.ipa",
+              "downloadURL": r2_ipa or pages_ipa,
               "size": int(os.environ["IPA_SIZE"]),
               "sha256": os.environ["IPA_SHA256"],
               "minOSVersion": "15.5",
               "versionDescription": notes[:4000],
-          }]
+          }
+          if r2_ipa:
+              version_entry["fallbackDownloadURL"] = pages_ipa
+          app["versions"] = [version_entry]
           source_path.write_text(
               json.dumps(source, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",

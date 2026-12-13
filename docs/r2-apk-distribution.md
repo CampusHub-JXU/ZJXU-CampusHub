@@ -90,8 +90,8 @@ secret 值做日志脱敏，但这不是安全边界，不要在别处回显。
 | R2 桶 | `jxu-campushub-apk`（位置提示 APAC，Standard） |
 | 自定义域 | `download.fhfanshu.xyz` → 该桶，已启用，最低 TLS 1.2（会在 zone 内新增该子域的 DNS 记录） |
 | `r2.dev` | 保持禁用（`enabled: false`，实测直连返回 401） |
-| WAF 自定义规则（`http_request_firewall_custom`） | 仅对 `download.fhfanshu.xyz`：非 GET / HEAD / OPTIONS，或扩展名不在 `.apk` / `.hdiff` / `.json` 中的请求 Block（2026-12-06 已扩展支持增量补丁与策略清单） |
-| 缓存规则（`http_request_cache_settings`） | 仅对该主机的 `.apk` / `.hdiff`：可缓存，Edge TTL 30 天，Browser TTL 1 天（覆盖源站）；`.json` 不做强缓存以便更新 `update-policy.json` |
+| WAF 自定义规则（`http_request_firewall_custom`） | 仅对 `download.fhfanshu.xyz`：非 GET / HEAD / OPTIONS，或扩展名不在 `.apk` / `.ipa` / `.hdiff` / `.json` 中的请求 Block（2026-12-06 扩展增量补丁与策略清单；2026-12-13 扩展支持 iOS `.ipa`） |
+| 缓存规则（`http_request_cache_settings`） | 仅对该主机的 `.apk` / `.ipa` / `.hdiff`：可缓存，Edge TTL 30 天，Browser TTL 1 天（覆盖源站）；`.json` 不做强缓存以便更新 `update-policy.json` |
 | 速率限制（`http_ratelimit`） | 仅对该主机：同一 IP 在同一数据中心 10 秒 >100 次请求即 Block 10 秒（阈值刻意宽松以免误伤校园 NAT；免费套餐只允许这一档窗口 / 动作） |
 | 账单提醒 | 账号已有自动创建的 `Default budget alert (auto-created)`（邮件，`billing_budget_alert`），未新增；它是提醒，不是硬上限 |
 
