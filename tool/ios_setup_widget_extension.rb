@@ -32,12 +32,28 @@ EXTENSION_INFO_PLIST = <<~PLIST
     "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
   <plist version="1.0">
   <dict>
+      <key>CFBundleDevelopmentRegion</key>
+      <string>$(DEVELOPMENT_LANGUAGE)</string>
+      <key>CFBundleDisplayName</key>
+      <string>嘉兴大学</string>
+      <key>CFBundleExecutable</key>
+      <string>$(EXECUTABLE_NAME)</string>
+      <key>CFBundleIdentifier</key>
+      <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+      <key>CFBundleInfoDictionaryVersion</key>
+      <string>6.0</string>
+      <key>CFBundleName</key>
+      <string>$(PRODUCT_NAME)</string>
+      <key>CFBundlePackageType</key>
+      <string>XPC!</string>
+      <key>CFBundleShortVersionString</key>
+      <string>$(MARKETING_VERSION)</string>
+      <key>CFBundleVersion</key>
+      <string>$(CURRENT_PROJECT_VERSION)</string>
       <key>NSExtension</key>
       <dict>
           <key>NSExtensionPointIdentifier</key>
           <string>com.apple.widgetkit-extension</string>
-          <key>NSExtensionPrincipalClass</key>
-          <string>$(PRODUCT_MODULE_NAME).CampusWidgetBundle</string>
       </dict>
   </dict>
   </plist>
@@ -255,12 +271,24 @@ write_if_missing(
 
 add_source_to_target(extension_target, extension_source)
 
+pubspec_path = File.join(REPO_ROOT, "pubspec.yaml")
+pubspec_version = if File.file?(pubspec_path)
+                    File.read(pubspec_path)[/^version:\s*([^\s]+)/, 1].to_s
+                  else
+                    ""
+                  end
+marketing_version, build_number = pubspec_version.split("+", 2)
+marketing_version = "1.0.0" if marketing_version.to_s.empty?
+build_number = "1" if build_number.to_s.empty?
+
 extension_target.build_configurations.each do |configuration|
   settings = configuration.build_settings
 
   settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
   settings["PRODUCT_BUNDLE_IDENTIFIER"] =
     "edu.zjxu.jxucampushub.widget"
+  settings["MARKETING_VERSION"] = marketing_version
+  settings["CURRENT_PROJECT_VERSION"] = build_number
   settings["INFOPLIST_FILE"] =
     "#{EXTENSION_GROUP_NAME}/Info.plist"
   settings["CODE_SIGN_ENTITLEMENTS"] =
