@@ -87,7 +87,7 @@ def ensure_group(root_group, relative_directory)
         group.path == component || group.name == component
       end
 
-      child ||= current.new_group(component)
+      child ||= current.new_group(component, component)
       current = child
     end
 
