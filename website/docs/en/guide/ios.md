@@ -4,7 +4,17 @@
 
 - iOS 15.5 or later
 - A free Apple ID
-- Sideloadly or SideStore
+- i4Tools (recommended on Windows in China), Sideloadly, or AltStore
+
+## i4Tools (Recommended on Windows)
+
+[i4Tools](https://www.i4.cn/) includes built-in Apple driver repair (no separate iTunes/iCloud setup needed) and built-in Apple ID IPA signing.
+
+1. Connect and unlock your iPhone until i4Tools recognizes it.
+2. Open **Toolbox > IPA Signing**, choose **Apple ID Signing**, add your Apple ID (prefix `+86` for mainland China phone numbers), import the CampusHub `.ipa`, and click **Start Signing**.
+3. Open the signed IPA folder and install the signed `.ipa` onto your iPhone via i4Tools.
+4. Trust the profile under **Settings > General > VPN & Device Management** and enable **Developer Mode** on iOS 16+.
+5. Re-sign and install over the existing app every 7 days with the same Apple ID to keep local data. (Like Sideloadly, free Apple ID signing in i4Tools does not include App Groups, so WidgetKit widgets require AltStore.)
 
 ## Sideloadly
 

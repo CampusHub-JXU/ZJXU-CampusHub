@@ -15,7 +15,30 @@ CampusHub 支持 iOS 15.5 及以上版本。iOS 版本没有 App Store 分发，
 
 从[下载入口](../)获取最新 IPA。不要从第三方 IPA 站获取安装包。
 
-## 方式一：使用 Sideloadly
+## 方式一：使用爱思助手（国内最省事，推荐）
+
+对于 Windows 用户，[爱思助手](https://www.i4.cn/)自带 Apple 驱动一键修复，无需单独寻找非微软商店版 iTunes / iCloud，也不用折腾本地 VPN。
+
+### 安装步骤
+
+1. 在电脑下载并安装 [爱思助手](https://www.i4.cn/)，用支持数据传输的线连接 iPhone，解锁手机并点「信任此电脑」，等待爱思助手识别设备。
+2. 从 CampusHub 下载入口下载最新 `.ipa` 文件。
+3. 在爱思助手顶部点 **「工具箱」→「IPA 签名」**。
+4. 切换到 **「使用 Apple ID 签名」**，点击 **「添加 Apple ID」**，输入你的 Apple ID 与密码（手机号账号请加区号，例如 `+86`），按提示完成双重认证。
+5. 点击 **「添加 IPA 文件」** 导入 CampusHub 的 `.ipa`，同时勾选该 IPA 和你的 Apple ID，点击右下角 **「开始签名」**。
+6. 签名成功后点击 **「打开已签名 IPA 位置」**，将生成的已签名 IPA 拖入爱思助手「应用游戏」界面安装到手机。
+
+### 首次信任与 7 天续签
+
+1. 打开手机 **「设置 → 通用 → VPN 与设备管理」**，找到对应 Apple ID 并点 **信任**。
+2. iOS 16 及以上如提示开启开发者模式，在 **「设置 → 隐私与安全性 → 开发者模式」** 打开并重启。
+3. 免费 Apple ID 签名有效期为 **7 天**，到期前用同一个 Apple ID 重新签名覆盖安装即可保留数据，**不要先卸载旧应用**。
+
+::: info 小组件说明
+爱思助手与 Sideloadly 免费 Apple ID 签名均不包含 App Groups，主应用功能全部可用，但 WidgetKit 桌面小组件无法共享主应用数据。如需桌面小组件，请使用下方的 **AltStore**。
+:::
+
+## 方式二：使用 Sideloadly（简洁无广告，支持 macOS / Windows）
 
 [Sideloadly 官方网站](https://sideloadly.io/)提供 Windows 和 macOS 版本。
 
@@ -94,7 +117,7 @@ Sideloadly 使用免费 Apple ID 签名时会移除 App Groups 能力。
 - App 内课表、成绩等功能不受此限制。
 - 需要小组件时，使用 SideStore、AltStore 或支持 App Groups 的付费签名证书。
 
-## 方式二：使用 AltStore（推荐，支持桌面小组件）
+## 方式三：使用 AltStore（可选，支持桌面小组件）
 
 AltStore 不需要任何本地 VPN 或配对文件，原生支持免费的 App Groups（`ALTAppGroups`）与 **Keep App Extensions**，安装 CampusHub 后可直接使用 WidgetKit 桌面小组件，且与电脑处于同一 Wi-Fi 时支持无线续签。
 
