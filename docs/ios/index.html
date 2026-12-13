@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0e7490">
+  <title>CampusHub iOS 下载</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f7f8;
+      --card: rgba(255, 255, 255, .86);
+      --text: #102a32;
+      --muted: #60747b;
+      --line: rgba(16, 42, 50, .12);
+      --accent: #0e7490;
+      --accent-strong: #075985;
+      --soft: #dff4f5;
+      --shadow: 0 24px 70px rgba(15, 65, 78, .13);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1b20;
+        --card: rgba(22, 39, 45, .9);
+        --text: #effafa;
+        --muted: #a9bec3;
+        --line: rgba(239, 250, 250, .13);
+        --soft: #143d46;
+        --shadow: 0 24px 70px rgba(0, 0, 0, .25);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 10% 0%, #b9edf1 0, transparent 34%),
+        var(--bg);
+      color: var(--text);
+      font-family:
+        -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    main {
+      width: min(760px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 64px 0 48px;
+    }
+
+    .hero {
+      margin-bottom: 22px;
+    }
+
+    .eyebrow {
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 12px 0 10px;
+      font-size: clamp(32px, 7vw, 60px);
+      letter-spacing: -.055em;
+      line-height: 1;
+    }
+
+    .lead {
+      max-width: 570px;
+      color: var(--muted);
+      font-size: 17px;
+      line-height: 1.7;
+    }
+
+    .card {
+      padding: 24px;
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(20px);
+    }
+
+    .release {
+      display: grid;
+      gap: 12px;
+    }
+
+    .release-top,
+    .meta,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .release-top {
+      justify-content: space-between;
+    }
+
+    .version {
+      font-size: 23px;
+      font-weight: 750;
+    }
+
+    .badge {
+      padding: 6px 10px;
+      border-radius: 999px;
+      color: var(--accent-strong);
+      background: var(--soft);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .meta,
+    .notes,
+    .hint,
+    li {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .notes {
+      min-height: 24px;
+      white-space: pre-line;
+    }
+
+    .actions {
+      margin-top: 8px;
+    }
+
+    .button {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 16px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+      transition: transform .18s ease, background .18s ease;
+    }
+
+    .button:hover {
+      transform: translateY(-2px);
+      background: var(--soft);
+    }
+
+    .button.primary {
+      border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 19px;
+    }
+
+    ol {
+      margin: 0;
+      padding-left: 22px;
+    }
+
+    li + li {
+      margin-top: 10px;
+    }
+
+    code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--soft);
+      color: var(--accent-strong);
+      font-size: 12px;
+    }
+
+    footer {
+      margin-top: 20px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .error {
+      color: #b42318;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div class="eyebrow">JXU · CampusHub</div>
+    <h1>嘉兴大学校园助手</h1>
+    <p class="lead">
+      iOS 免费自签分发入口。支持直接下载 IPA，也支持通过 SideStore
+      或 AltStore 添加更新源。
+    </p>
+  </header>
+
+  <section class="card release" aria-labelledby="release-title">
+    <div class="release-top">
+      <div class="version" id="release-title">正在读取最新版本</div>
+      <div class="badge">未签名 IPA</div>
+    </div>
+
+    <div class="meta">
+      <span id="updated">更新时间读取中</span>
+      <span id="build">构建号读取中</span>
+    </div>
+
+    <div class="notes" id="notes">正在读取更新说明</div>
+
+    <div class="actions">
+      <a class="button primary" id="download" href="#">
+        直接下载 .ipa
+      </a>
+      <a class="button" id="sidestore" href="#">
+        添加到 SideStore
+      </a>
+      <a class="button" id="altstore" href="#">
+        添加到 AltStore
+      </a>
+    </div>
+
+    <div class="hint">
+      如果按钮没有自动打开对应 App，可以复制当前页面地址，
+      在 SideStore 或 AltStore 中手动添加源。
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Sideloadly 安装</h2>
+    <ol>
+      <li>在电脑安装 Sideloadly，并使用数据线连接 iPhone。</li>
+      <li>下载上面的 IPA，将文件拖入 Sideloadly，选择设备并登录 Apple ID。</li>
+      <li>点击开始安装。首次打开前，在 iPhone 的“设置 · 通用 · VPN 与设备管理”中信任对应开发者。</li>
+      <li>免费 Apple ID 签名通常有效 7 天。到期前重新连接设备并在 Sideloadly 中安装或刷新。</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>SideStore 续签</h2>
+    <ol>
+      <li>先按 SideStore 官方方式完成初始安装，并确保 SideStore 能正常打开。</li>
+      <li>点击上面的“添加到 SideStore”，确认添加 CampusHub 更新源。</li>
+      <li>从源中安装或更新 CampusHub。</li>
+      <li>打开 iPhone 的后台 App 刷新，并在签名到期前打开 SideStore 刷新应用。</li>
+    </ol>
+  </section>
+
+  <footer id="status">
+    更新源地址将自动指向当前 GitHub Pages 页面下的
+    <code>source.json</code>。
+  </footer>
+</main>
+
+<script>
+  const sourceUrl = new URL("source.json", document.baseURI).href;
+
+  function formatDate(value) {
+    if (!value) return "更新时间未知";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+
+    return new Intl.DateTimeFormat("zh-CN", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    }).format(date);
+  }
+
+  function setText(id, value) {
+    document.getElementById(id).textContent = value;
+  }
+
+  async function loadSource() {
+    try {
+      const response = await fetch(
+        `source.json?cacheBust=${Date.now()}`,
+        { cache: "no-store" }
+      );
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const source = await response.json();
+      const app = source.apps?.[0];
+      const release = app?.versions?.[0];
+
+      if (!app || !release) {
+        throw new Error("source.json 中没有可用版本");
+      }
+
+      const downloadUrl = release.downloadURL || "CampusHub-latest.ipa";
+
+      setText(
+        "release-title",
+        `${app.name || "CampusHub"} ${release.version || ""}`
+      );
+
+      setText(
+        "updated",
+        `更新时间 · ${formatDate(release.date)}`
+      );
+
+      setText(
+        "build",
+        `构建号 · ${release.buildVersion || "—"}`
+      );
+
+      setText(
+        "notes",
+        release.versionDescription || "本次版本暂无更新说明"
+      );
+
+      const download = document.getElementById("download");
+      download.href = downloadUrl;
+      download.setAttribute("download", "");
+
+      document.getElementById("sidestore").href =
+        `sidestore://source?url=${encodeURIComponent(sourceUrl)}`;
+
+      document.getElementById("altstore").href =
+        `altstore://source?url=${encodeURIComponent(sourceUrl)}`;
+    } catch (error) {
+      setText("release-title", "暂时无法读取版本");
+      setText("updated", "");
+      setText("build", "");
+      setText("notes", error.message || "source.json 加载失败");
+      document.getElementById("notes").classList.add("error");
+    }
+  }
+
+  loadSource();
+</script>
+</body>
+</html>

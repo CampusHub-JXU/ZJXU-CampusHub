@@ -47,6 +47,10 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描校园二维码</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>用于将课表同步到系统日历，并清理本应用创建的课表日程</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>用于将课表同步到系统日历，并清理本应用创建的课表日程</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择个性化背景图片或上传校园业务附件</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

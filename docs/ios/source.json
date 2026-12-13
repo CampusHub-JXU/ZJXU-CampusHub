@@ -1,0 +1,26 @@
+{
+  "name": "CampusHub · 嘉兴大学",
+  "identifier": "edu.zjxu.jxucampushub.source",
+  "apps": [
+    {
+      "name": "CampusHub",
+      "bundleIdentifier": "edu.zjxu.jxucampushub",
+      "developerName": "CampusHub-JXU",
+      "subtitle": "嘉兴大学校园服务",
+      "localizedDescription": "嘉兴大学 CampusHub iOS 免费自签版本。",
+      "tintColor": "#0E7490",
+      "versions": [
+        {
+          "version": "1.5.0",
+          "buildVersion": "2079",
+          "date": "2026-12-13T00:00:00Z",
+          "downloadURL": "https://campushub-jxu.github.io/ZJXU-CampusHub/ios/CampusHub-latest.ipa",
+          "size": 0,
+          "sha256": "",
+          "minOSVersion": "15.5",
+          "versionDescription": "CI 发布时自动替换为提交说明。"
+        }
+      ]
+    }
+  ]
+}

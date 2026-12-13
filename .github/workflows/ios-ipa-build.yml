@@ -14,9 +14,21 @@ on:
         options:
           - release
           - profile
+      include_widget_extension:
+        description: Embed CampusWidgetExtension (consumes 1 extra free App ID)
+        required: false
+        default: true
+        type: boolean
+      deploy_pages:
+        description: Deploy docs/ios download site and SideStore source.json to GitHub Pages
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: ios-ipa-build-${{ github.ref }}
@@ -51,6 +63,15 @@ jobs:
       - name: Install Dart dependencies
         run: flutter pub get
 
+      - name: Configure iOS Xcode project and WidgetKit extension
+        run: |
+          INCLUDE_WIDGET="${{ inputs.include_widget_extension }}"
+          if [ -z "$INCLUDE_WIDGET" ] || [ "$INCLUDE_WIDGET" = "true" ]; then
+            ruby tool/ios_setup_widget_extension.rb
+          else
+            ruby tool/ios_setup_widget_extension.rb --disable
+          fi
+
       - name: Build iOS app (no codesign)
         run: |
           MODE="${{ inputs.build_mode || 'release' }}"
@@ -58,6 +79,7 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
+          set -euo pipefail
           APP_PATH="build/ios/iphoneos/Runner.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Runner.app not found at $APP_PATH"
@@ -65,13 +87,69 @@ jobs:
           fi
           rm -rf build/ios/ipa-staging
           mkdir -p build/ios/ipa-staging/Payload
+          mkdir -p docs/ios
           cp -R "$APP_PATH" build/ios/ipa-staging/Payload/Runner.app
-          VERSION="$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '-')"
-          IPA_NAME="JXU-CampusHub-${VERSION}-ios-unsigned.ipa"
+          VERSION_RAW="$(grep -E '^version:' pubspec.yaml | awk '{print $2}')"
+          APP_VERSION="${VERSION_RAW%%+*}"
+          BUILD_VERSION="${VERSION_RAW#*+}"
+          if [ "$APP_VERSION" = "$VERSION_RAW" ]; then
+            BUILD_VERSION="0"
+          fi
+          IPA_NAME="JXU-CampusHub-${APP_VERSION}-${BUILD_VERSION}-ios-unsigned.ipa"
           (cd build/ios/ipa-staging && zip -r -q "../${IPA_NAME}" Payload)
+          cp "build/ios/${IPA_NAME}" docs/ios/CampusHub-latest.ipa
           echo "IPA_PATH=build/ios/${IPA_NAME}" >> "$GITHUB_ENV"
           echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=${BUILD_VERSION}" >> "$GITHUB_ENV"
           ls -lh "build/ios/${IPA_NAME}"
+
+      - name: Update SideStore / AltStore source JSON
+        env:
+          RELEASE_NOTES: ${{ github.event.head_commit.message || 'Automated iOS build' }}
+          PAGES_BASE_URL: https://campushub-jxu.github.io/ZJXU-CampusHub
+        run: |
+          set -euo pipefail
+          export IPA_SIZE="$(wc -c < "$IPA_PATH" | tr -d ' ')"
+          export IPA_SHA256="$(shasum -a 256 "$IPA_PATH" | awk '{print $1}')"
+          python3 <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          source_path = Path("docs/ios/source.json")
+          source = json.loads(source_path.read_text(encoding="utf-8"))
+          apps = source.setdefault("apps", [])
+          if not apps:
+              apps.append({
+                  "name": "CampusHub",
+                  "bundleIdentifier": "edu.zjxu.jxucampushub",
+                  "developerName": "CampusHub-JXU",
+                  "subtitle": "嘉兴大学校园服务",
+                  "localizedDescription": "嘉兴大学 CampusHub iOS 免费自签版本。",
+                  "tintColor": "#0E7490",
+              })
+          app = apps[0]
+          notes = os.environ.get("RELEASE_NOTES", "").strip() or "Automated iOS build"
+          app["versions"] = [{
+              "version": os.environ["APP_VERSION"],
+              "buildVersion": os.environ["BUILD_VERSION"],
+              "date": datetime.now(timezone.utc)
+                  .replace(microsecond=0)
+                  .isoformat()
+                  .replace("+00:00", "Z"),
+              "downloadURL": os.environ["PAGES_BASE_URL"] + "/ios/CampusHub-latest.ipa",
+              "size": int(os.environ["IPA_SIZE"]),
+              "sha256": os.environ["IPA_SHA256"],
+              "minOSVersion": "15.5",
+              "versionDescription": notes[:4000],
+          }]
+          source_path.write_text(
+              json.dumps(source, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
@@ -79,3 +157,18 @@ jobs:
           name: ${{ env.IPA_NAME }}
           path: ${{ env.IPA_PATH }}
           retention-days: 14
+
+      - name: Configure GitHub Pages
+        if: ${{ inputs.deploy_pages == true }}
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: ${{ inputs.deploy_pages == true }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy GitHub Pages
+        if: ${{ inputs.deploy_pages == true }}
+        id: deployment
+        uses: actions/deploy-pages@v4

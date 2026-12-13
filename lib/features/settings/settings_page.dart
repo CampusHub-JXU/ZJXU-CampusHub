@@ -587,7 +587,9 @@ class _SettingsPageState extends State<SettingsPage>
 
   @override
   Widget build(BuildContext context) {
-    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+    final platform = Theme.of(context).platform;
+    final isAndroid = platform == TargetPlatform.android;
+    final calendarAvailable = isAndroid || platform == TargetPlatform.iOS;
     final trimmedQuery = _searchQuery.trim();
     final searchResults = trimmedQuery.isEmpty
         ? const <Widget>[]
@@ -671,7 +673,11 @@ class _SettingsPageState extends State<SettingsPage>
                   ),
                   const SizedBox(height: SettingsPage._groupGap),
                   _constrainedContent(
-                    _buildSemesterAndCalendarSection(context, isAndroid),
+                    _buildSemesterAndCalendarSection(
+                      context,
+                      calendarAvailable: calendarAvailable,
+                      isAndroid: isAndroid,
+                    ),
                   ),
                   const SizedBox(height: SettingsPage._groupGap),
                   _constrainedContent(
@@ -724,9 +730,10 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Widget _buildSemesterAndCalendarSection(
-    BuildContext context,
-    bool isAndroid,
-  ) {
+    BuildContext context, {
+    required bool calendarAvailable,
+    required bool isAndroid,
+  }) {
     final state = _control.state;
     final progress = _progress;
     final detailNotice = _calendarDetailNotice;
@@ -745,39 +752,39 @@ class _SettingsPageState extends State<SettingsPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(child: _buildSemesterBentoTile(context)),
-              if (isAndroid) ...[
+              if (calendarAvailable) ...[
                 const SizedBox(width: SettingsPage._bentoGap),
                 Expanded(child: _buildCalendarBentoTile(context)),
               ],
             ],
           ),
         ),
+        if (calendarAvailable && hasCalendarRows) ...[
+          const SizedBox(height: SettingsPage._bentoGap),
+          _SettingsListGroup(
+            children: [
+              if (detailNotice != null)
+                PlainListRow(
+                  title: '同步状态',
+                  subtitle: detailNotice,
+                  titleColor: state == CalendarSyncControlState.cleanupPending
+                      ? Theme.of(context).colorScheme.error
+                      : null,
+                ),
+              if (progress != null)
+                _busyRow(progress)
+              else if (_showScanEntry)
+                PlainListRow(
+                  title: '扫描遗留日程',
+                  onTap: () => unawaited(_startScan()),
+                ),
+              if (state == CalendarSyncControlState.cleanupPending &&
+                  _cleanupNote != null)
+                PlainListRow(title: '上次清理结果', subtitle: _cleanupNote),
+            ],
+          ),
+        ],
         if (isAndroid) ...[
-          if (hasCalendarRows) ...[
-            const SizedBox(height: SettingsPage._bentoGap),
-            _SettingsListGroup(
-              children: [
-                if (detailNotice != null)
-                  PlainListRow(
-                    title: '同步状态',
-                    subtitle: detailNotice,
-                    titleColor: state == CalendarSyncControlState.cleanupPending
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                  ),
-                if (progress != null)
-                  _busyRow(progress)
-                else if (_showScanEntry)
-                  PlainListRow(
-                    title: '扫描遗留日程',
-                    onTap: () => unawaited(_startScan()),
-                  ),
-                if (state == CalendarSyncControlState.cleanupPending &&
-                    _cleanupNote != null)
-                  PlainListRow(title: '上次清理结果', subtitle: _cleanupNote),
-              ],
-            ),
-          ],
           const SizedBox(height: SettingsPage._groupGap),
           _buildCourseReminderGroup(context),
         ],
