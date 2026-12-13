@@ -23,7 +23,8 @@ class CaptchaRecognition {
       'CaptchaRecognition(length: ${text.length}, confidence: $confidence)';
 }
 
-/// 验证码识别门面。默认实现走 Android 本地 OCR 插件，失败一律降级为 `null`。
+/// 验证码识别门面。默认实现走本地 OCR 插件（Android / iOS 原生实现，同一模型与
+/// 解码器），失败一律降级为 `null`。
 abstract interface class CaptchaRecognizer {
   /// 识别 [bytes]（PNG/JPEG 图片字节）中的验证码。
   ///

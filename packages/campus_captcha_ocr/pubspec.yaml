@@ -1,5 +1,5 @@
 name: campus_captcha_ocr
-description: Android-only, local (offline) CAPTCHA OCR bridge powered by the bundled ddddocr common_old.onnx model (ONNX Runtime).
+description: Local (offline) CAPTCHA OCR bridge powered by the bundled ddddocr common_old_alnum model (ONNX Runtime) on Android and iOS.
 version: 0.1.0
 publish_to: 'none'
 
@@ -21,4 +21,6 @@ flutter:
     platforms:
       android:
         package: edu.zjxu.campus_captcha_ocr
+        pluginClass: CampusCaptchaOcrPlugin
+      ios:
         pluginClass: CampusCaptchaOcrPlugin
