@@ -99,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Android 默认关闭并与写入系统日历独立展示；iOS 隐藏', (tester) async {
+  testWidgets('Android 默认关闭并与写入系统日历独立展示；iOS 隐藏课前提醒但展示写入系统日历', (tester) async {
     await pumpSettingsPage(tester);
     await revealCourseReminder(tester);
 
@@ -108,8 +108,14 @@ void main() {
     expect(find.text('写入系统日历'), findsOneWidget);
 
     await pumpSettingsPage(tester, platform: TargetPlatform.iOS);
+    await tester.scrollUntilVisible(
+      find.text('写入系统日历'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('课前提醒'), findsNothing);
-    expect(find.text('写入系统日历'), findsNothing);
+    expect(find.text('写入系统日历'), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('切换课前提醒开关调用调度控制并可开启与关闭', (tester) async {

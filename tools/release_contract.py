@@ -38,6 +38,7 @@ LICENSE_ATTRIBUTION_ALLOWLIST = frozenset({
     'NOTICE.txt',
     'packages/campus_captcha_ocr/THIRD_PARTY_NOTICES.md',
     'packages/campus_captcha_ocr/android/src/main/assets/captcha_ocr/THIRD_PARTY_NOTICES-onnxruntime.txt',
+    'packages/campus_captcha_ocr/ios/campus_captcha_ocr/Sources/campus_captcha_ocr/Resources/THIRD_PARTY_NOTICES-onnxruntime.txt',
 })
 # The gate itself, its tests and the historical audit / recovery records quote
 # the proprietary phrases describing the rule or the past incident; they are
