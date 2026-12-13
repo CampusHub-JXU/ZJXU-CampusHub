@@ -1,13 +1,140 @@
+import Security
 import SwiftUI
 import WidgetKit
 
 private enum CampusWidgetContract {
     static let kind = "edu.zjxu.jxucampushub.campus_widget"
     static let appGroup = "group.edu.zjxu.jxucampushub"
+    static let keychainService = "edu.zjxu.jxucampushub.widget"
+    static let keychainSharedSuffix = "edu.zjxu.jxucampushub.shared"
     static let snapshotKey = "campus_widget_snapshot_v2"
     static let deepLink = URL(
         string: "jxucampushub://action/schedule.today"
     )!
+}
+
+private enum CampusWidgetSharedReader {
+    private static func provisioningEntitlements() -> [String: Any]? {
+        guard
+            let url = Bundle.main.url(
+                forResource: "embedded",
+                withExtension: "mobileprovision"
+            ),
+            let data = try? Data(contentsOf: url),
+            let raw = String(data: data, encoding: .isoLatin1),
+            let start = raw.range(of: "<plist"),
+            let end = raw.range(of: "</plist>")
+        else {
+            return nil
+        }
+
+        let plistText = String(raw[start.lowerBound..<end.upperBound])
+        guard
+            let plistData = plistText.data(using: .utf8),
+            let plist = try? PropertyListSerialization.propertyList(
+                from: plistData,
+                options: [],
+                format: nil
+            ) as? [String: Any]
+        else {
+            return nil
+        }
+
+        return plist["Entitlements"] as? [String: Any]
+    }
+
+    private static func resolvedAppGroups() -> [String] {
+        var candidates = [String]()
+        var seen = Set<String>()
+
+        func append(_ group: String) {
+            let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return }
+            candidates.append(trimmed)
+        }
+
+        if let altGroups = Bundle.main.object(
+            forInfoDictionaryKey: "ALTAppGroups"
+        ) as? [String] {
+            altGroups.forEach(append)
+        }
+
+        if let entitlements = provisioningEntitlements(),
+           let groups = entitlements["com.apple.security.application-groups"]
+               as? [String] {
+            groups.forEach(append)
+        }
+
+        append(CampusWidgetContract.appGroup)
+
+        return candidates.filter {
+            FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: $0
+            ) != nil
+        }
+    }
+
+    private static func resolvedKeychainAccessGroup() -> String? {
+        guard let entitlements = provisioningEntitlements() else {
+            return nil
+        }
+
+        if let teamId = entitlements["com.apple.developer.team-identifier"]
+            as? String,
+           !teamId.isEmpty {
+            return "\(teamId).\(CampusWidgetContract.keychainSharedSuffix)"
+        }
+
+        if let appId = entitlements["application-identifier"] as? String,
+           let dotIndex = appId.firstIndex(of: ".") {
+            let prefix = String(appId[..<dotIndex])
+            if !prefix.isEmpty {
+                return "\(prefix).\(CampusWidgetContract.keychainSharedSuffix)"
+            }
+        }
+
+        return nil
+    }
+
+    static func readSnapshotJSON() -> String? {
+        for group in resolvedAppGroups() {
+            if let defaults = UserDefaults(suiteName: group),
+               let value = defaults.string(
+                   forKey: CampusWidgetContract.snapshotKey
+               ),
+               !value.isEmpty {
+                return value
+            }
+        }
+
+        if let value = readKeychain(accessGroup: resolvedKeychainAccessGroup()),
+           !value.isEmpty {
+            return value
+        }
+
+        return readKeychain(accessGroup: nil)
+    }
+
+    private static func readKeychain(accessGroup: String?) -> String? {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: CampusWidgetContract.keychainService,
+            kSecAttrAccount as String: CampusWidgetContract.snapshotKey,
+            kSecReturnData as String: kCFBooleanTrue as Any,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else {
+            return nil
+        }
+
+        return String(data: data, encoding: .utf8)
+    }
 }
 
 private enum CampusWidgetDate {
@@ -494,12 +621,7 @@ private struct CampusWidgetProvider: TimelineProvider {
 
     private func loadSnapshot() -> WidgetSnapshot {
         guard
-            let defaults = UserDefaults(
-                suiteName: CampusWidgetContract.appGroup
-            ),
-            let rawJSON = defaults.string(
-                forKey: CampusWidgetContract.snapshotKey
-            ),
+            let rawJSON = CampusWidgetSharedReader.readSnapshotJSON(),
             let data = rawJSON.data(using: .utf8),
             let snapshot = try? JSONDecoder().decode(
                 WidgetSnapshot.self,
@@ -598,14 +720,17 @@ private struct CampusWidgetEntryView: View {
     private var smallContent: some View {
         let course = entry.snapshot.nextCourse(at: entry.date)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Label("下一节课", systemImage: "calendar")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(accent)
+                .lineLimit(1)
 
             Spacer(minLength: 0)
 
             if let course {
                 Text(course.courseName)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
 
@@ -614,11 +739,13 @@ private struct CampusWidgetEntryView: View {
                         ? "进行中 · \(course.timeText)"
                         : course.timeText
                 )
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundColor(accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
 
                 Text(course.locationText)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
             } else {
@@ -626,10 +753,12 @@ private struct CampusWidgetEntryView: View {
                     entry.snapshot.emptyStateText
                         ?? "今天没有后续课程"
                 )
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .lineLimit(3)
+                .minimumScaleFactor(0.8)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder

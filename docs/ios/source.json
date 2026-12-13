@@ -8,6 +8,7 @@
       "developerName": "CampusHub-JXU",
       "subtitle": "嘉兴大学校园服务",
       "localizedDescription": "嘉兴大学 CampusHub iOS 免费自签版本。",
+      "iconURL": "https://campushub-jxu.github.io/ZJXU-CampusHub/ios/icon.png",
       "tintColor": "#0E7490",
       "versions": [
         {

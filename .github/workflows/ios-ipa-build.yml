@@ -131,6 +131,7 @@ jobs:
                   "tintColor": "#0E7490",
               })
           app = apps[0]
+          app["iconURL"] = os.environ["PAGES_BASE_URL"] + "/ios/icon.png"
           notes = os.environ.get("RELEASE_NOTES", "").strip() or "Automated iOS build"
           app["versions"] = [{
               "version": os.environ["APP_VERSION"],
@@ -158,6 +159,29 @@ jobs:
           path: ${{ env.IPA_PATH }}
           retention-days: 14
 
+      - name: Stage GitHub Pages site
+        if: ${{ inputs.deploy_pages == true }}
+        shell: bash
+        run: |
+          rm -rf _pages_site
+          mkdir -p _pages_site/ios
+          cp -R docs/ios/. _pages_site/ios/
+          cat <<'EOF' > _pages_site/index.html
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta http-equiv="refresh" content="0; url=./ios/">
+            <title>CampusHub iOS</title>
+            <script>location.replace("./ios/" + location.search + location.hash);</script>
+          </head>
+          <body>
+            <p>正在跳转到 <a href="./ios/">CampusHub iOS 下载与自签引导页</a>…</p>
+          </body>
+          </html>
+          EOF
+
       - name: Configure GitHub Pages
         if: ${{ inputs.deploy_pages == true }}
         uses: actions/configure-pages@v5
@@ -166,7 +190,7 @@ jobs:
         if: ${{ inputs.deploy_pages == true }}
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: _pages_site
 
       - name: Deploy GitHub Pages
         if: ${{ inputs.deploy_pages == true }}

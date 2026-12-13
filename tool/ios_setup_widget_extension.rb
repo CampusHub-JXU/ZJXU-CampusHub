@@ -13,6 +13,7 @@ HOST_TARGET_NAME = "Runner"
 EXTENSION_TARGET_NAME = "CampusWidgetExtension"
 EXTENSION_GROUP_NAME = "CampusWidgetExtension"
 APP_GROUP = "group.edu.zjxu.jxucampushub"
+KEYCHAIN_SHARED_GROUP = "$(AppIdentifierPrefix)edu.zjxu.jxucampushub.shared"
 
 WIDGET_SOURCE_PATH = File.join(
   IOS_ROOT,
@@ -68,6 +69,10 @@ EXTENSION_ENTITLEMENTS = <<~PLIST
       <key>com.apple.security.application-groups</key>
       <array>
           <string>#{APP_GROUP}</string>
+      </array>
+      <key>keychain-access-groups</key>
+      <array>
+          <string>#{KEYCHAIN_SHARED_GROUP}</string>
       </array>
   </dict>
   </plist>
@@ -166,8 +171,15 @@ def ensure_app_group_entitlement(path)
   groups = Array(plist["com.apple.security.application-groups"])
   groups = groups.map(&:to_s).reject(&:empty?).uniq
   groups << APP_GROUP unless groups.include?(APP_GROUP)
-
   plist["com.apple.security.application-groups"] = groups
+
+  keychain_groups = Array(plist["keychain-access-groups"])
+  keychain_groups = keychain_groups.map(&:to_s).reject(&:empty?).uniq
+  unless keychain_groups.include?(KEYCHAIN_SHARED_GROUP)
+    keychain_groups << KEYCHAIN_SHARED_GROUP
+  end
+  plist["keychain-access-groups"] = keychain_groups
+
   Xcodeproj::Plist.write_to_path(plist, path)
 end
 

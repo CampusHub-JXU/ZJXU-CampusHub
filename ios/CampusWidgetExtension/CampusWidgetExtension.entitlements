@@ -7,5 +7,9 @@
     <array>
         <string>group.edu.zjxu.jxucampushub</string>
     </array>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)edu.zjxu.jxucampushub.shared</string>
+    </array>
 </dict>
 </plist>

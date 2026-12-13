@@ -2,32 +2,83 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0e7490">
-  <title>CampusHub iOS 下载</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4fbfc">
+  <meta name="description" content="CampusHub · 嘉兴大学 iOS 版，自签安装与软件源入口。">
+  <title>CampusHub · 嘉兴大学 iOS 版</title>
   <style>
     :root {
-      color-scheme: light dark;
-      --bg: #f3f7f8;
-      --card: rgba(255, 255, 255, .86);
-      --text: #102a32;
-      --muted: #60747b;
-      --line: rgba(16, 42, 50, .12);
+      color-scheme: light;
+      --bg: #f4fbfc;
+      --bg-deep: #e9f6f7;
+      --surface: rgba(255, 255, 255, .82);
+      --surface-solid: #ffffff;
+      --surface-soft: #eaf7f8;
+      --text: #102b33;
+      --text-strong: #0a2027;
+      --muted: #5f747a;
+      --muted-strong: #405960;
+      --line: rgba(16, 63, 73, .13);
+      --line-strong: rgba(16, 63, 73, .2);
       --accent: #0e7490;
       --accent-strong: #075985;
-      --soft: #dff4f5;
-      --shadow: 0 24px 70px rgba(15, 65, 78, .13);
+      --accent-bright: #0891b2;
+      --accent-pale: #cff3f5;
+      --success: #16825d;
+      --warning: #a76b13;
+      --shadow: 0 22px 60px rgba(11, 79, 94, .12);
+      --shadow-small: 0 10px 28px rgba(11, 79, 94, .08);
+      --radius-xl: 30px;
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --ease: cubic-bezier(.2, .8, .2, 1);
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #091a20;
+      --bg-deep: #0e252c;
+      --surface: rgba(17, 43, 51, .86);
+      --surface-solid: #102b33;
+      --surface-soft: #123b45;
+      --text: #d9f1f2;
+      --text-strong: #f3ffff;
+      --muted: #9bb6bb;
+      --muted-strong: #b8d2d5;
+      --line: rgba(213, 246, 247, .13);
+      --line-strong: rgba(213, 246, 247, .22);
+      --accent: #36a9c0;
+      --accent-strong: #6dd4dc;
+      --accent-bright: #43c4d1;
+      --accent-pale: #164b56;
+      --success: #55c59c;
+      --warning: #e8ad50;
+      --shadow: 0 24px 70px rgba(0, 0, 0, .28);
+      --shadow-small: 0 12px 32px rgba(0, 0, 0, .2);
     }
 
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0d1b20;
-        --card: rgba(22, 39, 45, .9);
-        --text: #effafa;
-        --muted: #a9bec3;
-        --line: rgba(239, 250, 250, .13);
-        --soft: #143d46;
-        --shadow: 0 24px 70px rgba(0, 0, 0, .25);
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #091a20;
+        --bg-deep: #0e252c;
+        --surface: rgba(17, 43, 51, .86);
+        --surface-solid: #102b33;
+        --surface-soft: #123b45;
+        --text: #d9f1f2;
+        --text-strong: #f3ffff;
+        --muted: #9bb6bb;
+        --muted-strong: #b8d2d5;
+        --line: rgba(213, 246, 247, .13);
+        --line-strong: rgba(213, 246, 247, .22);
+        --accent: #36a9c0;
+        --accent-strong: #6dd4dc;
+        --accent-bright: #43c4d1;
+        --accent-pale: #164b56;
+        --success: #55c59c;
+        --warning: #e8ad50;
+        --shadow: 0 24px 70px rgba(0, 0, 0, .28);
+        --shadow-small: 0 12px 32px rgba(0, 0, 0, .2);
       }
     }
 
@@ -35,317 +86,1934 @@
       box-sizing: border-box;
     }
 
+    html {
+      scroll-behavior: smooth;
+    }
+
     body {
       margin: 0;
-      min-height: 100vh;
+      min-width: 320px;
       background:
-        radial-gradient(circle at 10% 0%, #b9edf1 0, transparent 34%),
+        radial-gradient(circle at 11% -4%, rgba(104, 211, 216, .3), transparent 32rem),
+        radial-gradient(circle at 96% 24%, rgba(56, 174, 193, .1), transparent 26rem),
         var(--bg);
       color: var(--text);
-      font-family:
-        -apple-system, BlinkMacSystemFont, "Segoe UI",
-        "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: "Avenir Next", "SF Pro Display", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
 
-    main {
-      width: min(760px, calc(100% - 32px));
+    body::before {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      content: "";
+      opacity: .23;
+      background-image:
+        linear-gradient(rgba(14, 116, 144, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(14, 116, 144, .035) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mask-image: linear-gradient(to bottom, black, transparent 76%);
+    }
+
+    a {
+      color: inherit;
+    }
+
+    button,
+    a {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    :focus-visible {
+      outline: 3px solid rgba(8, 145, 178, .52);
+      outline-offset: 3px;
+    }
+
+    svg {
+      display: block;
+    }
+
+    .container {
+      width: min(1120px, calc(100% - 40px));
       margin: 0 auto;
-      padding: 64px 0 48px;
-    }
-
-    .hero {
-      margin-bottom: 22px;
     }
 
     .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       color: var(--accent);
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: .12em;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .16em;
       text-transform: uppercase;
     }
 
-    h1 {
-      margin: 12px 0 10px;
-      font-size: clamp(32px, 7vw, 60px);
-      letter-spacing: -.055em;
-      line-height: 1;
+    .eyebrow::before {
+      width: 22px;
+      height: 1px;
+      background: currentColor;
+      content: "";
     }
 
-    .lead {
-      max-width: 570px;
+    .muted {
       color: var(--muted);
-      font-size: 17px;
-      line-height: 1.7;
     }
 
-    .card {
-      padding: 24px;
-      margin-top: 16px;
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .site-nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(18px) saturate(130%);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      min-height: 68px;
+      gap: 24px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-strong);
+      font-weight: 760;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 29px;
+      height: 29px;
+      border-radius: 9px;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, .3),
+        0 5px 14px rgba(7, 89, 133, .2);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 21px;
+      margin-left: auto;
+    }
+
+    .nav-links a,
+    .nav-github {
+      color: var(--muted-strong);
+      font-size: 13px;
+      font-weight: 650;
+      text-decoration: none;
+      transition: color .2s var(--ease);
+    }
+
+    .nav-links a:hover,
+    .nav-github:hover {
+      color: var(--accent);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .nav-github {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .theme-toggle {
+      display: inline-grid;
+      width: 35px;
+      height: 35px;
+      place-items: center;
       border: 1px solid var(--line);
-      border-radius: 24px;
-      background: var(--card);
+      border-radius: 50%;
+      color: var(--muted-strong);
+      background: var(--surface);
+      cursor: pointer;
+      transition:
+        color .2s var(--ease),
+        transform .2s var(--ease),
+        border-color .2s var(--ease);
+    }
+
+    .theme-toggle:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+      transform: rotate(10deg);
+    }
+
+    .theme-toggle svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .hero {
+      padding: 78px 0 66px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.07fr) minmax(390px, .93fr);
+      align-items: center;
+      gap: 70px;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      max-width: 680px;
+      margin: 21px 0 23px;
+      color: var(--text-strong);
+      font-size: clamp(42px, 6.4vw, 76px);
+      font-weight: 740;
+      letter-spacing: -.075em;
+      line-height: .99;
+    }
+
+    .hero-copy {
+      max-width: 640px;
+      color: var(--muted);
+      font-size: clamp(17px, 2vw, 20px);
+      letter-spacing: -.015em;
+      line-height: 1.72;
+    }
+
+    .hero-note {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 25px;
+      color: var(--muted-strong);
+      font-size: 13px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--success) 15%, transparent);
+    }
+
+    .hero-art {
+      position: relative;
+      min-height: 418px;
+    }
+
+    .hero-art::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 310px;
+      height: 310px;
+      border: 1px solid color-mix(in srgb, var(--accent) 29%, transparent);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      content: "";
+    }
+
+    .hero-art::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 400px;
+      height: 400px;
+      border: 1px dashed color-mix(in srgb, var(--accent) 18%, transparent);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      content: "";
+    }
+
+    .orbit {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .orbit::before,
+    .orbit::after {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-bright);
+      content: "";
+    }
+
+    .orbit::before {
+      top: 22px;
+      right: 32%;
+    }
+
+    .orbit::after {
+      bottom: 52px;
+      left: 24%;
+      background: var(--accent);
+    }
+
+    .app-icon-wrap {
+      position: relative;
+      z-index: 1;
+      width: 188px;
+      height: 188px;
+      padding: 11px;
+      border: 1px solid rgba(255, 255, 255, .42);
+      border-radius: 52px;
+      background: linear-gradient(145deg, rgba(255, 255, 255, .78), rgba(181, 232, 235, .34));
+      box-shadow:
+        0 30px 80px rgba(10, 94, 113, .23),
+        inset 0 1px 0 rgba(255, 255, 255, .85);
+      transform: rotate(-7deg);
+    }
+
+    .app-icon {
+      width: 100%;
+      height: 100%;
+      border-radius: 40px;
+      object-fit: cover;
+      box-shadow: 0 10px 26px rgba(6, 77, 96, .2);
+    }
+
+    .floating-label {
+      position: absolute;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 13px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      color: var(--muted-strong);
+      background: color-mix(in srgb, var(--surface-solid) 78%, transparent);
+      box-shadow: var(--shadow-small);
+      backdrop-filter: blur(14px);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .floating-label svg {
+      color: var(--accent);
+    }
+
+    .floating-label.top {
+      top: 66px;
+      right: 3%;
+    }
+
+    .floating-label.bottom {
+      bottom: 60px;
+      left: 1%;
+    }
+
+    .release-card {
+      position: relative;
+      overflow: hidden;
+      padding: 28px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
       box-shadow: var(--shadow);
       backdrop-filter: blur(20px);
     }
 
-    .release {
-      display: grid;
-      gap: 12px;
+    .release-card::before {
+      position: absolute;
+      top: -95px;
+      right: -75px;
+      width: 230px;
+      height: 230px;
+      border-radius: 50%;
+      background: radial-gradient(circle, color-mix(in srgb, var(--accent-bright) 24%, transparent), transparent 69%);
+      pointer-events: none;
+      content: "";
     }
 
-    .release-top,
-    .meta,
-    .actions {
+    .release-head {
+      position: relative;
       display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .release-top {
+      align-items: flex-start;
       justify-content: space-between;
+      gap: 18px;
     }
 
-    .version {
-      font-size: 23px;
-      font-weight: 750;
+    .release-kicker {
+      margin: 0 0 8px;
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .15em;
+      text-transform: uppercase;
     }
 
-    .badge {
-      padding: 6px 10px;
+    .release-title {
+      margin: 0;
+      color: var(--text-strong);
+      font-size: 25px;
+      font-weight: 760;
+      letter-spacing: -.045em;
+    }
+
+    .release-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
       border-radius: 999px;
-      color: var(--accent-strong);
-      background: var(--soft);
-      font-size: 12px;
-      font-weight: 700;
+      color: var(--success);
+      background: color-mix(in srgb, var(--success) 10%, transparent);
+      font-size: 11px;
+      font-weight: 750;
+      white-space: nowrap;
     }
 
-    .meta,
-    .notes,
-    .hint,
-    li {
+    .release-status::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+
+    .release-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px 17px;
+      margin: 14px 0 19px;
       color: var(--muted);
-      font-size: 14px;
-      line-height: 1.7;
+      font-size: 12px;
     }
 
-    .notes {
-      min-height: 24px;
+    .release-meta span + span::before {
+      margin-right: 17px;
+      color: var(--line-strong);
+      content: "/";
+    }
+
+    .notes-label {
+      margin-bottom: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .release-notes {
+      min-height: 45px;
+      margin: 0;
+      color: var(--muted-strong);
+      font-size: 14px;
+      line-height: 1.65;
       white-space: pre-line;
     }
 
+    .release-facts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px;
+      margin: 22px 0;
+    }
+
+    .fact {
+      padding: 12px 13px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--surface-soft) 54%, transparent);
+    }
+
+    .fact-label {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .fact-value {
+      display: block;
+      overflow: hidden;
+      color: var(--text-strong);
+      font-size: 13px;
+      font-weight: 720;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .hash-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      margin-bottom: 20px;
+      padding: 9px 10px 9px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--surface-soft) 42%, transparent);
+      font-size: 11px;
+    }
+
+    .hash-row strong {
+      flex: 0 0 auto;
+      color: var(--muted-strong);
+      font-size: 10px;
+      letter-spacing: .06em;
+    }
+
+    .hash-value {
+      overflow: hidden;
+      flex: 1;
+      color: var(--muted);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .copy-small {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex: 0 0 auto;
+      padding: 4px 7px;
+      border: 0;
+      border-radius: 7px;
+      color: var(--accent);
+      background: transparent;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 750;
+    }
+
+    .copy-small:hover {
+      background: var(--accent-pale);
+    }
+
     .actions {
-      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
     }
 
     .button {
       display: inline-flex;
-      justify-content: center;
+      min-height: 45px;
       align-items: center;
-      min-height: 44px;
-      padding: 0 16px;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 13px;
       border: 1px solid var(--line);
       border-radius: 13px;
-      color: var(--text);
+      color: var(--text-strong);
+      background: var(--surface-solid);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 760;
       text-decoration: none;
-      font-size: 14px;
-      font-weight: 700;
-      transition: transform .18s ease, background .18s ease;
+      transition:
+        transform .22s var(--ease),
+        border-color .22s var(--ease),
+        background .22s var(--ease),
+        color .22s var(--ease);
     }
 
     .button:hover {
+      border-color: var(--accent);
+      color: var(--accent);
       transform: translateY(-2px);
-      background: var(--soft);
+    }
+
+    .button:active,
+    .theme-toggle:active,
+    .copy-small:active {
+      transform: scale(.97);
     }
 
     .button.primary {
+      grid-column: 1 / -1;
       border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+      box-shadow: 0 9px 20px color-mix(in srgb, var(--accent) 24%, transparent);
+    }
+
+    .button.primary:hover {
+      color: #fff;
+      background: var(--accent-strong);
+    }
+
+    .source-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 15px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .source-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 0;
+      color: var(--accent);
+      background: transparent;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .source-copy:hover {
+      text-decoration: underline;
+    }
+
+    .offline-note {
+      display: none;
+      margin-top: 12px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      color: var(--warning);
+      background: color-mix(in srgb, var(--warning) 11%, transparent);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .offline-note.visible {
+      display: block;
+    }
+
+    .section {
+      padding: 76px 0;
+      scroll-margin-top: 76px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 30px;
+      margin-bottom: 28px;
+    }
+
+    .section-title {
+      margin: 13px 0 0;
+      color: var(--text-strong);
+      font-size: clamp(29px, 4vw, 45px);
+      font-weight: 730;
+      letter-spacing: -.065em;
+      line-height: 1.06;
+    }
+
+    .section-intro {
+      max-width: 370px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .guide-shell {
+      display: grid;
+      grid-template-columns: 282px minmax(0, 1fr);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-small);
+    }
+
+    .tab-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 18px;
+      border-right: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface-soft) 40%, transparent);
+    }
+
+    .tab {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      align-items: center;
+      gap: 11px;
+      min-height: 63px;
+      padding: 10px 12px;
+      border: 1px solid transparent;
+      border-radius: 13px;
+      color: var(--muted-strong);
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      transition:
+        color .2s var(--ease),
+        background .2s var(--ease),
+        border-color .2s var(--ease),
+        transform .2s var(--ease);
+    }
+
+    .tab:hover {
+      background: var(--surface-soft);
+      transform: translateX(2px);
+    }
+
+    .tab[aria-selected="true"] {
+      border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+      color: var(--accent-strong);
+      background: var(--surface-solid);
+      box-shadow: 0 7px 19px rgba(9, 80, 95, .08);
+    }
+
+    .tab-index {
+      display: grid;
+      width: 27px;
+      height: 27px;
+      place-items: center;
+      border-radius: 9px;
+      color: var(--muted);
+      background: var(--surface-soft);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .tab[aria-selected="true"] .tab-index {
       color: #fff;
       background: var(--accent);
     }
 
-    h2 {
-      margin: 0 0 12px;
-      font-size: 19px;
-    }
-
-    ol {
-      margin: 0;
-      padding-left: 22px;
-    }
-
-    li + li {
-      margin-top: 10px;
-    }
-
-    code {
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: var(--soft);
-      color: var(--accent-strong);
+    .tab-label {
       font-size: 12px;
+      font-weight: 760;
+      line-height: 1.35;
     }
 
-    footer {
-      margin-top: 20px;
+    .panel {
+      padding: 38px 42px 40px;
+    }
+
+    .panel[hidden] {
+      display: none;
+    }
+
+    .panel-kicker {
+      margin: 0 0 9px;
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .panel h3 {
+      margin: 0 0 10px;
+      color: var(--text-strong);
+      font-size: 25px;
+      letter-spacing: -.04em;
+    }
+
+    .panel-lead {
+      max-width: 600px;
+      margin-bottom: 26px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.72;
+    }
+
+    .steps {
+      display: grid;
+      gap: 0;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .step {
+      position: relative;
+      display: grid;
+      grid-template-columns: 31px 1fr;
+      gap: 14px;
+      padding-bottom: 24px;
+    }
+
+    .step:last-child {
+      padding-bottom: 0;
+    }
+
+    .step:not(:last-child)::after {
+      position: absolute;
+      top: 31px;
+      bottom: 0;
+      left: 15px;
+      border-left: 1px dashed var(--line-strong);
+      content: "";
+    }
+
+    .step-number {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      width: 31px;
+      height: 31px;
+      place-items: center;
+      border: 1px solid color-mix(in srgb, var(--accent) 27%, transparent);
+      border-radius: 50%;
+      color: var(--accent-strong);
+      background: var(--surface-solid);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .step h4 {
+      margin: 2px 0 4px;
+      color: var(--text-strong);
+      font-size: 14px;
+    }
+
+    .step p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .inline-code {
+      padding: 2px 5px;
+      border-radius: 5px;
+      color: var(--accent-strong);
+      background: var(--accent-pale);
+      font-size: 11px;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+    }
+
+    .feature {
+      min-height: 190px;
+      padding: 23px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-small);
+      transition:
+        transform .25s var(--ease),
+        border-color .25s var(--ease),
+        background .25s var(--ease);
+    }
+
+    .feature:hover {
+      border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+      background: var(--surface-solid);
+      transform: translateY(-4px);
+    }
+
+    .feature:nth-child(1),
+    .feature:nth-child(4) {
+      grid-column: span 2;
+    }
+
+    .feature:nth-child(2),
+    .feature:nth-child(3) {
+      grid-column: span 2;
+    }
+
+    .feature:nth-child(5),
+    .feature:nth-child(6) {
+      grid-column: span 3;
+    }
+
+    .feature-icon {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      margin-bottom: 26px;
+      border: 1px solid color-mix(in srgb, var(--accent) 21%, transparent);
+      border-radius: 12px;
+      color: var(--accent);
+      background: var(--surface-soft);
+    }
+
+    .feature h3 {
+      margin: 0 0 7px;
+      color: var(--text-strong);
+      font-size: 15px;
+      letter-spacing: -.02em;
+    }
+
+    .feature p {
+      margin: 0;
       color: var(--muted);
       font-size: 12px;
       line-height: 1.7;
     }
 
-    .error {
-      color: #b42318;
+    .faq-list {
+      border-top: 1px solid var(--line);
+    }
+
+    details {
+      border-bottom: 1px solid var(--line);
+    }
+
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 21px 0;
+      color: var(--text-strong);
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 700;
+      list-style: none;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::after {
+      width: 20px;
+      height: 20px;
+      flex: 0 0 auto;
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      background:
+        linear-gradient(var(--muted-strong), var(--muted-strong)) center / 8px 1px no-repeat,
+        linear-gradient(var(--muted-strong), var(--muted-strong)) center / 1px 8px no-repeat;
+      content: "";
+      transition: transform .25s var(--ease), background .25s var(--ease);
+    }
+
+    details[open] summary::after {
+      background: linear-gradient(var(--accent), var(--accent)) center / 8px 1px no-repeat;
+      transform: rotate(180deg);
+    }
+
+    .faq-answer {
+      max-width: 780px;
+      padding: 0 45px 23px 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.8;
+    }
+
+    .faq-answer strong {
+      color: var(--muted-strong);
+    }
+
+    .site-footer {
+      margin-top: 38px;
+      padding: 30px 0 44px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .footer-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      color: var(--muted-strong);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .footer-links a:hover {
+      color: var(--accent);
+    }
+
+    .footer-copy {
+      max-width: 720px;
+      margin: 20px 0 0;
+      line-height: 1.75;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 30;
+      max-width: min(340px, calc(100% - 40px));
+      padding: 12px 15px;
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+      border-radius: 12px;
+      color: var(--text-strong);
+      background: var(--surface-solid);
+      box-shadow: var(--shadow-small);
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: opacity .25s var(--ease), transform .25s var(--ease);
+    }
+
+    .toast.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 850px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 26px;
+      }
+
+      .hero-art {
+        min-height: 300px;
+        order: -1;
+      }
+
+      .app-icon-wrap {
+        width: 142px;
+        height: 142px;
+        border-radius: 40px;
+        padding: 8px;
+      }
+
+      .app-icon {
+        border-radius: 31px;
+      }
+
+      .hero-art::before {
+        width: 230px;
+        height: 230px;
+      }
+
+      .hero-art::after {
+        width: 305px;
+        height: 305px;
+      }
+
+      .floating-label.top {
+        top: 18px;
+        right: 8%;
+      }
+
+      .floating-label.bottom {
+        bottom: 22px;
+        left: 8%;
+      }
+
+      .guide-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .tab-list {
+        flex-direction: row;
+        overflow-x: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 12px;
+      }
+
+      .tab {
+        min-width: 195px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .container {
+        width: min(100% - 28px, 540px);
+      }
+
+      .nav-inner {
+        min-height: 60px;
+        gap: 12px;
+      }
+
+      .brand {
+        font-size: 13px;
+      }
+
+      .nav-links {
+        order: 3;
+        width: 100%;
+        margin: 0;
+        padding-bottom: 10px;
+        overflow-x: auto;
+        gap: 18px;
+      }
+
+      .site-nav .nav-inner {
+        flex-wrap: wrap;
+      }
+
+      .nav-actions {
+        margin-left: auto;
+      }
+
+      .nav-github {
+        display: none;
+      }
+
+      .hero {
+        padding: 43px 0 45px;
+      }
+
+      h1 {
+        font-size: clamp(40px, 14vw, 57px);
+      }
+
+      .hero-copy {
+        font-size: 16px;
+      }
+
+      .hero-art {
+        min-height: 250px;
+      }
+
+      .release-card {
+        padding: 21px;
+        border-radius: 23px;
+      }
+
+      .release-title {
+        font-size: 22px;
+      }
+
+      .release-status {
+        font-size: 10px;
+      }
+
+      .release-facts {
+        gap: 7px;
+      }
+
+      .fact {
+        padding: 10px 8px;
+      }
+
+      .fact-label {
+        font-size: 9px;
+      }
+
+      .fact-value {
+        font-size: 12px;
+      }
+
+      .hash-row {
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+
+      .hash-value {
+        width: calc(100% - 55px);
+        flex: 1 1 calc(100% - 55px);
+      }
+
+      .actions {
+        grid-template-columns: 1fr;
+      }
+
+      .button.primary {
+        grid-column: auto;
+      }
+
+      .source-row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .section {
+        padding: 54px 0;
+      }
+
+      .section-head {
+        display: block;
+        margin-bottom: 22px;
+      }
+
+      .section-intro {
+        margin-top: 14px;
+      }
+
+      .panel {
+        padding: 27px 21px 29px;
+      }
+
+      .panel h3 {
+        font-size: 22px;
+      }
+
+      .feature-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+      }
+
+      .feature,
+      .feature:nth-child(n) {
+        grid-column: span 1;
+        min-height: 190px;
+        padding: 17px;
+        border-radius: 17px;
+      }
+
+      .feature:nth-child(1),
+      .feature:nth-child(6) {
+        grid-column: span 2;
+      }
+
+      .feature-icon {
+        margin-bottom: 20px;
+      }
+
+      .footer-top {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+      }
     }
   </style>
 </head>
 <body>
-<main>
-  <header class="hero">
-    <div class="eyebrow">JXU · CampusHub</div>
-    <h1>嘉兴大学校园助手</h1>
-    <p class="lead">
-      iOS 免费自签分发入口。支持直接下载 IPA，也支持通过 SideStore
-      或 AltStore 添加更新源。
-    </p>
-  </header>
-
-  <section class="card release" aria-labelledby="release-title">
-    <div class="release-top">
-      <div class="version" id="release-title">正在读取最新版本</div>
-      <div class="badge">未签名 IPA</div>
-    </div>
-
-    <div class="meta">
-      <span id="updated">更新时间读取中</span>
-      <span id="build">构建号读取中</span>
-    </div>
-
-    <div class="notes" id="notes">正在读取更新说明</div>
-
-    <div class="actions">
-      <a class="button primary" id="download" href="#">
-        直接下载 .ipa
+  <nav class="site-nav" aria-label="主导航">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="返回 CampusHub 首页">
+        <img class="brand-mark" src="icon.png" alt="" width="29" height="29">
+        <span>CampusHub</span>
       </a>
-      <a class="button" id="sidestore" href="#">
-        添加到 SideStore
-      </a>
-      <a class="button" id="altstore" href="#">
-        添加到 AltStore
-      </a>
+
+      <div class="nav-links">
+        <a href="#download">下载</a>
+        <a href="#install">安装教程</a>
+        <a href="#features">功能</a>
+        <a href="#faq">常见问题</a>
+      </div>
+
+      <div class="nav-actions">
+        <a class="nav-github" href="https://github.com/CampusHub-JXU/ZJXU-CampusHub" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 CampusHub 源码">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M15 22v-4.2c.04-1.14-.45-2.26-1.3-3.05 4.3-.48 8.8-2.1 8.8-9.25a7.2 7.2 0 0 0-1.92-5A6.7 6.7 0 0 0 20.4.9S18.8.4 15 3a13.3 13.3 0 0 0-6 0C5.2.4 3.6.9 3.6.9a6.7 6.7 0 0 0-.18 4.65 7.2 7.2 0 0 0-1.92 5c0 7.1 4.5 8.77 8.8 9.25A3.5 3.5 0 0 0 9 22"/>
+            <path d="M9 18c-4 .9-4-1.8-5.6-2.2"/>
+          </svg>
+          GitHub
+        </a>
+
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换深色模式" aria-pressed="false">
+          <svg id="theme-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/>
+          </svg>
+        </button>
+      </div>
     </div>
+  </nav>
 
-    <div class="hint">
-      如果按钮没有自动打开对应 App，可以复制当前页面地址，
-      在 SideStore 或 AltStore 中手动添加源。
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">嘉兴大学 · iOS 版</div>
+          <h1 id="hero-title">把校园日常，<br>放进一部 iPhone。</h1>
+          <p class="hero-copy">CampusHub 将课表、成绩、考试、一卡通与校园服务收进一个轻快的入口。开源、免费，面向嘉兴大学同学维护。</p>
+          <div class="hero-note">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>当前版本信息来自 GitHub Pages 软件源</span>
+          </div>
+        </div>
+
+        <div class="hero-art" aria-hidden="true">
+          <div class="orbit">
+            <div class="app-icon-wrap">
+              <img class="app-icon" src="icon.png" alt="">
+            </div>
+            <div class="floating-label top">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="4" width="18" height="17" rx="3"/>
+                <path d="M8 2v4M16 2v4M3 9h18"/>
+              </svg>
+              课表 · 小组件
+            </div>
+            <div class="floating-label bottom">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 19V5M4 19h16"/>
+                <path d="m7 15 3-4 3 2 5-7"/>
+              </svg>
+              成绩 · 学业进度
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="container" id="download" aria-labelledby="release-heading">
+      <div class="release-card">
+        <div class="release-head">
+          <div>
+            <p class="release-kicker">最新发布</p>
+            <h2 class="release-title" id="release-heading">正在读取最新版本</h2>
+          </div>
+          <span class="release-status" id="release-status">软件源在线</span>
+        </div>
+
+        <div class="release-meta">
+          <span id="release-date">更新时间读取中</span>
+          <span id="release-build">构建号读取中</span>
+        </div>
+
+        <div class="notes-label">版本说明</div>
+        <p class="release-notes" id="release-notes">正在读取更新说明</p>
+
+        <div class="release-facts" aria-label="版本信息">
+          <div class="fact">
+            <span class="fact-label">文件大小</span>
+            <span class="fact-value" id="release-size">读取中</span>
+          </div>
+          <div class="fact">
+            <span class="fact-label">最低系统</span>
+            <span class="fact-value" id="release-os">iOS 15.5+</span>
+          </div>
+          <div class="fact">
+            <span class="fact-label">Bundle ID</span>
+            <span class="fact-value" title="edu.zjxu.jxucampushub">edu.zjxu.jxucampushub</span>
+          </div>
+        </div>
+
+        <div class="hash-row">
+          <strong>SHA-256</strong>
+          <span class="hash-value mono" id="release-sha">发布时生成</span>
+          <button class="copy-small" id="copy-sha" type="button" disabled>
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="8" y="8" width="12" height="12" rx="2"/>
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+            </svg>
+            复制
+          </button>
+        </div>
+
+        <div class="actions">
+          <a class="button primary" id="download-button" href="CampusHub-latest.ipa">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>
+            </svg>
+            直接下载 .ipa
+          </a>
+
+          <a class="button" id="sidestore-button" href="#">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 3v18M3 12h18"/>
+              <circle cx="12" cy="12" r="8"/>
+            </svg>
+            添加到 SideStore
+          </a>
+
+          <a class="button" id="altstore-button" href="#">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M5 4h14v16H5z"/>
+              <path d="m8 8 8 8M16 8l-8 8"/>
+            </svg>
+            添加到 AltStore
+          </a>
+        </div>
+
+        <div class="source-row">
+          <span>软件源地址：<span class="mono" id="source-url-label">source.json</span></span>
+          <button class="source-copy" id="copy-source" type="button">
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="8" y="8" width="12" height="12" rx="2"/>
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+            </svg>
+            复制软件源地址
+          </button>
+        </div>
+
+        <div class="offline-note" id="offline-note" role="status">
+          暂时无法读取在线软件源，当前展示的是页面内置的最近版本信息。网络恢复后刷新页面即可获取最新发布数据。
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="install" aria-labelledby="install-heading">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">安装指南</div>
+          <h2 class="section-title" id="install-heading">三种方式，选最顺手的。</h2>
+        </div>
+        <p class="section-intro">iOS 自签应用需要定期续签。第一次安装完成后，保持同一 Apple ID 与可靠的 Wi-Fi，就能把日常维护降到最低。</p>
+      </div>
+
+      <div class="guide-shell">
+        <div class="tab-list" role="tablist" aria-label="安装方式">
+          <button class="tab" id="tab-sideloadly" type="button" role="tab" aria-selected="true" aria-controls="panel-sideloadly" tabindex="0">
+            <span class="tab-index">01</span>
+            <span class="tab-label">Sideloadly 电脑安装<br>新手首选</span>
+          </button>
+
+          <button class="tab" id="tab-sidestore" type="button" role="tab" aria-selected="false" aria-controls="panel-sidestore" tabindex="-1">
+            <span class="tab-index">02</span>
+            <span class="tab-label">SideStore 手机无线续签<br>长期推荐</span>
+          </button>
+
+          <button class="tab" id="tab-altstore" type="button" role="tab" aria-selected="false" aria-controls="panel-altstore" tabindex="-1">
+            <span class="tab-index">03</span>
+            <span class="tab-label">AltStore<br>添加源安装</span>
+          </button>
+        </div>
+
+        <div class="tab-panels">
+          <div class="panel" id="panel-sideloadly" role="tabpanel" aria-labelledby="tab-sideloadly">
+            <p class="panel-kicker">01 / Windows 或 macOS</p>
+            <h3>Sideloadly 电脑安装（新手首选）</h3>
+            <p class="panel-lead">适合第一次安装，流程清晰，遇到设备或签名问题也更容易排查。</p>
+
+            <ol class="steps">
+              <li class="step">
+                <span class="step-number">1</span>
+                <div>
+                  <h4>准备驱动与连接</h4>
+                  <p>Windows 请从 Apple 官网安装<strong>非 Microsoft Store 版本的 iTunes</strong>，它会提供 iPhone 驱动。使用可靠的 MFi 数据线连接手机并解锁，首次提示“信任此电脑”时选择信任。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">2</span>
+                <div>
+                  <h4>拖入 IPA 并登录 Apple ID</h4>
+                  <p>打开 Sideloadly，把本页的 IPA 拖入窗口，选择你的 iPhone，再填入 Apple ID。Apple ID 支持使用手机号登录，密码会直接交给 Sideloadly 与 Apple 通信。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">3</span>
+                <div>
+                  <h4>首次打开前信任证书</h4>
+                  <p>安装后在 iPhone 打开“设置 → 通用 → VPN 与设备管理”，进入对应开发者并信任。iOS 16 及以上还需要打开“设置 → 隐私与安全性 → 开发者模式”，按提示重启。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">4</span>
+                <div>
+                  <h4>7 天内覆盖重签</h4>
+                  <p>免费账号签名通常有效 7 天。到期前用同一个 Apple ID 在 Sideloadly 重新安装或覆盖签名，应用数据保留。不要先删除旧 App。</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="panel" id="panel-sidestore" role="tabpanel" aria-labelledby="tab-sidestore" hidden>
+            <p class="panel-kicker">02 / 手机无线续签</p>
+            <h3>SideStore 手机无线续签（长期推荐）</h3>
+            <p class="panel-lead">首次安装需要按 SideStore 官方流程准备好环境。完成后，日常安装与续签都可以在手机上完成。</p>
+
+            <ol class="steps">
+              <li class="step">
+                <span class="step-number">1</span>
+                <div>
+                  <h4>先完成 SideStore 初始安装</h4>
+                  <p>按照 SideStore 官方文档完成首次侧载、配对与信任，确认 SideStore 能正常打开。初始安装阶段可能仍需要电脑。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">2</span>
+                <div>
+                  <h4>一键添加本页软件源</h4>
+                  <p>点击上方“添加到 SideStore”，在系统询问时允许打开 SideStore。若没有自动跳转，使用“复制软件源地址”，再在 SideStore 中手动添加。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">3</span>
+                <div>
+                  <h4>安装或更新 CampusHub</h4>
+                  <p>在 SideStore 的软件源中找到 CampusHub，点击安装或更新。保持同一 Apple ID，覆盖更新会继续使用原有应用数据。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">4</span>
+                <div>
+                  <h4>Wi-Fi 下 7 天内刷新</h4>
+                  <p>签名到期前打开 SideStore，在可靠 Wi-Fi 下点击刷新。建议打开“后台 App 刷新”，并让 SideStore 有机会完成续签。</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="panel" id="panel-altstore" role="tabpanel" aria-labelledby="tab-altstore" hidden>
+            <p class="panel-kicker">03 / AltStore 软件源</p>
+            <h3>AltStore</h3>
+            <p class="panel-lead">如果你已经在使用 AltStore，可以直接把 CampusHub 软件源加入现有的源列表。</p>
+
+            <ol class="steps">
+              <li class="step">
+                <span class="step-number">1</span>
+                <div>
+                  <h4>准备好 AltStore</h4>
+                  <p>先按 AltStore 官方流程完成首次安装与信任，确认 AltStore 能在 iPhone 上打开。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">2</span>
+                <div>
+                  <h4>添加本页源</h4>
+                  <p>点击“添加到 AltStore”，系统会尝试打开 AltStore 并加入软件源。也可以复制本页的 <span class="inline-code">source.json</span> 地址，在 AltStore 的源管理中手动添加。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">3</span>
+                <div>
+                  <h4>安装与更新</h4>
+                  <p>从源中选择 CampusHub，点击获取或更新。安装成功后，按照 AltStore 的提示在签名有效期内刷新。</p>
+                </div>
+              </li>
+
+              <li class="step">
+                <span class="step-number">4</span>
+                <div>
+                  <h4>留意签名状态</h4>
+                  <p>免费 Apple ID 签名通常有效 7 天。续签时保持设备与 AltStore 的使用条件，避免先删除旧版本，以保留本地数据。</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="features" aria-labelledby="features-heading">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">校园功能</div>
+          <h2 class="section-title" id="features-heading">常用的事，<br>在一个入口完成。</h2>
+        </div>
+        <p class="section-intro">从早八前看课表，到晚自习查成绩，CampusHub 把高频校园服务放在离你更近的地方。</p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="3" y="4" width="18" height="17" rx="3"/>
+              <path d="M8 2v4M16 2v4M3 9h18M8 13h2M14 13h2M8 17h2"/>
+            </svg>
+          </div>
+          <h3>课表与桌面小组件</h3>
+          <p>WidgetKit 支持小、中、大尺寸，在主屏直接查看今日与近期课程。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="4" y="5" width="16" height="15" rx="2"/>
+              <path d="M8 3v4M16 3v4M4 10h16M8 14h3M8 17h5"/>
+            </svg>
+          </div>
+          <h3>系统日历同步</h3>
+          <p>通过 EventKit 将课程写入系统日历，和你的日程放在一起管理。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M4 19V5M4 19h17"/>
+              <path d="m7 15 3-4 3 2 5-7"/>
+              <circle cx="18" cy="6" r="1"/>
+            </svg>
+          </div>
+          <h3>成绩与学业进度</h3>
+          <p>查看成绩、学分与学业进度，考试安排也能更快找到。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <path d="M3 10h18M7 15h3"/>
+            </svg>
+          </div>
+          <h3>一卡通与电费</h3>
+          <p>聚合一卡通余额、电费与校园公告，减少在多个入口之间来回切换。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M5 4h14v16H5z"/>
+              <path d="M8 8h8M8 12h5M8 16h7"/>
+            </svg>
+          </div>
+          <h3>教务 H5 与服务大厅</h3>
+          <p>保留熟悉的教务 H5、服务大厅与深链快捷方式，常用页面一触即达。</p>
+        </article>
+
+        <article class="feature">
+          <div class="feature-icon">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M4 4h16v16H4z"/>
+              <path d="M8 8h8v8H8zM8 12h8M12 8v8"/>
+            </svg>
+          </div>
+          <h3>刷题助手</h3>
+          <p>为校园学习场景准备的刷题入口，帮助你把零散练习放在同一处。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section container" id="faq" aria-labelledby="faq-heading">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">安装须知</div>
+          <h2 class="section-title" id="faq-heading">安装前，先看这几件事。</h2>
+        </div>
+        <p class="section-intro">自签分发受 Apple 的开发者签名规则影响。下面把最容易遇到的情况写清楚。</p>
+      </div>
+
+      <div class="faq-list">
+        <details open>
+          <summary>为什么 CampusHub 没有上架 App Store？</summary>
+          <div class="faq-answer">CampusHub 是面向嘉兴大学校园场景维护的开源学生项目，当前采用个人开发者账号自签分发。自签方式便于快速迭代和使用校园接口，也意味着需要用户自行承担签名与安装流程。</div>
+        </details>
+
+        <details>
+          <summary>7 天后重新签名，会丢失数据吗？</summary>
+          <div class="faq-answer">使用<strong>同一个 Apple ID 覆盖重签或更新</strong>，一般会保留 App 的本地数据。请不要先删除旧 App，也不要在不同签名身份之间随意卸载重装。重要数据仍建议保留其他记录。</div>
+        </details>
+
+        <details>
+          <summary>免费账号的 App ID 上限是多少？为什么小组件会提示？</summary>
+          <div class="faq-answer">免费 Apple ID 通常有 <strong>10 个 App ID</strong> 的限制，并且主程序与小组件会分别占用 App ID，因此 CampusHub 主程序加小组件会占用 2 个。若遇到上限提示，可以在构建或安装时选择<strong>不含小组件</strong>的版本，或清理不再使用的侧载 App ID。</div>
+        </details>
+
+        <details>
+          <summary>Windows 认不到 iPhone，应该怎么排查？</summary>
+          <div class="faq-answer">确认使用的是 Apple 官网的<strong>非 Microsoft Store 版 iTunes 驱动</strong>，更换 MFi 数据线与 USB 接口，解锁手机并点击“信任此电脑”。也可以重启 Apple Mobile Device Service、关闭其他占用设备的工具，再重新连接。</div>
+        </details>
+
+        <details>
+          <summary>校园网或代理导致一卡通、教务页面超时怎么办？</summary>
+          <div class="faq-answer">优先连接校内 Wi-Fi，暂时关闭系统代理、VPN 与抓包工具后重试。若使用分流规则，请将 <strong>*.zjxu.edu.cn</strong> 设置为直连，不要让校园域名经过外部代理。校园服务本身也可能在维护，稍后重试并保留错误信息。</div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <a class="brand" href="#top">
+          <img class="brand-mark" src="icon.png" alt="" width="29" height="29">
+          <span>CampusHub · 嘉兴大学</span>
+        </a>
+
+        <div class="footer-links">
+          <a href="https://github.com/CampusHub-JXU/ZJXU-CampusHub" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+          <a id="footer-source-link" href="source.json" target="_blank" rel="noopener noreferrer">source.json</a>
+        </div>
+      </div>
+
+      <p class="footer-copy">CampusHub 是学生开源项目，供学习与校园服务使用。项目与嘉兴大学官方不存在隶属或商业合作关系。请遵守学校网络与 Apple 账号相关规则，敏感信息请勿提交到公开仓库。</p>
     </div>
-  </section>
-
-  <section class="card">
-    <h2>Sideloadly 安装</h2>
-    <ol>
-      <li>在电脑安装 Sideloadly，并使用数据线连接 iPhone。</li>
-      <li>下载上面的 IPA，将文件拖入 Sideloadly，选择设备并登录 Apple ID。</li>
-      <li>点击开始安装。首次打开前，在 iPhone 的“设置 · 通用 · VPN 与设备管理”中信任对应开发者。</li>
-      <li>免费 Apple ID 签名通常有效 7 天。到期前重新连接设备并在 Sideloadly 中安装或刷新。</li>
-    </ol>
-  </section>
-
-  <section class="card">
-    <h2>SideStore 续签</h2>
-    <ol>
-      <li>先按 SideStore 官方方式完成初始安装，并确保 SideStore 能正常打开。</li>
-      <li>点击上面的“添加到 SideStore”，确认添加 CampusHub 更新源。</li>
-      <li>从源中安装或更新 CampusHub。</li>
-      <li>打开 iPhone 的后台 App 刷新，并在签名到期前打开 SideStore 刷新应用。</li>
-    </ol>
-  </section>
-
-  <footer id="status">
-    更新源地址将自动指向当前 GitHub Pages 页面下的
-    <code>source.json</code>。
   </footer>
-</main>
 
-<script>
-  const sourceUrl = new URL("source.json", document.baseURI).href;
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  function formatDate(value) {
-    if (!value) return "更新时间未知";
+  <script>
+    (() => {
+      const pageUrl = new URL(document.baseURI);
+      const sourceUrl = new URL("source.json", pageUrl).href;
 
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
+      const fallback = {
+        name: "CampusHub",
+        version: "1.5.0",
+        buildVersion: "2079",
+        date: "2026-12-13T00:00:00Z",
+        downloadURL: new URL("CampusHub-latest.ipa", pageUrl).href,
+        size: 0,
+        sha256: "",
+        minOSVersion: "15.5",
+        versionDescription: "CI 发布时自动替换为提交说明。"
+      };
 
-    return new Intl.DateTimeFormat("zh-CN", {
-      dateStyle: "medium",
-      timeStyle: "short"
-    }).format(date);
-  }
+      const $ = (id) => document.getElementById(id);
+      const toast = $("toast");
+      let toastTimer;
+      let currentRelease = fallback;
 
-  function setText(id, value) {
-    document.getElementById(id).textContent = value;
-  }
-
-  async function loadSource() {
-    try {
-      const response = await fetch(
-        `source.json?cacheBust=${Date.now()}`,
-        { cache: "no-store" }
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("visible");
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 2600);
       }
 
-      const source = await response.json();
-      const app = source.apps?.[0];
-      const release = app?.versions?.[0];
+      function formatDate(value) {
+        if (!value) return "更新时间未知";
 
-      if (!app || !release) {
-        throw new Error("source.json 中没有可用版本");
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+
+        return new Intl.DateTimeFormat("zh-CN", {
+          dateStyle: "medium",
+          timeStyle: "short"
+        }).format(date);
       }
 
-      const downloadUrl = release.downloadURL || "CampusHub-latest.ipa";
+      function formatSize(value) {
+        const bytes = Number(value);
+        if (!Number.isFinite(bytes) || bytes <= 0) return "待发布";
 
-      setText(
-        "release-title",
-        `${app.name || "CampusHub"} ${release.version || ""}`
+        return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      }
+
+      function setRelease(release, appName, offline) {
+        currentRelease = { ...fallback, ...release };
+
+        $("release-heading").textContent =
+          `${appName || "CampusHub"} ${currentRelease.version || ""}`.trim();
+
+        $("release-date").textContent =
+          `更新于 ${formatDate(currentRelease.date)}`;
+
+        $("release-build").textContent =
+          `构建 ${currentRelease.buildVersion || "—"}`;
+
+        $("release-notes").textContent =
+          currentRelease.versionDescription || "本次版本暂无更新说明";
+
+        $("release-size").textContent = formatSize(currentRelease.size);
+        $("release-os").textContent = `iOS ${currentRelease.minOSVersion || "15.5"}+`;
+
+        const sha = String(currentRelease.sha256 || "").trim();
+        $("release-sha").textContent = sha || "发布时生成";
+        $("copy-sha").disabled = !sha;
+
+        $("download-button").href =
+          currentRelease.downloadURL || fallback.downloadURL;
+        $("download-button").setAttribute("download", "");
+
+        $("sidestore-button").href =
+          `sidestore://source?url=${encodeURIComponent(sourceUrl)}`;
+
+        $("altstore-button").href =
+          `altstore://source?url=${encodeURIComponent(sourceUrl)}`;
+
+        $("source-url-label").textContent = sourceUrl;
+        $("footer-source-link").href = sourceUrl;
+        $("offline-note").classList.toggle("visible", offline);
+        $("release-status").textContent = offline ? "离线回退" : "软件源在线";
+      }
+
+      async function loadSource() {
+        try {
+          const response = await fetch(
+            `source.json?cacheBust=${Date.now()}`,
+            { cache: "no-store" }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const source = await response.json();
+          const app = source.apps && source.apps[0];
+          const release = app && app.versions && app.versions[0];
+
+          if (!app || !release) {
+            throw new Error("没有可用版本");
+          }
+
+          setRelease(release, app.name, false);
+        } catch (error) {
+          setRelease(fallback, fallback.name, true);
+        }
+      }
+
+      async function copyText(text, successMessage) {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (error) {
+          const helper = document.createElement("textarea");
+          helper.value = text;
+          helper.style.position = "fixed";
+          helper.style.opacity = "0";
+          document.body.appendChild(helper);
+          helper.select();
+          document.execCommand("copy");
+          helper.remove();
+        }
+
+        showToast(successMessage);
+      }
+
+      $("copy-source").addEventListener(
+        "click",
+        () => copyText(sourceUrl, "软件源地址已复制")
       );
 
-      setText(
-        "updated",
-        `更新时间 · ${formatDate(release.date)}`
+      $("copy-sha").addEventListener(
+        "click",
+        () => copyText(String(currentRelease.sha256).trim(), "SHA-256 已复制")
       );
 
-      setText(
-        "build",
-        `构建号 · ${release.buildVersion || "—"}`
+      const themeToggle = $("theme-toggle");
+      const themeIcon = $("theme-icon");
+
+      function setTheme(theme) {
+        if (theme === "system") {
+          document.documentElement.removeAttribute("data-theme");
+          themeToggle.setAttribute("aria-pressed", "false");
+          themeToggle.setAttribute("aria-label", "切换深色模式");
+          themeIcon.innerHTML = `
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/>
+          `;
+          return;
+        }
+
+        document.documentElement.dataset.theme = theme;
+
+        const dark = theme === "dark";
+        themeToggle.setAttribute("aria-pressed", String(dark));
+        themeToggle.setAttribute(
+          "aria-label",
+          dark ? "切换浅色模式" : "切换系统主题"
+        );
+
+        themeIcon.innerHTML = dark
+          ? `<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3 6.7 6.7 0 0 0 21 12.8Z"/>`
+          : `
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/>
+          `;
+      }
+
+      let storedTheme = null;
+
+      try {
+        storedTheme = localStorage.getItem("campushub-theme");
+      } catch (error) {}
+
+      setTheme(
+        storedTheme === "dark" || storedTheme === "light"
+          ? storedTheme
+          : "system"
       );
 
-      setText(
-        "notes",
-        release.versionDescription || "本次版本暂无更新说明"
-      );
+      themeToggle.addEventListener("click", () => {
+        const current = document.documentElement.dataset.theme;
+        const next = current === "dark" ? "light" : "dark";
 
-      const download = document.getElementById("download");
-      download.href = downloadUrl;
-      download.setAttribute("download", "");
+        setTheme(next);
 
-      document.getElementById("sidestore").href =
-        `sidestore://source?url=${encodeURIComponent(sourceUrl)}`;
+        try {
+          localStorage.setItem("campushub-theme", next);
+        } catch (error) {}
+      });
 
-      document.getElementById("altstore").href =
-        `altstore://source?url=${encodeURIComponent(sourceUrl)}`;
-    } catch (error) {
-      setText("release-title", "暂时无法读取版本");
-      setText("updated", "");
-      setText("build", "");
-      setText("notes", error.message || "source.json 加载失败");
-      document.getElementById("notes").classList.add("error");
-    }
-  }
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
 
-  loadSource();
-</script>
+      function activateTab(tab) {
+        tabs.forEach((item) => {
+          const selected = item === tab;
+
+          item.setAttribute("aria-selected", String(selected));
+          item.tabIndex = selected ? 0 : -1;
+
+          const panel = $(item.getAttribute("aria-controls"));
+          panel.hidden = !selected;
+        });
+      }
+
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => activateTab(tab));
+
+        tab.addEventListener("keydown", (event) => {
+          const validKeys = [
+            "ArrowRight",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowUp",
+            "Home",
+            "End"
+          ];
+
+          if (!validKeys.includes(event.key)) return;
+
+          event.preventDefault();
+
+          let nextIndex = index;
+
+          if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+            nextIndex = (index + 1) % tabs.length;
+          }
+
+          if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+            nextIndex = (index - 1 + tabs.length) % tabs.length;
+          }
+
+          if (event.key === "Home") {
+            nextIndex = 0;
+          }
+
+          if (event.key === "End") {
+            nextIndex = tabs.length - 1;
+          }
+
+          tabs[nextIndex].focus();
+          activateTab(tabs[nextIndex]);
+        });
+      });
+
+      setRelease(fallback, fallback.name, false);
+      loadSource();
+    })();
+  </script>
 </body>
 </html>

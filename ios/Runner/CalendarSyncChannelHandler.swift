@@ -243,6 +243,7 @@ final class CalendarSyncChannelHandler {
                     }
 
                     self.permissionRequestInFlight = false
+                    self.workerEventStore = nil
                     result(granted && Self.hasCalendarAccess())
                 }
             }
@@ -268,6 +269,47 @@ final class CalendarSyncChannelHandler {
         return eventStore
     }
 
+    private static func isWritableCalendarSource(_ source: EKSource) -> Bool {
+        switch source.sourceType {
+        case .local, .calDAV, .exchange:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func candidateSourcesForDedicatedCalendar(
+        in eventStore: EKEventStore
+    ) -> [EKSource] {
+        var ordered = [EKSource]()
+        var seen = Set<String>()
+
+        func appendIfEligible(_ source: EKSource?) {
+            guard let source, Self.isWritableCalendarSource(source) else {
+                return
+            }
+            if seen.insert(source.sourceIdentifier).inserted {
+                ordered.append(source)
+            }
+        }
+
+        // Prefer the user's active default calendar source (e.g., iCloud CalDAV
+        // when iCloud Calendars is enabled, where iOS hides the .local source).
+        appendIfEligible(eventStore.defaultCalendarForNewEvents?.source)
+
+        for source in eventStore.sources where source.sourceType == .local {
+            appendIfEligible(source)
+        }
+        for source in eventStore.sources where source.sourceType == .calDAV {
+            appendIfEligible(source)
+        }
+        for source in eventStore.sources where source.sourceType == .exchange {
+            appendIfEligible(source)
+        }
+
+        return ordered
+    }
+
     private func createOrGetLocalCalendar() throws -> [String: Any] {
         let eventStore = eventStoreOnWorker()
 
@@ -275,7 +317,6 @@ final class CalendarSyncChannelHandler {
             forKey: Self.localCalendarIdentifierKey
         ),
            let calendar = eventStore.calendar(withIdentifier: identifier),
-           calendar.source?.sourceType == .local,
            calendar.allowsContentModifications {
             let id = try stableCalendarId(for: calendar)
             return [
@@ -284,35 +325,55 @@ final class CalendarSyncChannelHandler {
             ]
         }
 
-        guard let localSource = eventStore.sources.first(
-            where: { $0.sourceType == .local }
-        ) else {
-            throw NativeError(
-                code: ErrorCode.calendarUnavailable,
-                message: "local calendar source unavailable"
+        if let existing = eventStore.calendars(for: .event).first(where: {
+            $0.allowsContentModifications &&
+                $0.title == Self.localCalendarTitle
+        }) {
+            defaults.set(
+                existing.calendarIdentifier,
+                forKey: Self.localCalendarIdentifierKey
             )
+            let id = try stableCalendarId(for: existing)
+            return [
+                "id": id,
+                "displayName": existing.title
+            ]
         }
 
-        let calendar = EKCalendar(
-            for: .event,
-            eventStore: eventStore
+        let candidateSources = candidateSourcesForDedicatedCalendar(
+            in: eventStore
         )
-        calendar.title = Self.localCalendarTitle
-        calendar.source = localSource
-
-        do {
-            try eventStore.saveCalendar(calendar, commit: true)
-        } catch {
+        guard !candidateSources.isEmpty else {
             throw NativeError(
                 code: ErrorCode.calendarUnavailable,
-                message: "local calendar creation failed"
+                message: "no writable calendar source available"
             )
         }
 
-        guard calendar.allowsContentModifications else {
+        var createdCalendar: EKCalendar?
+        for source in candidateSources {
+            let calendar = EKCalendar(
+                for: .event,
+                eventStore: eventStore
+            )
+            calendar.title = Self.localCalendarTitle
+            calendar.source = source
+
+            do {
+                try eventStore.saveCalendar(calendar, commit: true)
+                if calendar.allowsContentModifications {
+                    createdCalendar = calendar
+                    break
+                }
+            } catch {
+                continue
+            }
+        }
+
+        guard let calendar = createdCalendar else {
             throw NativeError(
                 code: ErrorCode.calendarUnavailable,
-                message: "local calendar is not writable"
+                message: "dedicated calendar creation failed"
             )
         }
 

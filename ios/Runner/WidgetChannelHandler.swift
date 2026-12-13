@@ -1,13 +1,182 @@
 import Flutter
 import Foundation
+import Security
 import UIKit
 import WidgetKit
 
 private enum CampusWidgetNativeContract {
     static let channel = "edu.zjxu.jxucampushub/widget"
     static let appGroup = "group.edu.zjxu.jxucampushub"
+    static let keychainService = "edu.zjxu.jxucampushub.widget"
+    static let keychainSharedSuffix = "edu.zjxu.jxucampushub.shared"
     static let snapshotKey = "campus_widget_snapshot_v2"
     static let widgetKind = "edu.zjxu.jxucampushub.campus_widget"
+}
+
+private enum CampusWidgetSharedStore {
+    private static func provisioningEntitlements() -> [String: Any]? {
+        guard
+            let url = Bundle.main.url(
+                forResource: "embedded",
+                withExtension: "mobileprovision"
+            ),
+            let data = try? Data(contentsOf: url),
+            let raw = String(data: data, encoding: .isoLatin1),
+            let start = raw.range(of: "<plist"),
+            let end = raw.range(of: "</plist>")
+        else {
+            return nil
+        }
+
+        let plistText = String(raw[start.lowerBound..<end.upperBound])
+        guard
+            let plistData = plistText.data(using: .utf8),
+            let plist = try? PropertyListSerialization.propertyList(
+                from: plistData,
+                options: [],
+                format: nil
+            ) as? [String: Any]
+        else {
+            return nil
+        }
+
+        return plist["Entitlements"] as? [String: Any]
+    }
+
+    private static func resolvedAppGroups() -> [String] {
+        var candidates = [String]()
+        var seen = Set<String>()
+
+        func append(_ group: String) {
+            let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return }
+            candidates.append(trimmed)
+        }
+
+        if let altGroups = Bundle.main.object(
+            forInfoDictionaryKey: "ALTAppGroups"
+        ) as? [String] {
+            altGroups.forEach(append)
+        }
+
+        if let entitlements = provisioningEntitlements(),
+           let groups = entitlements["com.apple.security.application-groups"]
+               as? [String] {
+            groups.forEach(append)
+        }
+
+        append(CampusWidgetNativeContract.appGroup)
+
+        return candidates.filter {
+            FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: $0
+            ) != nil
+        }
+    }
+
+    private static func resolvedKeychainAccessGroup() -> String? {
+        guard let entitlements = provisioningEntitlements() else {
+            return nil
+        }
+
+        if let teamId = entitlements["com.apple.developer.team-identifier"]
+            as? String,
+           !teamId.isEmpty {
+            return "\(teamId).\(CampusWidgetNativeContract.keychainSharedSuffix)"
+        }
+
+        if let appId = entitlements["application-identifier"] as? String,
+           let dotIndex = appId.firstIndex(of: ".") {
+            let prefix = String(appId[..<dotIndex])
+            if !prefix.isEmpty {
+                return "\(prefix).\(CampusWidgetNativeContract.keychainSharedSuffix)"
+            }
+        }
+
+        return nil
+    }
+
+    static func write(_ rawJSON: String) -> Bool {
+        var wroteAny = false
+
+        for group in resolvedAppGroups() {
+            if let defaults = UserDefaults(suiteName: group) {
+                defaults.set(rawJSON, forKey: CampusWidgetNativeContract.snapshotKey)
+                wroteAny = true
+            }
+        }
+
+        if let data = rawJSON.data(using: .utf8) {
+            if writeKeychain(data, accessGroup: resolvedKeychainAccessGroup()) {
+                wroteAny = true
+            }
+        }
+
+        return wroteAny
+    }
+
+    static func read() -> String? {
+        for group in resolvedAppGroups() {
+            if let defaults = UserDefaults(suiteName: group),
+               let value = defaults.string(
+                   forKey: CampusWidgetNativeContract.snapshotKey
+               ),
+               !value.isEmpty {
+                return value
+            }
+        }
+
+        if let value = readKeychain(accessGroup: resolvedKeychainAccessGroup()),
+           !value.isEmpty {
+            return value
+        }
+
+        return readKeychain(accessGroup: nil)
+    }
+
+    private static func writeKeychain(
+        _ data: Data,
+        accessGroup: String?
+    ) -> Bool {
+        var baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: CampusWidgetNativeContract.keychainService,
+            kSecAttrAccount as String: CampusWidgetNativeContract.snapshotKey,
+        ]
+        if let accessGroup {
+            baseQuery[kSecAttrAccessGroup as String] = accessGroup
+        }
+
+        SecItemDelete(baseQuery as CFDictionary)
+
+        var addQuery = baseQuery
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        return status == errSecSuccess
+    }
+
+    private static func readKeychain(accessGroup: String?) -> String? {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: CampusWidgetNativeContract.keychainService,
+            kSecAttrAccount as String: CampusWidgetNativeContract.snapshotKey,
+            kSecReturnData as String: kCFBooleanTrue as Any,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else {
+            return nil
+        }
+
+        return String(data: data, encoding: .utf8)
+    }
 }
 
 private enum CampusWidgetNativeDate {
@@ -38,10 +207,6 @@ final class WidgetChannelHandler: NSObject {
         )
         channel.setMethodCallHandler(handler.handle)
     }
-
-    private lazy var sharedDefaults: UserDefaults? = {
-        UserDefaults(suiteName: CampusWidgetNativeContract.appGroup)
-    }()
 
     private func handle(
         _ call: FlutterMethodCall,
@@ -97,18 +262,17 @@ final class WidgetChannelHandler: NSObject {
             return
         }
 
-        guard let defaults = sharedDefaults else {
+        guard CampusWidgetSharedStore.write(rawJSON) else {
             result(
                 FlutterError(
-                    code: "app_group_unavailable",
-                    message: "App Group UserDefaults is unavailable",
+                    code: "shared_storage_unavailable",
+                    message: "Neither App Group nor shared Keychain storage is available",
                     details: nil
                 )
             )
             return
         }
 
-        defaults.set(rawJSON, forKey: CampusWidgetNativeContract.snapshotKey)
         WidgetCenter.shared.reloadAllTimelines()
         result(nil)
     }
@@ -178,9 +342,7 @@ final class WidgetChannelHandler: NSObject {
 
     private func readGeneratedAt() -> String? {
         guard
-            let raw = sharedDefaults?.string(
-                forKey: CampusWidgetNativeContract.snapshotKey
-            ),
+            let raw = CampusWidgetSharedStore.read(),
             let data = raw.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data),
             let dictionary = object as? [String: Any]

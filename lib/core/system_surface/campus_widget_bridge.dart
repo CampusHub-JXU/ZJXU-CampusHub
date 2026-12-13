@@ -228,8 +228,12 @@ class _IosCampusWidgetGateway implements CampusWidgetGateway {
       });
     } on MissingPluginException {
       // iOS channel 尚未注册时静默降级。
-    } on PlatformException {
-      // 原生 WidgetKit 不可用时不影响 App 主流程。
+    } on PlatformException catch (error) {
+      AppLogger.instance.log(
+        LogLevel.warn,
+        LogCategory.general,
+        'iOS 桌面组件快照推送失败：${error.code} (${error.message ?? ''})',
+      );
     }
   }
 
