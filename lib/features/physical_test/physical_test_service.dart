@@ -339,7 +339,14 @@ class PhysicalTestService {
         try {
           return parsePhysicalTestIdentity(html);
         } on StateError {
-          if (route.isWebVpn && !recovered && isPhysicalTestMenuPage(html)) {
+          final isMenu = isPhysicalTestMenuPage(html);
+          AppLogger.instance.network(
+            LogLevel.warn,
+            '体测身份读取失败 [menu=$isMenu route=${route.mode.name} recovered=$recovered]',
+          );
+          // 直连也可能拿到未建立业务会话的游客菜单。仅对已识别的菜单
+          // 经当前路由兑换体测 CAS 回调一次，不把未知页面当成会话失效。
+          if (!recovered && isMenu) {
             throw const CasAuthExpiredException();
           }
           throw _PhysicalTestFailure(_PhysicalTestFailureKind.identity);
