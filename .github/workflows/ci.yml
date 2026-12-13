@@ -4,7 +4,10 @@ on:
   push:
     branches: [main, master]
     paths:
-      - '.github/workflows/ci.yml'
+      - '.github/workflows/**'
+      - 'analysis_options.yaml'
+      - 'update-policy.json'
+      - 'tool/**'
       - 'lib/**'
       - 'test/**'
       - 'integration_test/**'
@@ -19,7 +22,10 @@ on:
   pull_request:
     branches: [main, master]
     paths:
-      - '.github/workflows/ci.yml'
+      - '.github/workflows/**'
+      - 'analysis_options.yaml'
+      - 'update-policy.json'
+      - 'tool/**'
       - 'lib/**'
       - 'test/**'
       - 'integration_test/**'
@@ -35,15 +41,15 @@ on:
     inputs:
       expected_sha:
         description: Full SHA of the selected branch or tag
-        required: false
+        required: true
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: full-quality-${{ github.sha }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: full-quality-${{ github.event.pull_request.number || github.sha }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: '3.50.0'
@@ -53,7 +59,8 @@ env:
 jobs:
   target:
     name: Verify Dispatch Target
-    runs-on: ubuntu-latest
+    runs-on: &verify-runner >-
+      ${{ fromJSON(github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && '["self-hosted","Linux","X64","jxu-release","jxu-laptop-wsl"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 3
     steps:
       - name: Confirm event SHA
@@ -63,7 +70,7 @@ jobs:
     name: Format, Analyze And Diagnostics
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
@@ -91,7 +98,7 @@ jobs:
     name: Flutter Test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -122,7 +129,7 @@ jobs:
     name: Android JVM Tests And APK Smoke
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 50
     steps:
       - name: Free disk space for Android builds
@@ -165,7 +172,7 @@ jobs:
     name: Update Native Host Tests
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -193,7 +200,7 @@ jobs:
     name: Feedback Worker Tests And Build
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -219,7 +226,7 @@ jobs:
     name: Telemetry Worker Tests And Check
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -243,7 +250,7 @@ jobs:
     name: Network Fault Tests
     if: github.event_name != 'pull_request'
     needs: target
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -268,7 +275,7 @@ jobs:
     name: Verify Gate
     if: ${{ github.event_name != 'pull_request' && always() }}
     needs: [target, checks, android, test, update-native-tests, feedback-worker, telemetry-worker, network-fault]
-    runs-on: ubuntu-latest
+    runs-on: *verify-runner
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5

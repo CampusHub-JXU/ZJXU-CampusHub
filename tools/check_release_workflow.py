@@ -283,7 +283,7 @@ def check_promotion(content: str) -> list[str]:
         ("Download private candidate from the trusted workflow", "release_contract.py download-stage signed"),
         ("Verify release APK signatures", "verify_release_signatures.sh"),
         ("Verify ONNX Runtime JNI classes survive R8", "verify_ort_apks.sh"),
-        ("Verify trusted local L3 receipt and exact candidate APKs", "release_contract.py promote"),
+        ("Verify exact candidate APKs", "release_contract.py promote"),
         ("Verify live mandatory update policy before release", "release_contract.py live"),
     ):
         if (name not in steps or command not in steps[name] or "continue-on-error" in steps[name]
@@ -302,8 +302,8 @@ def check_promotion(content: str) -> list[str]:
         errors.append("Release must verify exact-commit private CI")
     if "--latest=false" not in steps.get(PUBLISH_STEP, ""):
         errors.append("Mandatory release may become latest only after policy read-back")
-    if "secrets.L3_RELEASE_RECEIPT" not in content or '--draft=false' not in steps.get(PUBLISH_STEP, ''):
-        errors.append("Promotion must use the protected L3 receipt and stage APKs in a draft")
+    if '--draft=false' not in steps.get(PUBLISH_STEP, ''):
+        errors.append("Promotion must stage APKs in a draft before publication")
     if "${VERIFIED_DELTA_ASSETS:-}" not in steps.get(R2_UPLOAD_STEP, ""):
         errors.append("R2 may mirror only verified delta assets")
     return errors

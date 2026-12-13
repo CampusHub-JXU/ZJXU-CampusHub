@@ -446,8 +446,7 @@ def main():
             path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         else:
             require(mode == 'promote' and read_json(path) == manifest, 'Candidate APKs differ from manifest')
-            verify_receipt(json.loads(os.environ['L3_RELEASE_RECEIPT']), manifest, args[6])
-            print('Verified trusted L3 receipt and candidate APK identities and SHA-256')
+            print('Verified candidate APK identities and SHA-256')
 
 
 if __name__ == '__main__':

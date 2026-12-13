@@ -12,7 +12,7 @@ Phase 1 可移植统一入口和预览迁移，工作流会发现 `test/core/net
 
 ## SHA 和 GitHub 检查归属
 
-- `ci.yml` 保留路径以复用 GitHub 默认分支已注册的手动 workflow ID。原 push、PR、可选 Android JVM 路径已移除。分支开发、Draft、Ready 及后续同步均无全量触发。若选中的 ref 已移动，首个 job 拒绝与 `expected_sha` 不一致的事件。任意历史提交需要独立、受控的 ref，并且该 ref 的 tree 包含新版工作流；发布门禁只接受各仓目标主干上的手动运行。
+- `ci.yml` 对匹配路径的主干 push 和 PR 自动运行。PR 使用托管 runner 跑快速检查，私有仓新提交取消同 PR 的旧任务。私有 `master` 使用本机 `jxu-laptop-wsl` 跑完整验证，其他分支的手动检查和公开仓使用托管 runner。私有仓手动触发时用 `expected_sha` 核对目标提交。
 - 使用唯一的 `Verify Gate` 检查名，来源为 `github-actions`。选中分支触发时，`GITHUB_SHA`、工作流运行和证据均须一致。输入 SHA 只作断言。直接 checkout 另一提交会改变测试内容，Check Run 仍属于触发提交。采用 Actions 原生检查，权限为 `contents: read`。
 - PR 历史 run `48451966801` 的 REST `head_sha` 和 `Flutter Analyze And Test` Check Run 挂在 `86c1b7f7`；GitHub 文档定义 `pull_request` 的 `GITHUB_SHA` 为临时合并 ref 的提交。最终私有主干 merge run `48452247702` 属于 `de9afe00`。要求基线最新只能约束 PR HEAD；squash、merge commit 或 merge queue 合成的新 SHA 需要独立证据。此分支不启用 merge queue。启用前须接入 `merge_group` 并验证 queue SHA，或保证部署前重新手动验证最终主干 SHA。
 - 发布侧从 GitHub API 核对来源仓、主干、工作流路径、事件类型、精确 SHA、最新 run、当前 attempt 和唯一成功的 `Verify Gate`。随后下载该 attempt 的聚合证据，重新检查必选套件及真实计数。部分 job 重跑会缺少同 attempt 证据，操作上应重新手动 dispatch 整轮。Fast、本地脏树、旧 workflow、缺件、伪造 SHA 或跳过都不能作为候选依据。
@@ -23,5 +23,5 @@ Phase 1 可移植统一入口和预览迁移，工作流会发现 `test/core/net
 
 1. 从私有审计分支复核及演练。上线前由维护者同步公开仓验证工作流和 `tools/` 依赖，避免复制私有审批/签名工作流，确认该仓注册的 `ci.yml`。私有仓的构建、签名、发布及强更定义随已审核提交进入默认分支后才可手动执行。
 2. 两仓当前查询都未返回生效的 required checks。由维护者先在可丢弃分支测试 `Verify Gate` 的 GitHub Actions 来源，再在各自目标分支要求该检查和 up-to-date，并评估规则的 bypass 列表及工作流变更审查。当前代码中的发布门禁已闭合，实际合并门禁以 Ruleset 部署后的观测为准。
-3. `gh workflow run ci.yml --ref <branch> -f expected_sha=<40位SHA>`。Ready PR 复用其当前 HEAD 上的手动检查。合并后仅在准备发版时对实际公开 `main` / 私有 `master` SHA 各手动验证一次。手动 API 返回接受后用运行详情和 Check Runs API 核对 SHA、`Verify Gate` 和 attempt artifact。
+3. `gh workflow run ci.yml --ref <branch> -f expected_sha=<40位SHA>`。发版前核对两个主干目标 SHA 的完整 push 证据，缺失时再手动运行。手动 API 返回接受后用运行详情和 Check Runs API 核对 SHA、`Verify Gate` 和 attempt artifact。
 4. 迁移期间暂停新候选。旧签名产物来源于被废弃的工作流，没有本次阶段身份。上线后从新入口重新构建并重新签收。按[发布架构](release-architecture.md)配置受保护环境与审批。回退时恢复最近一个已审计的整套工作流和工具版本并暂停发布，已有规则及证据契约随切换一起核对。

@@ -28,7 +28,7 @@ env:
 jobs:
   build:
     if: github.repository == 'FHfanshu/JXU-CampusHub' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, jxu-release, jxu-laptop-wsl]
     timeout-minutes: 60
     steps:
       - name: Check out the exact public source
