@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_web_entry_preparer.dart';
@@ -171,7 +173,9 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   Future<WebViewDirectLease?> _acquireDirectRoute() async {
     try {
       final lease = await _directRoute.acquireIfDartDirect();
-      if (lease != null && !lease.applied) {
+      if (lease != null &&
+          !lease.applied &&
+          defaultTargetPlatform == TargetPlatform.android) {
         _directRouteHintPending = true;
       }
       _directLeaseApplied = lease == null || lease.applied;

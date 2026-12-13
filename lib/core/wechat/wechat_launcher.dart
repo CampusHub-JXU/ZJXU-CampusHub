@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:jni/jni.dart';
 
 import '../logging/app_logger.dart';
@@ -187,16 +188,81 @@ class _JniWechatGateway implements WechatGateway {
   }
 }
 
+class _MethodChannelWechatGateway implements WechatGateway {
+  const _MethodChannelWechatGateway();
+
+  static const _channel = MethodChannel('edu.zjxu.jxucampushub/wechat');
+
+  @override
+  Future<WechatLaunchResult> openUrl(String sanitizedUrl) => _invoke(
+    method: 'openUrlInWeChat',
+    arguments: sanitizedUrl,
+    sanitizedUrl: sanitizedUrl,
+  );
+
+  @override
+  Future<WechatLaunchResult> openApp() =>
+      _invoke(method: 'openWeChatApp', sanitizedUrl: '');
+
+  Future<WechatLaunchResult> _invoke({
+    required String method,
+    Object? arguments,
+    required String sanitizedUrl,
+  }) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>(method, arguments);
+      if (raw is! Map) {
+        return WechatLaunchResult(
+          status: WechatLaunchStatus.launchFailed,
+          sanitizedUrl: sanitizedUrl,
+          detail: 'invalid native result',
+        );
+      }
+      final nativeUrl = raw['sanitizedUrl'];
+      final route = raw['route'];
+      final detail = raw['detail'];
+      return WechatLaunchResult(
+        status: _mapWechatStatus(raw['status']),
+        sanitizedUrl: nativeUrl is String ? nativeUrl : sanitizedUrl,
+        route: route is String ? route : null,
+        detail: detail?.toString(),
+      );
+    } on MissingPluginException {
+      return WechatLaunchResult(
+        status: WechatLaunchStatus.channelUnavailable,
+        sanitizedUrl: sanitizedUrl,
+      );
+    } on PlatformException catch (error) {
+      return WechatLaunchResult(
+        status: WechatLaunchStatus.launchFailed,
+        sanitizedUrl: sanitizedUrl,
+        detail: error.message ?? error.code,
+      );
+    } catch (error) {
+      return WechatLaunchResult(
+        status: WechatLaunchStatus.launchFailed,
+        sanitizedUrl: sanitizedUrl,
+        detail: error.toString(),
+      );
+    }
+  }
+}
+
+WechatGateway _defaultWechatGateway() =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+    ? const _MethodChannelWechatGateway()
+    : const _JniWechatGateway();
+
 class WechatLauncher {
   WechatLauncher._();
 
   static final WechatLauncher instance = WechatLauncher._();
 
-  WechatGateway _gateway = const _JniWechatGateway();
+  WechatGateway _gateway = _defaultWechatGateway();
 
   @visibleForTesting
   void setGatewayForTesting(WechatGateway? gateway) {
-    _gateway = gateway ?? const _JniWechatGateway();
+    _gateway = gateway ?? _defaultWechatGateway();
   }
 
   /// 结构化拉起：返回可区分的状态与「已剥认证参数」的干净链接。

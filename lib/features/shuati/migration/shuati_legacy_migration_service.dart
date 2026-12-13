@@ -19,6 +19,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -127,6 +129,7 @@ class ShuatiLegacyMigrationService {
   /// 「原生库为空」以题库 / 题目 / 作答记录三表全空判定——用户一旦在原生里
   /// 导入过题库或做过题，就不再自动跑（手动入口仍可强制合并）。
   Future<bool> shouldAutoMigrate() async {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return false;
     if (await prefs.getBool(completedKey)) return false;
     if (await prefs.getInt(failureCountKey) >= maxAutoFailures) return false;
     return _isNativeDatabaseEmpty();

@@ -104,3 +104,9 @@ android/app/google-services.json
 /.playwright-mcp/
 /docs/design-baseline/_work/
 /.cloudflare/
+
+# GitHub Pages / VitePress build outputs
+website/docs/node_modules/
+website/docs/.vitepress/dist/
+website/docs/.vitepress/cache/
+/_pages_site/

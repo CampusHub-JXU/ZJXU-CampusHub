@@ -75,6 +75,23 @@ class WebViewCookieSync {
   static String normalizeDomain(String domain) =>
       domain.trim().toLowerCase().replaceFirst(RegExp(r'^\.'), '');
 
+  /// 按 RFC 6265 判断 Cookie 路径是否适用于 [uri]。
+  ///
+  /// Android `CookieManager.getCookies` 返回的 Cookie 常不带 path（`null`），
+  /// 此时视为已由平台按 URL 过滤过，返回 `true`；iOS `WKHTTPCookieStore` 会返回
+  /// 整个 host 下所有 path 的 Cookie，需用此函数过滤非当前路径作用域。
+  static bool cookiePathMatchesUri(String? cookiePath, Uri uri) {
+    final raw = (cookiePath ?? '').trim();
+    if (raw.isEmpty || raw == '/') return true;
+    final normalizedCookiePath = raw.startsWith('/') ? raw : '/$raw';
+    final uriPath = uri.path.isEmpty ? '/' : uri.path;
+    if (uriPath == normalizedCookiePath) return true;
+    if (normalizedCookiePath.endsWith('/')) {
+      return uriPath.startsWith(normalizedCookiePath);
+    }
+    return uriPath.startsWith('$normalizedCookiePath/');
+  }
+
   static bool isOwnedCookieForHost(
     Cookie existing,
     String requestHost, {
@@ -126,10 +143,20 @@ class WebViewCookieSync {
     final mustVerify = strict || verify;
     final now = DateTime.now();
     final probeUrls = <String>{};
-    final syncedEntries = <({Uri uri, List<io.Cookie> activeCookies})>[];
+    final syncedEntries =
+        <
+          ({
+            Uri uri,
+            List<io.Cookie> activeCookies,
+            List<io.Cookie> inactiveCookies,
+          })
+        >[];
     var loadedAnyActiveCookie = false;
 
     try {
+      // 第一阶段：加载并清理旧 Cookie。先对所有 URI 统一清理再统一写入，
+      // 避免 iOS WKHTTPCookieStore 返回整 host 全部 path 的 Cookie 时，
+      // 后一个同 host URI 的清理阶段误删前一个 URI 刚写入的 Cookie。
       for (final uri in uris) {
         checkIdentity();
         probeUrls.add(uri.toString());
@@ -153,7 +180,11 @@ class WebViewCookieSync {
         if (activeCookies.isNotEmpty) {
           loadedAnyActiveCookie = true;
         }
-        syncedEntries.add((uri: uri, activeCookies: activeCookies));
+        syncedEntries.add((
+          uri: uri,
+          activeCookies: activeCookies,
+          inactiveCookies: inactiveCookies,
+        ));
 
         await _reconcileCookiesForUri(
           cookieManager: cookieManager,
@@ -166,8 +197,12 @@ class WebViewCookieSync {
           checkIdentity: checkIdentity,
           failStrict: failStrict,
         );
+      }
 
-        for (final cookie in activeCookies) {
+      // 第二阶段：统一写入全部活跃 Cookie。
+      for (final entry in syncedEntries) {
+        final uri = entry.uri;
+        for (final cookie in entry.activeCookies) {
           checkIdentity();
           final scopedDomain = resolveScopedDomain(cookie);
           final targetPath = resolveCookiePath(cookie, uri);
@@ -392,14 +427,17 @@ class WebViewCookieSync {
     required bool allowParentDomainCleanup,
     required Never Function(String message) failStrict,
   }) async {
-    final List<Cookie> syncedCookies;
+    final rawSyncedCookies = <Cookie>[];
     try {
-      syncedCookies = await cookieManager.getCookies(
-        url: WebUri(uri.toString()),
+      rawSyncedCookies.addAll(
+        await cookieManager.getCookies(url: WebUri(uri.toString())),
       );
     } catch (_) {
       failStrict('校验 WebView Cookie 读取失败: ${uri.host}${uri.path}');
     }
+    final syncedCookies = rawSyncedCookies
+        .where((cookie) => cookiePathMatchesUri(cookie.path, uri))
+        .toList(growable: false);
 
     final expectedNames = {for (final cookie in activeCookies) cookie.name};
     var mismatchCount = 0;

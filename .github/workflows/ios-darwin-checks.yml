@@ -1,0 +1,87 @@
+name: iOS Darwin Checks
+
+# 不依赖 Flutter / Xcode 工程的纯 Swift 检查：验证码 OCR 内核（CTC 解码、尺寸预算、
+# 预处理）用固定向量自检，另外比对 iOS 资源包里的模型与 Android asset 逐字节一致。
+# 完整 iOS 编译与链接由 `ios-ipa-build.yml` 负责。
+
+on:
+  push:
+    branches:
+      - 'feat/ios-*'
+      - 'main'
+    paths:
+      - 'packages/campus_captcha_ocr/**'
+      - 'tool/captcha_ocr_selftest/**'
+      - '.github/workflows/ios-darwin-checks.yml'
+  pull_request:
+    paths:
+      - 'packages/campus_captcha_ocr/**'
+      - 'tool/captcha_ocr_selftest/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-darwin-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_ASSETS: packages/campus_captcha_ocr/android/src/main/assets/captcha_ocr
+  IOS_RESOURCES: packages/campus_captcha_ocr/ios/campus_captcha_ocr/Sources/campus_captcha_ocr/Resources
+  IOS_SOURCES: packages/campus_captcha_ocr/ios/campus_captcha_ocr/Sources/campus_captcha_ocr
+
+jobs:
+  captcha-ocr-selftest:
+    name: Captcha OCR core self-test (Swift)
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Print toolchain versions
+        run: swift --version
+
+      - name: Check the iOS resources match the Android assets
+        run: |
+          set -euo pipefail
+          status=0
+          for name in common_old_alnum.ort charset_alnum.txt \
+              LICENSE-ddddocr.txt LICENSE-onnxruntime.txt THIRD_PARTY_NOTICES-onnxruntime.txt; do
+            if ! cmp -s "$ANDROID_ASSETS/$name" "$IOS_RESOURCES/$name"; then
+              echo "::error::$name differs between the Android asset and the iOS package"
+              shasum -a 256 "$ANDROID_ASSETS/$name" "$IOS_RESOURCES/$name" || true
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Set up Python for the ONNX Runtime check
+        uses: actions/setup-python@v5
+        with:
+          # ORT ships macOS wheels only for CPython 3.10-3.13; pin instead of
+          # trusting whatever python3 the runner image happens to carry.
+          python-version: '3.12'
+
+      - name: Run the OCR model against the Android asset (ORT 1.28/1.30 parity)
+        run: |
+          set -euo pipefail
+          python -m venv build/ort-venv
+          build/ort-venv/bin/python -m pip install --quiet onnxruntime==1.28.0
+          build/ort-venv/bin/python tool/captcha_ocr_selftest/check_ort_model.py \
+            "$ANDROID_ASSETS/common_old_alnum.ort"
+
+      - name: Build and run captcha OCR core self-test
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          swiftc -O \
+            "$IOS_SOURCES/OcrSizeBudget.swift" \
+            "$IOS_SOURCES/CtcDecoder.swift" \
+            "$IOS_SOURCES/DdddocrPreprocessor.swift" \
+            tool/captcha_ocr_selftest/main.swift \
+            -o build/captcha_ocr_selftest
+          ./build/captcha_ocr_selftest

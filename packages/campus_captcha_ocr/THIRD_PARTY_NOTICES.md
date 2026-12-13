@@ -4,11 +4,12 @@
 本插件本身及整个 App 的授权条款见仓库根目录 `LICENSE`（**All Rights Reserved**，本文件不改变它）。
 以下文本按上游发布物**原文**附上；标注「不明确」之处如实保留，**未做法律审核**，也不据此主张授权确定性。
 
-随 APK 打包的许可文本位于：
+随 APK / IPA 打包的许可文本位于：
 
 - `android/src/main/assets/captcha_ocr/LICENSE-ddddocr.txt`
 - `android/src/main/assets/captcha_ocr/LICENSE-onnxruntime.txt`
 - `android/src/main/assets/captcha_ocr/THIRD_PARTY_NOTICES-onnxruntime.txt`
+- `ios/campus_captcha_ocr/Sources/campus_captcha_ocr/Resources/`（与上面三份逐字节相同的副本，随 Swift Package 资源分发）
 
 ---
 
@@ -94,6 +95,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## 2b. ONNX Runtime（iOS，官方 1.28.0 二进制的镜像分发包）
+
+- 组件：ONNX Runtime for iOS/macOS — 官方 pod 归档 `pod-archive-onnxruntime-c-1.28.0.zip` 的**原样重打包**（library-format xcframework），由第三方镜像仓库分发
+- 本项目的引用方式：`ios/campus_captcha_ocr/Package.swift` 里 `exact: "1.28.1"` 固定 Swift Package `https://github.com/masicai/onnxruntime-swift-package-manager`（该 tag 只是去掉未使用的 `onnxruntime_extensions` 产品，二进制仍是 1.28.0）
+- 二进制资产：`https://github.com/masicai/onnxruntime-swift-package-manager/releases/download/1.28.0/onnxruntime-libs-1.28.0.zip`，SHA-256 校验值 `7e031979787f2da0f3ff45d18431db93c4443033020b210413b287a855870c3c`（写在上游 `Package.swift` 的 `checksum` 里，SwiftPM 解析时会校验）
+- 为什么不用官方渠道（2026-12-13 实测）：
+  - `https://download.onnxruntime.ai/` 自 2026-11-20 起 TLS 证书主体不匹配 + 全量 404，`onnxruntime-c` / `onnxruntime-objc` 两个 pod 无法安装；
+  - 微软的 `github.com/microsoft/onnxruntime-swift-package-manager` 仓库已 404；
+  - `github.com/microsoft/onnxruntime` 的 v1.30.0 Release 不含任何 iOS/macOS framework 资产。
+  - **以上是临时供应链状况，不是功能选择**。官方恢复分发后应切回官方 SPM 包 / pod，并与 `tools/ocr_slim` 的导出 ORT 版本对齐后复测。
+- 版本差异（如实记录）：模型 `.ort` 由 ORT `1.30.0` 的 `convert_onnx_models_to_ort` 导出，iOS 运行时是 `1.28.0`。ORT 格式跨版本可读性没有官方保证，所以本项目**实测**过：用 1.28.0 与 1.30.0 的 Python 运行时对同一输入跑同一 `.ort`，输出 checksum 完全相同（`4940.264610424638`，2026-12-13）；CI 的 `ios-darwin-checks` 每次都用 1.28.0 加载该文件并校验输出形状 `(T, 1, 63)`。
+- 许可：MIT License（`Copyright (c) Microsoft Corporation`），与 §2 的 `LICENSE-onnxruntime.txt` / `THIRD_PARTY_NOTICES-onnxruntime.txt` 原文相同；这两份文本随 iOS 资源包一并分发（`ios/campus_captcha_ocr/Sources/campus_captcha_ocr/Resources/`）。
+- 重打包脚本：上游 `scripts/repackage_ort_spm_artifact.sh`（把 pod 归档里的 `.framework` 换成 library 形式，因为 Xcode 会把 framework-format 二进制目标塞进 App 包并生成 stub dylib，App Store Connect 会以 ITMS-90208 拒绝）。本项目只分发**未签名 IPA**（SideStore/AltStore），但沿用上游已发布的制品，不自行重打包。
 
 ---
 
