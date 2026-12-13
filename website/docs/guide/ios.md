@@ -96,44 +96,47 @@ Sideloadly 使用免费 Apple ID 签名时会移除 App Groups 能力。
 
 ## 方式二：使用 SideStore
 
-SideStore 支持通过 Wi-Fi 进行 7 天刷新，并且支持免费的 App Group。使用 SideStore 安装 CampusHub 后，可以使用 WidgetKit 桌面小组件。
+SideStore 支持通过 Wi-Fi 进行 7 天无线刷新，并且支持免费的 App Group。使用 SideStore 安装 CampusHub（并选择保留应用扩展）后，可以使用 WidgetKit 桌面小组件。
 
-安装 SideStore 前，请按照 [SideStore 官方安装文档](https://docs.sidestore.io/docs/installation/install)完成首次安装、设备配对和信任。
+::: tip 推荐使用 iloader 一键部署
+Windows / macOS / Linux 可直接使用开源工具 [iloader](https://github.com/nab138/iloader/releases/latest) 自动完成 SideStore 下载、签名安装与设备配对文件写入，无需手动配置配对文件。如遇到登录异常，先在 iloader 中执行 `Reset Anisette State`。也可参考 [SideStore 官方安装文档](https://docs.sidestore.io/docs/installation/install)。
+:::
 
-### 首次使用 SideStore
+### 首次使用 SideStore（WireGuard 本地隧道）
 
-1. 按 SideStore 官方文档完成首次安装。
-2. 在 iPhone 上信任 SideStore 的开发者证书。
-3. 按文档要求开启开发者模式。
-4. 完成 SideStore 的配对文件或无线连接设置。
-5. 确认 iPhone 与电脑处于同一个 Wi-Fi 网络。
-6. 打开 SideStore 并登录用于签名的 Apple ID。
-7. 在 `My Apps` 中确认 SideStore 显示剩余有效期。
+> **关于 LocalDevVPN / StosVPN**：苹果已从全球 App Store 下架 `LocalDevVPN` 与 `StosVPN`，新装用户请直接使用 App Store 官方免费的 **WireGuard** 配合 `SideStore.conf`（国区 App Store 搜不到 WireGuard 时，请临时在 App Store 切换外区 Apple ID 下载）。
 
-SideStore 的无线刷新依赖 Wi-Fi 和其配套的本地连接设置。首次安装或配对文件失效时，重新按官方文档处理。
+1. USB 连接 iPhone 并信任电脑，用 [iloader](https://github.com/nab138/iloader/releases/latest) 登录 Apple ID，点击安装 `SideStore (Stable)`（会自动写入配对文件）。
+2. 在 iPhone「设置 → 通用 → VPN 与设备管理」中信任 SideStore 的开发者证书，并确保「隐私与安全性 → 开发者模式」已开启。
+3. 在 App Store 下载官方免费的 **WireGuard**。
+4. 打开 SideStore，登录同一个 Apple ID，进入 **Settings → User Customizations**：
+   - 打开 **EMProxy (WireGuard) Server** 开关；
+   - 点击 **Export WireGuard Config** 保存 `SideStore.conf`（若菜单无此项，可直接下载官方 [SideStore.conf](https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf)）。
+5. 打开 **WireGuard**，点击右上角 `+` → `Create from file or archive`，导入 `SideStore.conf`，允许添加 VPN 配置。
+6. 确认 iPhone 已连接 **Wi-Fi**，在 WireGuard 中打开隧道开关。
+7. 切回 SideStore，进入 `My Apps`，点击 SideStore 右侧的 `7 DAYS` 完成首次刷新激活。
+
+SideStore 的无线刷新依赖 Wi-Fi 与 WireGuard 本地回环隧道。首次安装或配对文件失效时，重新用 iloader 写入配对文件即可。
 
 ### 添加 CampusHub 软件源
 
-1. 打开 CampusHub 下载入口。
-2. 点击“SideStore 源”。
-3. 如果系统询问是否使用 SideStore 打开，确认打开。
-4. 在 SideStore 中添加软件源。
-5. 找到 CampusHub。
-6. 点击安装或更新。
+1. 保持 Wi-Fi 与 WireGuard 本地隧道开启。
+2. 用 Safari 打开 CampusHub 下载入口，点击“SideStore 源”。
+3. 系统询问是否使用 SideStore 打开时，确认打开并添加软件源。
+4. 找到 CampusHub，点击安装或更新。
+5. 弹出扩展提示时，务必选择 **Keep App Extensions（保留应用扩展）**，否则无法使用桌面小组件。
 
-也可以在 SideStore 中使用软件源地址添加。以下载入口当前显示的地址为准。
+也可以在 SideStore 中手动粘贴软件源地址添加，以下载入口当前显示的地址为准。
 
 ### 无线续签
 
-1. 在签名到期前连接 Wi-Fi。
-2. 确认 SideStore 所需的本地连接服务已开启。
-3. 打开 SideStore。
-4. 进入 `My Apps`。
-5. 点击 CampusHub 或 SideStore 右侧显示的剩余天数。
-6. 完成刷新或重新签名。
-7. 确认剩余有效期重新变为 7 天左右。
+1. 在签名到期前连接 **Wi-Fi**。
+2. 打开 **WireGuard**，开启 SideStore 本地隧道开关。
+3. 打开 SideStore，进入 `My Apps`（确认 `EMProxy` 已开启）。
+4. 点击 CampusHub 或 SideStore 右侧显示的剩余天数。
+5. 等待刷新完成，确认剩余有效期重新变为 7 天左右。
 
-不要等到应用已经无法打开后才首次刷新。SideStore 官方文档会随系统版本调整具体配对步骤。
+不要等到应用已经无法打开后才首次刷新。SideStore 官方文档会随系统版本调整具体步骤。
 
 ## 添加 CampusHub 小组件
 
