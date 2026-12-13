@@ -313,6 +313,19 @@ embed_phase ||= host_target.new_copy_files_build_phase(
 embed_phase.dst_subfolder_spec = "13"
 embed_phase.dst_path = ""
 
+# Xcode 15+ reports "Cycle inside Runner" if Embed App Extensions runs after
+# Flutter's "Thin Binary" script phase (which declares Info.plist as an input).
+thin_binary_index = host_target.build_phases.index do |phase|
+  phase.respond_to?(:name) && phase.name == "Thin Binary"
+end
+if thin_binary_index
+  embed_index = host_target.build_phases.index(embed_phase)
+  if embed_index && embed_index > thin_binary_index
+    host_target.build_phases.delete(embed_phase)
+    host_target.build_phases.insert(thin_binary_index, embed_phase)
+  end
+end
+
 unless embed_phase.files.any? do |build_file|
   build_file.file_ref == extension_target.product_reference
 end
