@@ -17,7 +17,7 @@ CampusHub 支持 iOS 15.5 及以上版本。iOS 版本没有 App Store 分发，
 
 ## 方式一：使用爱思助手（国内最省事，推荐）
 
-对于 Windows 用户，[爱思助手](https://www.i4.cn/)自带 Apple 驱动一键修复，无需单独寻找非微软商店版 iTunes / iCloud，也不用折腾本地 VPN。
+对于 Windows 用户，[爱思助手](https://www.i4.cn/)自带 Apple 驱动一键修复，无需单独寻找非微软商店版 iTunes / iCloud，也不用折腾本地 VPN。详细图文操作也可直接参考 [爱思助手官方 IPA 签名教程](https://www.i4.cn/news_detail_38195.html)。
 
 ### 安装步骤
 

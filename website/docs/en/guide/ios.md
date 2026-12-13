@@ -8,7 +8,7 @@
 
 ## i4Tools (Recommended on Windows)
 
-[i4Tools](https://www.i4.cn/) includes built-in Apple driver repair (no separate iTunes/iCloud setup needed) and built-in Apple ID IPA signing.
+[i4Tools](https://www.i4.cn/) includes built-in Apple driver repair (no separate iTunes/iCloud setup needed) and built-in Apple ID IPA signing (see the [official i4Tools IPA signing tutorial](https://www.i4.cn/news_detail_38195.html)).
 
 1. Connect and unlock your iPhone until i4Tools recognizes it.
 2. Open **Toolbox > IPA Signing**, choose **Apple ID Signing**, add your Apple ID (prefix `+86` for mainland China phone numbers), import the CampusHub `.ipa`, and click **Start Signing**.
