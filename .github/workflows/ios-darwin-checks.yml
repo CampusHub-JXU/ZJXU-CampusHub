@@ -59,10 +59,17 @@ jobs:
           done
           exit $status
 
+      - name: Set up Python for the ONNX Runtime check
+        uses: actions/setup-python@v5
+        with:
+          # ORT ships macOS wheels only for CPython 3.10-3.13; pin instead of
+          # trusting whatever python3 the runner image happens to carry.
+          python-version: '3.12'
+
       - name: Run the OCR model against the Android asset (ORT 1.28/1.30 parity)
         run: |
           set -euo pipefail
-          python3 -m venv build/ort-venv
+          python -m venv build/ort-venv
           build/ort-venv/bin/python -m pip install --quiet onnxruntime==1.28.0
           build/ort-venv/bin/python tool/captcha_ocr_selftest/check_ort_model.py \
             "$ANDROID_ASSETS/common_old_alnum.ort"
