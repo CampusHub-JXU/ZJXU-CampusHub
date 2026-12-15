@@ -5,7 +5,9 @@ import '../../core/theme/app_typography.dart';
 
 /// 一个筛选选项。
 class AppFilterOption<T> {
-  const AppFilterOption(this.value, this.label);
+  const AppFilterOption(this.value, this.label, {this.badge});
+
+  final String? badge;
 
   final T value;
   final String label;
@@ -89,6 +91,7 @@ class AppFilterChips<T> extends StatelessWidget {
           for (final (index, option) in options.indexed) ...[
             if (index > 0) const SizedBox(width: AppSpacing.xs),
             _FilterUnderlineTab(
+              badge: option.badge,
               label: option.label,
               selected: isSelected(option.value),
               labelStyle: labelStyle,
@@ -104,7 +107,9 @@ class AppFilterChips<T> extends StatelessWidget {
 }
 
 class _FilterUnderlineTab extends StatelessWidget {
+  final String? badge;
   const _FilterUnderlineTab({
+    this.badge,
     required this.label,
     required this.selected,
     required this.labelStyle,
@@ -141,16 +146,49 @@ class _FilterUnderlineTab extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: labelStyle.copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected
-                          ? colorScheme.onSurface
-                          : colorScheme.onSurfaceVariant,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: labelStyle.copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: selected
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (badge != null) ...[
+                        const SizedBox(width: 6),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              badge!,
+                              semanticsLabel: '新功能',
+                              style: TextStyle(
+                                color: colorScheme.onPrimary,
+                                fontSize: 10,
+                                height: 1.15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: .4,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 5),
                   AnimatedOpacity(

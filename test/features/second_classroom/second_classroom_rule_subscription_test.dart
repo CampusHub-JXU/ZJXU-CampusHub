@@ -1,7 +1,3 @@
-import 'dart:async';
-
-import 'package:dio/dio.dart';
-import 'package:jxu_campus_hub/features/second_classroom/second_classroom_enroll_gateway.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
@@ -40,58 +36,17 @@ void main() {
 
   tearDown(() {
     SecondClassroomSubscriptionService.courseLoader = () async => const [];
-    SecondClassroomSubscriptionService.continuousMonitorActive = () => false;
   });
 
-  test('all matched submissions precede one shared course load', () async {
-    final gateway = _GuardedGateway();
-    final service = SecondClassroomSubscriptionService(
-      enrollGateway: gateway,
-      nowProvider: () => DateTime(2026, 6, 9, 12),
-      notifyRecruitingActivity: ({
-        required id,
-        required title,
-        required body,
-        required payload,
-      }) async {},
-    );
+  test('automatic mode suppresses ordinary keyword notifications', () async {
+    final sent = <_SentNotification>[];
+    final service = await buildService(sent);
     await service.addRuleSubscription('虚构');
-    var courseLoads = 0;
-    SecondClassroomSubscriptionService.courseLoader = () async {
-      courseLoads++;
-      expect(gateway.submitted, [701, 702]);
-      return const [];
-    };
+    await service.setAutoEnrollEnabled(true);
     await service.notifyRecruitingMatchesForActivities([
-      _activity(id: 701, title: '虚构甲'),
-      _activity(id: 702, title: '虚构乙'),
+      _activity(id: 701, title: '虚构活动'),
     ]);
-    expect(courseLoads, 1);
-  });
-
-  test('rule removed while gateway prepares blocks submission', () async {
-    final gateway = _GuardedGateway()..pause = Completer<void>();
-    final service = SecondClassroomSubscriptionService(
-      enrollGateway: gateway,
-      nowProvider: () => DateTime(2026, 6, 9, 12),
-      notifyRecruitingActivity: ({
-        required id,
-        required title,
-        required body,
-        required payload,
-      }) async {},
-    );
-    await service.addRuleSubscription('虚构');
-    final rule = (await service.loadRuleSubscriptions()).single;
-    final checking = service.notifyRecruitingMatchesForActivities([
-      _activity(id: 703, title: '虚构活动'),
-    ]);
-    await gateway.entered.future;
-    await service.removeRuleSubscription(rule);
-    gateway.pause!.complete();
-    await checking;
-    expect(gateway.submitted, isEmpty);
-    expect(gateway.guards, [false]);
+    expect(sent, isEmpty);
   });
 
   group('addRuleSubscription', () {
@@ -283,27 +238,4 @@ SecondClassroomActivity _activity({
     hasCheckedIn: false,
     hasRetaken: false,
   );
-}
-
-class _GuardedGateway extends SecondClassroomEnrollGateway {
-  final submitted = <int>[];
-  final guards = <bool>[];
-  final entered = Completer<void>();
-  Completer<void>? pause;
-  @override
-  Future<bool> isAutoEnrollEnabled() async => true;
-  @override
-  Future<SecondClassroomEnrollResult> submit(
-    SecondClassroomActivity activity, {
-    SecondClassroomActivityDetail? preparedDetail,
-    Future<bool> Function()? maySubmit,
-    CancelToken? cancelToken,
-  }) async {
-    if (!entered.isCompleted) entered.complete();
-    await pause?.future;
-    final allowed = maySubmit != null && await maySubmit();
-    guards.add(allowed);
-    if (allowed) submitted.add(activity.id);
-    return SecondClassroomEnrollResult.unavailable;
-  }
 }

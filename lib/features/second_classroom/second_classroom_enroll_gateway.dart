@@ -65,7 +65,63 @@ class SecondClassroomEnrollGateway {
         '不符合报名',
         '不符合活动',
         '无报名资格',
+        '非本学院',
+        '不是本学院',
+        '不在可参与学院',
+        '不在允许报名的学院',
+        '学院不符',
+        '不符合学院',
+        '学院名额已满',
+        '学院名额已用完',
+        '学院可报名人数已满',
+        '不在报名学院范围',
+        '不在可报名学院',
+        '不属于可报名学院',
+        '不在活动限定学院',
+        '学院不在可',
+        '学院不在允许',
+        '学院不在报名',
+        '不满足学院',
+        '不符合该活动的学院',
+        '不属于本学院',
+        '超出学院名额',
+        '学院报名人数已达',
+        '学院报名人数已满',
+        '学院报名名额已满',
+        '学院已满',
+        '学院无法报名',
+        '学院不能报名',
+        '学院不可报名',
+        '仅限本院',
+        '仅限本学院',
+        '年级不符',
+        '专业不符',
       ].any(message.contains);
+
+  /// Read only current-account final decisions. No POST or detail request.
+  Future<Map<int, String>> rejectedActivities(Iterable<int> ids) async {
+    final auth = UnifiedAuthService.instance;
+    final account = auth.verifiedAccount;
+    if (account == null) return {};
+    final prefix = '$_prefix${base64Url.encode(utf8.encode(account))}_';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (account != auth.verifiedAccount) return {};
+    final rejected = <int, String>{};
+    for (final id in ids) {
+      final raw = prefs.getString('$prefix$id');
+      if (raw == null) continue;
+      try {
+        final entry = jsonDecode(raw);
+        if (entry is! Map || entry['state'] != 'failed') continue;
+        final reason = entry['reason'];
+        if (reason is String && _terminal(reason)) rejected[id] = reason;
+      } on FormatException {
+        continue;
+      }
+    }
+    return rejected;
+  }
 
   Future<bool> isAutoEnrollEnabled() async {
     final prefs = await SharedPreferences.getInstance();
@@ -151,7 +207,7 @@ class SecondClassroomEnrollGateway {
       // Migrate old cached early/auth failures; a preheat rejection is not final.
       if (isNotOpenResponse(reason) ||
           reason == '登录失效' ||
-          (preparedDetail != null && reason == '报名接口返回失败')) {
+          (preparedDetail != null && !_terminal(reason))) {
         await prefs.remove(key);
         record = null;
       } else {
@@ -224,7 +280,7 @@ class SecondClassroomEnrollGateway {
 
       var response = await post();
       var payload = response.data;
-      var message = payload is Map ? payload['msg']?.toString() ?? '' : '';
+      var message = SecondClassroomService.enrollmentMessage(payload);
       bool gatewayBounce() =>
           payload is Map &&
           payload['code'] == -1 &&
@@ -239,7 +295,7 @@ class SecondClassroomEnrollGateway {
         }
         response = await post();
         payload = response.data;
-        message = payload is Map ? payload['msg']?.toString() ?? '' : '';
+        message = SecondClassroomService.enrollmentMessage(payload);
         if (gatewayBounce()) {
           await prefs.remove(key);
           return SecondClassroomEnrollResult.needsLogin;
@@ -258,6 +314,7 @@ class SecondClassroomEnrollGateway {
           (payload['success'] == false ||
               (payload['code'] is num && payload['code'] != 0));
       if (rejected && isNotOpenResponse(message)) {
+        lastFailureReason = message;
         await prefs.remove(key);
         return SecondClassroomEnrollResult.waiting;
       }
@@ -288,7 +345,7 @@ class SecondClassroomEnrollGateway {
               SecondClassroomRegistrationState.unknown) {
         return SecondClassroomEnrollResult.pending;
       }
-      lastFailureReason = '报名接口返回失败';
+      lastFailureReason = message.isEmpty ? '学校未说明报名失败原因' : message;
       if (preparedDetail != null) {
         await prefs.remove(key); // Explicit refusal + verified not registered.
         return SecondClassroomEnrollResult.waiting;

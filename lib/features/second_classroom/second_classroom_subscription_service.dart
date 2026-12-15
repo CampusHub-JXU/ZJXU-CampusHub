@@ -83,10 +83,6 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   /// ScheduleService 快照读取。WorkManager isolate 需要在各自入口绑定。
   static SecondClassroomCourseLoader courseLoader = () async => const [];
 
-  /// Bound by the app composition layer. The continuous monitor owns enrollment
-  /// and quiet status while active; the ordinary notifier must not compete.
-  static bool Function() continuousMonitorActive = () => false;
-
   final SecondClassroomRecruitingNotifier _notifyRecruitingActivity;
   final SecondClassroomService _activityService;
   final SecondClassroomEnrollGateway _enrollGateway;
@@ -268,16 +264,6 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   Future<SecondClassroomMonitorResult> checkRecruitingMatches({
     bool automatic = false,
   }) {
-    if (continuousMonitorActive()) {
-      return Future.value(
-        const SecondClassroomMonitorResult(
-          subscriptionCount: 0,
-          checkedActivityCount: 0,
-          notificationCount: 0,
-        ),
-      );
-    }
-
     final inFlight = _automaticCheckInFlight;
     if (inFlight != null) return inFlight;
 
@@ -303,8 +289,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
     request = _checkRecruitingMatches()
         .then(
           (result) {
-            if (generation == _subscriptionGeneration &&
-                !continuousMonitorActive()) {
+            if (generation == _subscriptionGeneration) {
               _lastAutomaticCheckSucceededAt = _nowProvider();
               _checkRetry.succeeded(generation);
             }
@@ -329,7 +314,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
   Future<SecondClassroomMonitorResult> _checkRecruitingMatches() async {
     final records = await _loadSubscriptionRecords();
     final rules = await loadRuleSubscriptions();
-    if (continuousMonitorActive() || (records.isEmpty && rules.isEmpty)) {
+    if (records.isEmpty && (rules.isEmpty || await isAutoEnrollEnabled())) {
       return const SecondClassroomMonitorResult(
         subscriptionCount: 0,
         checkedActivityCount: 0,
@@ -375,12 +360,18 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
       }
     }
 
+    final auto = rules.isNotEmpty && await isAutoEnrollEnabled();
     var notificationCount = 0;
     var changed = false;
     for (final entry in records.entries.toList()) {
-      if (continuousMonitorActive()) break;
       final match = recruitingByKey[entry.key];
       if (match == null) continue;
+      if (auto &&
+          rules.any(
+            (r) => secondClassroomMatchesKeywords(match.title, r.keywords),
+          )) {
+        continue;
+      }
 
       final record = entry.value;
       if (record.lastMatchedActivityId == match.id) continue;
@@ -426,7 +417,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
     List<SecondClassroomRuleSubscription> rules,
     DateTime now,
   ) async {
-    if (rules.isEmpty) return 0;
+    if (rules.isEmpty || await isAutoEnrollEnabled()) return 0;
     final prefs = await SharedPreferences.getInstance();
     final seen = (prefs.getStringList(_ruleMatchesKey) ?? []).toSet();
     var count = 0;
@@ -442,32 +433,6 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
           .toList();
       if (matched.isNotEmpty) matches[activity] = matched;
     }
-    Future<bool> stillAllowed(SecondClassroomActivity activity) async {
-      if (continuousMonitorActive() || !await isAutoEnrollEnabled()) {
-        return false;
-      }
-      final current = await loadRuleSubscriptions();
-      return !continuousMonitorActive() &&
-          current.any(
-            (rule) =>
-                secondClassroomMatchesKeywords(activity.title, rule.keywords),
-          );
-    }
-
-    // Submit every matching activity before optional course diagnostics or
-    // notifications. The gateway rechecks persisted rules immediately before POST.
-    final outcomes = <int, SecondClassroomEnrollResult>{};
-    final reasons = <int, String?>{};
-    for (final activity in matches.keys) {
-      if (continuousMonitorActive()) return count;
-      if (await stillAllowed(activity)) {
-        outcomes[activity.id] = await _enrollGateway.submit(
-          activity,
-          maySubmit: () => stillAllowed(activity),
-        );
-        reasons[activity.id] = _enrollGateway.lastFailureReason;
-      }
-    }
     List<CourseEntry> courses = const [];
     DateTime? semesterStart;
     if (matches.keys.any((activity) => !seen.contains('${activity.id}'))) {
@@ -482,7 +447,7 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
     for (final entry in matches.entries) {
       final activity = entry.key;
       final matched = entry.value;
-      if (continuousMonitorActive()) return count;
+      if (await isAutoEnrollEnabled()) return count;
       if (seen.contains('${activity.id}')) continue;
       var suffix = '';
       if (semesterStart != null) {
@@ -494,35 +459,13 @@ class SecondClassroomSubscriptionService extends ChangeNotifier {
         );
         if (conflicts.isNotEmpty) suffix = '；课表冲突：${conflicts.join('、')}';
       }
-      final result = outcomes[activity.id];
-      final action = switch (result) {
-        null => '点开查看详情',
-        SecondClassroomEnrollResult.done => '报名成功',
-        SecondClassroomEnrollResult.needsForm => '需手动填表报名',
-        SecondClassroomEnrollResult.needsLogin => '登录失效，请重新登录',
-        SecondClassroomEnrollResult.failed =>
-          reasons[activity.id] ?? '报名失败，请手动查看',
-        SecondClassroomEnrollResult.pending => '报名结果待核验',
-        SecondClassroomEnrollResult.unavailable => '报名暂不可用，请手动查看',
-        SecondClassroomEnrollResult.waiting => '尚未开放报名，等待下次检查',
-        SecondClassroomEnrollResult.retryLater => '接口繁忙，稍后重试',
-      };
-      if (result == SecondClassroomEnrollResult.needsLogin) {
-        await AppNotificationService.instance.showAppNotification(
-          id: secondClassroomRecruitingNotificationId(activity.id) + 1000000,
-          title: '第二课堂登录失效',
-          body: '请重新登录后继续使用活动报名',
-          priority: AppNotificationPriority.high,
-          channel: AppNotificationChannel.auth,
-        );
-      }
       try {
-        if (continuousMonitorActive()) return count;
+        if (await isAutoEnrollEnabled()) return count;
         await _notifyRecruitingActivity(
           id: secondClassroomRecruitingNotificationId(activity.id),
           title: '订阅活动开始招募',
           body:
-              '《${_compactTitle(activity.title)}》命中：${matched.expand((rule) => rule.keywords).toSet().join('、')}；$action$suffix',
+              '《${_compactTitle(activity.title)}》命中：${matched.expand((rule) => rule.keywords).toSet().join('、')}；点开查看详情$suffix',
           payload: 'second-classroom?id=${activity.id}',
         );
         seen.add('${activity.id}');

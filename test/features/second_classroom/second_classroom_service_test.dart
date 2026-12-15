@@ -59,6 +59,7 @@ void main() {
       dio: Dio()..httpClientAdapter = adapter,
     );
     final items = await service.fetchEnrollmentCandidates();
+    expect(adapter.requests.map((r) => r['s2']), everyElement(''));
     expect(items.map((a) => a.id), [1, 2, 3]);
     expect(adapter.requests.map((r) => '${r['s1']}:${r['page']}'), [
       '1:1',

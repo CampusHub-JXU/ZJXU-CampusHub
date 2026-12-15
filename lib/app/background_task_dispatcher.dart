@@ -107,6 +107,7 @@ Future<BackgroundWorkResult> runCampusBackgroundTask(String task) async {
       dormUsageCollect => DormUsageBackground.instance.run,
       dormElectricityCheck =>
         DormElectricityBackground.instance.executeBackgroundCheck,
+      autoEnrollmentTask => SecondClassroomBackground.instance.runAutoTask,
       secondClassroomRecruitingMonitor =>
         SecondClassroomBackground.instance.runMonitor,
       jwcNoticeSyncCheck => NoticeBackground.instance.runCheck,
@@ -135,7 +136,7 @@ Future<BackgroundWorkResult> runCampusBackgroundTask(String task) async {
       SecondClassroomSubscriptionService.courseLoader =
           _loadSecondClassroomCourses;
     }
-    final success = task == campusWidgetRefresh
+    final success = task == campusWidgetRefresh || task == autoEnrollmentTask
         ? await action()
         : await runBackgroundTaskAndPush(
             action: action,
@@ -240,8 +241,7 @@ Future<void> scheduleFeatureBackgroundTasks({
 }
 
 /// Replace the legacy independent periodic tasks with one hourly maintenance
-/// wakeup. WorkManager is only a best-effort fallback; the continuous monitor
-/// remains responsible for its approximately 25-second enrollment cadence.
+/// wakeup. Short enrollment checks are scheduled separately while opted in.
 Future<void> scheduleCampusBackgroundMaintenance() async {
   // Install the replacement before cancelling legacy work. A failed install
   // keeps the old schedules available for the next startup to retry migration.

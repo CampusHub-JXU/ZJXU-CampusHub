@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
+
+import 'second_classroom_rapid_service.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -17,8 +18,7 @@ import 'second_classroom_subscription_service.dart';
 /// 第二课堂关键词订阅管理页。
 ///
 /// 规则按 AND 匹配活动名：空格分隔的多个词需全部命中（含学院简称别名，
-/// 见 `second_classroom_matcher.dart`），如「经院 开跑」。「命中后直接
-/// 自动报名」开关读写真实存储值（默认关，开启后命中直接提交报名）。
+/// 见 `second_classroom_matcher.dart`），如「经院 开跑」。「命中自动报名」开关读写真实存储值（默认关，开启后命中直接提交报名）。
 class SecondClassroomRulesPage extends StatefulWidget {
   const SecondClassroomRulesPage({super.key, this.service});
 
@@ -134,7 +134,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
             else if (rules.isEmpty)
               const AppEmptyView(
                 title: '暂无关键词规则',
-                message: '添加后，活动名命中即推送提醒',
+                message: '添加后按命中动作处理匹配的活动',
                 icon: Icons.notifications_off_outlined,
               )
             else
@@ -170,8 +170,8 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
             PlainListGroup(
               children: [
                 PlainSwitchRow(
-                  title: '命中后直接自动报名',
-                  subtitle: '开启后命中活动直接提交报名；关闭则只发提醒，点通知进详情页确认',
+                  title: '命中自动报名',
+                  subtitle: '所有学院按关键词匹配，确认报名成功后才通知。关闭后恢复招募提醒。',
                   value: _autoEnroll,
                   onChanged: (v) async {
                     final messenger = ScaffoldMessenger.of(context);
@@ -188,12 +188,26 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
                 ),
               ],
             ),
-            ListTile(
-              title: const Text('持续后台报名'),
-              subtitle: const Text('授权后持续监测关键词活动，约每 25 秒尝试报名'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.pushNamed('second-classroom-continuous'),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '突发活动争取在发布后 15 分钟内报名，已关注的预热活动争取在开放后 5 分钟内报名。后台无常驻通知，系统省电和网络状况可能延迟检查。',
+              style: context.appText.meta.copyWith(
+                color: cs.onSurfaceVariant,
+                height: 1.5,
+              ),
             ),
+            if (_autoEnroll && rules != null && rules.isEmpty)
+              const Text('请添加关键词，添加后自动开始检查。'),
+            if (_autoEnroll)
+              ValueListenableBuilder<String>(
+                valueListenable: SecondClassroomRapidService.instance.status,
+                builder: (_, text, _) => text.isEmpty
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(text),
+                      ),
+              ),
           ],
         ),
       ),

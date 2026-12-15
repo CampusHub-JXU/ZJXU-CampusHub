@@ -380,7 +380,9 @@ class SecondClassroomService {
       final code = payload['code'];
       if (success == false || (code is num && code != 0)) {
         throw SecondClassroomServiceException(
-          _messageFromPayload(payload, fallback: '第二课堂请求失败'),
+          path == 'bm'
+              ? enrollmentMessage(payload, fallback: '学校未说明报名失败原因')
+              : _messageFromPayload(payload, fallback: '第二课堂请求失败'),
         );
       }
       return payload;
@@ -443,6 +445,37 @@ class SecondClassroomService {
 
   Map<String, dynamic> _menuData() {
     return {'.me': _secondClassroomMenuToken};
+  }
+
+  static String enrollmentMessage(Object? payload, {String fallback = ''}) {
+    if (payload is! Map) return fallback;
+    final data = payload['data'];
+    final extend = payload['extend'];
+    for (final source in [payload, data, extend]) {
+      if (source is! Map) continue;
+      for (final field in ['reason', 'errorMsg', 'msg', 'message']) {
+        final value = source[field];
+        if (value is! String) continue;
+        final text = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (text.isEmpty ||
+            text.length > 180 ||
+            RegExp(
+              r'<|>|https?://|cookie|token|password|学号|身份证|\d{8,}',
+              caseSensitive: false,
+            ).hasMatch(text) ||
+            const [
+              '报名失败',
+              '操作失败',
+              '失败',
+              '服务器返回报名失败',
+              '报名接口返回失败',
+            ].contains(text)) {
+          continue;
+        }
+        return text;
+      }
+    }
+    return fallback;
   }
 
   String _messageFromPayload(

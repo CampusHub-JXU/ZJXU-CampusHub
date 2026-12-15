@@ -105,6 +105,26 @@ void main() {
     },
   );
 
+  test(
+    'college rejection surfaces the reason and suppresses another POST',
+    () async {
+      adapter.registerJson('POST', path, {
+        'success': false,
+        'code': -1,
+        'msg': '报名失败',
+        'data': {'reason': '仅限本学院学生报名'},
+      });
+      for (var i = 0; i < 2; i++) {
+        expect(await submit(), SecondClassroomEnrollResult.failed);
+        expect(gateway.lastFailureReason, '仅限本学院学生报名');
+        expect(await gateway.rejectedActivities([9001, 9002]), {
+          9001: '仅限本学院学生报名',
+        });
+      }
+      expect(adapter.requestLog, hasLength(1));
+    },
+  );
+
   test('preheat flags never prevent a server-accepted enrollment', () async {
     adapter.registerJson('POST', path, {'code': 0, 'success': true});
     expect(await submit(), SecondClassroomEnrollResult.done);

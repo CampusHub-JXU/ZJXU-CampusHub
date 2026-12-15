@@ -34,7 +34,7 @@ import 'core/update/apk_update_controller.dart';
 import 'core/update/mandatory_update_controller.dart';
 import 'core/update/mandatory_update_lifecycle_gate.dart';
 import 'features/dorm_electricity/dorm_electricity_background.dart';
-import 'features/dorm_electricity/dorm_usage_background.dart';
+import 'features/second_classroom/second_classroom_background.dart';
 import 'features/schedule/schedule_service.dart';
 import 'features/second_classroom/second_classroom_subscription_service.dart';
 import 'features/second_classroom/second_classroom_rapid_service.dart';
@@ -150,10 +150,13 @@ Future<void> _startNormalAppServices() async {
       callbackDispatcher: appBackgroundTaskDispatcher,
     ),
   );
+  SecondClassroomBackground.instance.bindSettings();
   unawaited(AppLogger.instance.recordStartupStage('normal_services_ready'));
 }
 
 Future<void> _suspendBackgroundTasksForMandatoryUpdate() async {
+  SecondClassroomBackground.instance.pause();
+  await SecondClassroomRapidService.instance.cancelScheduled();
   await BackgroundTaskService.instance.cancelTask(
     campusBackgroundMaintenanceTask,
   );
@@ -224,6 +227,7 @@ Future<void> _onAppResumed(int generation) async {
         );
       }
       if (generation != _lifecycleGeneration) return;
+      SecondClassroomBackground.instance.resume();
       CampusRefreshCoordinator.instance.setForeground(true);
       CalendarSyncCoordinator.instance.onAppResumed();
       CourseReminderCoordinator.instance.onAppResumed();
@@ -310,13 +314,6 @@ Future<void> _initializeForegroundApp() async {
   await AppBootstrapController.instance.prepareForFirstFrame();
   unawaited(AppLogger.instance.recordStartupStage('first_frame_prepared'));
 
-  SecondClassroomSubscriptionService.continuousMonitorActive = () =>
-      SecondClassroomRapidService.instance.running ||
-      SecondClassroomRapidService.instance.starting;
-  SecondClassroomRapidService.instance.maintenance = () async {
-    await DormUsageBackground.instance.run(onAuthenticatedHost: true);
-    await DormElectricityBackground.instance.executeBackgroundCheck();
-  };
   unawaited(LiquidGlass.preload());
 }
 
@@ -450,12 +447,6 @@ Future<void> main() async {
       _mandatoryUpdateGate.attach();
       final lifecycleListener = AppLifecycleListener(
         onStateChange: (state) {
-          final rapid = SecondClassroomRapidService.instance;
-          if (state == AppLifecycleState.resumed) {
-            rapid.setBackground(false);
-          } else if (state != AppLifecycleState.inactive) {
-            rapid.setBackground(true);
-          }
           final generation = ++_lifecycleGeneration;
           if (state == AppLifecycleState.resumed) {
             AppLogger.instance.recordMinimalEvent('lifecycle_resumed');
@@ -473,9 +464,8 @@ Future<void> main() async {
               }
               // 只有真正退到后台才放开后台会话恢复；inactive（通知栏 / 系统
               // 弹窗）期间应用仍可见，心跳继续。
-              if (state != AppLifecycleState.inactive &&
-                  !rapid.running &&
-                  !rapid.starting) {
+              if (state != AppLifecycleState.inactive) {
+                SecondClassroomBackground.instance.pause();
                 unawaited(BackgroundSessionGate.instance.leaveForeground());
               }
             }

@@ -1,29 +1,19 @@
-// 第二课堂后台监控任务。
-//
-// 自 core/notification/background_task_service.dart 下沉（架构反转）：
-// core 只保留通用 WorkManager 调度能力，订阅监控业务由本文件承载，
-// 统一通过 BackgroundTaskService 的通用 API 注册任务。
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/auth/auth_recovery_state_store.dart';
 import '../../core/auth/background_auth_run.dart';
 import '../../core/auth/background_session_gate.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/background_task_service.dart';
+import 'second_classroom_rapid_service.dart';
 import 'second_classroom_subscription_service.dart';
 
 const secondClassroomRecruitingMonitor = 'secondClassroomRecruitingMonitor';
 
-/// 第二课堂后台监控：周期检查已订阅关键词的同名招募活动并发通知。
-///
-/// 请求经 `DioClient.unifiedAuthDio`（统一认证 `PersistCookieJar`，
-/// `persistSession: true`）发出：第二课堂 `SESSION` 由前台 CAS ticket 兑换后
-/// 落在该 jar，后台只读复用，不登录、不抢身份。响应的 Set-Cookie 仍会落进与
-/// 前台共享的磁盘 jar——这正是后台 / 前台 jar 镜像互相覆盖的竞争面。因此在
-/// WorkManager isolate 里经 [BackgroundAuthRun] 申领：
-/// 前台心跳新鲜或他人持有申领时本轮**跳过**（返回 true，不报错、不退避；前台
-/// resumed 时本就会自己跑一次监控，下个周期也会再查）。它不读写会话 epoch、
-/// 不登录，所以无需钉住 epoch。
+const autoEnrollmentTask = enrollmentWork;
+
 class SecondClassroomBackground {
   SecondClassroomBackground._({
     BackgroundSessionGate? gate,
@@ -54,10 +44,87 @@ class SecondClassroomBackground {
   final Duration _monitorBudget;
   final Duration _graceAfterBudget;
 
-  static Future<SecondClassroomMonitorResult> _defaultCheck() =>
-      SecondClassroomSubscriptionService.instance.checkRecruitingMatches(
-        automatic: true,
+  final _auto = SecondClassroomRapidService.instance;
+  Timer? _timer;
+  bool _bound = false;
+  bool _foreground = false;
+  int _revision = 0;
+
+  void bindSettings() {
+    if (_bound) return;
+    _bound = true;
+    SecondClassroomSubscriptionService.instance.addListener(_changed);
+    if (_foreground || BackgroundSessionGate.instance.isForegroundHost) {
+      resume();
+    }
+  }
+
+  void pause() {
+    _foreground = false;
+    _timer?.cancel();
+  }
+
+  void resume() {
+    _foreground = true;
+    if (_bound) unawaited(_refresh(++_revision));
+  }
+
+  void _changed() => unawaited(_refresh(++_revision, reset: true));
+
+  Future<void> _refresh(int revision, {bool reset = false}) async {
+    _timer?.cancel();
+    try {
+      if (reset) await _auto.cancelScheduled();
+      if (revision != _revision || !await _auto.enabled()) return;
+      if (revision != _revision) return;
+      if (!_foreground) {
+        await _auto.scheduleRecovery();
+        return;
+      }
+      await _auto.check();
+    } catch (error, stack) {
+      AppLogger.instance.storage(
+        LogLevel.warn,
+        '自动报名调度失败',
+        error: error,
+        stackTrace: stack,
       );
+    }
+    if (_foreground && revision == _revision) {
+      final delay = _auto.next?.difference(DateTime.now());
+      _timer = Timer(
+        delay == null || delay.isNegative ? const Duration(minutes: 1) : delay,
+        resume,
+      );
+    }
+  }
+
+  Future<bool> runAutoTask() async {
+    if (!await _auto.enabled()) return true;
+    final run = await BackgroundAuthRun.execute<void>(
+      gate: BackgroundSessionGate.instance,
+      budget: _monitorBudget,
+      hardStopGrace: _graceAfterBudget,
+      label: '命中自动报名',
+      pinDomains: const {AuthRecoveryDomain.cas},
+      body: (_) => _auto.check(),
+    );
+    if (!run.claimed &&
+        await BackgroundSessionGate.instance.isForegroundActive()) {
+      return true;
+    }
+    return run.claimed &&
+        !run.timedOut &&
+        (_auto.next != null || !await _auto.enabled());
+  }
+
+  static Future<SecondClassroomMonitorResult> _defaultCheck() async {
+    final service = SecondClassroomRapidService.instance;
+    if (await service.enabled()) await service.check();
+    return SecondClassroomSubscriptionService.instance.checkRecruitingMatches(
+      automatic: true,
+    );
+  }
 
   /// 监控入口：WorkManager isolate 与主引擎前台（resumed 兜底）共用。
   Future<bool> runMonitor() async {
@@ -73,6 +140,9 @@ class SecondClassroomBackground {
         budget: _monitorBudget,
         hardStopGrace: _graceAfterBudget,
         label: '第二课堂后台监控',
+        pinDomains: _injectedGate == null
+            ? const {AuthRecoveryDomain.cas}
+            : const {},
         body: (_) => _checkAndLog(),
       );
       if (!run.claimed) {
