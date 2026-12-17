@@ -215,14 +215,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('体测成绩'), findsOneWidget);
+      expect(find.text('我的成绩'), findsOneWidget);
+      expect(find.text('成绩计算'), findsOneWidget);
 
       expect(find.text('2025-2026'), findsOneWidget);
       expect(find.text('最新'), findsNothing);
-      expect(find.text('总分'), findsOneWidget);
       expect(find.text('86.5'), findsOneWidget);
-      // 等级用 meta 标签 + 统一状态标签呈现（DESIGN.md 状态词汇），不再是 26sp 正文。
-      expect(find.text('等级'), findsOneWidget);
       expect(find.text('良好'), findsOneWidget);
 
       expect(find.text('50 米跑'), findsOneWidget);
@@ -517,7 +515,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('2025-2026'), findsOneWidget);
-    expect(_readout('2025-2026'), findsNothing);
     expect(_yearDropdown(tester).value, 0);
     expect(_readout('86.5'), findsOneWidget);
     expect(_readout('良好'), findsOneWidget);

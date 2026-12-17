@@ -540,94 +540,244 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
         ? ('待完善', AppStatusTone.neutral)
         : _levelTag(result.totalScore);
 
+    final bmiScore = itemScores['体重指数（BMI）'];
+    final filledCount = [
+      _height != null,
+      _weight != null,
+      _lungCapacity != null,
+      _sprint != null,
+      _reach != null,
+      _longJump != null,
+      _strength != null,
+      _endurance != null,
+    ].where((filled) => filled).length;
+    final totalScore = result?.totalScore;
+    final gapHint = totalScore != null
+        ? _scoreGapHint(totalScore)
+        : '已填 $filledCount / 8 项';
+    final barColor = totalScore != null && totalScore < 60
+        ? cs.error
+        : cs.primary;
+
+    final fitnessCards = <Widget>[
+      _CalcMetricCard(
+        fieldKey: const Key('physical_test_input_lung'),
+        controller: _lungCtrl,
+        label: '肺活量',
+        weightText: '15%',
+        unit: '毫升',
+        hint: '4650',
+        score: itemScores['肺活量'],
+        errorText: _lungTouched && _lungCapacity == null ? '请输入有效数值' : null,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        // ignore: invalid_use_of_protected_member
+        onChanged: (raw) => setState(() {
+          _hasAutoPrefilledOnSwitch = true;
+          _lungTouched = raw.trim().isNotEmpty;
+          _lungCapacity = parsePhysicalTestNonNegativeNumber(raw.trim());
+        }),
+      ),
+      _CalcMetricCard(
+        fieldKey: const Key('physical_test_input_sprint'),
+        controller: _sprintCtrl,
+        label: '50 米跑',
+        weightText: '20%',
+        unit: '秒',
+        hint: '7.1',
+        score: itemScores['50 米跑'],
+        errorText: _sprintTouched && _sprint == null ? '请输入大于 0 的秒数' : null,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        // ignore: invalid_use_of_protected_member
+        onChanged: (raw) => setState(() {
+          _hasAutoPrefilledOnSwitch = true;
+          _sprintTouched = raw.trim().isNotEmpty;
+          _sprint = parsePhysicalTestPositiveNumber(raw.trim());
+        }),
+      ),
+      _CalcMetricCard(
+        fieldKey: const Key('physical_test_input_reach'),
+        controller: _reachCtrl,
+        label: '坐位体前屈',
+        weightText: '10%',
+        unit: '厘米',
+        hint: '15.5',
+        score: itemScores['坐位体前屈'],
+        errorText: _reachTouched && _reach == null ? '请输入有效数值' : null,
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        // ignore: invalid_use_of_protected_member
+        onChanged: (raw) => setState(() {
+          _hasAutoPrefilledOnSwitch = true;
+          _reachTouched = raw.trim().isNotEmpty;
+          _reach = parsePhysicalTestNumber(raw.trim());
+        }),
+      ),
+      _CalcMetricCard(
+        fieldKey: const Key('physical_test_input_jump'),
+        controller: _jumpCtrl,
+        label: '立定跳远',
+        weightText: '10%',
+        unit: '厘米',
+        hint: '248',
+        score: itemScores['立定跳远'],
+        errorText: _jumpTouched && _longJump == null ? '请输入有效数值' : null,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        // ignore: invalid_use_of_protected_member
+        onChanged: (raw) => setState(() {
+          _hasAutoPrefilledOnSwitch = true;
+          _jumpTouched = raw.trim().isNotEmpty;
+          _longJump = parsePhysicalTestNonNegativeNumber(raw.trim());
+        }),
+      ),
+      if (gender != null) ...[
+        _CalcMetricCard(
+          fieldKey: const Key('physical_test_input_strength'),
+          controller: _strengthCtrl,
+          label: gender.strengthEvent,
+          weightText: '10%',
+          unit: '次',
+          hint: gender == PhysicalTestGender.male ? '12' : '42',
+          score: itemScores[gender.strengthEvent],
+          errorText: _strengthTouched && _strength == null ? '请输入非负整数' : null,
+          keyboardType: TextInputType.number,
+          // ignore: invalid_use_of_protected_member
+          onChanged: (raw) => setState(() {
+            _hasAutoPrefilledOnSwitch = true;
+            _strengthTouched = raw.trim().isNotEmpty;
+            _strength = parsePhysicalTestRepetitions(raw.trim());
+          }),
+        ),
+        _CalcMetricCard(
+          fieldKey: const Key('physical_test_input_endurance'),
+          controller: _enduranceCtrl,
+          label: gender.enduranceEvent,
+          weightText: '20%',
+          unit: gender == PhysicalTestGender.male ? '分.秒' : '分:秒',
+          hint: gender == PhysicalTestGender.male ? '4.30' : '4:10',
+          score: itemScores[gender.enduranceEvent],
+          errorText: _enduranceTouched && _endurance == null
+              ? (gender == PhysicalTestGender.male
+                    ? '请输入两位秒数，如 4.30，或一位分钟数，如 4'
+                    : '请输入有效的分:秒或总秒数')
+              : null,
+          keyboardType: gender == PhysicalTestGender.male
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.datetime,
+          textInputAction: TextInputAction.done,
+          // ignore: invalid_use_of_protected_member
+          onChanged: (raw) => setState(() {
+            _hasAutoPrefilledOnSwitch = true;
+            _enduranceTouched = raw.trim().isNotEmpty;
+            _endurance = parsePhysicalTestEndurance(raw.trim(), gender);
+          }),
+        ),
+      ],
+    ];
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(
-          maxWidth: _PhysicalTestPageState._maxContentWidth,
+          maxWidth:
+              _PhysicalTestPageState._maxContentWidth +
+              2 * AppSpacing.pageMargin,
         ),
-        child: Column(
-          children: [
-            // 顶部无框预估总分 Readout：与「我的成绩」主读数同构，输入即实时重算。
-            Padding(
-              key: const Key('physical_test_calculator_readout'),
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.pageMargin,
-                AppSpacing.md,
-                AppSpacing.pageMargin,
-                AppSpacing.md,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    flex: 6,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+        child: SingleChildScrollView(
+          key: const PageStorageKey('physical_test_calc_scroll'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageMargin,
+            AppSpacing.md,
+            AppSpacing.pageMargin,
+            AppSpacing.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 顶部预估总分卡片：与「我的成绩」总分卡视觉完全同构。
+              AppCard(
+                key: const Key('physical_test_calculator_readout'),
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
                       children: [
                         Text('预估总分', style: text.meta),
-                        const SizedBox(height: 2),
+                        const Spacer(),
+                        AppStatusTag(levelLabel, tone: levelTone),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      children: [
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.baseline,
                             textBaseline: TextBaseline.alphabetic,
                             children: [
                               Text(
-                                result == null
+                                totalScore == null
                                     ? '--'
-                                    : result.totalScore.toStringAsFixed(2),
-                                style: text.overview.copyWith(
-                                  color: result == null
-                                      ? cs.outlineVariant
-                                      : cs.primary,
-                                ),
+                                    : totalScore.toStringAsFixed(2),
+                                style:
+                                    (totalScore == null
+                                            ? text.numStat.copyWith(
+                                                color: cs.outline,
+                                              )
+                                            : text.numStat.copyWith(
+                                                color: cs.primary,
+                                              ))
+                                        .copyWith(fontSize: 38, height: 1.05),
                               ),
-                              if (result != null) ...[
-                                const SizedBox(width: AppSpacing.xs),
-                                Text('分', style: text.numUnit),
+                              if (totalScore != null) ...[
+                                const SizedBox(width: 4),
+                                Text(
+                                  '分',
+                                  style: text.secondary.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                               ],
                             ],
                           ),
                         ),
+                        if (gapHint != null)
+                          Text(
+                            gapHint,
+                            style: text.meta.copyWith(
+                              color: totalScore != null && totalScore < 60
+                                  ? cs.error
+                                  : cs.onSurfaceVariant,
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.lg),
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('等级', style: text.meta),
-                        const SizedBox(height: 4),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerRight,
-                          child: AppStatusTag(levelLabel, tone: levelTone),
+                    const SizedBox(height: AppSpacing.sm),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: totalScore == null
+                            ? (filledCount / 8).clamp(0.0, 1.0)
+                            : (totalScore / 100).clamp(0.0, 1.0),
+                        minHeight: 7,
+                        backgroundColor: cs.surfaceContainerHighest,
+                        valueColor: AlwaysStoppedAnimation(
+                          totalScore == null ? cs.outlineVariant : barColor,
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                key: const PageStorageKey('physical_test_calc_scroll'),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.pageMargin,
-                  AppSpacing.xs,
-                  AppSpacing.pageMargin,
-                  AppSpacing.xl,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                    const SizedBox(height: AppSpacing.md),
                     Row(
                       children: [
                         Expanded(
@@ -648,7 +798,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                             }),
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.md),
+                        const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: AppDropdown<PhysicalTestGender>(
                             expanded: true,
@@ -665,353 +815,249 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text('基础体格 · 权重 15%', style: text.label),
+                    ),
+                  ),
+                  if (canImport)
+                    InkWell(
+                      borderRadius: AppRadius.chipBorder,
+                      onTap: _importFromSelectedRecord,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          '带入成绩',
+                          style: text.secondary.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text('原始成绩', style: text.label),
+                          child: _CompactCalcField(
+                            fieldKey: const Key('physical_test_input_height'),
+                            controller: _heightCtrl,
+                            label: '身高',
+                            unit: '厘米',
+                            hint: '176',
+                            errorText: _heightTouched && _height == null
+                                ? '需 > 0'
+                                : null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            // ignore: invalid_use_of_protected_member
+                            onChanged: (raw) => setState(() {
+                              _hasAutoPrefilledOnSwitch = true;
+                              _heightTouched = raw.trim().isNotEmpty;
+                              _height = parsePhysicalTestPositiveNumber(
+                                raw.trim(),
+                              );
+                            }),
                           ),
                         ),
-                        if (canImport)
-                          GestureDetector(
-                            onTap: _importFromSelectedRecord,
-                            behavior: HitTestBehavior.opaque,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 4,
-                              ),
-                              child: Text(
-                                '带入成绩',
-                                style: text.label.copyWith(color: cs.primary),
-                              ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: _CompactCalcField(
+                            fieldKey: const Key('physical_test_input_weight'),
+                            controller: _weightCtrl,
+                            label: '体重',
+                            unit: '公斤',
+                            hint: '66',
+                            errorText: _weightTouched && _weight == null
+                                ? '需 > 0'
+                                : null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
                             ),
+                            // ignore: invalid_use_of_protected_member
+                            onChanged: (raw) => setState(() {
+                              _hasAutoPrefilledOnSwitch = true;
+                              _weightTouched = raw.trim().isNotEmpty;
+                              _weight = parsePhysicalTestPositiveNumber(
+                                raw.trim(),
+                              );
+                            }),
                           ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    PlainListGroup(
+                    const SizedBox(height: 8),
+                    Row(
                       children: [
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_height'),
-                          controller: _heightCtrl,
-                          label: '身高',
-                          subtitle: '厘米',
-                          hint: '176',
-                          showScoreBadge: false,
-                          reserveScoreSlot: true,
-                          errorText: _heightTouched && _height == null
-                              ? '请输入大于 0 的身高'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
+                        Expanded(
+                          child: Text(
+                            bmiValue == null
+                                ? 'BMI：填入身高体重后自动计算'
+                                : 'BMI ${bmiValue.toStringAsFixed(1)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.meta,
                           ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _heightTouched = raw.trim().isNotEmpty;
-                            _height = parsePhysicalTestPositiveNumber(
-                              raw.trim(),
-                            );
-                          }),
                         ),
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_weight'),
-                          controller: _weightCtrl,
-                          label: '体重',
-                          subtitle: '公斤',
-                          hint: '66',
-                          showScoreBadge: false,
-                          reserveScoreSlot: true,
-                          errorText: _weightTouched && _weight == null
-                              ? '请输入大于 0 的体重'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _weightTouched = raw.trim().isNotEmpty;
-                            _weight = parsePhysicalTestPositiveNumber(
-                              raw.trim(),
-                            );
-                          }),
-                        ),
-                        _ComputedScoreRow(
-                          label: '体重指数（BMI）',
-                          subtitle: bmiValue == null
-                              ? '权重 15% · 填身高体重自动算'
-                              : 'BMI ${bmiValue.toStringAsFixed(1)} · 权重 15%',
-                          score: itemScores['体重指数（BMI）'],
-                        ),
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_lung'),
-                          controller: _lungCtrl,
-                          label: '肺活量',
-                          subtitle: '权重 15% · 毫升',
-                          hint: '4650',
-                          score: itemScores['肺活量'],
-                          errorText: _lungTouched && _lungCapacity == null
-                              ? '请输入有效数值'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _lungTouched = raw.trim().isNotEmpty;
-                            _lungCapacity = parsePhysicalTestNonNegativeNumber(
-                              raw.trim(),
-                            );
-                          }),
-                        ),
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_sprint'),
-                          controller: _sprintCtrl,
-                          label: '50 米跑',
-                          subtitle: '权重 20% · 秒',
-                          hint: '7.1',
-                          score: itemScores['50 米跑'],
-                          errorText: _sprintTouched && _sprint == null
-                              ? '请输入大于 0 的秒数'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _sprintTouched = raw.trim().isNotEmpty;
-                            _sprint = parsePhysicalTestPositiveNumber(
-                              raw.trim(),
-                            );
-                          }),
-                        ),
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_reach'),
-                          controller: _reachCtrl,
-                          label: '坐位体前屈',
-                          subtitle: '权重 10% · 厘米',
-                          hint: '15.5',
-                          score: itemScores['坐位体前屈'],
-                          errorText: _reachTouched && _reach == null
-                              ? '请输入有效数值'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                            signed: true,
-                          ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _reachTouched = raw.trim().isNotEmpty;
-                            _reach = parsePhysicalTestNumber(raw.trim());
-                          }),
-                        ),
-                        _InlineScoreRow(
-                          fieldKey: const Key('physical_test_input_jump'),
-                          controller: _jumpCtrl,
-                          label: '立定跳远',
-                          subtitle: '权重 10% · 厘米',
-                          hint: '248',
-                          score: itemScores['立定跳远'],
-                          errorText: _jumpTouched && _longJump == null
-                              ? '请输入有效数值'
-                              : null,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          // ignore: invalid_use_of_protected_member
-                          onChanged: (raw) => setState(() {
-                            _hasAutoPrefilledOnSwitch = true;
-                            _jumpTouched = raw.trim().isNotEmpty;
-                            _longJump = parsePhysicalTestNonNegativeNumber(
-                              raw.trim(),
-                            );
-                          }),
-                        ),
-                        if (gender != null) ...[
-                          _InlineScoreRow(
-                            fieldKey: const Key('physical_test_input_strength'),
-                            controller: _strengthCtrl,
-                            label: gender.strengthEvent,
-                            subtitle: '权重 10% · 次',
-                            hint: gender == PhysicalTestGender.male
-                                ? '12'
-                                : '42',
-                            score: itemScores[gender.strengthEvent],
-                            errorText: _strengthTouched && _strength == null
-                                ? '请输入非负整数'
-                                : null,
-                            keyboardType: TextInputType.number,
-                            // ignore: invalid_use_of_protected_member
-                            onChanged: (raw) => setState(() {
-                              _hasAutoPrefilledOnSwitch = true;
-                              _strengthTouched = raw.trim().isNotEmpty;
-                              _strength = parsePhysicalTestRepetitions(
-                                raw.trim(),
-                              );
-                            }),
-                          ),
-                          _InlineScoreRow(
-                            fieldKey: const Key(
-                              'physical_test_input_endurance',
+                        if (bmiScore != null) ...[
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            '$bmiScore 分',
+                            style: text.meta.copyWith(
+                              color: bmiScore < 60 ? cs.error : cs.primary,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: text.numValue.fontFeatures,
                             ),
-                            controller: _enduranceCtrl,
-                            label: gender.enduranceEvent,
-                            subtitle: gender == PhysicalTestGender.male
-                                ? '权重 20% · 分.秒（如 4.30）'
-                                : '权重 20% · 分:秒或秒',
-                            hint: gender == PhysicalTestGender.male
-                                ? '4.30'
-                                : '4:10',
-                            score: itemScores[gender.enduranceEvent],
-                            errorText: _enduranceTouched && _endurance == null
-                                ? (gender == PhysicalTestGender.male
-                                      ? '请输入两位秒数，如 4.30，或一位分钟数，如 4'
-                                      : '请输入有效的分:秒或总秒数')
-                                : null,
-                            keyboardType: gender == PhysicalTestGender.male
-                                ? const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  )
-                                : TextInputType.datetime,
-                            textInputAction: TextInputAction.done,
-                            // ignore: invalid_use_of_protected_member
-                            onChanged: (raw) => setState(() {
-                              _hasAutoPrefilledOnSwitch = true;
-                              _enduranceTouched = raw.trim().isNotEmpty;
-                              _endurance = parsePhysicalTestEndurance(
-                                raw.trim(),
-                                gender,
-                              );
-                            }),
                           ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs,
-                      ),
-                      child: Text(
-                        gender == null
-                            ? '请先选择年级与性别；选定后即可显示力量与耐力跑项目及各单项得分。'
-                            : (_grade == null
-                                  ? '请选择年级以实时计算各单项得分与预估总分。'
-                                  : '依据《国家学生体质健康标准》标准分权重实时测算，不含加分项。'),
-                        style: text.meta,
-                      ),
-                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.lg),
+              Semantics(header: true, child: Text('体能项目', style: text.label)),
+              const SizedBox(height: AppSpacing.sm),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const gap = AppSpacing.sm;
+                  final singleColumn =
+                      MediaQuery.textScalerOf(context).scale(14) > 20;
+                  final cardWidth = singleColumn
+                      ? constraints.maxWidth
+                      : (constraints.maxWidth - gap) / 2;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final card in fitnessCards)
+                        SizedBox(width: cardWidth, child: card),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                child: Text(
+                  gender == null
+                      ? '选择年级与性别后即可显示力量、耐力跑项目及各单项得分。'
+                      : (_grade == null
+                            ? '请选择年级以实时计算各单项得分与预估总分。'
+                            : '依据《国家学生体质健康标准》标准分权重实时测算，不含加分项。'),
+                  style: text.meta,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _ScoreBadge extends StatelessWidget {
-  const _ScoreBadge({this.score});
+class _CompactCalcField extends StatelessWidget {
+  const _CompactCalcField({
+    required this.fieldKey,
+    required this.controller,
+    required this.label,
+    required this.unit,
+    required this.hint,
+    required this.keyboardType,
+    required this.onChanged,
+    this.errorText,
+  });
 
-  final int? score;
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String label;
+  final String unit;
+  final String hint;
+  final TextInputType keyboardType;
+  final ValueChanged<String> onChanged;
+  final String? errorText;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
-    final content = score == null
-        ? Text(
-            '-- 分',
-            maxLines: 1,
-            style: text.meta.copyWith(
-              color: cs.outlineVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: text.meta),
+        const SizedBox(height: 4),
+        TextField(
+          key: fieldKey,
+          controller: controller,
+          keyboardType: keyboardType,
+          textInputAction: TextInputAction.next,
+          onChanged: onChanged,
+          style: text.numValue.copyWith(fontSize: 16),
+          decoration: InputDecoration(
+            hintText: hint,
+            suffixText: unit,
+            suffixStyle: text.meta,
+            isDense: true,
+            filled: true,
+            fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 9,
             ),
-          )
-        : Text(
-            '$score 分',
-            maxLines: 1,
-            style: text.rowTitleStrong.copyWith(
-              fontSize: 13.5,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: score! >= 80
-                  ? cs.primary
-                  : (score! >= 60 ? cs.onSurface : cs.error),
+            border: OutlineInputBorder(
+              borderRadius: AppRadius.inputBorder,
+              borderSide: BorderSide.none,
             ),
-          );
-
-    return SizedBox(
-      width: 48,
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: FittedBox(fit: BoxFit.scaleDown, child: content),
-      ),
-    );
-  }
-}
-
-class _ComputedScoreRow extends StatelessWidget {
-  const _ComputedScoreRow({
-    required this.label,
-    required this.subtitle,
-    required this.score,
-  });
-
-  final String label;
-  final String subtitle;
-  final int? score;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = context.appText;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: kPlainListRowInset,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label, style: text.rowTitle),
-                const SizedBox(height: 2),
-                Text(subtitle, style: text.meta),
-              ],
+            focusedBorder: OutlineInputBorder(
+              borderRadius: AppRadius.inputBorder,
+              borderSide: BorderSide(color: cs.primary, width: 1.2),
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          AppTextScaleGuard(max: 1.35, child: _ScoreBadge(score: score)),
+        ),
+        if (errorText != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            errorText!,
+            style: text.meta.copyWith(color: cs.error, fontSize: 11),
+          ),
         ],
-      ),
+      ],
     );
   }
 }
 
-class _InlineScoreRow extends StatelessWidget {
-  const _InlineScoreRow({
+class _CalcMetricCard extends StatelessWidget {
+  const _CalcMetricCard({
     required this.fieldKey,
     required this.controller,
     required this.label,
+    required this.weightText,
+    required this.unit,
     required this.hint,
     required this.keyboardType,
     required this.onChanged,
-    this.subtitle,
     this.score,
-    this.showScoreBadge = true,
-    this.reserveScoreSlot = false,
     this.errorText,
     this.textInputAction = TextInputAction.next,
   });
@@ -1019,38 +1065,29 @@ class _InlineScoreRow extends StatelessWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final String label;
+  final String weightText;
+  final String unit;
   final String hint;
-  final String? subtitle;
-  final int? score;
-  final bool showScoreBadge;
-  final bool reserveScoreSlot;
-  final String? errorText;
   final TextInputType keyboardType;
-  final TextInputAction textInputAction;
   final ValueChanged<String> onChanged;
+  final int? score;
+  final String? errorText;
+  final TextInputAction textInputAction;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final text = context.appText;
-    final hasError = errorText != null;
+    final isFail = score != null && score! < 60;
+    final isExcellent = score != null && score! >= 90;
+    final scoreColor = isFail
+        ? cs.error
+        : isExcellent
+        ? cs.primary
+        : cs.onSurfaceVariant;
 
-    final fieldBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.control),
-      borderSide: BorderSide(
-        color: hasError
-            ? cs.error
-            : cs.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.25),
-        width: hasError ? 1.0 : 0.7,
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: kPlainListRowInset,
-        vertical: AppSpacing.sm + 2,
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -1058,87 +1095,76 @@ class _InlineScoreRow extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(label, style: text.rowTitle),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(subtitle!, style: text.meta),
-                    ],
-                  ],
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.secondary.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              AppTextScaleGuard(
-                max: 1.35,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 82,
-                      child: Semantics(
-                        label: label,
-                        textField: true,
-                        child: TextField(
-                          key: fieldKey,
-                          controller: controller,
-                          keyboardType: keyboardType,
-                          textInputAction: textInputAction,
-                          textAlign: TextAlign.right,
-                          onChanged: onChanged,
-                          style: text.rowTitleStrong.copyWith(
-                            fontSize: 14,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                          decoration: InputDecoration(
-                            hintText: hint,
-                            hintStyle: text.meta.copyWith(
-                              color: cs.outlineVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 7,
-                            ),
-                            filled: true,
-                            fillColor: cs.surfaceContainerHighest.withValues(
-                              alpha: isDark ? 0.55 : 0.6,
-                            ),
-                            border: fieldBorder,
-                            enabledBorder: fieldBorder,
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.control,
-                              ),
-                              borderSide: BorderSide(
-                                color: hasError ? cs.error : cs.primary,
-                                width: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (showScoreBadge) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      _ScoreBadge(score: score),
-                    ] else if (reserveScoreSlot)
-                      const SizedBox(width: AppSpacing.sm + 48),
-                  ],
+              const SizedBox(width: 4),
+              Text(
+                score != null ? '$score 分' : weightText,
+                style: text.meta.copyWith(
+                  color: score != null ? scoreColor : cs.onSurfaceVariant,
+                  fontWeight: score != null ? FontWeight.w700 : FontWeight.w500,
+                  fontFeatures: text.numValue.fontFeatures,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: fieldKey,
+            controller: controller,
+            keyboardType: keyboardType,
+            textInputAction: textInputAction,
+            onChanged: onChanged,
+            style: text.numValue.copyWith(fontSize: 16),
+            decoration: InputDecoration(
+              hintText: hint,
+              suffixText: unit,
+              suffixStyle: text.meta,
+              isDense: true,
+              filled: true,
+              fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: AppRadius.inputBorder,
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: AppRadius.inputBorder,
+                borderSide: BorderSide(color: cs.primary, width: 1.2),
+              ),
+            ),
           ),
           if (errorText != null) ...[
             const SizedBox(height: 4),
             Text(
               errorText!,
-              style: text.meta.copyWith(color: cs.error, fontSize: 12),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: text.meta.copyWith(color: cs.error, fontSize: 11),
+            ),
+          ] else if (score != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: (score! / 100).clamp(0.0, 1.0),
+                minHeight: 3.5,
+                backgroundColor: cs.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation(
+                  isFail ? cs.error : cs.primary,
+                ),
+              ),
             ),
           ],
         ],
