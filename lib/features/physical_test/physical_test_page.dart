@@ -7,14 +7,13 @@ import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
-import '../../shared/widgets/app_filter_chips.dart';
 import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/login_shell.dart';
-import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import 'physical_test_calculator.dart';
@@ -243,11 +242,17 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     } on CasAuthExpiredException catch (error) {
       PhysicalTestService.logFailure('成绩加载', error);
       if (!isCurrent()) return;
+      final hasCached = _snapshot != null && _snapshot!.records.isNotEmpty;
       setState(() {
-        _snapshot = null;
-        _authRequired = true;
-        _error = null;
-        _selectedIndex = 0;
+        if (hasCached) {
+          _authRequired = false;
+          _error = '登录已过期，请重新登录后刷新最新成绩';
+        } else {
+          _snapshot = null;
+          _authRequired = true;
+          _error = null;
+          _selectedIndex = 0;
+        }
       });
     } catch (error) {
       PhysicalTestService.logFailure('成绩加载', error);
@@ -317,7 +322,11 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppAppBar(
-        title: const Text(PhysicalTestPage.titleText),
+        title: _PhysicalTestTitleTabs(
+          key: const Key('physical_test_mode_switch'),
+          selected: _mode,
+          onChanged: _switchMode,
+        ),
         actions: [
           if (_mode == PhysicalTestPageMode.scores) ...[
             if (!_loading &&
@@ -332,39 +341,9 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
             TextButton(onPressed: _resetCalculator, child: const Text('重置')),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.pageMargin,
-              AppSpacing.sm,
-              AppSpacing.pageMargin,
-              AppSpacing.xs,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                child: AppFilterChips<PhysicalTestPageMode>(
-                  key: const Key('physical_test_mode_switch'),
-                  padding: EdgeInsets.zero,
-                  options: const [
-                    AppFilterOption(PhysicalTestPageMode.scores, '我的成绩'),
-                    AppFilterOption(PhysicalTestPageMode.calculator, '成绩计算'),
-                  ],
-                  selected: _mode,
-                  onSelected: _switchMode,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: _mode == PhysicalTestPageMode.scores
-                ? _buildScoresBody()
-                : _buildCalculatorBody(),
-          ),
-        ],
-      ),
+      body: _mode == PhysicalTestPageMode.scores
+          ? _buildScoresBody()
+          : _buildCalculatorBody(),
     );
   }
 
@@ -436,16 +415,16 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],
-              if (records.length > 1) ...[
-                _buildYearSelector(records, selectedIndex),
-                const SizedBox(height: AppSpacing.md),
-              ],
-              _buildReadout(selected, showYear: records.length == 1),
+              _buildHeroCard(
+                selected,
+                records: records,
+                selectedIndex: selectedIndex,
+              ),
               if (updatedAt != null && !refreshFailed) ...[
                 const SizedBox(height: AppSpacing.sm),
                 RefreshStatusLine(updatedAt: updatedAt, refreshing: _loading),
               ],
-              const SizedBox(height: AppSpacing.xl),
+              const SizedBox(height: AppSpacing.lg),
               _buildItems(selected),
             ],
           ),
@@ -454,64 +433,206 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     );
   }
 
-  Widget _buildReadout(PhysicalTestRecord record, {required bool showYear}) {
+  AppStatusTone _gradeTone(String grade) {
+    if (grade.contains('优') || grade.contains('良')) {
+      return AppStatusTone.positive;
+    }
+    if (grade.contains('不及格') || grade.contains('差')) {
+      return AppStatusTone.attention;
+    }
+    return AppStatusTone.neutral;
+  }
+
+  String? _scoreGapHint(double score) {
+    if (score >= 90) return '已达优秀标准';
+    if (score >= 80) {
+      return '距优秀(90)差 ${(90 - score).toStringAsFixed(1)} 分';
+    }
+    if (score >= 60) {
+      return '距良好(80)差 ${(80 - score).toStringAsFixed(1)} 分';
+    }
+    return '距及格(60)差 ${(60 - score).toStringAsFixed(1)} 分';
+  }
+
+  ({
+    PhysicalTestItem? height,
+    PhysicalTestItem? weight,
+    List<({int index, PhysicalTestItem item})> fitness,
+  })
+  _partitionItems(PhysicalTestRecord record) {
+    PhysicalTestItem? height;
+    PhysicalTestItem? weight;
+    final fitness = <({int index, PhysicalTestItem item})>[];
+    for (final (index, item) in record.items.indexed) {
+      final n = item.name.trim();
+      if (height == null && n == '身高') {
+        height = item;
+      } else if (weight == null && n == '体重') {
+        weight = item;
+      } else {
+        fitness.add((index: index, item: item));
+      }
+    }
+    return (height: height, weight: weight, fitness: fitness);
+  }
+
+  double? _extractNumber(String raw) {
+    final match = RegExp(r'\d+(?:\.\d+)?').firstMatch(raw);
+    if (match == null) return null;
+    return double.tryParse(match.group(0)!);
+  }
+
+  Widget _buildHeroCard(
+    PhysicalTestRecord record, {
+    required List<PhysicalTestRecord> records,
+    required int selectedIndex,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final year = record.academicYear.isEmpty ? '学年未知' : record.academicYear;
     final totalMissing = record.totalScore.isEmpty;
+    final numericTotal = double.tryParse(record.totalScore.trim());
     final showGrade =
         record.grade.isNotEmpty && record.grade != record.totalScore;
+    final partitioned = _partitionItems(record);
+    final hasPhysique =
+        partitioned.height != null || partitioned.weight != null;
 
-    return Column(
+    double? bmi;
+    if (partitioned.height != null && partitioned.weight != null) {
+      final hCm = _extractNumber(partitioned.height!.result);
+      final wKg = _extractNumber(partitioned.weight!.result);
+      if (hCm != null && hCm > 50 && wKg != null && wKg > 20) {
+        final hM = hCm / 100.0;
+        bmi = wKg / (hM * hM);
+      }
+    }
+
+    final barColor = numericTotal != null && numericTotal < 60
+        ? cs.error
+        : cs.primary;
+    final gapHint = numericTotal != null ? _scoreGapHint(numericTotal) : null;
+
+    return AppCard(
       key: const Key('physical_test_primary_readout'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (showYear) ...[
-          Text(
-            year,
-            style: text.meta.copyWith(fontFeatures: text.numStat.fontFeatures),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              records.length > 1
+                  ? _buildYearSelector(records, selectedIndex)
+                  : Text(
+                      year,
+                      style: text.secondary.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: text.numStat.fontFeatures,
+                      ),
+                    ),
+              if (showGrade)
+                AppStatusTag(record.grade, tone: _gradeTone(record.grade)),
+            ],
           ),
           const SizedBox(height: AppSpacing.sm),
-        ],
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('总分', style: text.meta),
-                  const SizedBox(height: AppSpacing.xs),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
+          Text('总分', style: text.meta),
+          const SizedBox(height: 2),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
                       totalMissing ? '--' : record.totalScore,
-                      style: totalMissing
-                          ? text.numStat.copyWith(color: cs.outline)
-                          : text.numStat,
+                      style:
+                          (totalMissing
+                                  ? text.numStat.copyWith(color: cs.outline)
+                                  : text.numStat)
+                              .copyWith(fontSize: 38, height: 1.05),
                     ),
+                    if (!totalMissing) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        '分',
+                        style: text.secondary.copyWith(
+                          color: cs.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (gapHint != null)
+                Text(
+                  gapHint,
+                  style: text.meta.copyWith(
+                    color: numericTotal != null && numericTotal < 60
+                        ? cs.error
+                        : cs.onSurfaceVariant,
                   ),
-                ],
+                ),
+            ],
+          ),
+          if (numericTotal != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (numericTotal / 100).clamp(0.0, 1.0),
+                minHeight: 7,
+                backgroundColor: cs.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation(barColor),
               ),
             ),
-            if (showGrade) ...[
-              const SizedBox(width: AppSpacing.lg),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('等级', style: text.meta),
-                  const SizedBox(height: AppSpacing.xs),
-                  AppStatusTag(record.grade),
-                ],
-              ),
-            ],
           ],
-        ),
-      ],
+          if (hasPhysique) ...[
+            const SizedBox(height: AppSpacing.md),
+            Divider(
+              height: 1,
+              color: cs.outlineVariant.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: 4,
+              children: [
+                if (partitioned.height != null)
+                  _PhysiqueStat(
+                    label: '身高',
+                    value: partitioned.height!.result.isEmpty
+                        ? '--'
+                        : partitioned.height!.result,
+                  ),
+                if (partitioned.weight != null)
+                  _PhysiqueStat(
+                    label: '体重',
+                    value: partitioned.weight!.result.isEmpty
+                        ? '--'
+                        : partitioned.weight!.result,
+                  ),
+                if (bmi != null)
+                  _PhysiqueStat(label: 'BMI', value: bmi.toStringAsFixed(1)),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -549,82 +670,166 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
       );
     }
 
+    final partitioned = _partitionItems(record);
+    final entries = partitioned.fitness.isNotEmpty
+        ? partitioned.fitness
+        : [
+            for (final (index, item) in record.items.indexed)
+              (index: index, item: item),
+          ];
+    final sectionTitle = partitioned.fitness.length < record.items.length
+        ? '体能项目 · ${entries.length}'
+        : '项目明细 · ${entries.length}';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        PlainSectionHeader('项目明细 · ${record.items.length}'),
-        PlainListGroup(
+        Row(
           children: [
-            for (final (index, item) in record.items.indexed)
-              _buildItemRow(item, index),
+            Expanded(
+              child: Text(
+                sectionTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.label,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            InkWell(
+              borderRadius: AppRadius.chipBorder,
+              onTap: () => _switchMode(PhysicalTestPageMode.calculator),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '模拟提分',
+                      style: text.secondary.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: cs.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = AppSpacing.sm;
+            final singleColumn =
+                MediaQuery.textScalerOf(context).scale(14) > 20;
+            final cardWidth = singleColumn
+                ? constraints.maxWidth
+                : (constraints.maxWidth - gap) / 2;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final entry in entries)
+                  SizedBox(
+                    width: cardWidth,
+                    child: _buildItemCard(entry.item, entry.index),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
   }
 
-  Widget _buildItemRow(PhysicalTestItem item, int index) {
+  Widget _buildItemCard(PhysicalTestItem item, int index) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     final name = item.name.isEmpty ? '未命名项目' : item.name;
     final resultMissing = item.result.isEmpty;
     final score = item.score.trim();
     final result = item.result.trim();
-    final numericScore = num.tryParse(score);
+    final numericScore = double.tryParse(score);
     final showScore =
         score.isNotEmpty &&
         score != result &&
-        (numericScore == null || numericScore != num.tryParse(result));
+        (numericScore == null || numericScore != double.tryParse(result));
+    final isFail = numericScore != null && numericScore < 60;
+    final isExcellent = numericScore != null && numericScore >= 90;
+    final accentColor = isFail
+        ? cs.error
+        : isExcellent
+        ? cs.primary
+        : cs.onSurfaceVariant;
 
-    return LayoutBuilder(
+    return AppCard(
       key: ValueKey('physical_test_item_row_$index'),
-      builder: (context, constraints) {
-        final maxTrailing = constraints.maxWidth * 0.46;
-        return Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: kPlainListRowInset,
-            vertical: AppSpacing.sm,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(name, style: text.rowTitle),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.secondary.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxTrailing),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      resultMissing ? '--' : item.result,
-                      textAlign: TextAlign.end,
-                      style: resultMissing
-                          ? text.numValue.copyWith(color: cs.outline)
-                          : text.numValue,
-                    ),
-                    if (showScore) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        '得分 $score',
-                        style: text.meta.copyWith(
-                          fontFeatures: text.numValue.fontFeatures,
-                        ),
-                      ),
-                    ],
-                  ],
+              if (showScore) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '得分 $score',
+                  style: text.meta.copyWith(
+                    color: accentColor,
+                    fontWeight: isFail || isExcellent
+                        ? FontWeight.w700
+                        : FontWeight.w600,
+                    fontFeatures: text.numValue.fontFeatures,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
-        );
-      },
+          const SizedBox(height: 6),
+          Text(
+            resultMissing ? '--' : item.result,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style:
+                (resultMissing
+                        ? text.numValue.copyWith(color: cs.outline)
+                        : text.numValue)
+                    .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          if (numericScore != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: (numericScore / 100).clamp(0.0, 1.0),
+                minHeight: 4,
+                backgroundColor: cs.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation(
+                  isFail ? cs.error : cs.primary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -683,4 +888,108 @@ int _latestRecordIndex(List<PhysicalTestRecord> records) {
     }
   }
   return bestKey == null ? 0 : best;
+}
+
+class _PhysicalTestTitleTabs extends StatelessWidget {
+  const _PhysicalTestTitleTabs({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final PhysicalTestPageMode selected;
+  final ValueChanged<PhysicalTestPageMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildTab(
+            context,
+            label: '我的成绩',
+            active: selected == PhysicalTestPageMode.scores,
+            onTap: () => onChanged(PhysicalTestPageMode.scores),
+          ),
+          const SizedBox(width: 16),
+          _buildTab(
+            context,
+            label: '成绩计算',
+            active: selected == PhysicalTestPageMode.calculator,
+            onTap: () => onChanged(PhysicalTestPageMode.calculator),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTab(
+    BuildContext context, {
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      borderRadius: AppRadius.chipBorder,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 16,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? cs.onSurface : cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 3),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              width: active ? 20 : 0,
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PhysiqueStat extends StatelessWidget {
+  const _PhysiqueStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = context.appText;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$label ', style: text.meta),
+        Text(
+          value,
+          style: text.secondary.copyWith(
+            color: cs.onSurface,
+            fontWeight: FontWeight.w600,
+            fontFeatures: text.numValue.fontFeatures,
+          ),
+        ),
+      ],
+    );
+  }
 }
