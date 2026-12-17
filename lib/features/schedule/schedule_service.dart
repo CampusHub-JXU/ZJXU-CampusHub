@@ -5,6 +5,7 @@ import '../../core/async/refresh_backoff.dart';
 import '../../core/auth/academic_auth_guard.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/network/route_failure.dart';
+import '../../core/network/refresh_failure_message.dart';
 import '../../core/semester/term_repository.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/domain_event_bus.dart';
@@ -592,7 +593,7 @@ class ScheduleService {
         return ScheduleLoadResult(
           requiresLogin: true,
           automaticLoginPaused: error.automaticLoginPaused,
-          message: '教务登录已过期，请重新登录',
+          message: RefreshFailureMessage.loginExpired,
         );
       } on ScheduleRequestException catch (error) {
         if (!ownerStillCurrent()) {
@@ -604,7 +605,9 @@ class ScheduleService {
             settledRevision: expectedRevision,
           );
         }
-        warnings.add('课表刷新失败，显示的是缓存数据');
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '课表刷新失败')}，显示的是缓存数据',
+        );
       } on RouteFailure catch (failure) {
         if (!ownerStillCurrent()) return _identityChangedResult();
         if (!hadCachedData) {
@@ -613,7 +616,9 @@ class ScheduleService {
             settledRevision: expectedRevision,
           );
         }
-        warnings.add('课表刷新失败，显示的是缓存数据');
+        warnings.add(
+          '${RefreshFailureMessage.from(failure, fallback: '课表刷新失败')}，显示的是缓存数据',
+        );
       } on DioException catch (error) {
         if (!ownerStillCurrent()) {
           return _identityChangedResult();
@@ -621,22 +626,34 @@ class ScheduleService {
         if (!hadCachedData) {
           final code = error.response?.statusCode;
           return ScheduleLoadResult(
-            message: code == null ? '网络请求失败，请稍后重试' : '网络请求失败（状态码：$code）',
+            message: RefreshFailureMessage.from(
+              error,
+              fallback: code == null
+                  ? '网络请求失败，请稍后重试'
+                  : '网络请求失败（状态码：$code）',
+            ),
             settledRevision: expectedRevision,
           );
         }
-        warnings.add('课表刷新失败，显示的是缓存数据');
-      } catch (_) {
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '课表刷新失败')}，显示的是缓存数据',
+        );
+      } catch (error) {
         if (!ownerStillCurrent()) {
           return _identityChangedResult();
         }
         if (!hadCachedData) {
           return ScheduleLoadResult(
-            message: '获取课表失败，请稍后重试',
+            message: RefreshFailureMessage.from(
+              error,
+              fallback: '获取课表失败，请稍后重试',
+            ),
             settledRevision: expectedRevision,
           );
         }
-        warnings.add('课表刷新失败，显示的是缓存数据');
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '课表刷新失败')}，显示的是缓存数据',
+        );
       }
     }
 
@@ -695,14 +712,20 @@ class ScheduleService {
         return ScheduleLoadResult(
           requiresLogin: true,
           automaticLoginPaused: error.automaticLoginPaused,
-          message: '教务登录已过期，请重新登录',
+          message: RefreshFailureMessage.loginExpired,
         );
-      } on ScheduleRequestException {
-        warnings.add('调课提醒刷新失败，继续使用缓存');
-      } on DioException {
-        warnings.add('调课提醒刷新失败，继续使用缓存');
-      } catch (_) {
-        warnings.add('调课提醒刷新失败，继续使用缓存');
+      } on ScheduleRequestException catch (error) {
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '调课提醒刷新失败')}，继续使用缓存',
+        );
+      } on DioException catch (error) {
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '调课提醒刷新失败')}，继续使用缓存',
+        );
+      } catch (error) {
+        warnings.add(
+          '${RefreshFailureMessage.from(error, fallback: '调课提醒刷新失败')}，继续使用缓存',
+        );
       }
     }
 

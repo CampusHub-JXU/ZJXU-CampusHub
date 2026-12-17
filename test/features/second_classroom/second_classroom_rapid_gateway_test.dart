@@ -16,6 +16,7 @@ import '../../helpers/test_setup.dart';
 
 class _Session extends SecondClassroomAuth {
   _Session() : super(bindAuthListener: false);
+  int forcedValidations = 0;
   @override
   bool get isAuthenticated => true;
   @override
@@ -24,7 +25,10 @@ class _Session extends SecondClassroomAuth {
   Future<SecondClassroomAuthState> ensureSession({
     bool force = false,
     bool forceWebVpn = false,
-  }) async => SecondClassroomAuthState.authenticated;
+  }) async {
+    if (force) forcedValidations++;
+    return SecondClassroomAuthState.authenticated;
+  }
 }
 
 class _Details extends SecondClassroomService {
@@ -61,6 +65,7 @@ void main() {
   late MockHttpClientAdapter adapter;
   late SecondClassroomEnrollGateway gateway;
   late _Details details;
+  late _Session session;
   const path = '/dekt/mobile/bm';
   String key() =>
       'second_classroom_enroll_v1_${base64Url.encode(utf8.encode('fictional-a'))}_9001';
@@ -81,8 +86,9 @@ void main() {
     );
     adapter = MockHttpClientAdapter();
     details = _Details();
+    session = _Session();
     gateway = SecondClassroomEnrollGateway(
-      session: _Session(),
+      session: session,
       activityService: details,
       dio: Dio()..httpClientAdapter = adapter,
     );
@@ -129,6 +135,38 @@ void main() {
     adapter.registerJson('POST', path, {'code': 0, 'success': true});
     expect(await submit(), SecondClassroomEnrollResult.done);
     expect(adapter.requestLog, hasLength(1));
+  });
+
+  test(
+    'login redirect checks registration before replaying the POST',
+    () async {
+      var submissions = 0;
+      adapter.register('POST', path, (_) async {
+        submissions++;
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['https://newca.zjxu.edu.cn/cas/login'],
+          },
+        );
+      });
+
+      // The authoritative detail says the first POST took effect despite its
+      // login redirect, so the gateway must not submit a duplicate.
+      expect(await submit(), SecondClassroomEnrollResult.done);
+      expect(submissions, 1);
+      expect(session.forcedValidations, 1);
+      expect(jsonDecode((await cached())!)['state'], 'done');
+    },
+  );
+
+  test('403 is reported as an access refusal rather than login expiry', () async {
+    adapter.registerJson('POST', path, {}, statusCode: 403);
+
+    expect(await submit(), SecondClassroomEnrollResult.unavailable);
+    expect(gateway.lastFailureReason, '学校拒绝了报名请求（HTTP 403）');
+    expect(await cached(), isNull);
   });
 
   test('migrates old cached early failures', () async {

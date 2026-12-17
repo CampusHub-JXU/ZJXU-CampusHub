@@ -37,6 +37,7 @@ final _detailHtml = _fixture('score_detail_score_details.html');
 
 const _stuNo = 'VEVTVF9TVFVERU5UXzAwMDE=';
 const _schoolid = 'TEST_SCHOOL_0001';
+
 const _loginHtml = '''
 <html><body><form id="fm1">
   <input type="hidden" name="execution" value="e1s1"/>
@@ -100,6 +101,13 @@ MockHttpClientAdapter _happyPathAdapter({
 }
 
 void main() {
+  test('physical test refresh exposes explicit session expiry', () {
+    expect(
+      PhysicalTestService.failureMessage(const CasAuthExpiredException()),
+      '登录失效，请重新登录',
+    );
+  });
+
   const domain = CredentialSessionDomain.unified;
   const owner = 'TEST_STUDENT_0001';
   final store = SecureStoragePrivateCacheStore(PhysicalTestService.cacheKey);

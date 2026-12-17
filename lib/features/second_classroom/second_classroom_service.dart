@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/academic/academic_exceptions.dart';
 import '../../core/auth/login_page_detection.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
@@ -18,14 +19,24 @@ const _secondClassroomMenuToken = 'c3lzLmluZGV4Lm0=';
 const _secondClassroomReferer =
     'https://twdekt.zjxu.edu.cn/dekt/wx/index?_WXFTL=0';
 
-class SecondClassroomServiceException implements Exception {
+class SecondClassroomServiceException
+    implements Exception, RefreshFailureMessageProvider {
   const SecondClassroomServiceException(this.message, {this.statusCode});
 
   final String message;
   final int? statusCode;
 
   @override
+  String get refreshFailureMessage => message;
+
+  @override
   String toString() => message;
+}
+
+class SecondClassroomAuthExpiredException extends SecondClassroomServiceException
+    implements SessionExpiredFailure {
+  const SecondClassroomAuthExpiredException()
+    : super('登录失效，请重新登录');
 }
 
 class SecondClassroomService {
@@ -201,11 +212,7 @@ class SecondClassroomService {
       );
     } on SecondClassroomServiceException catch (error) {
       final msg = error.message;
-      final needsLogin =
-          msg.contains('需要登录') ||
-          msg.contains('登录成功') ||
-          msg.contains('查验') ||
-          msg.contains('会话');
+      final needsLogin = error is SecondClassroomAuthExpiredException;
       return SecondClassroomEnrollmentActionResult(
         success: false,
         message: msg,
@@ -236,11 +243,7 @@ class SecondClassroomService {
       );
     } on SecondClassroomServiceException catch (error) {
       final msg = error.message;
-      final needsLogin =
-          msg.contains('需要登录') ||
-          msg.contains('登录成功') ||
-          msg.contains('查验') ||
-          msg.contains('会话');
+      final needsLogin = error is SecondClassroomAuthExpiredException;
       return SecondClassroomEnrollmentActionResult(
         success: false,
         message: msg,
@@ -295,8 +298,13 @@ class SecondClassroomService {
       checkCancelled();
       final state = await _auth.ensureSession();
       checkCancelled();
-      if (state != SecondClassroomAuthState.authenticated ||
-          UnifiedAuthService.instance.sessionRevision != revision) {
+      if (UnifiedAuthService.instance.sessionRevision != revision) {
+        throw const SecondClassroomServiceException('第二课堂会话已变化，请稍后重试');
+      }
+      if (state != SecondClassroomAuthState.authenticated) {
+        if (state == SecondClassroomAuthState.needsLogin) {
+          throw const SecondClassroomAuthExpiredException();
+        }
         throw const SecondClassroomServiceException('暂时无法确认第二课堂会话，请稍后重试');
       }
     }
@@ -345,10 +353,12 @@ class SecondClassroomService {
           if (state != SecondClassroomAuthState.authenticated ||
               (verifyIdentity && _auth.currentUserId != owner) ||
               _auth.authenticatedRoute != SecondClassroomRoute.webVpn) {
+            if (state == SecondClassroomAuthState.needsLogin &&
+                (!verifyIdentity || _auth.currentUserId == owner)) {
+              throw const SecondClassroomAuthExpiredException();
+            }
             throw SecondClassroomServiceException(
-              state == SecondClassroomAuthState.needsLogin
-                  ? '第二课堂 WebVPN 会话需要登录'
-                  : '暂时无法确认第二课堂 WebVPN 会话，请稍后重试',
+              '暂时无法确认第二课堂 WebVPN 会话，请稍后重试',
             );
           }
         }
@@ -358,8 +368,43 @@ class SecondClassroomService {
         redirect = SecondClassroomRoute.redirectTarget(response);
       }
 
-      if (SecondClassroomRoute.isLoginResponse(response, redirect)) {
-        throw const SecondClassroomServiceException('第二课堂会话需要登录');
+      bool isAuthBounce() =>
+          SecondClassroomRoute.isLoginResponse(response, redirect) ||
+          (authenticated && response.statusCode == 401);
+
+      if (isAuthBounce() && authenticated) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '第二课堂业务请求命中认证拒绝，'
+          'path=${uri.path} status=${response.statusCode ?? '-'}，重新换票一次',
+        );
+        final state = await _auth.ensureSession(
+          force: true,
+          forceWebVpn: route == SecondClassroomRoute.webVpn,
+        );
+        checkCancelled();
+        if (UnifiedAuthService.instance.sessionRevision != revision ||
+            (verifyIdentity && _auth.currentUserId != owner)) {
+          throw const SecondClassroomServiceException(
+            '第二课堂会话已变化，请稍后重试',
+          );
+        }
+        if (state == SecondClassroomAuthState.authenticated) {
+          route = _auth.authenticatedRoute ?? route;
+          uri = route.uriFor(directUri);
+          response = await send();
+          redirect = SecondClassroomRoute.redirectTarget(response);
+        } else if (state == SecondClassroomAuthState.needsLogin) {
+          throw const SecondClassroomAuthExpiredException();
+        } else {
+          throw const SecondClassroomServiceException(
+            '暂时无法恢复第二课堂会话，请稍后重试',
+          );
+        }
+      }
+
+      if (isAuthBounce()) {
+        throw const SecondClassroomAuthExpiredException();
       }
       if (verifyIdentity &&
           (UnifiedAuthService.instance.sessionRevision != revision ||
@@ -370,7 +415,7 @@ class SecondClassroomService {
       final status = response.statusCode ?? 0;
       if (status < 200 || status >= 300) {
         throw SecondClassroomServiceException(
-          '第二课堂连接失败，请稍后重试',
+          '第二课堂连接失败（HTTP $status），请稍后重试',
           statusCode: status,
         );
       }

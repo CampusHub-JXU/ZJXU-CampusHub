@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/actions/campus_action_executor.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
+import '../../core/network/refresh_failure_message.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
@@ -128,6 +129,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   bool _refreshing = false;
   bool _showingCache = false;
   bool _refreshFailed = false;
+  String? _refreshFailureMessage;
   bool _openingInWeChat = false;
   int? _detailLoadingId;
   DateTime? _cacheUpdatedAt;
@@ -287,14 +289,19 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           };
         }
         if (summaryFailed && activitiesFailed) {
-          _myDataError = summaryResult.error.toString();
+          _myDataError = RefreshFailureMessage.from(
+            summaryResult.error!,
+            fallback: '第二课堂个人数据刷新失败，请稍后重试',
+          );
           _myDataPartialHint = null;
         } else if (summaryFailed) {
           _myDataError = null;
-          _myDataPartialHint = '学时汇总刷新失败，已保留上次数据';
+          _myDataPartialHint =
+              '${RefreshFailureMessage.from(summaryResult.error!, fallback: '学时汇总刷新失败')}，已保留上次数据';
         } else if (activitiesFailed) {
           _myDataError = null;
-          _myDataPartialHint = '已报名活动刷新失败，已保留上次数据';
+          _myDataPartialHint =
+              '${RefreshFailureMessage.from(activitiesResult.error!, fallback: '已报名活动刷新失败')}，已保留上次数据';
         } else {
           _myDataError = null;
           _myDataPartialHint = null;
@@ -331,7 +338,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     if (state == SecondClassroomAuthState.authenticated) {
       await _reloadActivities();
     } else {
-      _showSnackBar('第二课堂会话建立失败，请稍后重试');
+      _showSnackBar(
+        state == SecondClassroomAuthState.needsLogin
+            ? RefreshFailureMessage.loginExpired
+            : '第二课堂会话建立失败，请稍后重试',
+      );
     }
   }
 
@@ -361,6 +372,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     setState(() {
       _refreshing = true;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _loading = showInitialLoading;
       _error = null;
     });
@@ -398,10 +410,22 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       );
       if (!mounted) return;
       if (_activities.isEmpty) {
-        setState(() => _error = error.toString());
+        setState(
+          () => _error = RefreshFailureMessage.from(
+            error,
+            fallback: '第二课堂活动刷新失败，请稍后重试',
+          ),
+        );
       } else {
-        setState(() => _refreshFailed = true);
-        _showSnackBar('完整活动列表同步失败，已保留本地缓存');
+        final message = RefreshFailureMessage.from(
+          error,
+          fallback: '第二课堂活动刷新失败',
+        );
+        setState(() {
+          _refreshFailed = true;
+          _refreshFailureMessage = message;
+        });
+        _showSnackBar('$message，已保留本地缓存');
       }
     } finally {
       if (mounted) {
@@ -613,7 +637,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                   try {
                     final authState = await _ensureSecondClassroomAuth();
                     if (authState != SecondClassroomAuthState.authenticated) {
-                      _showSnackBar('请先登录统一认证');
+                      _showSnackBar(
+                        authState == SecondClassroomAuthState.needsLogin
+                            ? RefreshFailureMessage.loginExpired
+                            : '第二课堂暂时无法连接，请检查网络后重试',
+                      );
                       return;
                     }
                     final result = await _service.enrollActivity(
@@ -621,7 +649,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     );
                     if (!sheetContext.mounted) return;
                     if (result.needsLogin) {
-                      _showSnackBar('登录状态已失效，请重新登录');
+                      _showSnackBar(RefreshFailureMessage.loginExpired);
                       await _ensureSecondClassroomAuth(force: true);
                       return;
                     }
@@ -1200,6 +1228,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 updatedAt: _cacheUpdatedAt,
                 refreshing: _refreshing,
                 failed: _refreshFailed,
+                failureMessage: _refreshFailureMessage,
                 prefix: _showingCache ? '本地缓存' : null,
                 loadingLabel: '正在同步活动…',
               ),

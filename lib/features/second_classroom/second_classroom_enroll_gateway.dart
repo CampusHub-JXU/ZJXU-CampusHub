@@ -183,9 +183,14 @@ class SecondClassroomEnrollGateway {
     final revision = auth.sessionRevision;
     bool sameIdentity() =>
         auth.verifiedAccount == account && auth.sessionRevision == revision;
-    if (await _session.ensureSession(force: preparedDetail == null) !=
-            SecondClassroomAuthState.authenticated ||
-        !sameIdentity()) {
+    final initialSessionState = await _session.ensureSession(
+      force: preparedDetail == null,
+    );
+    if (!sameIdentity()) return SecondClassroomEnrollResult.unavailable;
+    if (initialSessionState != SecondClassroomAuthState.authenticated) {
+      if (initialSessionState != SecondClassroomAuthState.needsLogin) {
+        return SecondClassroomEnrollResult.unavailable;
+      }
       return SecondClassroomEnrollResult.needsLogin;
     }
     final prefs = await SharedPreferences.getInstance();
@@ -285,19 +290,54 @@ class SecondClassroomEnrollGateway {
           payload is Map &&
           payload['code'] == -1 &&
           (message.contains('登录成功') || message.contains('查验'));
-      if (gatewayBounce()) {
-        postStarted = false; // The gateway explicitly rejected the transaction.
-        await prefs.remove(key);
-        if (await _session.ensureSession(force: true) !=
-                SecondClassroomAuthState.authenticated ||
-            !sameIdentity()) {
+      bool authBounce() =>
+          gatewayBounce() ||
+          SecondClassroomRoute.isLoginResponse(
+            response,
+            SecondClassroomRoute.redirectTarget(response),
+          ) ||
+          response.statusCode == 401;
+      if (authBounce()) {
+        // Keep the transaction pending until the authoritative activity detail
+        // confirms the server did not enroll the student. A login redirect can
+        // arrive after the server has already handled the POST.
+        final currentRoute = _session.authenticatedRoute;
+        final recoveryState = await _session.ensureSession(
+          force: true,
+          forceWebVpn: currentRoute == SecondClassroomRoute.webVpn,
+        );
+        if (!sameIdentity()) return SecondClassroomEnrollResult.unavailable;
+        if (recoveryState != SecondClassroomAuthState.authenticated) {
+          if (recoveryState != SecondClassroomAuthState.needsLogin) {
+            return SecondClassroomEnrollResult.unavailable;
+          }
           return SecondClassroomEnrollResult.needsLogin;
         }
+        final afterBounce = await _activities.fetchActivityDetail(
+          activity.id,
+          authenticated: true,
+          cancelToken: cancelToken,
+        );
+        if (!sameIdentity() || !_session.isAuthenticated) {
+          return SecondClassroomEnrollResult.pending;
+        }
+        if (afterBounce.activity.id != activity.id) {
+          return SecondClassroomEnrollResult.pending;
+        }
+        if (afterBounce.registrationState ==
+            SecondClassroomRegistrationState.registered) {
+          await _save(prefs, key, 'done');
+          return SecondClassroomEnrollResult.done;
+        }
+        if (afterBounce.registrationState !=
+            SecondClassroomRegistrationState.notRegistered) {
+          return SecondClassroomEnrollResult.pending;
+        }
+        postStarted = false;
         response = await post();
         payload = response.data;
         message = SecondClassroomService.enrollmentMessage(payload);
-        if (gatewayBounce()) {
-          await prefs.remove(key);
+        if (authBounce()) {
           return SecondClassroomEnrollResult.needsLogin;
         }
       }
@@ -305,9 +345,14 @@ class SecondClassroomEnrollGateway {
         await prefs.remove(key);
         return SecondClassroomEnrollResult.retryLater;
       }
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (response.statusCode == 401) {
         await prefs.remove(key);
         return SecondClassroomEnrollResult.needsLogin;
+      }
+      if (response.statusCode == 403) {
+        lastFailureReason = '学校拒绝了报名请求（HTTP 403）';
+        await prefs.remove(key);
+        return SecondClassroomEnrollResult.unavailable;
       }
       final rejected =
           payload is Map &&

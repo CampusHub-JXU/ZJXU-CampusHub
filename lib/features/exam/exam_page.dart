@@ -21,6 +21,7 @@ import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../core/academic/exam_model.dart';
 import '../../core/network/network_epoch.dart';
+import '../../core/network/refresh_failure_message.dart';
 import 'exam_service.dart';
 import '../../shared/widgets/app_app_bar.dart';
 
@@ -44,6 +45,7 @@ class _ExamPageState extends State<ExamPage> {
 
   /// 最近一次刷新失败但保留了既有数据。
   bool _refreshFailed = false;
+  String? _refreshFailureMessage;
 
   /// 上次成功获取的时间；状态行只展示这个时间，不以缓存冒充本次成功。
   DateTime? _updatedAt;
@@ -121,6 +123,7 @@ class _ExamPageState extends State<ExamPage> {
       _updatedAt = null;
       _refreshing = false;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _error = null;
       // 暂停标记由随后的过期异常分支重新写入；普通登出保持非暂停文案。
       _automaticLoginPaused = false;
@@ -141,6 +144,7 @@ class _ExamPageState extends State<ExamPage> {
       _updatedAt = null;
       _refreshing = false;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _error = null;
       _automaticLoginPaused = false;
     });
@@ -170,6 +174,7 @@ class _ExamPageState extends State<ExamPage> {
     setState(() {
       _refreshing = true;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _error = null;
     });
     try {
@@ -215,7 +220,7 @@ class _ExamPageState extends State<ExamPage> {
         _identity = (owner: null, revision: currentAcademicIdentity.revision);
         _exams = [];
         _updatedAt = null;
-        _error = '登录状态已过期，请重新登录';
+        _error = RefreshFailureMessage.loginExpired;
         _automaticLoginPaused = e.automaticLoginPaused;
       });
       NetworkErrorToast.show(context, ExamAuthExpiredException());
@@ -228,11 +233,17 @@ class _ExamPageState extends State<ExamPage> {
       if (!_acceptFetchResult(generation, identity)) return;
       if (_updatedAt != null) {
         // 同账号既有数据仍然有效：保留展示，状态行标「刷新失败」+ toast。
-        setState(() => _refreshFailed = true);
+        setState(() {
+          _refreshFailed = true;
+          _refreshFailureMessage = RefreshFailureMessage.from(e);
+        });
         NetworkErrorToast.show(context, e);
       } else {
         setState(
-          () => _error = NetworkEpochChanged.from(e)?.message ?? '获取考试信息失败：$e',
+          () => _error = RefreshFailureMessage.from(
+            e,
+            fallback: '获取考试信息失败，请稍后重试',
+          ),
         );
         NetworkErrorToast.show(context, e);
       }
@@ -368,6 +379,7 @@ class _ExamPageState extends State<ExamPage> {
     updatedAt: _updatedAt,
     refreshing: _refreshing,
     failed: _refreshFailed,
+    failureMessage: _refreshFailureMessage,
     loadingLabel: '正在获取考试…',
   );
 

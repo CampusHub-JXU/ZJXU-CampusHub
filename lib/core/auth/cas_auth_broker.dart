@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/foundation.dart';
 
+import '../academic/academic_exceptions.dart';
 import '../logging/request_trace.dart';
 import '../network/campus_network_controller.dart';
 import '../network/campus_query_operation.dart';
@@ -1203,7 +1204,7 @@ class CasWebVpnRedirectException implements Exception {
 ///
 /// CAS 域业务不再各自定义 `XxxAuthExpiredException`；页面层捕获后引导
 /// 用户走统一认证登录弹窗即可。
-class CasAuthExpiredException implements Exception {
+class CasAuthExpiredException implements Exception, SessionExpiredFailure {
   const CasAuthExpiredException([this.message = '统一认证登录已失效，请重新登录']);
 
   final String message;

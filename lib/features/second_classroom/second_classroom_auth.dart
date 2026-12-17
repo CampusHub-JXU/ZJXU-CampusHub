@@ -219,6 +219,7 @@ class SecondClassroomAuth {
           ? SecondClassroomRoute.webVpn
           : SecondClassroomRoute.direct;
       var gatewayRetried = false;
+      var businessSessionRetried = false;
       for (var attempt = 0; attempt < 3; attempt++) {
         final ticket = await _exchangeTicket(route, isCurrent);
         if (!isCurrent()) return SecondClassroomAuthState.unavailable;
@@ -246,6 +247,19 @@ class SecondClassroomAuth {
             _validatedAt = _now();
             _validatedRoute = route;
             _validatedRevision = revision;
+          }
+          if (state == SecondClassroomAuthState.needsLogin &&
+              !probe.gatewayBounce &&
+              !businessSessionRetried) {
+            // CAS issued a ticket and the callback returned, but the business
+            // probe did not accept its SESSION. One fresh ticket can recover a
+            // transient/stale business cookie without asking the user to log in.
+            businessSessionRetried = true;
+            AppLogger.instance.auth(
+              LogLevel.warn,
+              '第二课堂 ticket 已兑换但业务会话未确认，重新换票验证一次',
+            );
+            continue;
           }
           if (!probe.gatewayBounce || gatewayRetried) return state;
           route = SecondClassroomRoute.webVpn;
@@ -389,6 +403,10 @@ class SecondClassroomAuth {
         (status >= 200 &&
             status < 300 &&
             looksLikeUnifiedAuthLoginHtml(response.data ?? ''))) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '第二课堂 ticket 申请命中统一认证登录页',
+      );
       return (route: route, failure: SecondClassroomAuthState.needsLogin);
     }
     final redirectRoute = redirect == null
@@ -435,6 +453,10 @@ class SecondClassroomAuth {
       }
       final next = SecondClassroomRoute.redirectTarget(response);
       if (SecondClassroomRoute.isLoginResponse(response, next)) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '第二课堂 ticket 回跳认证入口，route=${route.name}',
+        );
         final target = next?.toString();
         return (
           route: target != null && isWebVpnPortalUrl(target)
@@ -483,6 +505,10 @@ class SecondClassroomAuth {
       }
       final redirect = SecondClassroomRoute.redirectTarget(response);
       if (SecondClassroomRoute.isLoginResponse(response, redirect)) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '第二课堂身份探测命中登录跳转，route=${route.name}',
+        );
         return (
           state: SecondClassroomAuthState.needsLogin,
           gatewayBounce:
@@ -510,6 +536,10 @@ class SecondClassroomAuth {
       final userSource = extend?['userSource']?.toString().trim() ?? '';
 
       if (!login || userId.isEmpty) {
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          '第二课堂身份探测返回 login=false 或缺少 userId，route=${route.name}',
+        );
         await clearSession();
         return (
           state: SecondClassroomAuthState.needsLogin,

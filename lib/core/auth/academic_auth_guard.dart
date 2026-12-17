@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../academic/academic_exceptions.dart';
 import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
 import '../network/campus_query_operation.dart';
@@ -23,7 +24,7 @@ import 'unified_auth.dart';
 import 'zhengfang_auth.dart';
 
 /// 教务会话过期时由 [AcademicAuthGuard] 抛出的统一异常。
-class AcademicAuthExpiredException implements Exception {
+class AcademicAuthExpiredException implements Exception, SessionExpiredFailure {
   const AcademicAuthExpiredException({this.automaticLoginPaused = false});
 
   /// 自动登录是否已暂停（身份失败累计达阈值）。为 true 时 UI 应提示用户手动

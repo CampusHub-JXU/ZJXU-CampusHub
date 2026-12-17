@@ -10,6 +10,7 @@ import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
 import '../../../core/storage/app_preferences_store.dart';
+import '../../../core/network/refresh_failure_message.dart';
 import '../schedule_service.dart';
 import '../../../core/semester/schedule_term_context.dart';
 import '../schedule_week_view_model.dart';
@@ -344,10 +345,16 @@ class SchedulePageController extends ChangeNotifier {
       } else if (!_loggedIn && _courses.isNotEmpty) {
         _infoMessage = '显示的是本地缓存课表，刷新需要重新登录教务';
       }
-    } catch (_) {
+    } catch (error) {
       if (!_isCurrentView(epoch, termEpoch)) return;
+      final message = RefreshFailureMessage.from(
+        error,
+        fallback: '获取课表失败，请稍后重试',
+      );
       if (_courses.isEmpty) {
-        _error = '获取课表失败，请稍后重试';
+        _error = message;
+      } else {
+        _infoMessage = '$message，显示的是缓存数据';
       }
     } finally {
       if (_isCurrentView(epoch, termEpoch)) {
