@@ -28,6 +28,7 @@ import 'core/network/webview_direct_route.dart';
 import 'core/theme/glass_refraction.dart';
 import 'core/notification/app_notification_service.dart';
 import 'core/notification/background_task_service.dart';
+import 'core/notification/feature_notification_inbox.dart';
 import 'core/shortcut/app_shortcut_service.dart';
 import 'core/telemetry/dau_telemetry_service.dart';
 import 'core/update/apk_update_controller.dart';
@@ -131,6 +132,7 @@ Future<void> _startNormalAppServices() async {
   CampusWidgetSync.instance.start();
   unawaited(CampusWidgetSync.instance.syncNow());
   unawaited(AppNotificationService.instance.initialize());
+  unawaited(FeatureNotificationInbox.instance.load());
   AppNotificationService.instance.onTap = (payload) {
     _handleNotificationPayload(payload);
   };

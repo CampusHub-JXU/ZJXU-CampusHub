@@ -11,6 +11,7 @@ import '../../core/notice/notice_model.dart';
 import '../../core/notice/notice_relevance.dart';
 import '../../core/notice/notice_sync_service.dart';
 import '../../core/notice/notice_sync_store.dart';
+import '../../core/notification/feature_notification_inbox.dart';
 import '../../core/profile/user_profile_controller.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -21,10 +22,12 @@ import 'notice_group_section.dart';
 import 'practice_notice_list_view.dart';
 import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_banner.dart';
+import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_filter_chips.dart';
 import '../../shared/widgets/app_search_field.dart';
+import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/login_shell.dart';
@@ -57,19 +60,22 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
   String _query = '';
   bool _searchOpen = false;
   int _unreadCount = NoticeSyncStore.instance.unreadSummary.value.count;
+  int _reminderUnreadCount = FeatureNotificationInbox.instance.totalUnreadCount;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabChanged);
     NoticeSyncStore.instance.unreadSummary.addListener(_onUnreadChanged);
+    FeatureNotificationInbox.instance.items.addListener(_onUnreadChanged);
   }
 
   @override
   void dispose() {
     _tabController.removeListener(_onTabChanged);
     NoticeSyncStore.instance.unreadSummary.removeListener(_onUnreadChanged);
+    FeatureNotificationInbox.instance.items.removeListener(_onUnreadChanged);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -83,6 +89,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
     if (!mounted) return;
     setState(() {
       _unreadCount = NoticeSyncStore.instance.unreadSummary.value.count;
+      _reminderUnreadCount = FeatureNotificationInbox.instance.totalUnreadCount;
     });
   }
 
@@ -96,11 +103,18 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
     });
   }
 
-  Future<void> _markAllRead() => NoticeSyncStore.instance.markAllRead();
+  Future<void> _markAllRead() {
+    if (_tabController.index == 2) {
+      return FeatureNotificationInbox.instance.markAllRead();
+    }
+    return NoticeSyncStore.instance.markAllRead();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final canMarkAllRead = _tabController.index == 0 && _unreadCount > 0;
+    final canMarkAllRead =
+        (_tabController.index == 0 && _unreadCount > 0) ||
+        (_tabController.index == 2 && _reminderUnreadCount > 0);
     return Scaffold(
       appBar: AppAppBar(
         centerTitle: _searchOpen ? false : null,
@@ -140,6 +154,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
             child: _NoticeTabPills(
               controller: _tabController,
               unreadCount: _unreadCount,
+              reminderUnreadCount: _reminderUnreadCount,
             ),
           ),
           const SizedBox(height: 8),
@@ -153,6 +168,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
                   loader: widget.practiceNoticeLoader,
                   onReady: widget.debugOnPracticeTabReady,
                 ),
+                _AppRemindersTab(query: _query),
               ],
             ),
           ),
@@ -162,12 +178,17 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
   }
 }
 
-/// 两颗 chip：校园公告（带未读数）/ 实践通知，用共享的 [AppFilterChips]。
+/// 三颗 chip：教务处公告（带未读数）/ 实践通知 / 应用提醒（汇总各功能提醒）。
 class _NoticeTabPills extends StatelessWidget {
-  const _NoticeTabPills({required this.controller, required this.unreadCount});
+  const _NoticeTabPills({
+    required this.controller,
+    required this.unreadCount,
+    required this.reminderUnreadCount,
+  });
 
   final TabController controller;
   final int unreadCount;
+  final int reminderUnreadCount;
 
   @override
   Widget build(BuildContext context) {
@@ -181,9 +202,115 @@ class _NoticeTabPills extends StatelessWidget {
               unreadCount > 0 ? '教务处公告 · $unreadCount' : '教务处公告',
             ),
             const AppFilterOption(1, '实践通知'),
+            AppFilterOption(
+              2,
+              reminderUnreadCount > 0 ? '应用提醒 · $reminderUnreadCount' : '应用提醒',
+            ),
           ],
           selected: controller.index,
           onSelected: controller.animateTo,
+        );
+      },
+    );
+  }
+}
+
+class _AppRemindersTab extends StatelessWidget {
+  const _AppRemindersTab({this.query = ''});
+
+  final String query;
+
+  String _formatTime(DateTime dt) {
+    final now = DateTime.now();
+    final sameDay =
+        now.year == dt.year && now.month == dt.month && now.day == dt.day;
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    if (sameDay) return '$hh:$mm';
+    return '${dt.month}/${dt.day} $hh:$mm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<FeatureNotificationItem>>(
+      valueListenable: FeatureNotificationInbox.instance.items,
+      builder: (context, allItems, _) {
+        final filtered = allItems.where((item) {
+          return _noticeMatchesQuery(item.title, query) ||
+              _noticeMatchesQuery(item.body, query) ||
+              _noticeMatchesQuery(item.featureLabel, query);
+        }).toList();
+        if (filtered.isEmpty) {
+          return AppEmptyView(
+            icon: Icons.notifications_none_rounded,
+            title: query.isEmpty ? '暂无应用提醒' : '没有匹配的提醒',
+            message: query.isEmpty ? '二课开招命中、新出成绩与宿舍低电量预警会汇总在这里' : '试试更换搜索关键词',
+          );
+        }
+        final cs = Theme.of(context).colorScheme;
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageMargin,
+            AppSpacing.xs,
+            AppSpacing.pageMargin,
+            24,
+          ),
+          itemCount: filtered.length,
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (context, index) {
+            final item = filtered[index];
+            return AppCard(
+              onTap: () {
+                unawaited(FeatureNotificationInbox.instance.markRead(item.id));
+                final route = item.routeName;
+                if (route != null && route.isNotEmpty) {
+                  context.pushNamed(route);
+                }
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (!item.read) ...[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: cs.error,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      AppStatusTag(item.featureLabel),
+                      const Spacer(),
+                      Text(
+                        _formatTime(item.createdAt),
+                        style: context.appText.meta,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    item.title,
+                    style: context.appText.rowTitle.copyWith(
+                      fontWeight: item.read ? FontWeight.w500 : FontWeight.w700,
+                    ),
+                  ),
+                  if (item.body.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      item.body,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.appText.secondary,
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
         );
       },
     );

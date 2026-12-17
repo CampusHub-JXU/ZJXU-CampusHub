@@ -7,6 +7,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/notice/notice_model.dart';
 import '../../core/notice/notice_sync_store.dart';
 import '../../core/notification/app_notification_service.dart';
+import '../../core/notification/feature_notification_inbox.dart';
 import 'grades_model.dart';
 
 Future<void> recordGradeReleases(
@@ -70,13 +71,22 @@ Future<void> notifyGradeReleases() async {
       return;
     }
     final titles = batch.take(3).map((notice) => notice.title).join('、');
+    final body = batch.length > 3 ? '$titles等 ${batch.length} 门' : titles;
     await service.showAppNotification(
       id: 302,
       title: '考试成绩更新',
-      body: batch.length > 3 ? '$titles等 ${batch.length} 门' : titles,
+      body: body,
       payload: 'grades',
       priority: AppNotificationPriority.normal,
       channel: AppNotificationChannel.gradeRelease,
+    );
+    await FeatureNotificationInbox.instance.record(
+      featureId: 'grades',
+      featureLabel: '成绩查询',
+      title: '考试成绩更新',
+      body: body,
+      routeName: 'grades',
+      dedupeKey: 'grades:${batch.map((n) => n.id).join(",")}',
     );
     await store.confirmNotified(batch);
   } catch (error) {

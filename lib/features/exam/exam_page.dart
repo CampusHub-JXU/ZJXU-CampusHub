@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/auth/academic_request_identity.dart';
-import '../../core/notice/notice_sync_store.dart';
 import '../../core/preferences/preferred_campus.dart';
 import '../../shared/widgets/preferred_campus_scope.dart';
 import '../../core/auth/zhengfang_auth.dart';
@@ -327,17 +325,6 @@ class _ExamPageState extends State<ExamPage> {
                   ? () => _fetchExams(forceRefresh: true)
                   : () => _presentLoginPrompt(force: true),
             ),
-          ValueListenableBuilder(
-            valueListenable: NoticeSyncStore.instance.unreadSummary,
-            builder: (context, summary, _) => IconButton(
-              tooltip: '消息',
-              onPressed: () => context.pushNamed('notification-center'),
-              icon: Badge(
-                isLabelVisible: summary.count > 0,
-                child: const Icon(Icons.notifications_none_outlined),
-              ),
-            ),
-          ),
         ],
       ),
       body: (_loggedIn || _exams.isNotEmpty)

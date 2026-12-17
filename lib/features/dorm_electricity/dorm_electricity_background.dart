@@ -23,6 +23,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../core/notification/feature_notification_inbox.dart';
+
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
@@ -125,10 +127,12 @@ Future<void> _showNotification({
     throw const DormNotificationBlocked();
   }
 
+  final body =
+      '剩余电量 ${_formatElectricity(value)} 度，低于 ${threshold.toInt()} 度阈值，请及时充值';
   await plugin.show(
     id,
     '寝室电费不足',
-    '剩余电量 ${_formatElectricity(value)} 度，低于 ${threshold.toInt()} 度阈值，请及时充值',
+    body,
     const NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
@@ -140,6 +144,14 @@ Future<void> _showNotification({
       ),
     ),
     payload: 'dorm-electricity',
+  );
+  await FeatureNotificationInbox.instance.record(
+    featureId: 'dorm-electricity',
+    featureLabel: '宿舍电费',
+    title: '寝室电费不足',
+    body: body,
+    routeName: 'dorm-electricity',
+    dedupeKey: 'dorm-electricity:$id',
   );
 }
 
