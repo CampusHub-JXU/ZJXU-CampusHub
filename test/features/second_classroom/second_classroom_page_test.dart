@@ -11,6 +11,7 @@ import 'package:jxu_campus_hub/features/second_classroom/second_classroom_auth.d
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_cache_store.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_page.dart';
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_rules_page.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_service.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_subscription_service.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_filter_chips.dart';
@@ -39,6 +40,17 @@ void main() {
     of: find.byWidgetPredicate((w) => w is AppFilterChips),
     matching: find.text(label),
   );
+
+  testWidgets('rules expose one automatic enrollment switch', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: SecondClassroomRulesPage()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('命中自动报名'), findsOneWidget);
+    expect(find.text('持续后台报名'), findsNothing);
+    expect(find.textContaining('15 分钟'), findsOneWidget);
+    expect(find.textContaining('5 分钟内报名'), findsOneWidget);
+  });
 
   test('detects second classroom auth provider entry urls', () {
     expect(
@@ -90,6 +102,38 @@ void main() {
     expect(isSecondClassroomAnonymousState({'hasGuest': true}), isTrue);
     expect(isSecondClassroomAnonymousState({'hasMyPage': true}), isFalse);
   });
+
+  testWidgets(
+    'personal eligibility includes other organizers and excludes restricted activities',
+    (tester) async {
+      final service = _FakeSecondClassroomService()..liveDates = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SecondClassroomPage(
+            service: service,
+            authEnsurer: _testAuth,
+            subscriptionService: _testSubscriptionService(),
+            cacheStore: _MemoryCacheStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('NEW'), findsOneWidget);
+      await tester.tap(chipText('仅看我可报名的'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜样分享活动'), findsOneWidget);
+      expect(service.queries.last.departmentId, isEmpty);
+      service.collegeRule = '虚构学院';
+      await tester.tap(chipText('全部'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜样分享活动'), findsNothing);
+      expect(find.text('当前筛选下暂无确认可报名的活动'), findsOneWidget);
+      await tester.tap(chipText('所有学院'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜样分享活动'), findsOneWidget);
+      expect(service.queries.last.status, SecondClassroomActivityStatus.all);
+    },
+  );
 
   testWidgets('renders native second classroom activity list', (tester) async {
     await tester.pumpWidget(
@@ -572,6 +616,8 @@ class _FakeSecondClassroomService extends SecondClassroomService {
 
   /// 模拟 `mobile/search.sfbm` 的不可信取值（已报名活动也可能为 null，或
   /// 会话游客态为 false）。徽标判定不得以它为准。
+  bool liveDates = false;
+  String collegeRule = '不限';
   bool searchIsRegistered = false;
 
   /// 测试钩子：直接置为已报名（等价于走一遍报名流程后的服务端状态）。
@@ -596,7 +642,18 @@ class _FakeSecondClassroomService extends SecondClassroomService {
   ) async {
     queries.add(query);
     return SecondClassroomActivityPage(
-      items: [_activity.copyWith(isRegistered: searchIsRegistered)],
+      items: [
+        _activity.copyWith(
+          isRegistered: searchIsRegistered,
+          registrationStartAt: liveDates
+              ? DateTime.now().subtract(const Duration(days: 1))
+              : null,
+          registrationEndAt: liveDates
+              ? DateTime.now().add(const Duration(days: 1))
+              : null,
+          organizerName: liveDates ? '虚构学院' : null,
+        ),
+      ],
       pageIndex: query.page,
       pageSize: query.limit,
       totalPages: 1,
@@ -613,7 +670,7 @@ class _FakeSecondClassroomService extends SecondClassroomService {
     return SecondClassroomActivityDetail(
       activity: _activity.copyWith(isRegistered: _registered),
       signUpMode: '报名无需审核，人满即止',
-      limitedCollege: '不限',
+      limitedCollege: collegeRule,
       limitedGrade: '不限',
       hasCredit: false,
       isFavorite: false,
@@ -633,6 +690,7 @@ class _FakeSecondClassroomService extends SecondClassroomService {
     final error = mySummaryError;
     if (error != null) throw error;
     return const SecondClassroomMySummary(
+      collegeName: '建筑工程学院',
       totalHours: 3.5,
       requiredHours: 0,
       categories: [SecondClassroomCreditCategory(name: '思想成长', earned: 3.5)],

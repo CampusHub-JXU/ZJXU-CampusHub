@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
+import '../../../core/network/refresh_failure_message.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
@@ -58,6 +59,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
   bool _loading = false;
   bool _refreshing = false;
   bool _refreshFailed = false;
+  String? _refreshFailureMessage;
   DateTime? _updatedAt;
   String? _error;
   AcademicProgressReport? _report;
@@ -134,6 +136,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         _loading = false;
         _refreshing = false;
         _refreshFailed = false;
+        _refreshFailureMessage = null;
         _error = null;
         _automaticLoginPaused = false;
       });
@@ -208,6 +211,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
       _loading = _report == null;
       _refreshing = true;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _error = null;
     });
     try {
@@ -232,7 +236,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         _report = null;
         _updatedAt = null;
         _loading = false;
-        _error = '登录状态已过期，请重新登录';
+        _error = RefreshFailureMessage.loginExpired;
         _automaticLoginPaused = e.automaticLoginPaused;
       });
       NetworkErrorToast.show(context, e);
@@ -244,9 +248,17 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
       if (!mounted) return;
       if (!_acceptFetchResult(generation, owner)) return;
       if (hasExistingData) {
-        setState(() => _refreshFailed = true);
+        setState(() {
+          _refreshFailed = true;
+          _refreshFailureMessage = RefreshFailureMessage.from(e);
+        });
       } else {
-        setState(() => _error = '获取学业情况失败：$e');
+        setState(
+          () => _error = RefreshFailureMessage.from(
+            e,
+            fallback: '获取学业情况失败，请稍后重试',
+          ),
+        );
       }
       NetworkErrorToast.show(context, e);
     } finally {
@@ -345,6 +357,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
                 updatedAt: _updatedAt,
                 refreshing: _refreshing,
                 failed: _refreshFailed,
+                failureMessage: _refreshFailureMessage,
                 prefix: report.summary.statTime.isNotEmpty
                     ? '统计截至 ${report.summary.statTime}'
                     : null,

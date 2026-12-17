@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_request_identity.dart';
+import '../../core/network/refresh_failure_message.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/auth/zhengfang_auth.dart';
@@ -99,6 +100,7 @@ class _GradesPageState extends State<GradesPage>
 
   /// 有数据时最近一次刷新是否失败（保留旧数据，仅状态行提示）。
   bool _refreshFailed = false;
+  String? _refreshFailureMessage;
 
   late final AnimationController _staggerController;
 
@@ -188,6 +190,7 @@ class _GradesPageState extends State<GradesPage>
     _searchOpen = false;
     _updatedAt = null;
     _refreshFailed = false;
+    _refreshFailureMessage = null;
     _staggerController.reset();
     if (_searchController.text.isNotEmpty) {
       // _query 已归零，listener 不会重复 setState。
@@ -271,6 +274,7 @@ class _GradesPageState extends State<GradesPage>
       _loading = true;
       _error = null;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
     });
     try {
       final service = GradesService.instance;
@@ -328,10 +332,16 @@ class _GradesPageState extends State<GradesPage>
       if (!mounted) return;
       if (!_acceptFetchResult(generation, identity)) return;
       if (_updatedAt != null) {
-        setState(() => _refreshFailed = true);
+        setState(() {
+          _refreshFailed = true;
+          _refreshFailureMessage = RefreshFailureMessage.from(e);
+        });
         NetworkErrorToast.show(context, e);
       } else {
-        setState(() => _error = '获取成绩失败：$e');
+        setState(
+          () =>
+              _error = RefreshFailureMessage.from(e, fallback: '获取成绩失败，请稍后重试'),
+        );
         NetworkErrorToast.show(context, e);
       }
     } finally {
@@ -813,6 +823,7 @@ class _GradesPageState extends State<GradesPage>
     updatedAt: _updatedAt,
     refreshing: _loading,
     failed: _refreshFailed,
+    failureMessage: _refreshFailureMessage,
     loadingLabel: '正在获取成绩…',
   );
 }

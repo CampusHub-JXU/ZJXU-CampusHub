@@ -1,42 +1,47 @@
+import 'package:workmanager/workmanager.dart';
+
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_service.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
-import 'package:jxu_campus_hub/core/platform/foreground_monitor_channel.dart';
-import 'package:jxu_campus_hub/core/system_surface/system_settings_launcher.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_auth.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_rapid_service.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_subscription_service.dart';
 
 import '../../helpers/test_setup.dart';
 
-class _Settings implements SystemSettingsGateway {
-  @override
-  Future<SystemBackgroundStatus> getStatus() async =>
-      const SystemBackgroundStatus(
-        notificationsEnabled: true,
-        ignoringBatteryOptimizations: true,
-      );
-  @override
-  Future<SystemSettingsOpenResult> open(
-    SystemSettingsTarget target, {
-    String? channelId,
-  }) async => SystemSettingsOpenResult.target;
-}
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_enroll_gateway.dart';
 
-class _Platform extends ForegroundMonitorChannel {
-  int starts = 0;
-  final stops = <int>[];
+class _Activities extends SecondClassroomService {
+  int scans = 0;
+  final items = <SecondClassroomActivity>[];
   @override
-  void onStopped(void Function(int) callback) {}
-  @override
-  Future<bool> start(int lease) async {
-    starts++;
-    return true;
+  Future<List<SecondClassroomActivity>> fetchEnrollmentCandidates({
+    CancelToken? cancelToken,
+  }) async {
+    scans++;
+    return items;
   }
 
   @override
-  Future<void> stop(int lease) async => stops.add(lease);
+  Future<SecondClassroomActivityDetail> fetchActivityDetail(
+    int id, {
+    bool authenticated = false,
+    CancelToken? cancelToken,
+  }) async => SecondClassroomActivityDetail(
+    activity: items.firstWhere((a) => a.id == id),
+    signUpMode: '',
+    limitedCollege: '',
+    limitedGrade: '',
+    hasCredit: false,
+    isFavorite: false,
+    isInRegistrationTime: true,
+    registrationState: SecondClassroomRegistrationState.notRegistered,
+    requiresRegistrationForm: false,
+  );
 }
 
 class _Session extends SecondClassroomAuth {
@@ -48,15 +53,48 @@ class _Session extends SecondClassroomAuth {
     bool force = false,
     bool forceWebVpn = false,
   }) {
-    entered.complete();
+    if (!entered.isCompleted) entered.complete();
     return response.future;
+  }
+}
+
+class _Platform extends WorkmanagerPlatform {
+  final events = <String>[];
+
+  @override
+  Future<void> registerOneOffTask(
+    String uniqueName,
+    String taskName, {
+    Map<String, dynamic>? inputData,
+    Duration? initialDelay,
+    Constraints? constraints,
+    ExistingWorkPolicy? existingWorkPolicy,
+    BackoffPolicy? backoffPolicy,
+    Duration? backoffPolicyDelay,
+    String? tag,
+    OutOfQuotaPolicy? outOfQuotaPolicy,
+    ForegroundServiceConfig? foregroundServiceConfig,
+  }) async {
+    expect(uniqueName, startsWith('$enrollmentWork.'));
+    expect(taskName, enrollmentWork);
+    expect(tag, enrollmentWork);
+    expect(constraints?.networkType, NetworkType.connected);
+    expect(existingWorkPolicy, ExistingWorkPolicy.keep);
+    expect(foregroundServiceConfig, isNull);
+    events.add('schedule');
+  }
+
+  @override
+  Future<void> cancelByTag(String tag) async {
+    expect(tag, enrollmentWork);
+    events.add('cancel');
   }
 }
 
 void main() {
   setUp(() async {
     await resetTestEnvironment();
-    SystemSettingsLauncher.instance.setGatewayForTesting(_Settings());
+
     UnifiedAuthService.instance.debugSetSession(
       active: true,
       account: 'fictional-a',
@@ -65,33 +103,129 @@ void main() {
     await subscriptions.addRuleSubscription('虚构活动');
     await subscriptions.setAutoEnrollEnabled(true);
   });
-  tearDown(() => SystemSettingsLauncher.instance.setGatewayForTesting(null));
 
+  final subscriptions = SecondClassroomSubscriptionService.instance;
+  late _Activities activities;
+  late _GuardedGateway gateway;
+  late _Session session;
+  late List<DateTime> scheduled;
+  late List<int> notices;
+  var now = DateTime(2026, 12, 15);
+  SecondClassroomRapidService make() => SecondClassroomRapidService(
+    session: session,
+    activities: activities,
+    gateway: gateway,
+    now: () => now,
+    schedule: (when) async => scheduled.add(when),
+    notify: ({
+      required id,
+      required title,
+      required body,
+      required payload,
+    }) async => notices.add(id),
+  );
+  setUp(() {
+    activities = _Activities();
+    gateway = _GuardedGateway();
+    session = _Session()
+      ..response.complete(SecondClassroomAuthState.authenticated);
+    scheduled = [];
+    notices = [];
+  });
   test(
-    'stop waits for startup authentication and prevents a late service start',
+    'one scan across simultaneous calls and worker restarts, new rules rescan',
     () async {
-      final platform = _Platform();
-      final session = _Session();
-      final monitor = SecondClassroomRapidService(
-        platform: platform,
-        session: session,
-      );
-      final starting = monitor.start();
-      await session.entered.future;
-      var stopped = false;
-      final stopping = monitor.stop().then((_) => stopped = true);
-      await Future<void>.delayed(Duration.zero);
-      expect(stopped, isFalse);
-      expect(monitor.starting, isTrue);
-      session.response.complete(SecondClassroomAuthState.authenticated);
-      await starting;
-      await stopping;
-      expect(platform.starts, 0);
-      expect(platform.stops, isNotEmpty);
-      expect(monitor.running, isFalse);
-      expect(monitor.starting, isFalse);
-      expect(monitor.message, '已关闭后台监测');
-      monitor.dispose();
+      final monitor = make();
+      await Future.wait([monitor.check(), monitor.check()]);
+      expect(scheduled.single, now.add(const Duration(minutes: 10)));
+      await make().check();
+      expect(activities.scans, 1);
+      await subscriptions.addRuleSubscription('新规则');
+      await make().check();
+      expect(activities.scans, 2);
+      expect(notices, isEmpty);
     },
   );
+  test('Android schedules network-only work without foreground service and cancels by tag', () async {
+    final original = WorkmanagerPlatform.instance;
+    final platform = _Platform();
+    WorkmanagerPlatform.instance = platform;
+    addTearDown(() => WorkmanagerPlatform.instance = original);
+    final monitor = SecondClassroomRapidService(
+      session: session,
+      activities: activities,
+    );
+    await monitor.check();
+    await monitor.cancelScheduled();
+    expect(platform.events, ['schedule', 'cancel']);
+  });
+  test('switch off while authenticating cancels late work', () async {
+    session = _Session();
+    final monitor = make();
+    final checking = monitor.check();
+    await session.entered.future;
+    await subscriptions.setAutoEnrollEnabled(false);
+    final stopping = monitor.cancelScheduled();
+    session.response.complete(SecondClassroomAuthState.authenticated);
+    await Future.wait([checking, stopping]);
+    expect(activities.scans, 0);
+    expect(scheduled, isEmpty);
+  });
+  test(
+    'confirmed successes share a notification and survive restart',
+    () async {
+      for (final id in [701, 702]) {
+        activities.items.add(
+          SecondClassroomActivity.fromJson({'id': id, 'mc': '虚构活动$id'}),
+        );
+      }
+      await make().check();
+      expect(gateway.submitted, [701, 702]);
+      expect(notices, [SecondClassroomRapidService.successId]);
+      now = now.add(const Duration(minutes: 10));
+      await make().check();
+      expect(notices, hasLength(1));
+      expect(gateway.submitted, [701, 702]);
+    },
+  );
+  test('removing a rule while preparing blocks submission', () async {
+    activities.items.add(
+      SecondClassroomActivity.fromJson({'id': 703, 'mc': '虚构活动'}),
+    );
+    gateway.pause = Completer<void>();
+    final checking = make().check();
+    await gateway.entered.future;
+    await subscriptions.removeRuleSubscription(
+      (await subscriptions.loadRuleSubscriptions()).single,
+    );
+    gateway.pause!.complete();
+    await checking;
+    expect(gateway.guards, [false]);
+    expect(notices, isEmpty);
+  });
+}
+
+class _GuardedGateway extends SecondClassroomEnrollGateway {
+  final submitted = <int>[];
+  final guards = <bool>[];
+  final entered = Completer<void>();
+  Completer<void>? pause;
+  @override
+  Future<bool> isAutoEnrollEnabled() async => true;
+  @override
+  Future<SecondClassroomEnrollResult> submit(
+    SecondClassroomActivity activity, {
+    SecondClassroomActivityDetail? preparedDetail,
+    Future<bool> Function()? maySubmit,
+    CancelToken? cancelToken,
+  }) async {
+    if (!entered.isCompleted) entered.complete();
+    await pause?.future;
+    final allowed = maySubmit != null && await maySubmit();
+    guards.add(allowed);
+    if (allowed) submitted.add(activity.id);
+    return allowed
+        ? SecondClassroomEnrollResult.done
+        : SecondClassroomEnrollResult.unavailable;
+  }
 }

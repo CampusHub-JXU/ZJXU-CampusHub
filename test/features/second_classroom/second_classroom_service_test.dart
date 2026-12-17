@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/features/second_classroom/second_classroom_auth.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_model.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_route.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_service.dart';
@@ -12,6 +13,25 @@ import 'package:jxu_campus_hub/features/second_classroom/second_classroom_servic
 import '../../helpers/mock_http_client_adapter.dart';
 
 void main() {
+  test(
+    'explicit second classroom session expiry is reported as login needed',
+    () async {
+      final dio = Dio()..httpClientAdapter = MockHttpClientAdapter();
+      final auth = SecondClassroomAuth(
+        dio: dio,
+        accountProvider: () => null,
+        casLoggedInProvider: () => false,
+        bindAuthListener: false,
+      );
+      final service = SecondClassroomService(dio: dio, auth: auth);
+
+      final result = await service.enrollActivity(42);
+
+      expect(result.needsLogin, isTrue);
+      expect(result.message, '登录失效，请重新登录');
+    },
+  );
+
   test('a route redirect never replays enrollment or cancellation', () async {
     final adapter = MockHttpClientAdapter();
     for (final action in ['bm', 'qxbm']) {
@@ -41,6 +61,43 @@ void main() {
       'POST /dekt/mobile/qxbm',
     ]);
   });
+
+  test(
+    'an explicit authenticated read bounce renews the ticket once',
+    () async {
+      final adapter = MockHttpClientAdapter();
+      var requests = 0;
+      adapter.register('POST', '/dekt/mobile/wdhd', (_) async {
+        requests++;
+        if (requests == 1) {
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': ['https://newca.zjxu.edu.cn/cas/login'],
+            },
+          );
+        }
+        return ResponseBody.fromString(
+          '{"code":0,"success":true,"data":[]}',
+          200,
+          headers: {
+            'content-type': ['application/json'],
+          },
+        );
+      });
+      final auth = _RevalidatingAuth();
+      final service = SecondClassroomService(
+        dio: Dio()..httpClientAdapter = adapter,
+        auth: auth,
+      );
+
+      expect(await service.fetchMyActivities(), isEmpty);
+      expect(requests, 2);
+      expect(auth.forcedValidations, 1);
+    },
+  );
+
   test('continuous monitoring reads preheat and recruiting pages and deduplicates IDs', () async {
     final adapter = _FormPagingAdapter((data) {
       final page = int.parse(data['page']!);
@@ -59,6 +116,7 @@ void main() {
       dio: Dio()..httpClientAdapter = adapter,
     );
     final items = await service.fetchEnrollmentCandidates();
+    expect(adapter.requests.map((r) => r['s2']), everyElement(''));
     expect(items.map((a) => a.id), [1, 2, 3]);
     expect(adapter.requests.map((r) => '${r['s1']}:${r['page']}'), [
       '1:1',
@@ -516,6 +574,35 @@ void main() {
     }, authenticated: true);
     expect(detail.requiresRegistrationForm, isNull);
   });
+}
+
+class _RevalidatingAuth extends SecondClassroomAuth {
+  _RevalidatingAuth()
+    : super(
+        accountProvider: () => 'fictional-student',
+        casLoggedInProvider: () => true,
+        bindAuthListener: false,
+      );
+
+  int forcedValidations = 0;
+
+  @override
+  bool get isAuthenticated => true;
+
+  @override
+  String? get currentUserId => 'fictional-student';
+
+  @override
+  SecondClassroomRoute? get authenticatedRoute => SecondClassroomRoute.direct;
+
+  @override
+  Future<SecondClassroomAuthState> ensureSession({
+    bool force = false,
+    bool forceWebVpn = false,
+  }) async {
+    if (force) forcedValidations++;
+    return SecondClassroomAuthState.authenticated;
+  }
 }
 
 /// 记录 `wdhd` 的 form 请求体并按回调返回 JSON 响应，用于分页测试。

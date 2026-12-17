@@ -423,6 +423,59 @@ class SecondClassroomActivityDetail {
   /// null 表示详情未给出字段，不能安全判断是否允许自动报名。
   final bool? requiresRegistrationForm;
 
+  /// null means the school has not supplied enough information.
+  bool? canRegister(SecondClassroomMySummary? student) {
+    if (!isInRegistrationTime ||
+        activity.isFull ||
+        registrationState == SecondClassroomRegistrationState.registered) {
+      return false;
+    }
+    bool? matches(String rule, String? actual, {bool grade = false}) {
+      if (const [
+        '',
+        '不限',
+        '全部',
+        '全校',
+        '无限制',
+        '所有学院',
+        '全部学院',
+        '所有年级',
+        '全部年级',
+        '全校学生',
+      ].contains(rule.trim())) {
+        return true;
+      }
+      if (actual == null || actual.trim().isEmpty) return null;
+      final parts = rule
+          .trim()
+          .split(RegExp(r'[,，、;；|/\s]+'))
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (parts.isEmpty) return null;
+      if (grade) {
+        String year(String value) => value.replaceFirst(RegExp(r'级$'), '');
+        bool valid(String value) => RegExp(r'^20\d{2}级?$').hasMatch(value);
+        if (!valid(actual) || !parts.every(valid)) return null;
+        return parts.map(year).contains(year(actual));
+      }
+      if (parts.contains(actual.trim())) return true;
+      if (!actual.endsWith('学院') || !parts.every((s) => s.endsWith('学院'))) {
+        return null;
+      }
+      return false;
+    }
+
+    final college = matches(limitedCollege, student?.collegeName);
+    final grade = matches(limitedGrade, student?.grade, grade: true);
+    if (college == false || grade == false) return false;
+    if (college == null ||
+        grade == null ||
+        registrationState == SecondClassroomRegistrationState.unknown) {
+      return null;
+    }
+    return true;
+  }
+
   factory SecondClassroomActivityDetail.fromExtend(
     Map<String, dynamic> extend, {
     bool authenticated = false,
@@ -586,6 +639,7 @@ class SecondClassroomMySummary {
     required this.categories,
     this.studentName = '',
     this.collegeName = '',
+    this.grade = '',
   });
 
   final double totalHours;
@@ -593,6 +647,7 @@ class SecondClassroomMySummary {
   final List<SecondClassroomCreditCategory> categories;
   final String studentName;
   final String collegeName;
+  final String grade;
 
   factory SecondClassroomMySummary.fromExtend(Map<String, dynamic> extend) {
     final xsjg = extend['xsjg'];
@@ -689,6 +744,10 @@ class SecondClassroomMySummary {
       categories: categories,
       studentName: studentName,
       collegeName: collegeName,
+      grade: asString(
+        userMap?['njmc'] ?? userMap?['nj'] ?? userMap?['njdm'],
+        trim: true,
+      ),
     );
   }
 }

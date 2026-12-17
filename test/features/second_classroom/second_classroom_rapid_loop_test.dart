@@ -43,6 +43,8 @@ void main() {
     update: updates.add,
     finish: endings.add,
     outcome: outcomes.add,
+    failureReason: () =>
+        result == SecondClassroomEnrollResult.failed ? '学院名额已满' : null,
   );
   setUp(() {
     now = DateTime(2026, 11, 29, 10);
@@ -58,24 +60,116 @@ void main() {
     loop = make();
   });
 
+  test('preheat with unknown opening time attempts then retries after three minutes', () async {
+    await loop.tick();
+    expect(posts, [9001]);
+    now = now.add(const Duration(seconds: 179));
+    await loop.tick();
+    expect(posts, hasLength(1));
+    now = now.add(const Duration(seconds: 1));
+    result = SecondClassroomEnrollResult.done;
+    await loop.tick();
+    expect(posts, hasLength(2));
+    now = now.add(const Duration(days: 2));
+    await loop.tick();
+    expect(posts, hasLength(2));
+    expect(endings, isEmpty);
+  });
+
   test(
-    'preheat with unknown opening time attempts then retries after 25 seconds',
+    'idle hour scans six times and catches a surprise on the next scan',
     () async {
-      await loop.tick();
-      expect(posts, [9001]);
-      now = now.add(const Duration(seconds: 24));
-      await loop.tick();
-      expect(posts, hasLength(1));
-      now = now.add(const Duration(seconds: 1));
-      result = SecondClassroomEnrollResult.done;
-      await loop.tick();
-      expect(posts, hasLength(2));
-      now = now.add(const Duration(days: 2));
-      await loop.tick();
-      expect(posts, hasLength(2));
-      expect(endings, isEmpty);
+      var scans = 0;
+      loop = make(
+        discover: (_) async {
+          scans++;
+          return scans == 6 ? candidates : [];
+        },
+      );
+      for (var minute = 0; minute < 60; minute++) {
+        await loop.tick();
+        if (minute == 49) expect(posts, isEmpty);
+        if (minute == 50) expect(posts, [9001]);
+        now = now.add(const Duration(minutes: 1));
+      }
+      expect(scans, 6);
     },
   );
+
+  test(
+    'warm-up reuses the list and checks at opening before a coincident scan',
+    () async {
+      final opening = now.add(const Duration(minutes: 10));
+      candidates = [detail.activity.copyWith(registrationStartAt: opening)];
+      var scans = 0;
+      loop = make(
+        discover: (_) async {
+          scans++;
+          return candidates;
+        },
+      );
+      for (final minute in [3, 3, 3, 1]) {
+        await loop.tick();
+        expect(posts, isEmpty);
+        expect(loop.nextAttemptDelay, Duration(minutes: minute));
+        now = now.add(loop.nextAttemptDelay);
+      }
+      result = SecondClassroomEnrollResult.done;
+      await loop.tick();
+      expect(now, opening);
+      expect(posts, [9001]);
+      expect(scans, 1);
+      expect(loop.nextAttemptDelay, Duration.zero);
+      await loop.tick();
+      expect(scans, 2);
+      expect(posts, [9001]);
+    },
+  );
+
+  test('early opening in fresh detail overrides future list time', () async {
+    candidates = [
+      detail.activity.copyWith(
+        registrationStartAt: now.add(const Duration(hours: 1)),
+      ),
+    ];
+    await loop.tick();
+    expect(posts, isEmpty);
+    now = now.add(loop.nextAttemptDelay);
+    detail = _detail(open: true);
+    await loop.tick();
+    expect(posts, [9001]);
+  });
+
+  test(
+    'rule refresh removes cached targets and respects server backoff',
+    () async {
+      result = SecondClassroomEnrollResult.retryLater;
+      await loop.tick();
+      candidates = [];
+      loop.refreshRules();
+      expect(loop.nextAttemptDelay, const Duration(minutes: 1));
+      now = now.add(loop.nextAttemptDelay);
+      await loop.tick();
+      expect(posts, [9001]);
+      expect(loop.nextAttemptDelay, const Duration(minutes: 10));
+    },
+  );
+
+  test('college refusal stops retries while a new external organizer remains eligible', () async {
+    result = SecondClassroomEnrollResult.failed;
+    await loop.tick();
+    expect(outcomes.single, contains('学院名额已满'));
+    now = now.add(loop.nextAttemptDelay);
+    result = SecondClassroomEnrollResult.done;
+    detail = _detail(id: 9002);
+    candidates = [
+      ...candidates,
+      detail.activity.copyWith(organizerName: '其他学院'),
+    ];
+    await loop.tick();
+    expect(posts, [9001, 9002]);
+    expect(reads, 2);
+  });
 
   test('monitor continues for days, without a user session deadline', () async {
     for (var day = 0; day < 4; day++) {
@@ -91,7 +185,7 @@ void main() {
     await loop.tick();
     detail = _detail(id: 9002);
     candidates = [detail.activity];
-    now = now.add(const Duration(seconds: 25));
+    now = now.add(const Duration(minutes: 10));
     await loop.tick();
     expect(posts, [9001, 9002]);
     expect(endings, isEmpty);
@@ -168,7 +262,7 @@ void main() {
   test('unknown metadata retries without guessing form values', () async {
     detail = _detail(form: null);
     await loop.tick();
-    now = now.add(const Duration(seconds: 25));
+    now = now.add(const Duration(minutes: 3));
     detail = _detail();
     await loop.tick();
     expect(posts, [9001]);
@@ -185,7 +279,7 @@ void main() {
     () async {
       await loop.tick();
       expect(outcomes.last, contains('暂未接受报名'));
-      now = now.add(const Duration(seconds: 25));
+      now = now.add(const Duration(minutes: 3));
       result = SecondClassroomEnrollResult.pending;
       await loop.tick();
       expect(outcomes.last, contains('结果待核验，不重复提交'));
@@ -238,6 +332,28 @@ void main() {
     },
   );
 
+  test('delayed confirmation after worker restart notifies once', () async {
+    result = SecondClassroomEnrollResult.pending;
+    await loop.tick();
+    final successes = <int>[];
+    detail = _detail(state: SecondClassroomRegistrationState.registered);
+    loop = SecondClassroomRapidLoop(
+      now: () => now,
+      authorized: () async => true,
+      discover: (_) async => candidates,
+      fetch: (a, t) async => detail,
+      submit: (a, t) async => throw StateError('duplicate'),
+      update: (_) {},
+      finish: (_) {},
+      onSuccess: (a) => successes.add(a.id),
+    )..restore(loop.snapshot());
+    now = now.add(const Duration(minutes: 3));
+    await loop.tick();
+    now = now.add(const Duration(minutes: 10));
+    await loop.tick();
+    expect(successes, [9001]);
+  });
+
   test('429 delays all traffic for one minute then recovers', () async {
     var discoveries = 0;
     loop = make(
@@ -264,6 +380,7 @@ void main() {
 SecondClassroomActivityDetail _detail({
   int id = 9001,
   bool? form = false,
+  bool open = false,
   bool full = false,
   SecondClassroomRegistrationState state =
       SecondClassroomRegistrationState.notRegistered,
@@ -279,7 +396,7 @@ SecondClassroomActivityDetail _detail({
   limitedGrade: '',
   hasCredit: false,
   isFavorite: false,
-  isInRegistrationTime: false,
+  isInRegistrationTime: open,
   registrationState: state,
   requiresRegistrationForm: form,
 );

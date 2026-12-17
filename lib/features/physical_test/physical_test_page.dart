@@ -376,7 +376,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     if (_authRequired) {
       return AuthRequiredView(
         title: '需要统一认证后继续',
-        message: '登录统一身份认证后可查看体测成绩',
+        message: '登录失效，请重新登录后查看体测成绩',
         buttonLabel: '登录统一认证',
         icon: Icons.directions_run_outlined,
         onAction: _presentLoginPrompt,
@@ -429,6 +429,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                 RefreshStatusLine(
                   updatedAt: updatedAt,
                   failed: true,
+                  failureMessage: _error,
                   prefix: '缓存',
                   onRefresh: () => _load(forceRefresh: true),
                   refreshTooltip: '重试',

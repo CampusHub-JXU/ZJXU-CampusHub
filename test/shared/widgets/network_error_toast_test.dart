@@ -65,10 +65,10 @@ void main() {
       );
     });
 
-    test('CaptchaException → academicAuthExpired', () {
+    test('CaptchaException is not misreported as an expired session', () {
       expect(
         NetworkErrorToast.classify(CaptchaException('加载失败')),
-        NetworkErrorKind.academicAuthExpired,
+        NetworkErrorKind.generic,
       );
     });
 

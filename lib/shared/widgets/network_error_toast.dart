@@ -2,9 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/academic/academic_exceptions.dart';
-import '../../core/auth/cas_auth_broker.dart';
-import '../../core/auth/unified_auth.dart';
-import '../../core/auth/zhengfang_auth.dart';
+import '../../core/auth/academic_auth_guard.dart';
 import '../../core/maintenance_window.dart';
 import '../../core/network/route_failure.dart';
 import '../../core/network/network_epoch.dart';
@@ -107,8 +105,10 @@ class NetworkErrorToast {
 
     // Release builds obfuscate Dart type names; use actual types instead.
     final text = error.toString();
-    if (error is AcademicSessionExpired ||
-        error is CasAuthExpiredException ||
+    if (error is AcademicAuthRecoveryPendingException) {
+      return NetworkErrorKind.generic;
+    }
+    if (error is SessionExpiredFailure ||
         error is ChangxingAuthExpiredException ||
         text.contains('WebVPN 认证已过期') ||
         text.contains('登录已过期') ||
@@ -120,9 +120,6 @@ class NetworkErrorToast {
     }
     if (text.contains('WebVPN 网关不可用')) {
       return NetworkErrorKind.webVpnUnavailable;
-    }
-    if (error is CaptchaException || error is UnifiedAuthCaptchaException) {
-      return NetworkErrorKind.academicAuthExpired;
     }
     return NetworkErrorKind.generic;
   }
@@ -136,9 +133,9 @@ class NetworkErrorToast {
       case NetworkErrorKind.proxyConflict:
         return '检测到系统代理，请在代理软件中将 *.zjxu.edu.cn 设为直连';
       case NetworkErrorKind.academicAuthExpired:
-        return '登录已过期，请重新登录教务系统';
+        return '登录失效，请重新登录';
       case NetworkErrorKind.unifiedAuthExpired:
-        return '一卡通认证已过期，请重新登录';
+        return '登录失效，请重新登录';
       case NetworkErrorKind.webVpnUnavailable:
         return 'WebVPN 网关不可用，请切换到校园网或检查网络';
       case NetworkErrorKind.routeConnectionFailed:

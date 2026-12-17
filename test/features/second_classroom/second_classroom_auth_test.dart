@@ -325,6 +325,25 @@ void main() {
     },
   );
 
+  test(
+    'reissues one CAS ticket after a transient business-session rejection',
+    () async {
+      final adapter = _AuthAdapter(probeLogins: [false, true]);
+      final auth = _auth(adapter, CookieJar());
+
+      expect(
+        await auth.ensureSession(),
+        SecondClassroomAuthState.authenticated,
+      );
+      expect(adapter.paths.where((path) => path == '/cas/login'), hasLength(2));
+      expect(
+        adapter.paths.where((path) => path.endsWith('/mobile/index')),
+        hasLength(2),
+      );
+      expect(auth.isAuthenticated, isTrue);
+    },
+  );
+
   test('rejects a second-classroom identity that differs from CAS', () async {
     final adapter = _AuthAdapter(probeUserId: '99999999');
     final jar = CookieJar();
@@ -383,6 +402,7 @@ class _AuthAdapter implements HttpClientAdapter {
   _AuthAdapter({
     this.casMode = _CasMode.ticket,
     this.probeLogin = true,
+    this.probeLogins,
     this.probeUserId = '00213544',
     this.throwOnCas = false,
     this.ticketRedirect,
@@ -392,6 +412,7 @@ class _AuthAdapter implements HttpClientAdapter {
 
   final _CasMode casMode;
   final bool probeLogin;
+  final List<bool>? probeLogins;
   final String probeUserId;
   final bool throwOnCas;
   final String? ticketRedirect;
@@ -473,11 +494,23 @@ class _AuthAdapter implements HttpClientAdapter {
     }
 
     if (options.uri.path.endsWith('/dekt/mobile/index')) {
+      final probeIndex =
+          requests
+              .where(
+                (request) => request.uri.path.endsWith('/dekt/mobile/index'),
+              )
+              .length -
+          1;
+      final login = probeLogins == null || probeLogins!.isEmpty
+          ? probeLogin
+          : probeLogins![probeIndex < probeLogins!.length
+                ? probeIndex
+                : probeLogins!.length - 1];
       return ResponseBody.fromString(
         jsonEncode({
           'code': 0,
           'extend': {
-            'login': probeLogin,
+            'login': login,
             'userId': probeUserId,
             'userSource': 'STUDENT',
           },

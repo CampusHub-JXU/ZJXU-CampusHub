@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/actions/campus_action_executor.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
+import '../../core/network/refresh_failure_message.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
@@ -28,6 +28,7 @@ import '../../shared/widgets/skeleton_box.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import 'second_classroom_auth.dart';
 import 'second_classroom_cache_store.dart';
+import 'second_classroom_enroll_gateway.dart';
 import 'second_classroom_model.dart';
 import 'second_classroom_notification_feedback.dart';
 import 'second_classroom_rules_page.dart';
@@ -128,6 +129,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   bool _refreshing = false;
   bool _showingCache = false;
   bool _refreshFailed = false;
+  String? _refreshFailureMessage;
   bool _openingInWeChat = false;
   int? _detailLoadingId;
   DateTime? _cacheUpdatedAt;
@@ -221,6 +223,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       }
     } else if (mounted) {
       setState(() {
+        _eligibilityRun++;
+        _eligibleOnly = false;
+        _eligibleDetails.clear();
         _mySummary = null;
         _myActivities = const [];
         _myRecordsByActivityId = const {};
@@ -284,14 +289,19 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           };
         }
         if (summaryFailed && activitiesFailed) {
-          _myDataError = summaryResult.error.toString();
+          _myDataError = RefreshFailureMessage.from(
+            summaryResult.error!,
+            fallback: '第二课堂个人数据刷新失败，请稍后重试',
+          );
           _myDataPartialHint = null;
         } else if (summaryFailed) {
           _myDataError = null;
-          _myDataPartialHint = '学时汇总刷新失败，已保留上次数据';
+          _myDataPartialHint =
+              '${RefreshFailureMessage.from(summaryResult.error!, fallback: '学时汇总刷新失败')}，已保留上次数据';
         } else if (activitiesFailed) {
           _myDataError = null;
-          _myDataPartialHint = '已报名活动刷新失败，已保留上次数据';
+          _myDataPartialHint =
+              '${RefreshFailureMessage.from(activitiesResult.error!, fallback: '已报名活动刷新失败')}，已保留上次数据';
         } else {
           _myDataError = null;
           _myDataPartialHint = null;
@@ -328,7 +338,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     if (state == SecondClassroomAuthState.authenticated) {
       await _reloadActivities();
     } else {
-      _showSnackBar('第二课堂会话建立失败，请稍后重试');
+      _showSnackBar(
+        state == SecondClassroomAuthState.needsLogin
+            ? RefreshFailureMessage.loginExpired
+            : '第二课堂会话建立失败，请稍后重试',
+      );
     }
   }
 
@@ -358,6 +372,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     setState(() {
       _refreshing = true;
       _refreshFailed = false;
+      _refreshFailureMessage = null;
       _loading = showInitialLoading;
       _error = null;
     });
@@ -380,10 +395,12 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         _catalog = catalog;
         _query = query;
         _activities = page.items;
+        _eligibleDetails.clear();
         _subscribedKeys = subscribedKeys;
         _cacheUpdatedAt = DateTime.now();
         _showingCache = false;
       });
+      unawaited(_checkEligibility());
     } catch (error, stackTrace) {
       AppLogger.instance.ui(
         LogLevel.warn,
@@ -393,10 +410,22 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       );
       if (!mounted) return;
       if (_activities.isEmpty) {
-        setState(() => _error = error.toString());
+        setState(
+          () => _error = RefreshFailureMessage.from(
+            error,
+            fallback: '第二课堂活动刷新失败，请稍后重试',
+          ),
+        );
       } else {
-        setState(() => _refreshFailed = true);
-        _showSnackBar('完整活动列表同步失败，已保留本地缓存');
+        final message = RefreshFailureMessage.from(
+          error,
+          fallback: '第二课堂活动刷新失败',
+        );
+        setState(() {
+          _refreshFailed = true;
+          _refreshFailureMessage = message;
+        });
+        _showSnackBar('$message，已保留本地缓存');
       }
     } finally {
       if (mounted) {
@@ -452,6 +481,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     if (!mounted) return;
 
     setState(() {
+      _eligibilityRun++;
+      _checkingEligibility = false;
+      _eligibleDetails.clear();
       _query = nextQuery;
       _subscribedKeys = subscribedKeys;
       _error = null;
@@ -551,6 +583,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 );
                 if (!sheetContext.mounted) return;
                 setSheetState(() => currentDetail = refreshed);
+                if (mounted && _eligibleOnly) {
+                  setState(
+                    () => _eligibleDetails[refreshed.activity.id] = refreshed,
+                  );
+                }
                 unawaited(_syncMyData(silent: true));
               }
 
@@ -600,7 +637,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                   try {
                     final authState = await _ensureSecondClassroomAuth();
                     if (authState != SecondClassroomAuthState.authenticated) {
-                      _showSnackBar('请先登录统一认证');
+                      _showSnackBar(
+                        authState == SecondClassroomAuthState.needsLogin
+                            ? RefreshFailureMessage.loginExpired
+                            : '第二课堂暂时无法连接，请检查网络后重试',
+                      );
                       return;
                     }
                     final result = await _service.enrollActivity(
@@ -608,7 +649,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     );
                     if (!sheetContext.mounted) return;
                     if (result.needsLogin) {
-                      _showSnackBar('登录状态已失效，请重新登录');
+                      _showSnackBar(RefreshFailureMessage.loginExpired);
                       await _ensureSecondClassroomAuth(force: true);
                       return;
                     }
@@ -844,6 +885,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       builder: (sheetContext) => _FilterSheet(query: _query, catalog: _catalog),
     );
     if (!mounted || next == null || _isSameFilter(next, _query)) return;
+    if (next.departmentId.isNotEmpty) _eligibleOnly = false;
     await _applyQuery(next);
   }
 
@@ -869,10 +911,6 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     unawaited(_openProtectedPortalWebView());
                   case _SecondClassroomAction.rules:
                     _openRuleManager();
-                  case _SecondClassroomAction.continuous:
-                    unawaited(
-                      context.pushNamed<void>('second-classroom-continuous'),
-                    );
                   case _SecondClassroomAction.wechat:
                     _openInWeChat(_wechatPageUrl);
                 }
@@ -885,10 +923,6 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 PopupMenuItem(
                   value: _SecondClassroomAction.rules,
                   child: Text('关键词订阅规则'),
-                ),
-                PopupMenuItem(
-                  value: _SecondClassroomAction.continuous,
-                  child: Text('持续后台报名'),
                 ),
                 PopupMenuItem(
                   value: _SecondClassroomAction.wechat,
@@ -996,14 +1030,113 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     );
   }
 
+  Set<int> _rejected = {};
+  bool _eligibleOnly = false;
+  bool _checkingEligibility = false;
+  int _eligibilityRun = 0;
+  final _eligibleDetails = <int, SecondClassroomActivityDetail>{};
+
+  Future<void> _setEligibleOnly(bool enabled) async {
+    if (enabled && _authState != SecondClassroomAuthState.authenticated) {
+      _showSnackBar('请先登录第二课堂，再核对个人报名资格');
+      return;
+    }
+    setState(() {
+      if (enabled && !_eligibleOnly) _eligibleDetails.clear();
+      _eligibleOnly = enabled;
+      _eligibilityRun++;
+      _checkingEligibility = false;
+    });
+    if (_query.departmentId.isNotEmpty) {
+      await _applyQuery(_query.copyWith(departmentId: ''));
+    } else if (enabled) {
+      await _checkEligibility();
+    }
+  }
+
+  Future<void> _checkEligibility() async {
+    if (!_eligibleOnly || !mounted) return;
+    final run = ++_eligibilityRun;
+    final revision = UnifiedAuthService.instance.sessionRevision;
+    bool current() =>
+        mounted &&
+        run == _eligibilityRun &&
+        revision == UnifiedAuthService.instance.sessionRevision;
+    setState(() => _checkingEligibility = true);
+    try {
+      final rejected = await SecondClassroomEnrollGateway.instance
+          .rejectedActivities(_activities.map((a) => a.id));
+      if (!current()) return;
+      setState(() => _rejected = rejected.keys.toSet());
+      for (final activity in _activities) {
+        if (!current()) return;
+        if (_rejected.contains(activity.id)) continue;
+        if (_eligibleDetails.containsKey(activity.id) ||
+            _myRecordsByActivityId.containsKey(activity.id) ||
+            !activity.isRecruitingAt(DateTime.now())) {
+          continue;
+        }
+        try {
+          final detail = await _service.fetchActivityDetail(
+            activity.id,
+            authenticated: true,
+          );
+          if (!current()) return;
+          if (detail.activity.id == activity.id) {
+            setState(() => _eligibleDetails[activity.id] = detail);
+          }
+        } on SecondClassroomServiceException catch (error) {
+          if (error.statusCode == 404) continue;
+          break;
+        } catch (_) {
+          break;
+        }
+      }
+    } catch (_) {
+      if (current()) _showSnackBar('报名条件暂时无法确认，请稍后刷新');
+    } finally {
+      if (mounted && run == _eligibilityRun) {
+        setState(() {
+          _checkingEligibility = false;
+          if (!current()) {
+            _eligibleDetails.clear();
+            _eligibleOnly = false;
+          }
+        });
+      }
+    }
+  }
+
   Widget _buildActivityList() {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final hasActivities = _activities.isNotEmpty;
+    final visible = _eligibleOnly
+        ? _activities
+              .where(
+                (a) =>
+                    !_rejected.contains(a.id) &&
+                    !_myRecordsByActivityId.containsKey(a.id) &&
+                    a.isRecruitingAt(DateTime.now()) &&
+                    _eligibleDetails[a.id]?.canRegister(_mySummary) == true,
+              )
+              .toList()
+        : _activities;
+    final unknown = _eligibleOnly
+        ? _activities
+              .where(
+                (a) =>
+                    a.isRecruitingAt(DateTime.now()) &&
+                    !_rejected.contains(a.id) &&
+                    !_myRecordsByActivityId.containsKey(a.id) &&
+                    _eligibleDetails[a.id]?.canRegister(_mySummary) == null,
+              )
+              .length
+        : 0;
+    final hasActivities = visible.isNotEmpty;
     final showFooter = hasActivities && !_refreshing;
     // 0: 顶部搜索/筛选栏；空态时 1 为空态占位；非空时 1..N 为活动卡，末尾为页脚。
     final itemCount = hasActivities
-        ? 1 + _activities.length + (showFooter ? 1 : 0)
+        ? 1 + visible.length + (showFooter ? 1 : 0)
         : 2;
 
     return ListView.builder(
@@ -1064,8 +1197,25 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 },
               ),
               const SizedBox(height: AppSpacing.xs),
+              AppFilterChips<bool>(
+                padding: EdgeInsets.zero,
+                options: const [
+                  AppFilterOption(false, '所有学院'),
+                  AppFilterOption(true, '仅看我可报名的', badge: 'NEW'),
+                ],
+                selected: _eligibleOnly,
+                onSelected: _setEligibleOnly,
+              ),
+              if (_eligibleOnly)
+                Text(
+                  _checkingEligibility
+                      ? '正在核对报名条件…'
+                      : '已排除已报名、满员和不符合条件的活动。另有 $unknown 项资格待确认，可在“所有学院”查看。最终以学校审核为准。',
+                  style: context.appText.meta,
+                ),
+              const SizedBox(height: AppSpacing.xs),
               _ListToolbar(
-                activityCount: _activities.length,
+                activityCount: visible.length,
                 sort: _query.sort,
                 activeFilterCount: _activeFilterCount(_query),
                 onSortChanged: (sort) {
@@ -1078,6 +1228,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                 updatedAt: _cacheUpdatedAt,
                 refreshing: _refreshing,
                 failed: _refreshFailed,
+                failureMessage: _refreshFailureMessage,
                 prefix: _showingCache ? '本地缓存' : null,
                 loadingLabel: '正在同步活动…',
               ),
@@ -1087,12 +1238,17 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         }
 
         if (!hasActivities) {
+          if (_eligibleOnly) {
+            return Center(
+              child: Text(_checkingEligibility ? '正在检查活动…' : '当前筛选下暂无确认可报名的活动'),
+            );
+          }
           return const _EmptyActivityState();
         }
 
         final activityIndex = index - 1;
-        if (activityIndex < _activities.length) {
-          final activity = _activities[activityIndex];
+        if (activityIndex < visible.length) {
+          final activity = visible[activityIndex];
           final myRecord = _myRecordsByActivityId[activity.id];
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -1150,7 +1306,7 @@ class _SubscriptionActionButton extends StatelessWidget {
 }
 
 /// AppBar ⋮ 菜单里的动作。
-enum _SecondClassroomAction { webPortal, rules, continuous, wechat }
+enum _SecondClassroomAction { webPortal, rules, wechat }
 
 /// 页面顶部二段切换。
 enum _SecondClassroomTab { discover, mine }

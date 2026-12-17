@@ -3,8 +3,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:workmanager/workmanager.dart';
 
 /// Shared low-frequency maintenance task for cache-only checks and ordinary
-/// background subscriptions. Continuous enrollment uses its foreground
-/// service while active and does not need a second periodic WorkManager task.
+/// background subscriptions.
 const campusBackgroundMaintenanceTask = 'campusBackgroundMaintenance';
 
 /// 通用后台任务调度服务（WorkManager 薄封装）。

@@ -15,6 +15,7 @@ class RefreshStatusLine extends StatelessWidget {
     this.updatedAt,
     this.refreshing = false,
     this.failed = false,
+    this.failureMessage,
     this.loadingLabel = '正在获取…',
     this.onRefresh,
     this.refreshTooltip = '刷新',
@@ -27,6 +28,9 @@ class RefreshStatusLine extends StatelessWidget {
   final DateTime? updatedAt;
   final bool refreshing;
   final bool failed;
+
+  /// 已知失败原因；为空时保留通用失败文案。
+  final String? failureMessage;
 
   /// 没有 [updatedAt] 且正在刷新时的文案（首次加载）。
   final String loadingLabel;
@@ -60,11 +64,16 @@ class RefreshStatusLine extends StatelessWidget {
     final time = updatedAt;
     if (time == null) {
       if (refreshing) return loadingLabel;
-      return failed ? '获取失败' : '尚未更新';
+      if (!failed) return '尚未更新';
+      final failure = failureMessage;
+      return failure == null || failure.isEmpty ? '获取失败' : '获取失败 · $failure';
     }
     final base = '${formatUpdatedAt(time, now)} 更新';
     if (refreshing) return '$base · 正在刷新';
-    if (failed) return '$base · 刷新失败';
+    if (failed) {
+      final failure = failureMessage;
+      return '$base · ${failure == null || failure.isEmpty ? '刷新失败' : failure}';
+    }
     return base;
   }
 

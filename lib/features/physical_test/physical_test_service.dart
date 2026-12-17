@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/academic/academic_exceptions.dart';
 import '../../core/auth/auth_session_persistence.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/cas_routed_access.dart';
@@ -244,6 +245,7 @@ class PhysicalTestService {
   }
 
   static String failureMessage(Object error) => switch (error) {
+    SessionExpiredFailure() => '登录失效，请重新登录',
     _PhysicalTestFailure(:final message) => message,
     RouteFailure(:final reason) => reason.message,
     TimeoutException() => '连接体测服务超时，请检查网络后重试',

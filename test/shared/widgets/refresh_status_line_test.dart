@@ -28,9 +28,16 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpWidget(
-      _host(RefreshStatusLine(updatedAt: updated, failed: true, now: now)),
+      _host(
+        RefreshStatusLine(
+          updatedAt: updated,
+          failed: true,
+          failureMessage: '登录失效，请重新登录',
+          now: now,
+        ),
+      ),
     );
-    expect(find.text('10:32 更新 · 刷新失败'), findsOneWidget);
+    expect(find.text('10:32 更新 · 登录失效，请重新登录'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
     await tester.pumpWidget(
@@ -39,6 +46,17 @@ void main() {
       ),
     );
     expect(find.text('正在获取电量…'), findsOneWidget);
+  });
+
+  testWidgets('shows a supplied failure reason before first success', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const RefreshStatusLine(failed: true, failureMessage: '请求超时，请检查网络后重试'),
+      ),
+    );
+    expect(find.text('获取失败 · 请求超时，请检查网络后重试'), findsOneWidget);
   });
 
   testWidgets('prefix is joined in front of the status text', (tester) async {

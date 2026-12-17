@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
 
-import '../../core/auth/background_session_gate.dart';
+import '../../core/auth/background_auth_context.dart';
 import '../../core/auth/unified_auth.dart';
-import '../../core/platform/foreground_monitor_channel.dart';
-import '../../core/system_surface/system_settings_launcher.dart';
+import '../../core/notification/app_notification_service.dart';
 import 'second_classroom_auth.dart';
 import 'second_classroom_enroll_gateway.dart';
 import 'second_classroom_matcher.dart';
@@ -14,327 +17,247 @@ import 'second_classroom_rapid_loop.dart';
 import 'second_classroom_service.dart';
 import 'second_classroom_subscription_service.dart';
 
-/// Continuous monitoring on the same authenticated Flutter engine. The app
-/// composition layer retains its cookie-jar ownership while the screen is off.
-class SecondClassroomRapidService extends ChangeNotifier {
+const enrollmentWork = 'secondClassroomAutoEnrollment';
+
+/// One bounded pass shared by the foreground, scheduled work and hourly recovery.
+class SecondClassroomRapidService {
   SecondClassroomRapidService({
-    ForegroundMonitorChannel? platform,
     SecondClassroomAuth? session,
     SecondClassroomService? activities,
     SecondClassroomEnrollGateway? gateway,
-  }) : _platform = platform ?? ForegroundMonitorChannel(),
-       _session = session ?? SecondClassroomAuth.instance,
+    SecondClassroomSubscriptionService? subscriptions,
+    Future<void> Function(DateTime)? schedule,
+    SecondClassroomRecruitingNotifier? notify,
+    DateTime Function()? now,
+  }) : _session = session ?? SecondClassroomAuth.instance,
        _activities = activities ?? SecondClassroomService.instance,
-       _gateway = gateway ?? SecondClassroomEnrollGateway.instance {
-    _platform.onStopped((lease) {
-      if (lease == _generation) unawaited(stop('系统后台服务已停止'));
-    });
-  }
+       _gateway = gateway ?? SecondClassroomEnrollGateway.instance,
+       _subscriptions =
+           subscriptions ?? SecondClassroomSubscriptionService.instance,
+       _schedule = schedule ?? _enqueue,
+       _notify =
+           notify ??
+           AppNotificationService
+               .instance
+               .showSecondClassroomRecruitingNotification,
+       _now = now ?? DateTime.now;
+
   static final instance = SecondClassroomRapidService();
-  final ForegroundMonitorChannel _platform;
   final SecondClassroomAuth _session;
-  final _subscriptions = SecondClassroomSubscriptionService.instance;
   final SecondClassroomService _activities;
   final SecondClassroomEnrollGateway _gateway;
-  SecondClassroomRapidLoop? _loop;
-  Timer? _poll;
-  Timer? _heartbeat;
-  Future<void>? _stopping;
-  Completer<void>? _startupDone;
-  bool _starting = false;
-  bool _background = false;
-  bool _heartbeatBusy = false;
+  final SecondClassroomSubscriptionService _subscriptions;
+  final Future<void> Function(DateTime) _schedule;
+  final SecondClassroomRecruitingNotifier _notify;
+  final DateTime Function() _now;
+  final status = ValueNotifier<String>('');
+  static const _stateKey = 'second_classroom_auto_plan_v1';
+  static const successId = 845200;
+  Future<void>? _running;
+  SecondClassroomRapidLoop? _active;
+  DateTime? next;
   int _generation = 0;
-  void Function()? _authListener;
-  void Function()? _settingsListener;
-  String _message = '尚未开启';
-  String? _lastOutcome;
-  List<SecondClassroomActivity>? _candidates;
-  List<SecondClassroomActivity>? get candidates => _candidates;
-  String get message => _message;
-  String? get lastOutcome => _lastOutcome;
-  bool get running => _loop != null;
-  bool get starting => _starting || _stopping != null;
+  DateTime? _authRetry;
 
-  /// App composition supplies low-frequency work to reuse this active engine.
-  Future<void> Function()? maintenance;
-  Future<void>? _maintenanceInFlight;
-  DateTime? _nextMaintenance;
+  static bool get _android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  void setBackground(bool value) => _background = value;
-
-  Future<List<SecondClassroomActivity>> loadCandidates() async {
-    final rules = await _subscriptions.loadRuleSubscriptions();
-    if (rules.isEmpty) return [];
-    return _matching(await _activities.fetchEnrollmentCandidates(), rules);
+  static Future<void> _enqueue(DateTime due) async {
+    if (!_android) return;
+    final delay = due.difference(DateTime.now());
+    // A distinct deadline must not replace the worker currently finishing.
+    await Workmanager().registerOneOffTask(
+      '$enrollmentWork.${due.millisecondsSinceEpoch}',
+      enrollmentWork,
+      tag: enrollmentWork,
+      initialDelay: delay.isNegative ? Duration.zero : delay,
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingWorkPolicy.keep,
+    );
   }
 
-  List<SecondClassroomActivity> _matching(
-    List<SecondClassroomActivity> items,
-    List<SecondClassroomRuleSubscription> rules,
-  ) => items
-      .where(
-        (activity) => rules.any(
-          (rule) =>
-              secondClassroomMatchesKeywords(activity.title, rule.keywords),
-        ),
-      )
-      .toList();
+  Future<void> scheduleRecovery() =>
+      _schedule(_now().add(const Duration(minutes: 1)));
 
-  Future<bool> _ruleAllows(SecondClassroomActivity activity) async {
-    if (!await _subscriptions.isAutoEnrollEnabled()) return false;
-    final rules = await _subscriptions.loadRuleSubscriptions();
-    return _matching([activity], rules).isNotEmpty;
+  Future<void> cancelScheduled() async {
+    _generation++;
+    _authRetry = null;
+    _active?.stop();
+    next = null;
+    status.value = '';
+    try {
+      await _running;
+    } finally {
+      await (await SharedPreferences.getInstance()).remove(_stateKey);
+      if (_android && _schedule == _enqueue) {
+        await Workmanager().cancelByTag(enrollmentWork);
+      }
+    }
   }
 
-  void _armNextTick(int lease, SecondClassroomRapidLoop loop) {
-    _poll?.cancel();
-    if (lease != _generation || !identical(_loop, loop) || !running) return;
-    _poll = Timer(loop.nextAttemptDelay, () async {
-      if (lease != _generation || !identical(_loop, loop)) return;
-      await loop.tick();
-      _armNextTick(lease, loop);
-    });
-  }
+  Future<bool> enabled() async =>
+      await _subscriptions.isAutoEnrollEnabled() &&
+      (await _subscriptions.loadRuleSubscriptions()).isNotEmpty;
 
-  void _update(String message) {
-    _message = message;
-    notifyListeners();
-  }
+  Future<void> check() =>
+      _running ??= _pass(_generation).whenComplete(() => _running = null);
 
-  Future<void> start() async {
-    if (starting || running) return;
-    _starting = true;
-    final startupDone = _startupDone = Completer<void>();
-    final lease = ++_generation;
-    _lastOutcome = null;
-    _candidates = null;
-    notifyListeners();
+  Future<void> _pass(int generation) async {
+    final background = BackgroundAuthContext.current;
+    bool current() =>
+        generation == _generation &&
+        background?.cancelToken.isCancelled != true;
+    if (!await enabled() || !current()) return;
+    final previous = _authRetry;
+    next = null;
     final auth = UnifiedAuthService.instance;
+    if (auth.verifiedAccount == null && background != null) {
+      await auth.restoreSession(syncWebViewCookies: false);
+    }
+    if (!current()) return;
+    Future<bool> authenticate() async {
+      if (previous != null && previous.isAfter(_now())) {
+        next = previous;
+        return false;
+      }
+      if (await _session.ensureSession() !=
+          SecondClassroomAuthState.authenticated) {
+        if (current()) {
+          status.value = '登录或网络暂不可用，稍后重试';
+          next = _authRetry = _now().add(const Duration(minutes: 5));
+          await _schedule(next!);
+        }
+        return false;
+      }
+      _authRetry = null;
+      return current();
+    }
+
+    final needsRestore = auth.verifiedAccount == null;
+    if (needsRestore && !await authenticate()) return;
     final owner = auth.verifiedAccount;
     final revision = auth.sessionRevision;
-    bool sameIdentity() =>
+    bool same() =>
+        current() &&
         owner != null &&
         auth.verifiedAccount == owner &&
         auth.sessionRevision == revision;
+    if (!same()) return;
+    final rules = await _subscriptions.loadRuleSubscriptions();
+    if (rules.isEmpty || !same()) return;
+    bool matches(
+      SecondClassroomActivity a,
+      List<SecondClassroomRuleSubscription> list,
+    ) => list.any((r) => secondClassroomMatchesKeywords(a.title, r.keywords));
+    final key = sha256
+        .convert(
+          utf8.encode(jsonEncode([owner, for (final r in rules) r.keywords])),
+        )
+        .toString();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!same()) return;
+    final successes = <SecondClassroomActivity>[];
+    String? outcome;
+    Future<bool> allowed() async =>
+        same() && await _subscriptions.isAutoEnrollEnabled() && same();
+    final loop = SecondClassroomRapidLoop(
+      now: _now,
+      token: background?.cancelToken,
+      authorized: allowed,
+      discover: (token) async {
+        final items = await _activities.fetchEnrollmentCandidates(
+          cancelToken: token,
+        );
+        final matched = items.where((a) => matches(a, rules)).toList();
+        final rejected = await _gateway.rejectedActivities(
+          matched.map((a) => a.id),
+        );
+        return matched.where((a) => !rejected.containsKey(a.id)).toList();
+      },
+      fetch: (activity, token) => _activities.fetchActivityDetail(
+        activity.id,
+        authenticated: true,
+        cancelToken: token,
+      ),
+      submit: (detail, token) => _gateway.submit(
+        detail.activity,
+        preparedDetail: detail,
+        cancelToken: token,
+        maySubmit: () async =>
+            await allowed() &&
+            matches(
+              detail.activity,
+              await _subscriptions.loadRuleSubscriptions(),
+            ) &&
+            (background == null || await background.allowed()) &&
+            same(),
+      ),
+      failureReason: () => _gateway.lastFailureReason,
+      onSuccess: successes.add,
+      outcome: (text) => outcome = text,
+      update: (text) {
+        if (same()) status.value = outcome ?? text;
+      },
+      finish: (_) {},
+    );
+    final raw = prefs.getString(_stateKey);
+    if (raw != null) {
+      try {
+        final state = jsonDecode(raw) as Map<String, dynamic>;
+        if (state['key'] == key) {
+          loop.restore(state);
+          if (state['status'] is String) {
+            status.value = state['status'] as String;
+          }
+          if (state['outcome'] is String) outcome = state['outcome'] as String;
+        } else {
+          status.value = '';
+        }
+      } catch (_) {
+        loop.refreshRules();
+      }
+    }
+    if (loop.nextAttemptDelay > Duration.zero) {
+      next = loop.nextCheck;
+      await _schedule(next!);
+      return;
+    }
+    if (!needsRestore && !await authenticate()) return;
+    if (!same()) return;
+    _active = loop;
     try {
-      final status = await SystemSettingsLauncher.instance.getStatus();
-      if (status.notificationsEnabled != true ||
-          status.ignoringBatteryOptimizations != true) {
-        throw StateError('请先开启通知，并允许应用不受电池优化限制');
-      }
-      if (!sameIdentity() ||
-          !await _subscriptions.isAutoEnrollEnabled() ||
-          (await _subscriptions.loadRuleSubscriptions()).isEmpty) {
-        throw StateError('请先登录、添加关键词规则并开启自动报名');
-      }
-      if (await _session.ensureSession() !=
-              SecondClassroomAuthState.authenticated ||
-          !sameIdentity()) {
-        throw StateError('请先完成第二课堂登录');
-      }
-      if (_background ||
-          lease != _generation ||
-          !await _platform.start(lease)) {
-        throw StateError('请在应用前台开启后台监测');
-      }
-      if (!sameIdentity() || lease != _generation || _background) {
-        throw StateError('状态已变化，未启动监测');
-      }
-      await BackgroundSessionGate.instance.enterForeground();
-      Future<bool> authorized() async =>
-          lease == _generation &&
-          sameIdentity() &&
-          await _subscriptions.isAutoEnrollEnabled() &&
-          (await _subscriptions.loadRuleSubscriptions()).isNotEmpty &&
-          lease == _generation &&
-          sameIdentity();
-      if (!await authorized()) throw StateError('账号或规则已变化，未启动监测');
-      _loop = SecondClassroomRapidLoop(
-        authorized: authorized,
-        discover: (token) async {
-          final state = await _session.ensureSession();
-          if (state != SecondClassroomAuthState.authenticated) {
-            throw const SecondClassroomServiceException('登录或网络暂不可用');
-          }
-          if (!await authorized()) return [];
-          final rules = await _subscriptions.loadRuleSubscriptions();
-          final items = await _activities.fetchEnrollmentCandidates(
-            cancelToken: token,
-          );
-          if (!await authorized()) return [];
-          return _candidates = List.unmodifiable(_matching(items, rules));
-        },
-        fetch: (activity, token) => _activities.fetchActivityDetail(
-          activity.id,
-          authenticated: true,
-          cancelToken: token,
-        ),
-        submit: (detail, token) => _gateway.submit(
-          detail.activity,
-          preparedDetail: detail,
-          maySubmit: () async =>
-              lease == _generation &&
-              sameIdentity() &&
-              await _ruleAllows(detail.activity) &&
-              lease == _generation &&
-              sameIdentity(),
-          cancelToken: token,
-        ),
-        update: (message) {
-          if (lease == _generation && running) _update(message);
-        },
-        outcome: (message) {
-          if (lease == _generation && running) {
-            _lastOutcome = message;
-            notifyListeners();
-          }
-        },
-        finish: (message) {
-          if (lease == _generation) unawaited(stop(message));
-        },
+      await loop.tick();
+      if (same() && loop.nextAttemptDelay == Duration.zero) await loop.tick();
+      if (!await allowed()) return;
+      next = loop.nextCheck;
+      await prefs.setString(
+        _stateKey,
+        jsonEncode({
+          ...loop.snapshot(),
+          'key': key,
+          'status': status.value,
+          'outcome': outcome,
+        }),
       );
-      _authListener = () {
-        if (!sameIdentity()) {
-          _lastOutcome = null;
-          _candidates = null;
-          unawaited(stop('账号已变化，监测已停止'));
+      if (!same()) return;
+      try {
+        if (successes.isNotEmpty && same()) {
+          final last = successes.last;
+          await _notify(
+            id: successId,
+            title: '第二课堂报名成功',
+            body: successes.length == 1
+                ? '《${last.title}》已确认报名'
+                : '《${last.title}》等 ${successes.length} 项活动已确认报名',
+            payload: 'second-classroom?id=${last.id}',
+          );
         }
-      };
-      auth.addListener(_authListener!);
-      _settingsListener = () {
-        unawaited(() async {
-          try {
-            final rules = await _subscriptions.loadRuleSubscriptions();
-            final enabled = await _subscriptions.isAutoEnrollEnabled();
-            if (lease != _generation || !running) return;
-            if (rules.isEmpty || !enabled) {
-              await stop('关键词规则或自动报名已关闭，监测已停止');
-            } else {
-              final candidates = _candidates;
-              if (candidates != null) {
-                _candidates = List.unmodifiable(_matching(candidates, rules));
-              }
-              notifyListeners();
-            }
-          } catch (_) {
-            if (lease == _generation) {
-              await stop('无法确认关键词规则，监测已停止');
-            }
-          }
-        }());
-      };
-      _subscriptions.addListener(_settingsListener!);
-      _message = '持续监测已开启，每约 25 秒检查命中活动';
-      _nextMaintenance = null;
-      final loop = _loop!;
-      _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
-        unawaited(_checkService(lease));
-      });
-      unawaited(() async {
-        await loop.tick();
-        _armNextTick(lease, loop);
-      }());
-    } catch (error) {
-      if (lease == _generation) {
-        _message = error is StateError
-            ? error.message.toString()
-            : '无法开启后台监测，请检查系统设置';
-      }
-      if (!running) {
-        try {
-          await _platform.stop(lease);
-        } catch (_) {
-          /* Native lease expires without Dart. */
-        }
-        if (_background && _stopping == null) {
-          await BackgroundSessionGate.instance.leaveForeground();
-        }
+      } finally {
+        if (same()) await _schedule(next!);
       }
     } finally {
-      _starting = false;
-      startupDone.complete();
-      if (identical(_startupDone, startupDone)) _startupDone = null;
-      notifyListeners();
+      _active = null;
     }
-  }
-
-  Future<void> _checkService(int lease) async {
-    if (_heartbeatBusy || !running || lease != _generation) return;
-    _heartbeatBusy = true;
-    try {
-      if (!await _platform.heartbeat(lease) && lease == _generation) {
-        await stop('后台授权或服务已失效');
-      }
-      if (lease == _generation &&
-          running &&
-          maintenance != null &&
-          _maintenanceInFlight == null &&
-          (_nextMaintenance == null ||
-              !DateTime.now().isBefore(_nextMaintenance!))) {
-        _nextMaintenance = DateTime.now().add(const Duration(hours: 1));
-        late final Future<void> work;
-        work = maintenance!()
-            .catchError((Object error) {
-              // Failure must not stop enrollment or renew the native lease less often.
-            })
-            .whenComplete(() {
-              if (identical(_maintenanceInFlight, work)) {
-                _maintenanceInFlight = null;
-              }
-            });
-        _maintenanceInFlight = work;
-      }
-    } catch (_) {
-      if (lease == _generation) await stop('无法确认系统后台服务状态');
-    } finally {
-      _heartbeatBusy = false;
-    }
-  }
-
-  Future<void> stop([String message = '已关闭后台监测']) {
-    final existing = _stopping;
-    if (existing != null) return existing;
-    final lease = _generation;
-    ++_generation;
-    final wasRunning = running;
-    final startupDone = _startupDone?.future;
-    final loop = _loop;
-    loop?.stop();
-    _loop = null;
-    _poll?.cancel();
-    _heartbeat?.cancel();
-    if (_authListener != null) {
-      UnifiedAuthService.instance.removeListener(_authListener!);
-    }
-    _authListener = null;
-    if (_settingsListener != null) {
-      _subscriptions.removeListener(_settingsListener!);
-    }
-    _settingsListener = null;
-    if (wasRunning || _starting) _message = message;
-    late final Future<void> request;
-    request =
-        (() async {
-          // Keep shared-cookie ownership until canceled/authentication work has
-          // actually drained, including auth requests without a CancelToken.
-          await loop?.drained;
-          await startupDone;
-          await _maintenanceInFlight;
-          try {
-            await _platform.stop(lease);
-          } catch (_) {
-            /* Native watchdog cleans up. */
-          }
-          if (_background) {
-            await BackgroundSessionGate.instance.leaveForeground();
-          }
-        })().whenComplete(() {
-          if (identical(_stopping, request)) _stopping = null;
-          notifyListeners();
-        });
-    _stopping = request;
-    notifyListeners();
-    return request;
   }
 }
