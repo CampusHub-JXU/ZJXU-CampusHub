@@ -87,11 +87,21 @@ jobs:
               - 'workers/telemetry/**'
 
   flutter:
-    name: Flutter Analyze & Test
+    name: Flutter (${{ matrix.shard.name }})
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: core & shared
+            analyze: true
+            paths: test/app test/core test/shared test/structure
+          - name: features
+            analyze: false
+            paths: test/features
     steps:
       - uses: actions/checkout@v5
         with:
@@ -101,8 +111,9 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter analyze --no-pub
-      - run: flutter test --no-pub
+      - if: matrix.shard.analyze
+        run: flutter analyze --no-pub
+      - run: flutter test --no-pub ${{ matrix.shard.paths }}
 
   android:
     name: Android Unit Tests

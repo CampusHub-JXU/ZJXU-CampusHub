@@ -80,7 +80,12 @@ class PrivateOwnerCache<T extends Object> {
   void _onAuthChanged() {
     final identity = currentAcademicIdentity;
     if (identity == _lastIdentity) return;
-    if (identity.owner != _lastIdentity.owner) {
+    final retainedOwner = ZhengfangAuth.instance.retainedStudentId;
+    final passiveExpiryForSameOwner =
+        identity.owner == null &&
+        retainedOwner != null &&
+        retainedOwner == _lastIdentity.owner;
+    if (identity.owner != _lastIdentity.owner && !passiveExpiryForSameOwner) {
       _memory = null;
       _generation++;
       // 身份边界使本缓存的 owner 作用域数据整体失效：广播到 auth 域，
@@ -98,8 +103,12 @@ class PrivateOwnerCache<T extends Object> {
 
   ({String owner, String? scope, DateTime savedAt, T value})? get _visible {
     final entry = _memory;
+    final visibleOwner =
+        currentAcademicIdentity.owner ??
+        ZhengfangAuth.instance.retainedStudentId;
     if (entry == null ||
-        entry.owner != currentAcademicIdentity.owner ||
+        visibleOwner == null ||
+        entry.owner != visibleOwner ||
         entry.scope != _currentScope?.call() ||
         !_within(entry.savedAt, retentionWindow)) {
       return null;

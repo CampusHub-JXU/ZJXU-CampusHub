@@ -65,7 +65,7 @@ void main() {
     });
 
     test(
-      'returns needsLogin when the second classroom session fails',
+      'returns unavailable when the second classroom session cannot be reached',
       () async {
         UnifiedAuthService.instance.debugSetSession(
           active: true,
@@ -75,8 +75,8 @@ void main() {
 
         final result = await gateway.submit(_activity);
 
-        // 测试环境无法建立第二课堂会话，必须停在 needsLogin 而不是写入报名缓存。
-        expect(result, SecondClassroomEnrollResult.needsLogin);
+        // 测试环境无法建立第二课堂会话（非明确登录跳转），停在 unavailable 且不写入报名缓存。
+        expect(result, SecondClassroomEnrollResult.unavailable);
         final prefs = await SharedPreferences.getInstance();
         expect(
           prefs.getKeys().where(

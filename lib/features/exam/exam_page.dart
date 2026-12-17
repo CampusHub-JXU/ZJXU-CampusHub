@@ -72,10 +72,18 @@ class _ExamPageState extends State<ExamPage> {
     if (_loggedIn) {
       _fetchExams();
     } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(_presentLoginPrompt());
-      });
+      final cached = ExamService.instance.cachedExams;
+      if (cached != null && cached.isNotEmpty) {
+        _exams = cached;
+        _updatedAt = ExamService.instance.updatedAt;
+        _refreshFailed = true;
+        _refreshFailureMessage = RefreshFailureMessage.loginExpired;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(_presentLoginPrompt());
+        });
+      }
     }
   }
 
@@ -100,6 +108,18 @@ class _ExamPageState extends State<ExamPage> {
     final next = currentAcademicIdentity;
     if (next == _identity) return;
     if (next.owner == null) {
+      final retained = ZhengfangAuth.instance.retainedStudentId;
+      if (retained != null &&
+          retained == _identity.owner &&
+          _exams.isNotEmpty) {
+        setState(() {
+          _identity = next;
+          _refreshing = false;
+          _refreshFailed = true;
+          _refreshFailureMessage = RefreshFailureMessage.loginExpired;
+        });
+        return;
+      }
       _applySignedOut(next);
       return;
     }

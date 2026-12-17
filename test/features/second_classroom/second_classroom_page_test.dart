@@ -118,17 +118,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('NEW'), findsOneWidget);
-      await tester.tap(chipText('仅看我可报名的'));
+      expect(find.text('仅看可报名'), findsOneWidget);
+      await tester.tap(find.text('仅看可报名'));
       await tester.pumpAndSettle();
       expect(find.text('榜样分享活动'), findsOneWidget);
       expect(service.queries.last.departmentId, isEmpty);
       service.collegeRule = '虚构学院';
-      await tester.tap(chipText('全部'));
+      await tester.tap(find.byTooltip('活动状态'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部').last);
       await tester.pumpAndSettle();
       expect(find.text('榜样分享活动'), findsNothing);
       expect(find.text('当前筛选下暂无确认可报名的活动'), findsOneWidget);
-      await tester.tap(chipText('所有学院'));
+      await tester.tap(find.text('仅看可报名'));
       await tester.pumpAndSettle();
       expect(find.text('榜样分享活动'), findsOneWidget);
       expect(service.queries.last.status, SecondClassroomActivityStatus.all);
@@ -149,18 +151,18 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('第二课堂'), findsOneWidget);
+    expect(find.text('活动广场'), findsOneWidget);
+    expect(find.text('我的二课'), findsOneWidget);
     expect(find.text('榜样分享活动'), findsOneWidget);
     expect(find.text('招募中'), findsOneWidget);
-    // AppBar：「订阅管理」直达 + ⋮ 菜单（微信入口收在里面）。
-    expect(find.byTooltip('订阅管理'), findsOneWidget);
+    // AppBar：「扫码签到」直达 + ⋮ 菜单（订阅管理与微信入口收在里面）。
+    expect(find.byTooltip('扫码签到'), findsOneWidget);
     expect(find.byTooltip('更多操作'), findsOneWidget);
-    // 状态 chip 行 + 排序 + 筛选入口，不再横排多个下拉（ui-unification-plan §4.5）。
-    expect(chipText('全部'), findsOneWidget);
-    expect(chipText('正在招募'), findsOneWidget);
+    // 搜索 + 筛选合一行，下方单行胶囊筛选条：状态下拉 + 仅看可报名 + 排序。
+    expect(find.text('正在招募'), findsOneWidget);
+    expect(find.text('仅看可报名'), findsOneWidget);
     expect(find.text('即将开始'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '筛选'), findsOneWidget);
-    expect(find.text('共 1 个活动'), findsOneWidget);
+    expect(find.text('筛选'), findsOneWidget);
     // 招募状态走主题 container 色调，不写死颜色。
     final tag = tester.widget<AppStatusTag>(
       find.ancestor(of: find.text('招募中'), matching: find.byType(AppStatusTag)),
@@ -202,14 +204,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(chipText('正在招募'));
+    await tester.tap(find.byTooltip('活动状态'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('正在招募').last);
     await tester.pumpAndSettle();
     expect(
       service.queries.last.status,
       SecondClassroomActivityStatus.recruiting,
     );
 
-    await tester.tap(find.widgetWithText(TextButton, '筛选'));
+    await tester.tap(find.text('筛选'));
     await tester.pumpAndSettle();
     expect(find.text('组织类型'), findsOneWidget);
     expect(find.text('所属学院'), findsOneWidget);
@@ -223,7 +227,7 @@ void main() {
     final last = service.queries.last;
     expect(last.departmentId, '51');
     expect(last.status, SecondClassroomActivityStatus.recruiting);
-    expect(find.widgetWithText(TextButton, '筛选 · 1'), findsOneWidget);
+    expect(find.text('筛选 · 1'), findsOneWidget);
   });
 
   testWidgets('opens second classroom in WeChat from app bar', (tester) async {
@@ -421,7 +425,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('订阅管理'));
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅管理').last);
     await tester.pumpAndSettle();
 
     expect(find.text('开招提醒'), findsOneWidget);
@@ -474,7 +480,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('订阅管理'));
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('订阅管理').last);
       await tester.pumpAndSettle();
 
       expect(
@@ -511,7 +519,7 @@ void main() {
     await tester.tap(find.text('我的二课'));
     await tester.pumpAndSettle();
     expect(find.text('已修总学时'), findsOneWidget);
-    expect(find.text('已报名活动刷新失败，已保留上次数据'), findsOneWidget);
+    expect(find.text('wdhd 挂了，已保留上次数据'), findsOneWidget);
   });
 
   testWidgets('my summary failure keeps enrolled activities list', (
@@ -542,7 +550,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('榜样分享活动'), findsWidgets);
-    expect(find.text('学时汇总刷新失败，已保留上次数据'), findsOneWidget);
+    expect(find.text('my 挂了，已保留上次数据'), findsOneWidget);
     // 局部失败不是整页错误。
     expect(find.text('我的二课加载失败'), findsNothing);
   });

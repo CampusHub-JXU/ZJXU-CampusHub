@@ -2,6 +2,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import 'app_menu_transition.dart';
 
 /// A modal Material menu with a fixed-size surface throughout its transition.
@@ -11,6 +12,7 @@ class AppPopupMenuButton<T> extends StatefulWidget {
     this.tooltip,
     this.icon,
     this.child,
+    this.borderRadius,
     this.initialValue,
     required this.itemBuilder,
     required this.onSelected,
@@ -19,6 +21,7 @@ class AppPopupMenuButton<T> extends StatefulWidget {
   final String? tooltip;
   final Widget? icon;
   final Widget? child;
+  final BorderRadius? borderRadius;
   final T? initialValue;
   final PopupMenuItemBuilder<T> itemBuilder;
   final ValueChanged<T> onSelected;
@@ -54,6 +57,7 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
           Builder(
             builder: (context) {
               final style = PopupMenuTheme.of(context);
+              final cs = Theme.of(context).colorScheme;
               final padding =
                   MediaQuery.paddingOf(context) + const EdgeInsets.all(8);
               final subScreen =
@@ -82,24 +86,26 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
                   alignment: right ? Alignment.topRight : Alignment.topLeft,
                   child: Material(
                     type: MaterialType.card,
-                    color:
-                        style.color ??
-                        Theme.of(context).colorScheme.surfaceContainer,
-                    elevation: style.elevation ?? 3,
+                    color: style.color ?? cs.surfaceContainerHigh,
+                    elevation: style.elevation ?? 6,
+                    clipBehavior: Clip.antiAlias,
                     shape:
                         style.shape ??
                         RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: AppRadius.cardBorder,
+                          side: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: 0.3),
+                          ),
                         ),
-                    shadowColor: style.shadowColor,
+                    shadowColor: style.shadowColor ?? cs.shadow,
                     surfaceTintColor: style.surfaceTintColor,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
-                        minWidth: 112,
+                        minWidth: 120,
                         maxWidth: 280,
                       ),
                       child: IntrinsicWidth(
-                        stepWidth: 56,
+                        stepWidth: 48,
                         child: Semantics(
                           role: SemanticsRole.menu,
                           scopesRoute: true,
@@ -111,19 +117,31 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
                           },
                           child: SingleChildScrollView(
                             padding:
-                                style.menuPadding ??
-                                const EdgeInsets.symmetric(vertical: 8),
+                                style.menuPadding ?? const EdgeInsets.all(4),
                             child: ListBody(
                               children: [
                                 for (final item in items)
-                                  if (initialValue != null &&
-                                      item.represents(initialValue))
-                                    ColoredBox(
-                                      color: Theme.of(context).highlightColor,
-                                      child: item,
-                                    )
-                                  else
-                                    item,
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 1,
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: AppRadius.chipBorder,
+                                      child:
+                                          initialValue != null &&
+                                              item.represents(initialValue)
+                                          ? DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: cs.primaryContainer
+                                                    .withValues(alpha: 0.55),
+                                                borderRadius:
+                                                    AppRadius.chipBorder,
+                                              ),
+                                              child: _compactItem(item),
+                                            )
+                                          : _compactItem(item),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -145,6 +163,24 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
     if (value != null) widget.onSelected(value);
   }
 
+  PopupMenuEntry<T> _compactItem(PopupMenuEntry<T> entry) {
+    if (entry.runtimeType != PopupMenuItem<T>) return entry;
+    final item = entry as PopupMenuItem<T>;
+    if (item.height != kMinInteractiveDimension) return entry;
+    return PopupMenuItem<T>(
+      key: item.key,
+      value: item.value,
+      onTap: item.onTap,
+      enabled: item.enabled,
+      height: 38,
+      padding: item.padding ?? const EdgeInsets.symmetric(horizontal: 14),
+      textStyle: item.textStyle,
+      labelTextStyle: item.labelTextStyle,
+      mouseCursor: item.mouseCursor,
+      child: item.child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tooltip =
@@ -157,7 +193,11 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
         expanded: _expanded,
         child: Tooltip(
           message: tooltip,
-          child: InkWell(onTap: _open, child: child),
+          child: InkWell(
+            borderRadius: widget.borderRadius ?? AppRadius.chipBorder,
+            onTap: _open,
+            child: child,
+          ),
         ),
       );
     }

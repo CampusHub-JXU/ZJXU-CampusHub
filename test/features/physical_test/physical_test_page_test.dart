@@ -155,14 +155,14 @@ void main() {
     refresh.completeError(TimeoutException('offline'));
     await tester.pumpAndSettle();
     expect(_readout('86.5'), findsOneWidget);
-    expect(find.text('缓存 · 9月1日 08:23 更新 · 刷新失败'), findsOneWidget);
+    expect(find.text('缓存 · 9月1日 08:23 更新 · 连接体测服务超时，请检查网络后重试'), findsOneWidget);
 
     service.debugSnapshotFetcher = () async =>
         _snapshotWithRecords(totalScore: '90');
     await tester.tap(find.byTooltip('重试'));
     await tester.pumpAndSettle();
     expect(_readout('90'), findsOneWidget);
-    expect(find.textContaining('刷新失败'), findsNothing);
+    expect(find.textContaining('超时'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

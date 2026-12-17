@@ -316,6 +316,16 @@ class ZhengfangAuth extends ChangeNotifier {
   bool _sessionActive = false;
   String? currentStudentId;
 
+  /// 最近一次已验证的离线缓存归属学号。
+  ///
+  /// 仅在用户主动退出登录（`logout` / `markLoggedOut` / `revokeSession`）
+  /// 或切换账号时清空；后台 Cookie 过期 / 被动会话失效时保留，确保课表、
+  /// 考试与桌面小组件始终本地优先可读。
+  String? _retainedStudentId;
+
+  /// 当前可用于读取本地离线缓存的学号（在线会话优先，被动过期时保留上次学号）。
+  String? get retainedStudentId => verifiedStudentId ?? _retainedStudentId;
+
   /// 身份修订号：login/logout/切账号/恢复时递增，供调用方丢弃过期结果。
   int _sessionRevision = 0;
 
@@ -353,6 +363,7 @@ class ZhengfangAuth extends ChangeNotifier {
     required bool active,
     String? studentId,
     bool forceRevision = false,
+    bool retainOfflineIdentity = false,
   }) {
     final trimmed = studentId?.trim();
     final nextActive = active && trimmed != null && trimmed.isNotEmpty;
@@ -360,7 +371,22 @@ class ZhengfangAuth extends ChangeNotifier {
     final unchanged =
         _sessionActive == nextActive && currentStudentId == nextStudentId;
     if (unchanged && !forceRevision) {
+      if (nextActive) {
+        _retainedStudentId = nextStudentId;
+      } else if (!retainOfflineIdentity) {
+        _retainedStudentId = null;
+      }
       return;
+    }
+    if (nextActive) {
+      _retainedStudentId = nextStudentId;
+    } else if (retainOfflineIdentity) {
+      final previous = currentStudentId?.trim();
+      if (previous != null && previous.isNotEmpty) {
+        _retainedStudentId = previous;
+      }
+    } else {
+      _retainedStudentId = null;
     }
     _touchSessionRevision();
     _sessionActive = nextActive;

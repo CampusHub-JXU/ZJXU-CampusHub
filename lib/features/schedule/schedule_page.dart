@@ -86,13 +86,15 @@ class _SchedulePageState extends State<SchedulePage>
     );
     ZhengfangAuth.instance.addListener(_handleAuthChanged);
     unawaited(_controller.loadDisplayPreferences());
-    _controller.restoreCachedSnapshot();
-    if (_controller.loggedIn || _controller.courses.isNotEmpty) {
+    _controller.restoreCachedSnapshot(
+      fallbackStudentId: auth.retainedStudentId,
+    );
+    if (_controller.loggedIn) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_controller.fetchSchedule());
       });
-    } else {
+    } else if (_controller.courses.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_presentLoginPrompt());
@@ -114,6 +116,15 @@ class _SchedulePageState extends State<SchedulePage>
     final auth = ZhengfangAuth.instance;
     final nextLoggedIn = auth.isLoggedIn;
     final becameLoggedOut = _controller.loggedIn && !nextLoggedIn;
+    final retainedOwner = auth.retainedStudentId;
+
+    // 被动会话过期（非用户主动登出）：保留当前课表与本地缓存不清空，只退出
+    // 编辑态并在顶部轻提示需要重登。
+    if (becameLoggedOut && retainedOwner != null) {
+      _exitEditMode();
+      _controller.markSessionExpiredRetainingCache();
+      return;
+    }
 
     // 身份（含 A→B 且 isLoggedIn 一直为 true 的切换）变化必须传给
     // controller，否则旧账号课表会留在页面上；同身份重复通知是 no-op。
