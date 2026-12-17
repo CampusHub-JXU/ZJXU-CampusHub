@@ -53,10 +53,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       _host(
-        const RefreshStatusLine(
-          failed: true,
-          failureMessage: '请求超时，请检查网络后重试',
-        ),
+        const RefreshStatusLine(failed: true, failureMessage: '请求超时，请检查网络后重试'),
       ),
     );
     expect(find.text('获取失败 · 请求超时，请检查网络后重试'), findsOneWidget);

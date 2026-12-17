@@ -161,13 +161,16 @@ void main() {
     },
   );
 
-  test('403 is reported as an access refusal rather than login expiry', () async {
-    adapter.registerJson('POST', path, {}, statusCode: 403);
+  test(
+    '403 is reported as an access refusal rather than login expiry',
+    () async {
+      adapter.registerJson('POST', path, {}, statusCode: 403);
 
-    expect(await submit(), SecondClassroomEnrollResult.unavailable);
-    expect(gateway.lastFailureReason, '学校拒绝了报名请求（HTTP 403）');
-    expect(await cached(), isNull);
-  });
+      expect(await submit(), SecondClassroomEnrollResult.unavailable);
+      expect(gateway.lastFailureReason, '学校拒绝了报名请求（HTTP 403）');
+      expect(await cached(), isNull);
+    },
+  );
 
   test('migrates old cached early failures', () async {
     final prefs = await SharedPreferences.getInstance();

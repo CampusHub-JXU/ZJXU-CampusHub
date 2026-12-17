@@ -628,9 +628,7 @@ class ScheduleService {
           return ScheduleLoadResult(
             message: RefreshFailureMessage.from(
               error,
-              fallback: code == null
-                  ? '网络请求失败，请稍后重试'
-                  : '网络请求失败（状态码：$code）',
+              fallback: code == null ? '网络请求失败，请稍后重试' : '网络请求失败（状态码：$code）',
             ),
             settledRevision: expectedRevision,
           );

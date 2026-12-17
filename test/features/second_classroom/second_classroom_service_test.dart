@@ -81,7 +81,9 @@ void main() {
         return ResponseBody.fromString(
           '{"code":0,"success":true,"data":[]}',
           200,
-          headers: {'content-type': ['application/json']},
+          headers: {
+            'content-type': ['application/json'],
+          },
         );
       });
       final auth = _RevalidatingAuth();

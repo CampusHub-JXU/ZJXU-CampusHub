@@ -33,10 +33,10 @@ class SecondClassroomServiceException
   String toString() => message;
 }
 
-class SecondClassroomAuthExpiredException extends SecondClassroomServiceException
+class SecondClassroomAuthExpiredException
+    extends SecondClassroomServiceException
     implements SessionExpiredFailure {
-  const SecondClassroomAuthExpiredException()
-    : super('登录失效，请重新登录');
+  const SecondClassroomAuthExpiredException() : super('登录失效，请重新登录');
 }
 
 class SecondClassroomService {
@@ -357,9 +357,7 @@ class SecondClassroomService {
                 (!verifyIdentity || _auth.currentUserId == owner)) {
               throw const SecondClassroomAuthExpiredException();
             }
-            throw SecondClassroomServiceException(
-              '暂时无法确认第二课堂 WebVPN 会话，请稍后重试',
-            );
+            throw SecondClassroomServiceException('暂时无法确认第二课堂 WebVPN 会话，请稍后重试');
           }
         }
         route = SecondClassroomRoute.webVpn;
@@ -385,9 +383,7 @@ class SecondClassroomService {
         checkCancelled();
         if (UnifiedAuthService.instance.sessionRevision != revision ||
             (verifyIdentity && _auth.currentUserId != owner)) {
-          throw const SecondClassroomServiceException(
-            '第二课堂会话已变化，请稍后重试',
-          );
+          throw const SecondClassroomServiceException('第二课堂会话已变化，请稍后重试');
         }
         if (state == SecondClassroomAuthState.authenticated) {
           route = _auth.authenticatedRoute ?? route;
@@ -397,9 +393,7 @@ class SecondClassroomService {
         } else if (state == SecondClassroomAuthState.needsLogin) {
           throw const SecondClassroomAuthExpiredException();
         } else {
-          throw const SecondClassroomServiceException(
-            '暂时无法恢复第二课堂会话，请稍后重试',
-          );
+          throw const SecondClassroomServiceException('暂时无法恢复第二课堂会话，请稍后重试');
         }
       }
 

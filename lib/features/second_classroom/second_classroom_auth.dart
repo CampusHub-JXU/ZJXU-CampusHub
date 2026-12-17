@@ -403,10 +403,7 @@ class SecondClassroomAuth {
         (status >= 200 &&
             status < 300 &&
             looksLikeUnifiedAuthLoginHtml(response.data ?? ''))) {
-      AppLogger.instance.auth(
-        LogLevel.warn,
-        '第二课堂 ticket 申请命中统一认证登录页',
-      );
+      AppLogger.instance.auth(LogLevel.warn, '第二课堂 ticket 申请命中统一认证登录页');
       return (route: route, failure: SecondClassroomAuthState.needsLogin);
     }
     final redirectRoute = redirect == null

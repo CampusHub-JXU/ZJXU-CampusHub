@@ -494,7 +494,8 @@ class _AuthAdapter implements HttpClientAdapter {
     }
 
     if (options.uri.path.endsWith('/dekt/mobile/index')) {
-      final probeIndex = requests
+      final probeIndex =
+          requests
               .where(
                 (request) => request.uri.path.endsWith('/dekt/mobile/index'),
               )

@@ -339,10 +339,8 @@ class _GradesPageState extends State<GradesPage>
         NetworkErrorToast.show(context, e);
       } else {
         setState(
-          () => _error = RefreshFailureMessage.from(
-            e,
-            fallback: '获取成绩失败，请稍后重试',
-          ),
+          () =>
+              _error = RefreshFailureMessage.from(e, fallback: '获取成绩失败，请稍后重试'),
         );
         NetworkErrorToast.show(context, e);
       }
