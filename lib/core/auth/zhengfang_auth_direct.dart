@@ -127,7 +127,18 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
   }
 
   /// 仅收敛内存会话态并通知页面，不做持久撤销。
-  void _clearSessionInMemory() {
+  ///
+  /// [retainOfflineIdentity] 为 true 表示被动会话过期（非用户主动登出），
+  /// 保留 [_retainedStudentId] 以维持本地课表、考试与桌面小组件可见。
+  void _clearSessionInMemory({bool retainOfflineIdentity = false}) {
+    if (retainOfflineIdentity) {
+      final previous = currentStudentId?.trim();
+      if (previous != null && previous.isNotEmpty) {
+        _retainedStudentId = previous;
+      }
+    } else {
+      _retainedStudentId = null;
+    }
     _touchSessionRevision();
     _sessionActive = false;
     currentStudentId = null;
@@ -180,7 +191,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
       return false;
     }
     if (!_sessionActive && currentStudentId == null) return false;
-    _clearSessionInMemory();
+    _clearSessionInMemory(retainOfflineIdentity: true);
     return true;
   }
 
@@ -222,7 +233,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     if (revoked &&
         _sessionRevision == revision &&
         (currentStudentId?.trim() ?? '') == expected) {
-      _clearSessionInMemory();
+      _clearSessionInMemory(retainOfflineIdentity: true);
     }
     return revoked;
   }
@@ -359,6 +370,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
   void debugReset() {
     _sessionActive = false;
     currentStudentId = null;
+    _retainedStudentId = null;
     _sessionRevision = 0;
     _invalidateAllChallenges();
   }

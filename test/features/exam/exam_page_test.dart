@@ -447,7 +447,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('高等数学'), findsOneWidget);
-    expect(find.textContaining('刷新失败'), findsOneWidget);
+    expect(find.textContaining('网络不可用'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 }

@@ -854,14 +854,16 @@ class ScheduleService {
   }
 
   String? _resolveStudentId([String? studentId]) {
-    final identity = currentScheduleIdentity();
-    if (identity == null) return null;
+    final owner =
+        currentScheduleIdentity()?.owner ??
+        ZhengfangAuth.instance.retainedStudentId;
+    if (owner == null || owner.isEmpty) return null;
     final explicit = studentId?.trim();
     if (explicit != null && explicit.isNotEmpty) {
-      // 显式学号必须与当前登录账号一致，绝不回退到其它账号的历史缓存。
-      return explicit == identity.owner ? explicit : null;
+      // 显式学号必须与当前/保留账号一致，绝不回退到其它账号的历史缓存。
+      return explicit == owner ? explicit : null;
     }
-    return identity.owner;
+    return owner;
   }
 
   /// 在途请求键：额外绑定 revision，同账号重登（revision 变化）也不 join。

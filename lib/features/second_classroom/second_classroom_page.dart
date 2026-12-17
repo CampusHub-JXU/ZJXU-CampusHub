@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/actions/campus_action_executor.dart';
@@ -25,12 +26,14 @@ import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
+import '../../shared/widgets/qr_scanner_page.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import 'second_classroom_auth.dart';
 import 'second_classroom_cache_store.dart';
 import 'second_classroom_enroll_gateway.dart';
 import 'second_classroom_model.dart';
 import 'second_classroom_notification_feedback.dart';
+import 'second_classroom_qr_checkin.dart';
 import 'second_classroom_rules_page.dart';
 import 'second_classroom_service.dart';
 import 'second_classroom_subscription_service.dart';
@@ -734,6 +737,54 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     );
   }
 
+  Future<void> _openQrCheckIn() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => const QrScannerPage(
+          title: '二课扫码签到',
+          hint: '对准活动签到/签退二维码，或右上角从相册选图',
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    final rawCode = (result['code'] as String?)?.trim() ?? '';
+    if (rawCode.isEmpty) return;
+
+    final target = parseSecondClassroomQrCheckIn(rawCode);
+    if (target == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('不是第二课堂签到码'),
+          content: SelectableText('识别到的内容不属于学校第二课堂签到链接：\n\n$rawCode'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: rawCode));
+                Navigator.of(dialogContext).pop();
+                _showSnackBar('已复制识别内容');
+              },
+              child: const Text('复制内容'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    await _openProtectedPortalWebView(
+      title: target.title,
+      targetUrl: target.url,
+      mobile: true,
+    );
+    if (!mounted) return;
+    unawaited(_syncMyData(silent: true));
+  }
+
   Future<void> _openProtectedPortalWebView({
     String title = '社会实践与学分申请',
     String? targetUrl,
@@ -897,8 +948,12 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         appBar: AppAppBar(
           title: const Text('第二课堂'),
           actions: [
-            // 直达只留「订阅」一个入口（含已订阅活动名与关键词规则，在弹层内
-            // 分流）；低频动作收进 ⋮（design-guidelines §4.6）。
+            IconButton(
+              tooltip: '扫码签到',
+              onPressed: _openQrCheckIn,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+            ),
+            // 直达只留「扫码签到」与「订阅」；低频动作收进 ⋮（design-guidelines §4.6）。
             _SubscriptionActionButton(
               count: _subscribedKeys.length,
               onPressed: _openSubscriptionsSheet,

@@ -392,7 +392,9 @@ CampusWidgetEmptyState? resolveCampusWidgetEmptyState({
   required bool isAfterSemesterEnd,
   required List<Map<String, Object?>> days,
 }) {
-  if (!courseLoggedIn) return CampusWidgetEmptyState.notLoggedIn;
+  if (!courseLoggedIn && !hasScheduleCache) {
+    return CampusWidgetEmptyState.notLoggedIn;
+  }
   if (!hasScheduleCache) return CampusWidgetEmptyState.noCache;
   final anyCourse = days.any((d) => (d['courses'] as List).isNotEmpty);
   if (anyCourse) return null;

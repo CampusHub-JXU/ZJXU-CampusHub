@@ -511,7 +511,7 @@ void main() {
     await tester.tap(find.text('我的二课'));
     await tester.pumpAndSettle();
     expect(find.text('已修总学时'), findsOneWidget);
-    expect(find.text('已报名活动刷新失败，已保留上次数据'), findsOneWidget);
+    expect(find.text('wdhd 挂了，已保留上次数据'), findsOneWidget);
   });
 
   testWidgets('my summary failure keeps enrolled activities list', (
@@ -542,7 +542,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('榜样分享活动'), findsWidgets);
-    expect(find.text('学时汇总刷新失败，已保留上次数据'), findsOneWidget);
+    expect(find.text('my 挂了，已保留上次数据'), findsOneWidget);
     // 局部失败不是整页错误。
     expect(find.text('我的二课加载失败'), findsNothing);
   });

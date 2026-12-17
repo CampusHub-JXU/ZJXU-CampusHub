@@ -189,11 +189,37 @@ class SchedulePageController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void restoreCachedSnapshot() {
+  /// 被动会话过期（非用户主动登出）：保留当前课表缓存不清空，只把登录态置为
+  /// false 并在顶部轻提示需要重新登录。
+  void markSessionExpiredRetainingCache({String? message}) {
+    final previousOwner = _verifiedOwner;
+    final previousEpoch = _identityEpoch;
+    _loggedIn = false;
+    _identityEpoch++;
+    if (previousOwner != null) {
+      _loggedOutSession = (
+        owner: previousOwner,
+        epoch: previousEpoch,
+        authRevision:
+            _activeAuthRevision ?? ZhengfangAuth.instance.sessionRevision,
+      );
+      _activeAuthRevision = null;
+    }
+    _loading = false;
+    if (_courses.isNotEmpty) {
+      _infoMessage = message ?? RefreshFailureMessage.loginExpired;
+    }
+    notifyListeners();
+  }
+
+  void restoreCachedSnapshot({String? fallbackStudentId}) {
     _resetAccountScopedState();
-    final owner = _verifiedOwner;
+    final owner = _verifiedOwner ?? _normalizeStudentId(fallbackStudentId);
     if (owner != null) {
       _adoptCachedSnapshotFor(owner);
+      if (!_loggedIn && _courses.isNotEmpty) {
+        _infoMessage = RefreshFailureMessage.loginExpired;
+      }
     }
     notifyListeners();
   }
