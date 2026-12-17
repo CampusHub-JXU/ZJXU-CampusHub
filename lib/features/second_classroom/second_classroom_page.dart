@@ -1447,125 +1447,139 @@ class _CompactFilterBar extends StatelessWidget {
     final text = context.appText;
     final statusFiltered = status != SecondClassroomActivityStatus.all;
 
-    return Row(
-      children: [
-        AppPopupMenuButton<SecondClassroomActivityStatus>(
-          tooltip: '活动状态',
-          initialValue: _statusChipValues.contains(status)
-              ? status
-              : SecondClassroomActivityStatus.all,
-          onSelected: onStatusChanged,
-          itemBuilder: (context) => [
-            for (final value in _statusChipValues)
-              PopupMenuItem(
-                value: value,
-                child: Text(
-                  value == SecondClassroomActivityStatus.all
-                      ? '全部'
-                      : value.label,
-                ),
-              ),
-          ],
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.only(left: 11, right: 6),
-            decoration: BoxDecoration(
-              color: statusFiltered
-                  ? cs.secondaryContainer
-                  : cs.surfaceContainerLow,
-              borderRadius: AppRadius.chipBorder,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _statusLabel,
-                  style: text.secondary.copyWith(
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AppPopupMenuButton<SecondClassroomActivityStatus>(
+                tooltip: '活动状态',
+                initialValue: _statusChipValues.contains(status)
+                    ? status
+                    : SecondClassroomActivityStatus.all,
+                onSelected: onStatusChanged,
+                itemBuilder: (context) => [
+                  for (final value in _statusChipValues)
+                    PopupMenuItem(
+                      value: value,
+                      child: Text(
+                        value == SecondClassroomActivityStatus.all
+                            ? '全部'
+                            : value.label,
+                      ),
+                    ),
+                ],
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.only(left: 11, right: 6),
+                  decoration: BoxDecoration(
                     color: statusFiltered
-                        ? cs.onSecondaryContainer
-                        : cs.onSurface,
-                    fontWeight: statusFiltered
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                        ? cs.secondaryContainer
+                        : cs.surfaceContainerLow,
+                    borderRadius: AppRadius.chipBorder,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _statusLabel,
+                        style: text.secondary.copyWith(
+                          color: statusFiltered
+                              ? cs.onSecondaryContainer
+                              : cs.onSurface,
+                          fontWeight: statusFiltered
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 18,
+                        color: statusFiltered
+                            ? cs.onSecondaryContainer
+                            : cs.onSurfaceVariant,
+                      ),
+                    ],
                   ),
                 ),
-                Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 18,
-                  color: statusFiltered
-                      ? cs.onSecondaryContainer
-                      : cs.onSurfaceVariant,
+              ),
+              Material(
+                color: eligibleOnly
+                    ? cs.primaryContainer
+                    : cs.surfaceContainerLow,
+                borderRadius: AppRadius.chipBorder,
+                child: InkWell(
+                  borderRadius: AppRadius.chipBorder,
+                  onTap: onToggleEligibleOnly,
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (eligibleOnly) ...[
+                          Icon(
+                            Icons.check_rounded,
+                            size: 15,
+                            color: cs.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          '仅看可报名',
+                          style: text.secondary.copyWith(
+                            color: eligibleOnly
+                                ? cs.onPrimaryContainer
+                                : cs.onSurface,
+                            fontWeight: eligibleOnly
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Material(
-          color: eligibleOnly ? cs.primaryContainer : cs.surfaceContainerLow,
-          borderRadius: AppRadius.chipBorder,
-          child: InkWell(
-            borderRadius: AppRadius.chipBorder,
-            onTap: onToggleEligibleOnly,
-            child: Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-              alignment: Alignment.center,
+          AppPopupMenuButton<SecondClassroomActivitySort>(
+            tooltip: '排序',
+            initialValue: sort,
+            onSelected: onSortChanged,
+            itemBuilder: (context) => [
+              for (final value in SecondClassroomActivitySort.values)
+                PopupMenuItem(value: value, child: Text(value.label)),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (eligibleOnly) ...[
-                    Icon(
-                      Icons.check_rounded,
-                      size: 15,
-                      color: cs.onPrimaryContainer,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
                   Text(
-                    '仅看可报名',
-                    style: text.secondary.copyWith(
-                      color: eligibleOnly
-                          ? cs.onPrimaryContainer
-                          : cs.onSurface,
-                      fontWeight: eligibleOnly
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ),
+                    sort.label,
+                    style: text.secondary.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 18,
+                    color: cs.onSurfaceVariant,
                   ),
                 ],
               ),
             ),
           ),
-        ),
-        const Spacer(),
-        AppPopupMenuButton<SecondClassroomActivitySort>(
-          tooltip: '排序',
-          initialValue: sort,
-          onSelected: onSortChanged,
-          itemBuilder: (context) => [
-            for (final value in SecondClassroomActivitySort.values)
-              PopupMenuItem(value: value, child: Text(value.label)),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  sort.label,
-                  style: text.secondary.copyWith(color: cs.onSurfaceVariant),
-                ),
-                Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 18,
-                  color: cs.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

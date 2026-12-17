@@ -1090,23 +1090,26 @@ class _SecondClassroomTitleTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mineLabel = myActivityCount > 0 ? '我的二课($myActivityCount)' : '我的二课';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildTab(
-          context,
-          label: '活动广场',
-          active: selected == _SecondClassroomTab.discover,
-          onTap: () => onChanged(_SecondClassroomTab.discover),
-        ),
-        const SizedBox(width: 18),
-        _buildTab(
-          context,
-          label: mineLabel,
-          active: selected == _SecondClassroomTab.mine,
-          onTap: () => onChanged(_SecondClassroomTab.mine),
-        ),
-      ],
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildTab(
+            context,
+            label: '活动广场',
+            active: selected == _SecondClassroomTab.discover,
+            onTap: () => onChanged(_SecondClassroomTab.discover),
+          ),
+          const SizedBox(width: 16),
+          _buildTab(
+            context,
+            label: mineLabel,
+            active: selected == _SecondClassroomTab.mine,
+            onTap: () => onChanged(_SecondClassroomTab.mine),
+          ),
+        ],
+      ),
     );
   }
 
