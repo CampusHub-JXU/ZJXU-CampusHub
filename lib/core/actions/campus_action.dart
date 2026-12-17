@@ -51,6 +51,12 @@ class WechatActionTarget extends CampusActionTarget {
   final String? searchKeyword;
 }
 
+class ExternalUrlActionTarget extends CampusActionTarget {
+  const ExternalUrlActionTarget(this.url);
+
+  final String url;
+}
+
 class CampusAction {
   const CampusAction({
     required this.id,

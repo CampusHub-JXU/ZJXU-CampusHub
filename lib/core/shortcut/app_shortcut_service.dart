@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../shared/widgets/external_url_launcher.dart';
 import '../actions/campus_action.dart';
 import '../actions/campus_action_registry.dart';
 import '../actions/pending_action_inbox.dart';
@@ -170,19 +171,23 @@ class AppShortcutService {
         }
         break;
       case shuatiAction:
-        final navigateToNamedRoute = _navigateToNamedRoute;
-        if (navigateToNamedRoute != null) {
-          unawaited(navigateToNamedRoute('shuati-practice'));
-        }
+        unawaited(
+          openInExternalBrowser(
+            CampusActionRegistry.shuatiUrl,
+            logPrefix: '刷题助手',
+          ),
+        );
         break;
       default:
-        // 动态快捷方式以 CampusAction ID 表达；Route 动作复用注入的导航回调。
+        // 动态快捷方式以 CampusAction ID 表达；Route 动作复用注入的导航回调，外链动作直接唤起浏览器。
         final target = CampusActionRegistry.instance.findById(action)?.target;
         final navigateToNamedRoute = _navigateToNamedRoute;
         if (target is RouteActionTarget && navigateToNamedRoute != null) {
           unawaited(
             navigateToNamedRoute(target.routeName, extra: target.extra),
           );
+        } else if (target is ExternalUrlActionTarget) {
+          unawaited(openInExternalBrowser(target.url, logPrefix: action));
         }
         break;
     }

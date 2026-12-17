@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/widgets/copy_text_feedback.dart';
+import '../../shared/widgets/external_url_launcher.dart';
 import 'campus_action.dart';
 import 'campus_action_registry.dart';
 import '../wechat/wechat_launcher.dart';
@@ -40,7 +41,39 @@ class CampusActionExecutor {
         return const CampusActionResult(CampusActionStatus.success);
       case WechatActionTarget(:final url, :final searchKeyword):
         return _executeWechat(context, action, url, searchKeyword);
+      case ExternalUrlActionTarget(:final url):
+        return _executeExternalUrl(context, action, url);
     }
+  }
+
+  Future<CampusActionResult> _executeExternalUrl(
+    BuildContext context,
+    CampusAction action,
+    String url,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final launched = await openInExternalBrowser(url, logPrefix: action.title);
+    if (launched) {
+      return const CampusActionResult(CampusActionStatus.success);
+    }
+    final text = '未能打开系统浏览器，可复制${action.title}链接后手动打开';
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          action: SnackBarAction(
+            label: '复制链接',
+            onPressed: () => unawaited(
+              copyTextWithFeedback(context, url, doneLabel: '链接已复制'),
+            ),
+          ),
+        ),
+      );
+    return CampusActionResult(
+      CampusActionStatus.fallbackAvailable,
+      message: text,
+    );
   }
 
   Future<CampusActionResult> _executeWechat(

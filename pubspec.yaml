@@ -45,14 +45,10 @@ dependencies:
   cupertino_ui: ^1.1.7
   jni: ^1.1.2
   jni_flutter: ^1.0.4+1
-  # 刷题助手原生化（Issue #61）：SQLite 持久化 + 题库文件 / 备份解析。
-  # 版本以 pubspec.lock 为准（sqflite 2.4.4+2 / path 1.9.1 / archive 4.5.2 /
-  # crypto 3.0.7 / xml 7.1.0 / uuid 4.6.0）；理由见 docs/shuati-native-parity.md §10。
+  # 本地 SQLite 持久化（反馈记录等）与摘要/UUID 工具。
   sqflite: ^2.4.4+2
   path: ^1.9.1
-  archive: ^4.5.2
   crypto: ^3.0.7
-  xml: ^7.1.0
   uuid: ^4.6.0
 
 dev_dependencies:
@@ -65,7 +61,7 @@ dev_dependencies:
   vm_service: 15.3.0
   flutter_secure_storage_platform_interface: ^1.1.2
   jnigen: ^1.0.1
-  # 刷题助手测试用内存 SQLite（桌面 ffi，不进 App 包）。
+  # 桌面内存 SQLite（单测用，不进 App 包）。
   sqflite_common_ffi: ^2.4.4
   # 控制器前台轮询定时器的确定性测试时钟。
   fake_async: ^1.3.3
@@ -87,8 +83,6 @@ flutter:
   assets:
     - assets/brand/
     - assets/academic/
-    - assets/shuatipwa/
-    - assets/shuatipwa/assets/
     - assets/fonts/inter/LICENSE.txt
     # 亚克力稀疏闪粉贴图（Issue #47，tools/materials/generate_frost_grain.py 生成）。
     - assets/textures/

@@ -21,6 +21,8 @@ class CampusActionRegistry {
   static const _oneStopServiceUrl =
       'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421e3e05b84692a62486b468ca88d1b203b/';
 
+  static const shuatiUrl = 'https://fhfanshu.github.io/shuatipwa/';
+
   late final Map<String, CampusAction> _byId = {
     for (final action in _build()) action.id: action,
   };
@@ -70,7 +72,7 @@ class CampusActionRegistry {
     const CampusAction(
       id: CampusActionIds.shuatiOpen,
       title: '刷题助手',
-      target: RouteActionTarget('shuati-practice'),
+      target: ExternalUrlActionTarget(shuatiUrl),
     ),
     const CampusAction(
       id: CampusActionIds.secondClassroomOpen,

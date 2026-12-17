@@ -25,13 +25,6 @@ import '../features/service_hall/service_hall_card_records_page.dart';
 import '../features/notification_center/notification_center_page.dart';
 import '../features/exam/exam_page.dart';
 import '../features/ai_export/ai_export_page.dart';
-import '../features/shuati/domain/shuati_models.dart';
-import '../features/shuati/shuati_webview_page.dart';
-import '../features/shuati/ui/shuati_native_home_page.dart';
-import '../features/shuati/ui/shuati_native_import_page.dart';
-import '../features/shuati/ui/shuati_native_practice_page.dart';
-import '../features/shuati/ui/shuati_native_settings_page.dart';
-import '../features/shuati/ui/shuati_native_wrong_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/ai_settings_page.dart';
 import '../features/settings/about_page.dart';
@@ -178,49 +171,6 @@ final GoRouter appRouter = GoRouter(
       // 学业情况已并入成绩页，旧路由（快捷方式 / 动作）直接打开「学业进度」分段。
       builder: (context, state) =>
           const GradesPage(initialView: GradesPageView.progress),
-    ),
-    _appRoute(
-      path: '/shuati-practice',
-      name: 'shuati-practice',
-      builder: (context, state) => const ShuatiNativeHomePage(),
-    ),
-    _appRoute(
-      path: '/shuati-practice/import',
-      name: 'shuati-import',
-      builder: (context, state) => const ShuatiNativeImportPage(),
-    ),
-    _appRoute(
-      path: '/shuati-practice/settings',
-      name: 'shuati-settings',
-      builder: (context, state) => const ShuatiNativeSettingsPage(),
-    ),
-    _appRoute(
-      path: '/shuati-practice/wrong/:bankId',
-      name: 'shuati-wrong',
-      builder: (context, state) =>
-          ShuatiNativeWrongPage(bankId: state.pathParameters['bankId'] ?? ''),
-    ),
-    _appRoute(
-      path: '/shuati-practice/practice/:bankId/:mode',
-      name: 'shuati-practice-session',
-      builder: (context, state) {
-        final query = state.uri.queryParameters;
-        return ShuatiNativePracticePage(
-          bankId: state.pathParameters['bankId'] ?? '',
-          mode:
-              PracticeMode.tryParse(state.pathParameters['mode']) ??
-              PracticeMode.sequential,
-          typeFilter: QuestionType.tryParse(query['type']),
-          examCount: int.tryParse(query['examCount'] ?? ''),
-          randomCount: int.tryParse(query['randomCount'] ?? ''),
-          resume: query['resume'] == '1',
-        );
-      },
-    ),
-    _appRoute(
-      path: '/shuati-legacy',
-      name: 'shuati-legacy',
-      builder: (context, state) => const ShuatiWebViewPage(),
     ),
     _appRoute(
       path: '/campus-card',

@@ -9,6 +9,8 @@ import 'package:jxu_campus_hub/core/actions/campus_action_registry.dart';
 import 'package:jxu_campus_hub/core/actions/campus_deep_link.dart';
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
 import 'package:jxu_campus_hub/core/wechat/wechat_launcher.dart';
+import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -387,6 +389,43 @@ void main() {
       // 一次性 code 不得进入剪贴板。
       expect(clipboard, ['https://example.cn/pay?hdId=9']);
       expect(find.text('链接已复制'), findsOneWidget);
+    });
+  });
+
+  group('CampusActionExecutor ExternalUrlActionTarget', () {
+    tearDown(debugResetExternalUrlLauncher);
+
+    testWidgets('shuatiOpen launches external shuatipwa url', (tester) async {
+      final launched = <Uri>[];
+      debugUrlLauncherOverride =
+          (uri, {mode = LaunchMode.platformDefault}) async {
+            launched.add(uri);
+            return true;
+          };
+
+      late CampusActionResult result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await CampusActionExecutor.instance.execute(
+                    context,
+                    CampusActionIds.shuatiOpen,
+                  );
+                },
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('go'));
+      await tester.pump();
+
+      expect(result.status, CampusActionStatus.success);
+      expect(launched, [Uri.parse('https://fhfanshu.github.io/shuatipwa/')]);
     });
   });
 }

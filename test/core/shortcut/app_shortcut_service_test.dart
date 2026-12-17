@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:jxu_campus_hub/core/actions/campus_action_ids.dart';
+import 'package:jxu_campus_hub/core/actions/campus_action_registry.dart';
 import 'package:jxu_campus_hub/core/shortcut/app_shortcut_service.dart';
+import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +26,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shortcutChannel, null);
     AppShortcutService.instance.debugReset();
+    debugResetExternalUrlLauncher();
   });
 
   test('requestShuatiShortcut invokes platform shortcut request', () async {
@@ -88,10 +92,15 @@ void main() {
     },
   );
 
-  testWidgets('shuati shortcut action navigates to practice route', (
+  testWidgets('shuati shortcut action opens external shuatipwa url', (
     tester,
   ) async {
-    final routes = <String>[];
+    final launched = <Uri>[];
+    debugUrlLauncherOverride =
+        (uri, {mode = LaunchMode.platformDefault}) async {
+          launched.add(uri);
+          return true;
+        };
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shortcutChannel, (call) async {
           if (call.method == 'consumeInitialShortcutAction') {
@@ -102,19 +111,22 @@ void main() {
 
     await AppShortcutService.instance.initialize(
       navigationReady: navigationReady,
-      navigateToNamedRoute: (routeName, {extra}) async {
-        routes.add(routeName);
-      },
+      navigateToNamedRoute: (routeName, {extra}) async {},
     );
     await tester.pump();
 
-    expect(routes, ['shuati-practice']);
+    expect(launched, [Uri.parse(CampusActionRegistry.shuatiUrl)]);
   });
 
   testWidgets('pending shortcut action flushes once navigation becomes ready', (
     tester,
   ) async {
-    final routes = <String>[];
+    final launched = <Uri>[];
+    debugUrlLauncherOverride =
+        (uri, {mode = LaunchMode.platformDefault}) async {
+          launched.add(uri);
+          return true;
+        };
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shortcutChannel, (call) async {
           if (call.method == 'consumeInitialShortcutAction') {
@@ -126,18 +138,16 @@ void main() {
     navigationReady.value = false;
     await AppShortcutService.instance.initialize(
       navigationReady: navigationReady,
-      navigateToNamedRoute: (routeName, {extra}) async {
-        routes.add(routeName);
-      },
+      navigateToNamedRoute: (routeName, {extra}) async {},
     );
     await tester.pump();
-    expect(routes, isEmpty);
+    expect(launched, isEmpty);
 
     // 就绪信号翻转后，挂起动作应自动补发。
     navigationReady.value = true;
     await tester.pump();
 
-    expect(routes, ['shuati-practice']);
+    expect(launched, [Uri.parse(CampusActionRegistry.shuatiUrl)]);
   });
 
   testWidgets('route action shortcut forwards the registry extra', (
