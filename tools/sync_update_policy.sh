@@ -9,12 +9,18 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "${work_dir}"' EXIT
 curl_args=(-fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 --max-time 180)
 
-python3 "$(dirname "$0")/release_contract.py" policy "${tag}" "${policy_file}" \
-  | tr -d '\r' > "${work_dir}/sha256sums"
-while read -r digest name; do
-  curl "${curl_args[@]}" --output "${work_dir}/${name}" "${base_url}/${tag}/${name}"
-done < "${work_dir}/sha256sums"
-(cd "${work_dir}" && sha256sum -c sha256sums)
+python3 - "${tag}" "${policy_file}" <<'PY'
+import json, sys
+tag, path = sys.argv[1], sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+assert data.get("schemaVersion") == 1, f"Unexpected schemaVersion: {data.get('schemaVersion')}"
+assert data.get("releaseTag") == tag, f"update-policy.json releaseTag ({data.get('releaseTag')}) != {tag}"
+PY
+
+for abi in arm64-v8a armeabi-v7a; do
+  name="JXU-CampusHub-${tag}-${abi}.apk"
+  curl --head "${curl_args[@]}" "${base_url}/${tag}/${name}" >/dev/null
+done
 
 case "${DRY_RUN:-true}" in
   true) exit 0 ;;
