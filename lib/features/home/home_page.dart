@@ -10,6 +10,7 @@ import '../../core/auth/zhengfang_auth.dart';
 import '../../core/notice/notice_detail.dart';
 import '../../core/notice/notice_model.dart';
 import '../../core/notice/notice_sync_store.dart';
+import '../../core/notification/feature_notification_inbox.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/system_surface/domain_event_bus.dart';
 import '../../core/theme/app_design_tokens.dart';
@@ -854,23 +855,28 @@ class _HomePageState extends State<HomePage> {
     final bottomClearance =
         MediaQuery.paddingOf(context).bottom + _bottomNavClearance;
 
-    final heroWidget = HomePrimaryStatusHero(
-      hero: presentation.hero,
-      envDateText: _formatEnvDate(now),
-      envStatusText: presentation.weekLabel,
-      canShowUpdateAction: _canShowUpdateAction,
-      updateStatusText: _updateStatusText,
-      unreadNoticeCount: _noticeHead.unreadCount,
-      onOpenSchedule: () async {
-        await _pushFeatureRoute(context, 'schedule');
-      },
-      onNotificationTap: () => context.pushNamed('notification-center'),
-      onUpdateTap: _handleUpdateTap,
-      // 登录成功后由既有的教务身份监听刷新首页，这里无需再处理结果。
-      onLoginTap: () =>
-          (widget.loginPromptPresenter ?? showAcademicSystemLoginModal)(
-            context,
-          ),
+    final heroWidget = ValueListenableBuilder<List<FeatureNotificationItem>>(
+      valueListenable: FeatureNotificationInbox.instance.items,
+      builder: (context, _, _) => HomePrimaryStatusHero(
+        hero: presentation.hero,
+        envDateText: _formatEnvDate(now),
+        envStatusText: presentation.weekLabel,
+        canShowUpdateAction: _canShowUpdateAction,
+        updateStatusText: _updateStatusText,
+        unreadNoticeCount:
+            _noticeHead.unreadCount +
+            FeatureNotificationInbox.instance.totalUnreadCount,
+        onOpenSchedule: () async {
+          await _pushFeatureRoute(context, 'schedule');
+        },
+        onNotificationTap: () => context.pushNamed('notification-center'),
+        onUpdateTap: _handleUpdateTap,
+        // 登录成功后由既有的教务身份监听刷新首页，这里无需再处理结果。
+        onLoginTap: () =>
+            (widget.loginPromptPresenter ?? showAcademicSystemLoginModal)(
+              context,
+            ),
+      ),
     );
 
     final todayWidget = HomeTodaySection(

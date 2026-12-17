@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/actions/campus_action_executor.dart';
 import '../../../core/config/feature_entry_catalog.dart';
+import '../../../core/notice/notice_sync_store.dart';
+import '../../../core/notification/feature_notification_inbox.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/config/service_hub_usage_store.dart';
@@ -66,12 +68,16 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
   void initState() {
     super.initState();
     _usageStore.addListener(_onUsageChanged);
+    FeatureNotificationInbox.instance.items.addListener(_onUsageChanged);
+    NoticeSyncStore.instance.unreadSummary.addListener(_onUsageChanged);
     unawaited(_restoreUsage());
   }
 
   @override
   void dispose() {
     _usageStore.removeListener(_onUsageChanged);
+    FeatureNotificationInbox.instance.items.removeListener(_onUsageChanged);
+    NoticeSyncStore.instance.unreadSummary.removeListener(_onUsageChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -91,8 +97,20 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
     setState(() {});
   }
 
+  bool _hasUnreadBadge(String entryId) {
+    final inbox = FeatureNotificationInbox.instance;
+    if (inbox.unreadCountFor(entryId) > 0) return true;
+    if (entryId == 'notification-center') {
+      return NoticeSyncStore.instance.unreadSummary.value.count +
+              inbox.totalUnreadCount >
+          0;
+    }
+    return false;
+  }
+
   Future<void> _openEntry(FeatureEntryDefinition entry) async {
     FocusScope.of(context).unfocus();
+    unawaited(FeatureNotificationInbox.instance.markFeatureRead(entry.id));
     await _usageStore.recordVisit(entry.id);
     if (!mounted) return;
     await CampusActionExecutor.instance.execute(context, entry.primaryActionId);
@@ -313,6 +331,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
   }) {
     final snapshot = _usageStore.snapshot;
     final pinned = snapshot.isPinned(entry.id);
+    final hasBadge = _hasUnreadBadge(entry.id);
     if (span == 2) {
       return SizedBox(
         width: 2 * itemWidth + gap,
@@ -320,6 +339,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
         child: _WideFunctionTile(
           entry: entry,
           pinned: pinned,
+          hasBadge: hasBadge,
           statsText: _resolveStats(entry),
           onTap: () => unawaited(_openEntry(entry)),
           onLongPress: () => unawaited(_togglePinned(entry)),
@@ -332,6 +352,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
       child: _SmallFunctionTile(
         entry: entry,
         pinned: pinned,
+        hasBadge: hasBadge,
         onTap: () => unawaited(_openEntry(entry)),
         onLongPress: () => unawaited(_togglePinned(entry)),
       ),
@@ -411,6 +432,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
             child: _LargeFunctionTile(
               entry: primaryEntry,
               pinned: snapshot.isPinned(primaryEntry.id),
+              hasBadge: _hasUnreadBadge(primaryEntry.id),
               statsText: _resolveStats(primaryEntry),
               onTap: () => unawaited(_openEntry(primaryEntry)),
               onLongPress: () => unawaited(_togglePinned(primaryEntry)),
@@ -753,6 +775,7 @@ class _LargeFunctionTile extends StatelessWidget {
   const _LargeFunctionTile({
     required this.entry,
     required this.pinned,
+    required this.hasBadge,
     required this.statsText,
     required this.onTap,
     required this.onLongPress,
@@ -760,6 +783,7 @@ class _LargeFunctionTile extends StatelessWidget {
 
   final FeatureEntryDefinition entry;
   final bool pinned;
+  final bool hasBadge;
   final String? statsText;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -792,7 +816,11 @@ class _LargeFunctionTile extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(entry.icon, size: 34, color: iconColor),
+                  Badge(
+                    isLabelVisible: hasBadge,
+                    smallSize: 8,
+                    child: Icon(entry.icon, size: 34, color: iconColor),
+                  ),
                   const Spacer(),
                   if (pinned) ...[
                     Icon(Icons.push_pin_rounded, size: 13, color: cs.primary),
@@ -834,6 +862,7 @@ class _WideFunctionTile extends StatelessWidget {
   const _WideFunctionTile({
     required this.entry,
     required this.pinned,
+    required this.hasBadge,
     required this.statsText,
     required this.onTap,
     required this.onLongPress,
@@ -841,6 +870,7 @@ class _WideFunctionTile extends StatelessWidget {
 
   final FeatureEntryDefinition entry;
   final bool pinned;
+  final bool hasBadge;
   final String? statsText;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -869,7 +899,11 @@ class _WideFunctionTile extends StatelessWidget {
           onLongPress: onLongPress,
           child: Row(
             children: [
-              Icon(entry.icon, size: 26, color: iconColor),
+              Badge(
+                isLabelVisible: hasBadge,
+                smallSize: 8,
+                child: Icon(entry.icon, size: 26, color: iconColor),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -930,12 +964,14 @@ class _SmallFunctionTile extends StatelessWidget {
   const _SmallFunctionTile({
     required this.entry,
     required this.pinned,
+    required this.hasBadge,
     required this.onTap,
     required this.onLongPress,
   });
 
   final FeatureEntryDefinition entry;
   final bool pinned;
+  final bool hasBadge;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -967,7 +1003,11 @@ class _SmallFunctionTile extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(entry.icon, size: 26, color: iconColor),
+                    Badge(
+                      isLabelVisible: hasBadge,
+                      smallSize: 8,
+                      child: Icon(entry.icon, size: 26, color: iconColor),
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       label,

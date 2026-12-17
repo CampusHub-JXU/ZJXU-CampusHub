@@ -8,6 +8,7 @@ import '../../core/async/refresh_backoff.dart';
 import '../../core/academic/schedule_model.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
+import '../../core/notification/feature_notification_inbox.dart';
 import '../../core/semester/semester_calendar.dart';
 import '../../core/util/json_coerce.dart';
 import 'second_classroom_enroll_gateway.dart';
@@ -636,14 +637,22 @@ Future<void> _defaultNotifyRecruitingActivity({
   required String title,
   required String body,
   required String payload,
-}) {
-  return AppNotificationService.instance
+}) async {
+  await AppNotificationService.instance
       .showSecondClassroomRecruitingNotification(
         id: id,
         title: title,
         body: body,
         payload: payload,
       );
+  await FeatureNotificationInbox.instance.record(
+    featureId: 'second-classroom',
+    featureLabel: '第二课堂',
+    title: title,
+    body: body,
+    routeName: 'second-classroom',
+    dedupeKey: 'second-classroom:$id',
+  );
 }
 
 class _SecondClassroomSubscriptionRecord {
