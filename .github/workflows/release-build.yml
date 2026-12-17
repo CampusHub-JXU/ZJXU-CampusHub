@@ -1,0 +1,159 @@
+name: Release Build (Draft APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.5.2, must match pubspec.yaml)
+        required: true
+        type: string
+      notes:
+        description: Optional release notes (leave empty to auto-generate)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.0'
+  RELEASE_TAG: ${{ inputs.tag }}
+  ORT_MINIMAL_LIB_MAX_KIB: '6144'
+  EXPECTED_RELEASE_CERT_SHA256: '751c630b940bc6f4657e8d03ed412c390c9e117661ecee469fa19005c13c1980'
+
+jobs:
+  build-and-sign:
+    name: Build, Sign & Upload Draft APK
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Validate tag against pubspec.yaml
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must match vX.Y.Z, got: ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+          pubspec_ver="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n 1)"
+          if [ "v${pubspec_ver}" != "${RELEASE_TAG}" ]; then
+            echo "Tag ${RELEASE_TAG} does not match pubspec.yaml version v${pubspec_ver}" >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Run Flutter analyze & test
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub
+
+      - name: Use upstream Gradle on hosted runner
+        run: sed -i 's@mirrors.cloud.tencent.com/gradle/@services.gradle.org/distributions/@' android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Build release APKs
+        env:
+          JXU_UNSIGNED_CANDIDATE: 'true'
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm \
+            --obfuscate --split-debug-info="${RUNNER_TEMP}/dart-symbols"
+
+      - name: Sign release APKs
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: jxucampushub
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          test -n "${KEYSTORE_BASE64}" && test -n "${KEYSTORE_PASSWORD}" && test -n "${KEY_PASSWORD}"
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "$key"
+          test -s "$key"
+          bin="$(dirname "$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)")"
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            "$bin/zipalign" -f -P 16 4 "$apk" "${apk}.aligned"
+            "$bin/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" "${apk}.aligned"
+            rm -f "${apk}.aligned" "${apk}.idsig"
+          done
+
+      - name: Verify release signatures and ORT bundle
+        run: |
+          bash tools/ci/verify_release_signatures.sh build/app/outputs/flutter-apk
+          bash tools/ci/verify_ort_apks.sh
+
+      - name: Upload Dart debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-symbols-${{ inputs.tag }}
+          path: ${{ runner.temp }}/dart-symbols/*.symbols
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Create or update Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          stage="${RUNNER_TEMP}/release-apks"
+          mkdir -p "$stage"
+          for abi in arm64-v8a armeabi-v7a; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
+              "${stage}/JXU-CampusHub-${RELEASE_TAG}-${abi}.apk"
+          done
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "${stage}/JXU-CampusHub-${RELEASE_TAG}-arm64-v8a.apk" \
+              "${stage}/JXU-CampusHub-${RELEASE_TAG}-armeabi-v7a.apk" \
+              --clobber
+          else
+            if [ -n "${INPUT_NOTES}" ]; then
+              gh release create "${RELEASE_TAG}" \
+                "${stage}/JXU-CampusHub-${RELEASE_TAG}-arm64-v8a.apk" \
+                "${stage}/JXU-CampusHub-${RELEASE_TAG}-armeabi-v7a.apk" \
+                --draft --target "${GITHUB_SHA}" \
+                --title "CampusHub ${RELEASE_TAG}" \
+                --notes "${INPUT_NOTES}"
+            else
+              gh release create "${RELEASE_TAG}" \
+                "${stage}/JXU-CampusHub-${RELEASE_TAG}-arm64-v8a.apk" \
+                "${stage}/JXU-CampusHub-${RELEASE_TAG}-armeabi-v7a.apk" \
+                --draft --target "${GITHUB_SHA}" \
+                --title "CampusHub ${RELEASE_TAG}" \
+                --generate-notes
+            fi
+          fi
+
+          url="$(gh release view "${RELEASE_TAG}" --json url --jq '.url')"
+          {
+            echo "## Draft Release Ready (${RELEASE_TAG})"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Draft Release: ${url}"
+            echo "- Next step: install the signed APK on your phone, verify startup & login, then run **Release Publish** with tag \`${RELEASE_TAG}\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
