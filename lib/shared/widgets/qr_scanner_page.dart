@@ -22,7 +22,8 @@ class QrScannerPage extends StatefulWidget {
   State<QrScannerPage> createState() => _QrScannerPageState();
 }
 
-class _QrScannerPageState extends State<QrScannerPage> {
+class _QrScannerPageState extends State<QrScannerPage>
+    with WidgetsBindingObserver {
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,
@@ -34,7 +35,23 @@ class _QrScannerPageState extends State<QrScannerPage> {
   bool _pickingImage = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_hasScanned &&
+        _scannerController.value.error != null) {
+      unawaited(_scannerController.start());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scannerController.dispose();
     super.dispose();
   }
@@ -216,30 +233,42 @@ class _QrScannerPageState extends State<QrScannerPage> {
               onDetect: _onDetect,
               errorBuilder: _buildPermissionOrCameraError,
             ),
-            IgnorePointer(
-              child: Center(
-                child: Container(
-                  width: 250,
-                  height: 250,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.white, width: 2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 72,
-              left: 24,
-              right: 24,
-              child: Text(
-                widget.hint,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  fontSize: 14,
-                ),
-              ),
+            ValueListenableBuilder<MobileScannerState>(
+              valueListenable: _scannerController,
+              builder: (context, state, _) {
+                if (state.error != null) {
+                  return const SizedBox.shrink();
+                }
+                return Stack(
+                  children: [
+                    IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          width: 250,
+                          height: 250,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.white, width: 2),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 72,
+                      left: 24,
+                      right: 24,
+                      child: Text(
+                        widget.hint,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

@@ -1075,8 +1075,9 @@ class _EnrollmentBar extends StatelessWidget {
   }
 }
 
-class _SecondClassroomTabBar extends StatelessWidget {
-  const _SecondClassroomTabBar({
+/// AppBar 居中双 Tab 切换：「活动广场」与「我的二课」。
+class _SecondClassroomTitleTabs extends StatelessWidget {
+  const _SecondClassroomTitleTabs({
     required this.selected,
     required this.myActivityCount,
     required this.onChanged,
@@ -1088,43 +1089,28 @@ class _SecondClassroomTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final mineLabel = myActivityCount > 0 ? '我的二课 ($myActivityCount)' : '我的二课';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        AppSpacing.sm,
-        AppSpacing.pageMargin,
-        AppSpacing.xs,
-      ),
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(11),
+    final mineLabel = myActivityCount > 0 ? '我的二课($myActivityCount)' : '我的二课';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTab(
+          context,
+          label: '活动广场',
+          active: selected == _SecondClassroomTab.discover,
+          onTap: () => onChanged(_SecondClassroomTab.discover),
         ),
-        child: Row(
-          children: [
-            _buildSegment(
-              context,
-              label: '活动广场',
-              active: selected == _SecondClassroomTab.discover,
-              onTap: () => onChanged(_SecondClassroomTab.discover),
-            ),
-            _buildSegment(
-              context,
-              label: mineLabel,
-              active: selected == _SecondClassroomTab.mine,
-              onTap: () => onChanged(_SecondClassroomTab.mine),
-            ),
-          ],
+        const SizedBox(width: 18),
+        _buildTab(
+          context,
+          label: mineLabel,
+          active: selected == _SecondClassroomTab.mine,
+          onTap: () => onChanged(_SecondClassroomTab.mine),
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildSegment(
+  Widget _buildTab(
     BuildContext context, {
     required String label,
     required bool active,
@@ -1132,25 +1118,34 @@ class _SecondClassroomTabBar extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return Expanded(
-      child: Material(
-        color: active ? cs.surfaceContainerLowest : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        elevation: active ? 0.5 : 0,
-        shadowColor: Colors.black.withValues(alpha: 0.08),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Center(
-            child: Text(
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
               label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontSize: 13.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 16,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: active ? cs.onSurface : cs.onSurfaceVariant,
               ),
             ),
-          ),
+            const SizedBox(height: 3),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              width: active ? 20 : 0,
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
         ),
       ),
     );

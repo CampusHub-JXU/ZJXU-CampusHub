@@ -946,22 +946,32 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
       child: Scaffold(
         appBar: AppAppBar(
-          title: const Text('第二课堂'),
+          title: _SecondClassroomTitleTabs(
+            selected: _activeTab,
+            myActivityCount: _myActivities.length,
+            onChanged: (tab) {
+              if (tab == _activeTab) return;
+              setState(() => _activeTab = tab);
+              if (tab == _SecondClassroomTab.mine &&
+                  _authState == SecondClassroomAuthState.authenticated &&
+                  _mySummary == null &&
+                  !_myDataLoading) {
+                unawaited(_syncMyData());
+              }
+            },
+          ),
           actions: [
             IconButton(
               tooltip: '扫码签到',
               onPressed: _openQrCheckIn,
               icon: const Icon(Icons.qr_code_scanner_rounded),
             ),
-            // 直达只留「扫码签到」与「订阅」；低频动作收进 ⋮（design-guidelines §4.6）。
-            _SubscriptionActionButton(
-              count: _subscribedKeys.length,
-              onPressed: _openSubscriptionsSheet,
-            ),
             AppPopupMenuButton<_SecondClassroomAction>(
               tooltip: '更多操作',
               onSelected: (action) {
                 switch (action) {
+                  case _SecondClassroomAction.subscriptions:
+                    _openSubscriptionsSheet();
                   case _SecondClassroomAction.webPortal:
                     unawaited(_openProtectedPortalWebView());
                   case _SecondClassroomAction.rules:
@@ -970,16 +980,24 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                     _openInWeChat(_wechatPageUrl);
                 }
               },
-              itemBuilder: (context) => const [
+              itemBuilder: (context) => [
                 PopupMenuItem(
-                  value: _SecondClassroomAction.webPortal,
-                  child: Text('社会实践与学分申请（校方平台）'),
+                  value: _SecondClassroomAction.subscriptions,
+                  child: Text(
+                    _subscribedKeys.isEmpty
+                        ? '订阅管理'
+                        : '订阅管理 (${_subscribedKeys.length})',
+                  ),
                 ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: _SecondClassroomAction.rules,
                   child: Text('关键词订阅规则'),
                 ),
-                PopupMenuItem(
+                const PopupMenuItem(
+                  value: _SecondClassroomAction.webPortal,
+                  child: Text('社会实践与学分申请（校方平台）'),
+                ),
+                const PopupMenuItem(
                   value: _SecondClassroomAction.wechat,
                   child: Text('在微信中打开'),
                 ),
@@ -987,36 +1005,16 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            _SecondClassroomTabBar(
-              selected: _activeTab,
-              myActivityCount: _myActivities.length,
-              onChanged: (tab) {
-                if (tab == _activeTab) return;
-                setState(() => _activeTab = tab);
-                if (tab == _SecondClassroomTab.mine &&
-                    _authState == SecondClassroomAuthState.authenticated &&
-                    _mySummary == null &&
-                    !_myDataLoading) {
-                  unawaited(_syncMyData());
-                }
-              },
-            ),
-            Expanded(
-              child: _activeTab == _SecondClassroomTab.mine
-                  ? _buildMyClassroomTab()
-                  : _loading
-                  ? const _LoadingSkeleton()
-                  : _error != null && _activities.isEmpty
-                  ? _ErrorState(message: _error!, onRetry: _loadInitial)
-                  : RefreshIndicator(
-                      onRefresh: _reloadActivities,
-                      child: _buildActivityList(),
-                    ),
-            ),
-          ],
-        ),
+        body: _activeTab == _SecondClassroomTab.mine
+            ? _buildMyClassroomTab()
+            : _loading
+            ? const _LoadingSkeleton()
+            : _error != null && _activities.isEmpty
+            ? _ErrorState(message: _error!, onRetry: _loadInitial)
+            : RefreshIndicator(
+                onRefresh: _reloadActivities,
+                child: _buildActivityList(),
+              ),
       ),
     );
   }
@@ -1206,87 +1204,81 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       itemCount: itemCount,
       itemBuilder: (context, index) {
         if (index == 0) {
+          final showRefreshStatus =
+              _refreshFailed || _refreshing || _showingCache;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppSearchField(
-                controller: _searchController,
-                hintText: '搜索活动名称、地点或组织',
-                onChanged: (_) {},
-                onSubmitted: (keyword) {
-                  _applyQuery(_query.copyWith(keyword: keyword.trim()));
+              Row(
+                children: [
+                  Expanded(
+                    child: AppSearchField(
+                      controller: _searchController,
+                      hintText: '搜索活动名称、地点或组织',
+                      compact: true,
+                      onChanged: (_) {},
+                      onSubmitted: (keyword) {
+                        _applyQuery(_query.copyWith(keyword: keyword.trim()));
+                      },
+                      onClear: () {
+                        _searchController.clear();
+                        if (_query.keyword.isNotEmpty) {
+                          _applyQuery(_query.copyWith(keyword: ''));
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  _FilterTriggerButton(
+                    activeCount: _activeFilterCount(_query),
+                    onPressed: _openFilterSheet,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _CompactFilterBar(
+                status: _query.status,
+                eligibleOnly: _eligibleOnly,
+                sort: _query.sort,
+                onStatusChanged: (status) {
+                  if (status == _query.status) return;
+                  _applyQuery(_query.copyWith(status: status));
                 },
-                onClear: () {
-                  _searchController.clear();
-                  if (_query.keyword.isNotEmpty) {
-                    _applyQuery(_query.copyWith(keyword: ''));
-                  }
+                onToggleEligibleOnly: () => _setEligibleOnly(!_eligibleOnly),
+                onSortChanged: (sort) {
+                  if (sort == _query.sort) return;
+                  _applyQuery(_query.copyWith(sort: sort));
                 },
               ),
+              if (_eligibleOnly) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  _checkingEligibility
+                      ? '正在核对报名条件…'
+                      : '已排除已报名、满员和不符合条件的活动。另有 $unknown 项资格待确认，最终以学校审核为准。',
+                  style: context.appText.meta,
+                ),
+              ],
               if (_authChecked &&
                   _authState != SecondClassroomAuthState.authenticated) ...[
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.sm),
                 _SecondClassroomAuthBanner(
                   state: _authState,
                   onLogin: _handleSecondClassroomLogin,
                   onRetry: _retrySecondClassroomAuth,
                 ),
-                const SizedBox(height: AppSpacing.sm),
               ],
-              const SizedBox(height: AppSpacing.md),
-              AppFilterChips<SecondClassroomActivityStatus>(
-                padding: EdgeInsets.zero,
-                options: [
-                  for (final status in _statusChipValues)
-                    AppFilterOption(
-                      status,
-                      status == SecondClassroomActivityStatus.all
-                          ? '全部'
-                          : status.label,
-                    ),
-                ],
-                selected: _query.status,
-                onSelected: (status) {
-                  if (status == _query.status) return;
-                  _applyQuery(_query.copyWith(status: status));
-                },
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              AppFilterChips<bool>(
-                padding: EdgeInsets.zero,
-                options: const [
-                  AppFilterOption(false, '所有学院'),
-                  AppFilterOption(true, '仅看我可报名的', badge: 'NEW'),
-                ],
-                selected: _eligibleOnly,
-                onSelected: _setEligibleOnly,
-              ),
-              if (_eligibleOnly)
-                Text(
-                  _checkingEligibility
-                      ? '正在核对报名条件…'
-                      : '已排除已报名、满员和不符合条件的活动。另有 $unknown 项资格待确认，可在“所有学院”查看。最终以学校审核为准。',
-                  style: context.appText.meta,
+              if (showRefreshStatus) ...[
+                const SizedBox(height: AppSpacing.xs),
+                RefreshStatusLine(
+                  updatedAt: _cacheUpdatedAt,
+                  refreshing: _refreshing,
+                  failed: _refreshFailed,
+                  failureMessage: _refreshFailureMessage,
+                  prefix: _showingCache ? '本地缓存' : null,
+                  loadingLabel: '正在同步活动…',
                 ),
-              const SizedBox(height: AppSpacing.xs),
-              _ListToolbar(
-                activityCount: visible.length,
-                sort: _query.sort,
-                activeFilterCount: _activeFilterCount(_query),
-                onSortChanged: (sort) {
-                  if (sort == _query.sort) return;
-                  _applyQuery(_query.copyWith(sort: sort));
-                },
-                onOpenFilters: _openFilterSheet,
-              ),
-              RefreshStatusLine(
-                updatedAt: _cacheUpdatedAt,
-                refreshing: _refreshing,
-                failed: _refreshFailed,
-                failureMessage: _refreshFailureMessage,
-                prefix: _showingCache ? '本地缓存' : null,
-                loadingLabel: '正在同步活动…',
-              ),
+              ],
               const SizedBox(height: AppSpacing.md),
             ],
           );
@@ -1339,29 +1331,8 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   }
 }
 
-class _SubscriptionActionButton extends StatelessWidget {
-  const _SubscriptionActionButton({
-    required this.count,
-    required this.onPressed,
-  });
-
-  final int count;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = IconButton(
-      icon: const Icon(Icons.notifications_outlined),
-      tooltip: '订阅管理',
-      onPressed: onPressed,
-    );
-    if (count == 0) return button;
-    return Badge.count(count: count, child: button);
-  }
-}
-
 /// AppBar ⋮ 菜单里的动作。
-enum _SecondClassroomAction { webPortal, rules, wechat }
+enum _SecondClassroomAction { subscriptions, webPortal, rules, wechat }
 
 /// 页面顶部二段切换。
 enum _SecondClassroomTab { discover, mine }
@@ -1397,30 +1368,177 @@ bool _isSameFilter(
       a.status == b.status;
 }
 
-/// 列表上方一行：左侧计数，右侧排序菜单与「筛选」入口（§4.5）。
-class _ListToolbar extends StatelessWidget {
-  const _ListToolbar({
-    required this.activityCount,
-    required this.sort,
-    required this.activeFilterCount,
-    required this.onSortChanged,
-    required this.onOpenFilters,
+/// 搜索框右侧紧凑筛选按钮，与 40dp `AppSearchField(compact: true)` 等高对齐。
+class _FilterTriggerButton extends StatelessWidget {
+  const _FilterTriggerButton({
+    required this.activeCount,
+    required this.onPressed,
   });
 
-  final int activityCount;
+  final int activeCount;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final active = activeCount > 0;
+    return SizedBox(
+      height: 40,
+      child: Material(
+        color: active ? cs.primaryContainer : cs.surfaceContainerHighest,
+        borderRadius: AppRadius.inputBorder,
+        child: InkWell(
+          borderRadius: AppRadius.inputBorder,
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 18,
+                  color: active ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  active ? '筛选 · $activeCount' : '筛选',
+                  style: context.appText.secondary.copyWith(
+                    color: active ? cs.onPrimaryContainer : cs.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表上方单行筛选条：状态下拉 + 「仅看可报名」开关 + 右侧排序下拉。
+class _CompactFilterBar extends StatelessWidget {
+  const _CompactFilterBar({
+    required this.status,
+    required this.eligibleOnly,
+    required this.sort,
+    required this.onStatusChanged,
+    required this.onToggleEligibleOnly,
+    required this.onSortChanged,
+  });
+
+  final SecondClassroomActivityStatus status;
+  final bool eligibleOnly;
   final SecondClassroomActivitySort sort;
-  final int activeFilterCount;
+  final ValueChanged<SecondClassroomActivityStatus> onStatusChanged;
+  final VoidCallback onToggleEligibleOnly;
   final ValueChanged<SecondClassroomActivitySort> onSortChanged;
-  final VoidCallback onOpenFilters;
+
+  String get _statusLabel => switch (status) {
+    SecondClassroomActivityStatus.all => '全部状态',
+    SecondClassroomActivityStatus.allIncludingUnauthorized => '含未开放',
+    _ => status.label,
+  };
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
-    final filtering = activeFilterCount > 0;
+    final statusFiltered = status != SecondClassroomActivityStatus.all;
+
     return Row(
       children: [
-        Expanded(child: Text('共 $activityCount 个活动', style: text.secondary)),
+        AppPopupMenuButton<SecondClassroomActivityStatus>(
+          tooltip: '活动状态',
+          initialValue: _statusChipValues.contains(status)
+              ? status
+              : SecondClassroomActivityStatus.all,
+          onSelected: onStatusChanged,
+          itemBuilder: (context) => [
+            for (final value in _statusChipValues)
+              PopupMenuItem(
+                value: value,
+                child: Text(
+                  value == SecondClassroomActivityStatus.all
+                      ? '全部'
+                      : value.label,
+                ),
+              ),
+          ],
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.only(left: 11, right: 6),
+            decoration: BoxDecoration(
+              color: statusFiltered
+                  ? cs.secondaryContainer
+                  : cs.surfaceContainerLow,
+              borderRadius: AppRadius.chipBorder,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _statusLabel,
+                  style: text.secondary.copyWith(
+                    color: statusFiltered
+                        ? cs.onSecondaryContainer
+                        : cs.onSurface,
+                    fontWeight: statusFiltered
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_drop_down_rounded,
+                  size: 18,
+                  color: statusFiltered
+                      ? cs.onSecondaryContainer
+                      : cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Material(
+          color: eligibleOnly ? cs.primaryContainer : cs.surfaceContainerLow,
+          borderRadius: AppRadius.chipBorder,
+          child: InkWell(
+            borderRadius: AppRadius.chipBorder,
+            onTap: onToggleEligibleOnly,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (eligibleOnly) ...[
+                    Icon(
+                      Icons.check_rounded,
+                      size: 15,
+                      color: cs.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(
+                    '仅看可报名',
+                    style: text.secondary.copyWith(
+                      color: eligibleOnly
+                          ? cs.onPrimaryContainer
+                          : cs.onSurface,
+                      fontWeight: eligibleOnly
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const Spacer(),
         AppPopupMenuButton<SecondClassroomActivitySort>(
           tooltip: '排序',
           initialValue: sort,
@@ -1430,31 +1548,22 @@ class _ListToolbar extends StatelessWidget {
               PopupMenuItem(value: value, child: Text(value.label)),
           ],
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   sort.label,
-                  style: text.secondary.copyWith(color: cs.onSurface),
+                  style: text.secondary.copyWith(color: cs.onSurfaceVariant),
                 ),
                 Icon(
                   Icons.arrow_drop_down_rounded,
-                  size: 20,
+                  size: 18,
                   color: cs.onSurfaceVariant,
                 ),
               ],
             ),
           ),
-        ),
-        TextButton(
-          onPressed: onOpenFilters,
-          style: TextButton.styleFrom(
-            foregroundColor: filtering ? cs.primary : cs.onSurface,
-            textStyle: text.secondary.copyWith(fontWeight: FontWeight.w600),
-            visualDensity: VisualDensity.compact,
-          ),
-          child: Text(filtering ? '筛选 · $activeFilterCount' : '筛选'),
         ),
       ],
     );
