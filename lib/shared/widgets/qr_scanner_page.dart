@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -22,8 +23,7 @@ class QrScannerPage extends StatefulWidget {
   State<QrScannerPage> createState() => _QrScannerPageState();
 }
 
-class _QrScannerPageState extends State<QrScannerPage>
-    with WidgetsBindingObserver {
+class _QrScannerPageState extends State<QrScannerPage> {
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,
@@ -35,23 +35,7 @@ class _QrScannerPageState extends State<QrScannerPage>
   bool _pickingImage = false;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        !_hasScanned &&
-        _scannerController.value.error != null) {
-      unawaited(_scannerController.start());
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _scannerController.dispose();
     super.dispose();
   }
@@ -120,9 +104,9 @@ class _QrScannerPageState extends State<QrScannerPage>
   Widget _buildPermissionOrCameraError(
     BuildContext context,
     MobileScannerException error,
-    Widget? child,
   ) {
     final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
+    final platformCode = error.errorDetails?.code;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -158,6 +142,18 @@ class _QrScannerPageState extends State<QrScannerPage>
                 height: 1.45,
               ),
             ),
+            if (kDebugMode) ...[
+              const SizedBox(height: 8),
+              Text(
+                '诊断码：${error.errorCode.name}'
+                '${platformCode == null ? '' : ' / $platformCode'}',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.58),
+                  fontSize: 11,
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Wrap(
               spacing: 12,

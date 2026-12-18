@@ -27,7 +27,7 @@ dependencies:
   # 系统分享（Android Sharesheet）；仅在用户点「分享」时调用，固定精确版本。
   share_plus: 12.0.2
   qr_flutter: ^4.1.0
-  mobile_scanner: ^6.0.5
+  mobile_scanner: ^7.5.1
   charset: ^2.0.1
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
