@@ -786,6 +786,14 @@ void main() {
     final timeStartRect = tester.getRect(timeStartFinder);
     final timeEndRect = tester.getRect(timeEndFinder);
     final roomRect = tester.getRect(roomFinder);
+    // 与课程格一致：考试名称在左上角。
+    expect(titleRect.left - cellRect.left, lessThan(12));
+    expect(titleRect.top - cellRect.top, lessThan(24));
+    // 时间与考场整体贴右下角，最后一行正好落在卡片右下角。
+    expect(cellRect.right - timeStartRect.right, lessThanOrEqualTo(8));
+    expect(cellRect.right - timeEndRect.right, lessThanOrEqualTo(8));
+    expect(cellRect.right - roomRect.right, lessThanOrEqualTo(8));
+    expect(cellRect.bottom - roomRect.bottom, lessThanOrEqualTo(8));
     expect(timeStartRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
     expect(timeEndRect.top, greaterThanOrEqualTo(timeStartRect.bottom - 0.5));
     expect(roomRect.top, greaterThanOrEqualTo(timeEndRect.bottom - 0.5));

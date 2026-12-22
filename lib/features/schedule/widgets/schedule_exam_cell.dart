@@ -140,20 +140,46 @@ class ScheduleExamCell extends StatelessWidget {
     final cellHeight = height;
     final narrow = dayColumnWidth < 24;
     // 以标准 64dp/节 为基准按比例换算：1 小时考试约 1.375 节、1.5 小时
-    // 2.25 节、2 小时 2.75 节。内容自顶向下连续排布（徽标 → 课名 →
-    // 时间 → 考场），把整块高度都用起来。
+    // 2.25 节、2 小时 2.75 节。
     final hasRoom = !narrow && cellHeight >= slotHeight * 1.22;
     final titleLines = cellHeight >= slotHeight * 2.5
         ? 6
         : cellHeight >= slotHeight * 1.72
         ? 4
         : 3;
-    final roomMaxLines = cellHeight >= slotHeight * 2.4
-        ? 8
-        : cellHeight >= slotHeight * 1.7
-        ? 5
-        : 1;
     final metaColor = surfaces.ink2;
+    final titleStyle = AppScheduleType.cellTitle.copyWith(
+      color: surfaces.ink1,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+    );
+    // 与课程格一致：考试名称在左上角，时间 / 考场整体放右下角。
+    // 用 TextPainter 量出课名实际占高，再把剩余高度换算成考场最多可换
+    // 行数，保证右下角最后一行刚好落在卡片右下角且不溢出。
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final metaLineHeight = 9.5 * 1.16 * textScale;
+    final contentHeight = cellHeight - 6;
+    final badgeBlockHeight = (9 + 2) * textScale + 0.5;
+    final titleWidth = (dayColumnWidth - 10).clamp(0.0, double.infinity);
+    final titlePainter = TextPainter(
+      text: TextSpan(text: exam.courseName, style: titleStyle),
+      maxLines: titleLines,
+      ellipsis: '…',
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: titleWidth);
+    final timeLines = _examTimeLines(timeText);
+    final timeBlockHeight = timeLines.length * metaLineHeight;
+    final showRoomByHeight = hasRoom && location.isNotEmpty;
+    final roomBudget =
+        contentHeight -
+        badgeBlockHeight -
+        titlePainter.height -
+        timeBlockHeight -
+        (showRoomByHeight && timeText.isNotEmpty ? 0.5 : 0.0);
+    final roomMaxLines = showRoomByHeight
+        ? (roomBudget / metaLineHeight).floor().clamp(0, 8)
+        : 0;
 
     final cell = Semantics(
       button: true,
@@ -167,7 +193,7 @@ class ScheduleExamCell extends StatelessWidget {
         width: dayColumnWidth,
         height: cellHeight,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1.5),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
           child: Material(
             color: surfaces.dangerTint,
             borderRadius: _cellBorderRadius,
@@ -202,45 +228,47 @@ class ScheduleExamCell extends StatelessWidget {
                       ),
                       const SizedBox(height: 0.5),
                       Expanded(
-                        child: SingleChildScrollView(
-                          physics: const NeverScrollableScrollPhysics(),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                exam.courseName,
-                                style: AppScheduleType.cellTitle.copyWith(
-                                  color: surfaces.ink1,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.1,
-                                ),
-                                maxLines: titleLines,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (timeText.isNotEmpty) ...[
-                                const SizedBox(height: 0.5),
-                                // 时间拆成「开始- / 结束」两行完整显示：窄列里
-                                // 11 个字符单行会被 FittedBox 缩到看不清，两行
-                                // 各自仍按原字号等比兜底（仍超宽时才缩小）。
-                                _ExamTimeBlock(
-                                  timeText: timeText,
-                                  color: metaColor,
-                                ),
-                              ],
-                              if (hasRoom && location.isNotEmpty) ...[
-                                const SizedBox(height: 0.5),
-                                Text(
-                                  location,
-                                  style: AppScheduleType.cellRoom.copyWith(
-                                    color: metaColor,
-                                  ),
-                                  maxLines: roomMaxLines,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: Text(
+                                  exam.courseName,
+                                  style: titleStyle,
+                                  maxLines: titleLines,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                              ],
-                            ],
-                          ),
+                              ),
+                            ),
+                            if (timeText.isNotEmpty || roomMaxLines > 0)
+                              Align(
+                                alignment: Alignment.bottomRight,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    if (timeText.isNotEmpty)
+                                      _ExamTimeBlock(
+                                        timeText: timeText,
+                                        color: metaColor,
+                                      ),
+                                    if (roomMaxLines > 0) ...[
+                                      const SizedBox(height: 0.5),
+                                      Text(
+                                        location,
+                                        style: AppScheduleType.cellRoom
+                                            .copyWith(color: metaColor),
+                                        maxLines: roomMaxLines,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.right,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],
@@ -256,8 +284,20 @@ class ScheduleExamCell extends StatelessWidget {
   }
 }
 
+/// 把 `HH:mm-HH:mm` 在连字符处拆成两行（第一行带 `-`）；无法拆分时保持原串。
+List<String> _examTimeLines(String timeText) {
+  final parts = timeText.split('-');
+  if (parts.length == 2 &&
+      parts[0].trim().isNotEmpty &&
+      parts[1].trim().isNotEmpty) {
+    return ['${parts[0].trim()}-', parts[1].trim()];
+  }
+  return timeText.isEmpty ? const [] : [timeText];
+}
+
 /// 考试时间块：把 `HH:mm-HH:mm` 在连字符处拆成两行（第一行带 `-`），
 /// 保持 9.5sp 正常字号完整显示；只有单行仍超宽时才用 [FittedBox] 等比缩小。
+/// 右对齐，与课程格右下角的教室 / 教师保持一致的排版。
 class _ExamTimeBlock extends StatelessWidget {
   const _ExamTimeBlock({required this.timeText, required this.color});
 
@@ -270,21 +310,15 @@ class _ExamTimeBlock extends StatelessWidget {
       color: color,
       fontWeight: FontWeight.w600,
     );
-    final parts = timeText.split('-');
-    final lines =
-        parts.length == 2 &&
-            parts[0].trim().isNotEmpty &&
-            parts[1].trim().isNotEmpty
-        ? ['${parts[0].trim()}-', parts[1].trim()]
-        : [timeText];
+    final lines = _examTimeLines(timeText);
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         for (final line in lines)
           FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.centerRight,
             child: Text(line, maxLines: 1, softWrap: false, style: style),
           ),
       ],
