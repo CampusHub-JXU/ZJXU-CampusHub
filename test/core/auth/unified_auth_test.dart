@@ -21,21 +21,24 @@ void main() {
   test('only a ticket-bearing CAS request can confirm primary rejection', () {
     const endpoint = 'https://newca.zjxu.edu.cn/cas/login';
     const form = '<form id="fm1" action="/cas/login"></form>';
-    bool rejected(String cookie, {String path = endpoint, int status = 200}) =>
-        confirmsCasSessionRejection(
-          Response<String>(
-            requestOptions: RequestOptions(
-              path: path,
-              headers: {'cookie': cookie},
-            ),
-            statusCode: status,
-          ),
-          form,
-        );
+    bool rejected(
+      String cookie, {
+      String path = endpoint,
+      int status = 200,
+      bool localSessionExpected = false,
+    }) => confirmsCasSessionRejection(
+      Response<String>(
+        requestOptions: RequestOptions(path: path, headers: {'cookie': cookie}),
+        statusCode: status,
+      ),
+      form,
+      localSessionExpected: localSessionExpected,
+    );
     expect(rejected('JSESSIONID=x; CASTGC=y'), isTrue);
     expect(rejected('TGC=y'), isTrue);
     expect(rejected('CASTGC=; JSESSIONID=x'), isFalse);
     expect(rejected('JSESSIONID=x'), isFalse);
+    expect(rejected('JSESSIONID=x', localSessionExpected: true), isTrue);
     expect(
       rejected('TGC=y', path: 'https://mobilehall.zjxu.edu.cn/cas/login'),
       isFalse,
@@ -322,6 +325,43 @@ void main() {
       expect(UnifiedAuthService.instance.currentAccount, isNull);
     });
 
+    test(
+      'non-revoking validation keeps current identity for silent recovery',
+      () async {
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        final revision = UnifiedAuthService.instance.sessionRevision;
+        UnifiedAuthService.instance.debugSessionValidator = (_) async => false;
+
+        expect(
+          await UnifiedAuthService.instance.validateSession(
+            revokeOnInvalid: false,
+          ),
+          isFalse,
+        );
+        expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+        expect(UnifiedAuthService.instance.currentAccount, 'A');
+        expect(UnifiedAuthService.instance.sessionRevision, revision);
+      },
+    );
+
+    test(
+      'a joining revoking validator upgrades a non-revoking probe',
+      () async {
+        final gate = Completer<bool?>();
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        UnifiedAuthService.instance.debugSessionValidator = (_) => gate.future;
+
+        final probe = UnifiedAuthService.instance.validateSession(
+          revokeOnInvalid: false,
+        );
+        final revoke = UnifiedAuthService.instance.validateSession();
+        gate.complete(false);
+
+        expect(await Future.wait([probe, revoke]), [false, false]);
+        expect(UnifiedAuthService.instance.isLoggedIn, isFalse);
+      },
+    );
+
     test('stale failed validation must not log out a newer identity', () async {
       final gate = Completer<bool?>();
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
@@ -439,6 +479,98 @@ void main() {
         await cookieDirectory.delete(recursive: true);
       }
     });
+
+    test(
+      'conditional expiry revocation reports superseded for a newer login',
+      () async {
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        final revision = UnifiedAuthService.instance.sessionRevision;
+        final committed = await AuthSessionPersistence.instance.commit(
+          CredentialSessionDomain.unified,
+          account: 'A',
+          expectedEpoch: 0,
+        );
+        expect(committed, isNotNull);
+        final newer = await AuthSessionPersistence.instance.commit(
+          CredentialSessionDomain.unified,
+          account: 'A',
+          expectedEpoch: committed!.epoch,
+        );
+        expect(newer, isNotNull);
+
+        final settlement = await UnifiedAuthService.instance
+            .revokeExpiredSessionIfCurrent(
+              revision: revision,
+              account: 'A',
+              expectedEpoch: committed.epoch,
+            );
+
+        expect(settlement, ExpiredSessionRevocation.superseded);
+        expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
+        final envelope = await AuthSessionPersistence.instance.read(
+          CredentialSessionDomain.unified,
+        );
+        expect(envelope.active, isTrue);
+        expect(envelope.account, 'A');
+        expect(envelope.epoch, newer!.epoch);
+      },
+    );
+
+    test(
+      'conditional expiry revocation clears memory only without trusted epoch',
+      () async {
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        final revision = UnifiedAuthService.instance.sessionRevision;
+        final committed = await AuthSessionPersistence.instance.commit(
+          CredentialSessionDomain.unified,
+          account: 'A',
+          expectedEpoch: 0,
+        );
+        expect(committed, isNotNull);
+
+        final settlement = await UnifiedAuthService.instance
+            .revokeExpiredSessionIfCurrent(
+              revision: revision,
+              account: 'A',
+              expectedEpoch: -1,
+            );
+
+        expect(settlement, ExpiredSessionRevocation.clearedInMemoryOnly);
+        expect(UnifiedAuthService.instance.isLoggedIn, isFalse);
+        final envelope = await AuthSessionPersistence.instance.read(
+          CredentialSessionDomain.unified,
+        );
+        expect(envelope.active, isTrue);
+      },
+    );
+
+    test(
+      'conditional expiry revocation revokes the matching persisted session',
+      () async {
+        UnifiedAuthService.instance.debugSetSession(active: true, account: 'A');
+        final revision = UnifiedAuthService.instance.sessionRevision;
+        final committed = await AuthSessionPersistence.instance.commit(
+          CredentialSessionDomain.unified,
+          account: 'A',
+          expectedEpoch: 0,
+        );
+        expect(committed, isNotNull);
+
+        final settlement = await UnifiedAuthService.instance
+            .revokeExpiredSessionIfCurrent(
+              revision: revision,
+              account: 'A',
+              expectedEpoch: committed!.epoch,
+            );
+
+        expect(settlement, ExpiredSessionRevocation.revoked);
+        expect(UnifiedAuthService.instance.isLoggedIn, isFalse);
+        final envelope = await AuthSessionPersistence.instance.read(
+          CredentialSessionDomain.unified,
+        );
+        expect(envelope.active, isFalse);
+      },
+    );
 
     test('requests downstream ticket URL before confirming session', () async {
       const serviceUrl = 'https://webvpn.zjxu.edu.cn/login?cas_login=true';
@@ -653,6 +785,36 @@ void main() {
       expect(result, isNull);
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
     });
+
+    test(
+      'local active identity plus CAS login form without CASTGC marks expired',
+      () async {
+        final adapter = MockHttpClientAdapter()
+          ..register('GET', '/cas/login', (options) async {
+            return ResponseBody.fromString(
+              '<form id="fm1" action="/cas/login">'
+              '<input name="username"/><input name="password"/>'
+              '<input name="lt" value="L1"/></form>',
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+              },
+            );
+          });
+        DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+        UnifiedAuthService.instance.debugSetSession(
+          active: true,
+          account: 'test-account',
+        );
+
+        final result = await UnifiedAuthService.instance.validateSession(
+          syncWebViewCookies: false,
+        );
+
+        expect(result, isFalse);
+        expect(UnifiedAuthService.instance.isLoggedIn, isFalse);
+      },
+    );
 
     test(
       'does not fail-open unknown HTTP 200 HTML as active session',

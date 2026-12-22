@@ -27,6 +27,7 @@ void main() {
       online: () async => online,
       hostActive: () async => host,
       secondClassroom: () => action('second'),
+      sessionContinuity: () => action('session'),
       usage: () => action('usage'),
       electricity: () => action('electricity'),
       notice: () => action('notice'),
@@ -41,6 +42,7 @@ void main() {
       expect((await maintenance.run()).retry, isFalse);
       expect(calls, [
         'second',
+        'session',
         'usage',
         'grades',
         'electricity',
@@ -59,6 +61,17 @@ void main() {
       now = now.add(const Duration(hours: 1));
       await maintenance.run();
       expect(calls, ['second', 'usage', 'grades', 'electricity', 'widget']);
+      calls.clear();
+      now = now.add(const Duration(hours: 1));
+      await maintenance.run();
+      expect(calls, [
+        'second',
+        'session',
+        'usage',
+        'grades',
+        'electricity',
+        'notice',
+      ]);
     },
   );
 
@@ -89,7 +102,14 @@ void main() {
       calls.clear();
       online = true;
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'grades', 'notice', 'widget']);
+      expect(calls, [
+        'second',
+        'session',
+        'usage',
+        'grades',
+        'notice',
+        'widget',
+      ]);
     },
   );
 
@@ -102,7 +122,14 @@ void main() {
       calls.clear();
       host = false;
       await maintenance.run();
-      expect(calls, ['second', 'usage', 'grades', 'notice', 'widget']);
+      expect(calls, [
+        'second',
+        'session',
+        'usage',
+        'grades',
+        'notice',
+        'widget',
+      ]);
     },
   );
 
@@ -117,6 +144,7 @@ void main() {
         if (failures-- > 0) throw StateError('offline');
         return true;
       },
+      sessionContinuity: () async => true,
       usage: () async {
         calls.add('usage');
         return true;
@@ -157,6 +185,10 @@ void main() {
         }
         return true;
       },
+      sessionContinuity: () async {
+        calls.add('session');
+        return true;
+      },
       usage: () async {
         calls.add('usage');
         return true;
@@ -179,7 +211,14 @@ void main() {
     expect(calls, ['second', 'electricity']);
     host = false;
     expect((await maintenance.run()).retry, isFalse);
-    expect(calls, ['second', 'electricity', 'usage', 'notice', 'widget']);
+    expect(calls, [
+      'second',
+      'electricity',
+      'session',
+      'usage',
+      'notice',
+      'widget',
+    ]);
   });
 
   test('slow siblings do not defer the following hourly wakeup', () async {
@@ -194,6 +233,7 @@ void main() {
         now = now.add(const Duration(minutes: 2));
         return true;
       },
+      sessionContinuity: () async => true,
       usage: () async => true,
       electricity: () async => true,
       notice: () async => true,
@@ -212,6 +252,7 @@ void main() {
       online: () => gate.future,
       hostActive: () async => false,
       secondClassroom: () async => true,
+      sessionContinuity: () async => true,
       usage: () async => true,
       electricity: () async => true,
       notice: () async => true,

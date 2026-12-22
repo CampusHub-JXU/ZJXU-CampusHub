@@ -369,6 +369,7 @@ class BackgroundSessionGate {
           }
           if (change == BackgroundSessionChangeKind.committed) {
             state.remove('promptedAt');
+            state.remove('promptedDomain');
           }
         }
       });
@@ -384,7 +385,7 @@ class BackgroundSessionGate {
 
   /// 是否应发「登录已过期」本地提醒：距上次提醒不足 [promptMinInterval] 则不发。
   /// 返回 true 时已同时记录本次提醒时间。
-  Future<bool> claimExpiredPrompt() async {
+  Future<bool> claimExpiredPrompt({String? domain}) async {
     try {
       return await _update((state) {
         if (_isInvalid(state)) return false;
@@ -394,6 +395,11 @@ class BackgroundSessionGate {
           return false;
         }
         state['promptedAt'] = now.toIso8601String();
+        if (domain == null) {
+          state.remove('promptedDomain');
+        } else {
+          state['promptedDomain'] = domain;
+        }
         return true;
       });
     } catch (_) {
@@ -404,8 +410,31 @@ class BackgroundSessionGate {
   /// 提醒发送失败时回滚，让下次检查仍可重试。
   Future<void> rollbackExpiredPrompt() async {
     try {
-      await _update((state) => state.remove('promptedAt'));
+      await _update((state) {
+        state.remove('promptedAt');
+        state.remove('promptedDomain');
+      });
     } catch (_) {}
+  }
+
+  /// 前台或后台已经真实恢复登录后清除提醒节流，下一次真实失效仍会立即提示。
+  ///
+  /// 指定 [domain] 时只清除该域发出的提醒；其它域仍在等待处理的提醒保留，
+  /// 避免恢复教务却把统一认证的失效通知一并撤掉。旧记录没有域字段时按可清除处理。
+  Future<bool> clearExpiredPrompt({String? domain}) async {
+    try {
+      return await _update((state) {
+        final recorded = state['promptedDomain'];
+        if (domain != null && recorded is String && recorded != domain) {
+          return false;
+        }
+        final hadPrompt = state.remove('promptedAt') != null;
+        state.remove('promptedDomain');
+        return hadPrompt;
+      });
+    } catch (_) {
+      return false;
+    }
   }
 
   @visibleForTesting

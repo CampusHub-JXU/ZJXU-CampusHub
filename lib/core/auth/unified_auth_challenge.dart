@@ -560,7 +560,12 @@ extension UnifiedAuthChallengeExtension on UnifiedAuthService {
         if (syncWebViewCookies) {
           unawaited(_syncCookiesToWebViewSafely());
         }
-        _applySessionIdentity(active: true, account: username);
+        // 真实提交了新会话：同账号也必须推进 revision，使旧在途结果与旧提示失效。
+        _applySessionIdentity(
+          active: true,
+          account: username,
+          forceRevision: true,
+        );
         if (recoveryTicket == null) {
           await AuthOperationCoordinator.instance.recordSuccess(
             AuthRecoveryDomain.cas,

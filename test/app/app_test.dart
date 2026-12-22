@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/app/app.dart';
+import 'package:jxu_campus_hub/core/auth/auth_expiry_notifier.dart';
 import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
@@ -45,6 +46,7 @@ void main() {
     ConnectivityChecker? connectivityChecker,
     Duration startupProxyWarningDuration = const Duration(milliseconds: 200),
     Future<void> Function(NavigatorState rootNavigator)? welcomeGate,
+    AuthExpiryAction? onAuthExpiryAction,
   }) async {
     await tester.pumpWidget(
       JXUCampusHubApp(
@@ -54,6 +56,7 @@ void main() {
             connectivityChecker ?? () async => const [ConnectivityResult.wifi],
         startupProxyWarningDuration: startupProxyWarningDuration,
         welcomeGate: welcomeGate,
+        onAuthExpiryAction: onAuthExpiryAction,
       ),
     );
     await tester.pump();
@@ -209,4 +212,45 @@ void main() {
       expect(shownCount, 1);
     },
   );
+
+  testWidgets('登录失效提示可直接打开登录动作并在恢复后自动收起', (tester) async {
+    AuthExpiryNotice? handled;
+    await pumpApp(
+      tester,
+      systemProxyDetector: ({testUrl = 'https://newca.zjxu.edu.cn/'}) async =>
+          null,
+      welcomeGate: (_) async {},
+      onAuthExpiryAction: (context, notice) async {
+        handled = notice;
+      },
+    );
+
+    AuthExpiryNotifier.instance.notice.value = AuthExpiryNotice(
+      domain: AuthExpiryDomain.unified,
+      account: 'fixture-account',
+      message: '统一认证登录已过期，请重新登录',
+      occurredAt: DateTime(2026, 12, 22),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('统一认证登录已过期，请重新登录'), findsOneWidget);
+
+    await tester.tap(find.text('去登录'));
+    await tester.pumpAndSettle();
+    expect(handled?.domain, AuthExpiryDomain.unified);
+
+    AuthExpiryNotifier.instance.notice.value = AuthExpiryNotice(
+      domain: AuthExpiryDomain.unified,
+      account: 'fixture-account',
+      message: '统一认证登录已过期，请重新登录',
+      occurredAt: DateTime(2026, 12, 22),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('统一认证登录已过期，请重新登录'), findsOneWidget);
+
+    AuthExpiryNotifier.instance.notice.value = null;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('统一认证登录已过期，请重新登录'), findsNothing);
+  });
 }

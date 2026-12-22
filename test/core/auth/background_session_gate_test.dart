@@ -163,6 +163,26 @@ void main() {
     },
   );
 
+  test('foreground recovery can clear the expired-prompt record', () async {
+    expect(await gate.claimExpiredPrompt(), isTrue);
+    expect(await gate.claimExpiredPrompt(), isFalse);
+    expect(await gate.clearExpiredPrompt(), isTrue);
+    expect(await gate.clearExpiredPrompt(), isFalse);
+    expect(await gate.claimExpiredPrompt(), isTrue);
+  });
+
+  test(
+    'expired-prompt record is scoped to the domain that raised it',
+    () async {
+      expect(await gate.claimExpiredPrompt(domain: 'unified'), isTrue);
+      expect(await gate.clearExpiredPrompt(domain: 'academic'), isFalse);
+      expect(await gate.claimExpiredPrompt(domain: 'academic'), isFalse);
+      expect(await gate.clearExpiredPrompt(domain: 'unified'), isTrue);
+      expect(await gate.claimExpiredPrompt(domain: 'academic'), isTrue);
+      expect(await gate.clearExpiredPrompt(), isTrue);
+    },
+  );
+
   test('committed recovery clears the expired-prompt record', () async {
     expect(await gate.claimExpiredPrompt(), isTrue);
     final claim = await gate.tryClaim();

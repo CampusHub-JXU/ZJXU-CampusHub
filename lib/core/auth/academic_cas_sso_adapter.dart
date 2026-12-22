@@ -808,7 +808,11 @@ class AcademicCasSsoAdapter {
         if (status == 200) {
           final html = response.data ?? '';
           if (host == newcaHost) {
-            if (confirmsCasSessionRejection(response, html)) {
+            if (confirmsCasSessionRejection(
+              response,
+              html,
+              localSessionExpected: UnifiedAuthService.instance.isLoggedIn,
+            )) {
               return const AcademicCasSsoFailure(
                 '统一认证会话已过期，请重新登录',
                 kind: AuthFailureKind.casSessionExpired,
