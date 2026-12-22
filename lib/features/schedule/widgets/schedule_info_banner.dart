@@ -27,23 +27,20 @@ class ScheduleInfoBanner extends StatelessWidget {
 
     if (parts.isEmpty) return const SizedBox.shrink();
 
-    // 与课表编辑条一致的克制秩序条：全宽中性底面 + 细分割线衔接。
-    // 压缩为单行细条（约 21dp），把纵向空间还给课表网格。
+    // 与课表编辑条一致的克制秩序条：保留细条，但不再在它与下方星期表头
+    // 之间画分隔线；文字略向下移一点并留出上下呼吸空间，紧贴顶栏也不局促。
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        border: Border(
-          bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
-        ),
-      ),
+      decoration: BoxDecoration(color: surfaces.card),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.pageMargin,
-          vertical: 3,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.pageMargin,
+          6,
+          AppSpacing.pageMargin,
+          4,
         ),
         child: Row(
           children: [
-            Icon(Icons.info_outline_rounded, size: 12, color: surfaces.ink2),
+            Icon(Icons.info_outline_rounded, size: 13, color: surfaces.ink2),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -52,7 +49,7 @@ class ScheduleInfoBanner extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: context.appText.meta.copyWith(
                   color: surfaces.ink2,
-                  height: 1.15,
+                  height: 1.2,
                 ),
               ),
             ),

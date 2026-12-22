@@ -816,16 +816,23 @@ void main() {
     expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(46));
 
     final bannerFinder = find.byType(ScheduleInfoBanner);
-    if (bannerFinder.evaluate().isNotEmpty) {
-      expect(tester.getSize(bannerFinder).height, lessThanOrEqualTo(30));
-    }
+    expect(bannerFinder, findsOneWidget);
+    expect(find.textContaining('最近更新'), findsOneWidget);
+    expect(tester.getSize(bannerFinder).height, lessThanOrEqualTo(30));
+    // 「最近更新」细条与下方星期表头之间不再画分隔线。
+    final bannerBox = tester.widget<DecoratedBox>(
+      find
+          .descendant(of: bannerFinder, matching: find.byType(DecoratedBox))
+          .first,
+    );
+    expect((bannerBox.decoration as BoxDecoration).border, isNull);
 
     final headerFinder = find.byType(ScheduleDayHeaders);
     expect(headerFinder, findsWidgets);
-    expect(tester.getSize(headerFinder.first).height, lessThanOrEqualTo(42));
+    expect(tester.getSize(headerFinder.first).height, lessThanOrEqualTo(48));
 
     // 网格起点紧贴紧凑表头，不再被大标题栏 + 厚横幅推低。
     final gridTop = tester.getTopLeft(find.byType(ScheduleGrid).first).dy;
-    expect(gridTop, lessThanOrEqualTo(80));
+    expect(gridTop, lessThanOrEqualTo(125));
   });
 }

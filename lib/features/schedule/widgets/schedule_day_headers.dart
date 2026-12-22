@@ -44,8 +44,9 @@ class ScheduleDayHeaders extends StatelessWidget {
           bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
         ),
       ),
-      // 紧凑表头（对照星链课表压缩顶部占用）：上下各 3dp，今天胶囊内边距收紧。
-      padding: const EdgeInsets.fromLTRB(0, 3, 0, 3),
+      // 紧凑表头（对照星链课表压缩顶部占用）：上方多留一点呼吸空间（7dp），
+      // 让紧邻其上的「最近更新」细条和星期文字都不显得局促。
+      padding: const EdgeInsets.fromLTRB(0, 7, 0, 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

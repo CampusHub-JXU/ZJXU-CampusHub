@@ -703,12 +703,18 @@ void main() {
     final cellRect = tester.getRect(find.byType(ScheduleCourseCell));
     final titleRect = tester.getRect(titleFinder);
     final roomRect = tester.getRect(roomFinder);
-    // 教室紧跟课名下方，把中间空位真正用起来，而不是压到底部截断。
-    expect(roomRect.top - titleRect.bottom, lessThan(8));
-    expect(
-      tester.getRect(teacherFinder).bottom,
-      lessThanOrEqualTo(cellRect.bottom),
-    );
+    final teacherRect = tester.getRect(teacherFinder);
+    // 课名保持左上角。
+    expect(titleRect.left - cellRect.left, lessThan(12));
+    expect(titleRect.top - cellRect.top, lessThan(12));
+    // 教室 / 教师在右下角，最后一个字正好贴着卡片右下角（只留 2dp 外边距
+    // + 3dp 内边距），没有额外空白留在最下面。
+    expect(cellRect.right - roomRect.right, lessThanOrEqualTo(8));
+    expect(cellRect.right - teacherRect.right, lessThanOrEqualTo(8));
+    expect(cellRect.bottom - teacherRect.bottom, lessThanOrEqualTo(8));
+    expect(roomRect.bottom, lessThanOrEqualTo(teacherRect.top + 0.5));
+    // 空位留在课名与教室之间，而不是为了撑满高度把文字整体上移。
+    expect(roomRect.top - titleRect.bottom, greaterThan(10));
   });
 
   testWidgets('one-hour exam cell shows full title, time and room line', (
