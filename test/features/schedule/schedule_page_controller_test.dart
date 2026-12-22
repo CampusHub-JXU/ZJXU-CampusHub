@@ -6,7 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
+import 'package:jxu_campus_hub/core/system_surface/domain_event_bus.dart';
 import 'package:jxu_campus_hub/features/schedule/controllers/schedule_page_controller.dart';
+import 'package:jxu_campus_hub/core/academic/exam_model.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_date_override.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
@@ -1119,5 +1121,163 @@ void main() {
         expect(controller.showNonCurrentWeekCourses, isFalse);
       },
     );
+  });
+
+  group('exam overlay', () {
+    String dateText(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+    ExamEntry examEntry({
+      String course = '高等数学',
+      required String kssj,
+      String location = '教学楼A301',
+      String campus = '梁林校区',
+    }) {
+      return ExamEntry.fromJson({
+        'kcmc': course,
+        'kch': 'MATH101',
+        'kssj': kssj,
+        'cdmc': location,
+        'cdxqmc': campus,
+        'zwh': '15',
+        'ksmc': '期末考试',
+        'kkxy': '理学院',
+        'cxbj': '',
+        'xnmc': '2025-2026',
+        'xqmmc': '第二学期',
+      });
+    }
+
+    /// 第 1 周的周三（测试 setUp 把开学日设为今天，第 1 周周一起算）。
+    DateTime weekOneWednesday() =>
+        SemesterCalendar.instance.weekOneStartDate.add(const Duration(days: 2));
+
+    ExamEntry weekOneExam() =>
+        examEntry(kssj: '第1周 周三(${dateText(weekOneWednesday())}) 09:00-11:00');
+
+    test('injects exam blocks for the displayed week from provider', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+      final controller = SchedulePageController(
+        loggedIn: true,
+        studentId: ownerA,
+        examEntriesProvider: () => [weekOneExam()],
+        loader:
+            ({
+              ScheduleTermContext? termContext,
+              String? studentId,
+              bool forceRefresh = false,
+            }) async => ScheduleLoadResult(
+              snapshot: snapshotFor(
+                ownerA,
+                courseName: '本学期课表',
+                termContext: termContext ?? ScheduleTermContext.current(),
+              ),
+            ),
+      );
+      addTearDown(controller.dispose);
+      await controller.fetchSchedule();
+
+      final blocks = controller.weekViewModelFor(1).coursesForDay(3).exams;
+      expect(blocks, hasLength(1));
+      expect(blocks.single.exam.courseName, '高等数学');
+      expect(blocks.single.weekday, 3);
+      expect(blocks.single.startLesson, 2);
+      expect(blocks.single.endLesson, 4);
+      // 第 2 周不显示第 1 周的考试。
+      expect(controller.weekViewModelFor(2).coursesForDay(3).exams, isEmpty);
+    });
+
+    test('rebuilds week view when exam domain changes', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+      var provided = <ExamEntry>[];
+      final controller = SchedulePageController(
+        loggedIn: true,
+        studentId: ownerA,
+        examEntriesProvider: () => provided,
+        loader:
+            ({
+              ScheduleTermContext? termContext,
+              String? studentId,
+              bool forceRefresh = false,
+            }) async => ScheduleLoadResult(
+              snapshot: snapshotFor(
+                ownerA,
+                courseName: '本学期课表',
+                termContext: termContext ?? ScheduleTermContext.current(),
+              ),
+            ),
+      );
+      addTearDown(controller.dispose);
+      await controller.fetchSchedule();
+      expect(controller.weekViewModelFor(1).coursesForDay(3).exams, isEmpty);
+
+      provided = [weekOneExam()];
+      DomainEventBus.instance.publish(CampusDomain.exam);
+
+      expect(
+        controller.weekViewModelFor(1).coursesForDay(3).exams,
+        hasLength(1),
+      );
+    });
+
+    test('hides exam blocks after switching term and restores them on switching back', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+      final controller = SchedulePageController(
+        loggedIn: true,
+        studentId: ownerA,
+        examEntriesProvider: () => [weekOneExam()],
+        loader:
+            ({
+              ScheduleTermContext? termContext,
+              String? studentId,
+              bool forceRefresh = false,
+            }) async => ScheduleLoadResult(
+              snapshot: snapshotFor(
+                ownerA,
+                courseName: '学期课表',
+                termContext: termContext ?? ScheduleTermContext.current(),
+              ),
+            ),
+      );
+      addTearDown(controller.dispose);
+      await controller.fetchSchedule();
+      expect(
+        controller.weekViewModelFor(1).coursesForDay(3).exams,
+        hasLength(1),
+      );
+
+      final originalTerm = controller.term;
+      final otherTerm = originalTerm == 3 ? 12 : 3;
+      controller.switchTerm(otherTerm);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.weekViewModelFor(1).coursesForDay(3).exams, isEmpty);
+
+      controller.switchTerm(originalTerm);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        controller.weekViewModelFor(1).coursesForDay(3).exams,
+        hasLength(1),
+      );
+    });
+
+    test('adds no exam blocks when no exam provider is wired', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: ownerA);
+      final controller = controllerWith(
+        ({
+          ScheduleTermContext? termContext,
+          String? studentId,
+          bool forceRefresh = false,
+        }) async => ScheduleLoadResult(
+          snapshot: snapshotFor(
+            ownerA,
+            courseName: '本学期课表',
+            termContext: termContext ?? ScheduleTermContext.current(),
+          ),
+        ),
+      );
+      await controller.fetchSchedule();
+
+      expect(controller.weekViewModelFor(1).coursesForDay(1).exams, isEmpty);
+    });
   });
 }

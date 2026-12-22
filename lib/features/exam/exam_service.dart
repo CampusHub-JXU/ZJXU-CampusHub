@@ -73,14 +73,21 @@ class ExamService {
   }
 
   /// Restore exam cache from disk for the current explicit student identity.
-  Future<bool> restoreCache() => _cache.restore(
-    prepareScope: (owner) async {
-      await TermRepository.instance.resolve(
-        studentId: owner,
-        allowNetwork: false,
-      );
-    },
-  );
+  Future<bool> restoreCache() async {
+    final restored = await _cache.restore(
+      prepareScope: (owner) async {
+        await TermRepository.instance.resolve(
+          studentId: owner,
+          allowNetwork: false,
+        );
+      },
+    );
+    // 恢复成功后广播考试域变更，已打开的课表等消费方可重算叠加考试块。
+    if (restored) {
+      DomainEventBus.instance.publish(CampusDomain.exam);
+    }
+    return restored;
+  }
 
   /// Fetch exams from network, with cache-first strategy.
   ///

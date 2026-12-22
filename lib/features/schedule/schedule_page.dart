@@ -47,12 +47,19 @@ enum _ScheduleMenuAction {
 }
 
 class SchedulePage extends StatefulWidget {
-  const SchedulePage({super.key, @visibleForTesting this.loginPromptPresenter});
+  const SchedulePage({
+    super.key,
+    @visibleForTesting this.loginPromptPresenter,
+    this.examEntriesProvider,
+  });
 
   /// 测试注入点：替换教务登录弹层（默认走 shared 的
   /// `showAcademicSystemLoginModal`）。生产路由不传该参数。
   @visibleForTesting
   final ScheduleLoginPromptPresenter? loginPromptPresenter;
+
+  /// 考试缓存读取器（由路由层连接考试模块注入）；为 null 时不叠加考试块。
+  final ScheduleExamEntriesProvider? examEntriesProvider;
 
   @override
   State<SchedulePage> createState() => _SchedulePageState();
@@ -76,6 +83,7 @@ class _SchedulePageState extends State<SchedulePage>
     _controller = SchedulePageController(
       loggedIn: auth.isLoggedIn,
       studentId: auth.currentStudentId,
+      examEntriesProvider: widget.examEntriesProvider,
     );
     _weekPageController = PageController(
       initialPage: _controller.displayWeek - 1,
