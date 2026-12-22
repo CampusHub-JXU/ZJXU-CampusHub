@@ -17,12 +17,14 @@ class ScheduleExamCell extends StatelessWidget {
   const ScheduleExamCell({
     super.key,
     required this.block,
-    required this.span,
+    required this.height,
     required this.dayColumnWidth,
   });
 
   final ScheduleExamBlock block;
-  final int span;
+
+  /// 网格内高度（考试块按连续时间轴等比换算，不一定是整节课的倍数）。
+  final double height;
   final double dayColumnWidth;
 
   static const _cellBorderRadius = BorderRadius.all(
@@ -131,7 +133,7 @@ class ScheduleExamCell extends StatelessWidget {
     final preferred = PreferredCampusScope.of(context);
     final location = formatExamLocation(exam, preferred);
     final timeText = exam.timeRange;
-    final cellHeight = scheduleGridSlotHeight * span;
+    final cellHeight = height;
     final narrow = dayColumnWidth < 24;
     final hasRoom = !narrow && cellHeight >= 88;
     final titleLines = cellHeight >= 204
@@ -139,7 +141,7 @@ class ScheduleExamCell extends StatelessWidget {
         : cellHeight >= 136
         ? 3
         : 2;
-    final roomMaxLines = cellHeight >= 200 ? 3 : 2;
+    final roomMaxLines = cellHeight >= 150 ? 3 : 2;
     final metaColor = surfaces.ink2;
 
     final cell = Semantics(
@@ -210,14 +212,20 @@ class ScheduleExamCell extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 if (timeText.isNotEmpty)
-                                  Text(
-                                    timeText,
-                                    style: AppScheduleType.cellRoom.copyWith(
-                                      color: metaColor,
-                                      fontWeight: FontWeight.w600,
+                                  // 完整时间不折行：窄列时等比缩小，避免
+                                  // 「14:00-1 / 6:00」这种从数字中间断开。
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      timeText,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: AppScheduleType.cellRoom.copyWith(
+                                        color: metaColor,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 if (hasRoom && location.isNotEmpty) ...[
                                   const SizedBox(height: 1),

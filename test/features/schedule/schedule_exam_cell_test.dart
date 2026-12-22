@@ -42,13 +42,11 @@ ExamEntry _examEntry({
 
 ScheduleExamBlock _block({ExamEntry? exam}) {
   final entry = exam ?? _examEntry();
-  final span = examLessonSpan(entry.startTime, entry.endTime)!;
-  return ScheduleExamBlock(
-    exam: entry,
-    weekday: 3,
-    startLesson: span.startLesson,
-    endLesson: span.endLesson,
-  );
+  return buildWeekExamBlocks(
+    exams: [entry],
+    week: 1,
+    weekOneStartDate: DateTime(2026, 3, 2),
+  ).single;
 }
 
 String _dateText(DateTime d) =>
@@ -76,7 +74,7 @@ void main() {
                 height: 300,
                 child: ScheduleExamCell(
                   block: block,
-                  span: block.span,
+                  height: block.height,
                   dayColumnWidth: 60,
                 ),
               ),
@@ -109,7 +107,7 @@ void main() {
                 height: 300,
                 child: ScheduleExamCell(
                   block: block,
-                  span: block.span,
+                  height: block.height,
                   dayColumnWidth: 60,
                 ),
               ),
@@ -189,6 +187,10 @@ void main() {
     expect(examRect.width, lessThan(fullDayColumnWidth));
     expect((examRect.width - courseRect.width).abs(), lessThan(1));
     expect((examRect.left - courseRect.left).abs(), greaterThan(1));
+    // 考试 14:00 开始（课程 13:30 开始），块顶按时间轴下移 30 分钟：
+    // 30 / 40 节 * 68dp = 51dp。
+    expect(examRect.top - courseRect.top, closeTo(51, 0.5));
+    expect(examRect.height, closeTo(153, 0.5), reason: '14:00-16:00 共 153dp');
   });
 
   testWidgets('schedule page overlays exam block in the current week', (
@@ -255,5 +257,121 @@ void main() {
     expect(find.text('14:00-16:00'), findsOneWidget);
     expect(find.text('高等数学'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('all six real exams map to their weeks; evening ones visible '
+      'after scrolling', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final exams = [
+      _examEntry(
+        course: '马克思主义基本原理',
+        kssj: '第17周 周7(2026-12-27) 10:40-11:40',
+        location: '子良楼207（公共计算机实验室五）',
+      ),
+      _examEntry(
+        course: '数据库原理及应用',
+        kssj: '第19周 周4(2027-01-07) 18:30-20:30',
+        location: '博闻楼(7号楼)报告厅',
+      ),
+      _examEntry(
+        course: '大学物理C2',
+        kssj: '第19周 周7(2027-01-10) 18:30-20:30',
+        location: '仁心楼(1号楼)546',
+      ),
+      _examEntry(
+        course: '数据结构',
+        kssj: '第19周 周7(2027-01-10) 14:00-16:00',
+        location: '仁心楼(1号楼)321',
+      ),
+      _examEntry(
+        course: '数字逻辑',
+        kssj: '第20周 周3(2027-01-13) 14:00-16:00',
+        location: '崇礼楼(10号楼)402',
+      ),
+      _examEntry(
+        course: '线性代数B',
+        kssj: '第20周 周3(2027-01-13) 08:30-10:30',
+        location: '铭德楼238',
+      ),
+    ];
+    // 与截图课表表头一致的开学日（第 17 周 = 12/21–12/27）。
+    final weekOne = DateTime(2026, 8, 31);
+
+    ScheduleWeekViewModel vmFor(int week) {
+      final blocks = buildWeekExamBlocks(
+        exams: exams,
+        week: week,
+        weekOneStartDate: weekOne,
+      );
+      return ScheduleWeekViewModel(
+        week: week,
+        days: {
+          for (var d = 1; d <= 7; d++)
+            d: ScheduleDayCourses(
+              currentWeekCourses: const [],
+              otherWeekCourses: const [],
+              exams: blocks.where((b) => b.weekday == d).toList(),
+            ),
+        },
+      );
+    }
+
+    final week17 = vmFor(17);
+    expect(week17.coursesForDay(7).exams.map((b) => b.exam.courseName), [
+      '马克思主义基本原理',
+    ]);
+    final week19 = vmFor(19);
+    expect(week19.coursesForDay(4).exams.map((b) => b.exam.courseName), [
+      '数据库原理及应用',
+    ]);
+    expect(
+      week19.coursesForDay(7).exams.map((b) => b.exam.courseName).toSet(),
+      {'数据结构', '大学物理C2'},
+    );
+    final week20 = vmFor(20);
+    expect(
+      week20.coursesForDay(3).exams.map((b) => b.exam.courseName).toSet(),
+      {'线性代数B', '数字逻辑'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: ScheduleGrid(weekViewModel: week19, actualCurrentWeek: 17),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(ScheduleExamCell), findsNWidgets(3));
+    expect(find.text('考试'), findsNWidgets(3));
+    expect(find.text('18:30-20:30'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    // 晚场 18:30-20:30 位于 11–13 节（折叠线以下），向下滚动后应完整可见。
+    await tester.dragFrom(const Offset(200, 600), const Offset(0, -400));
+    await tester.pump();
+    final viewport = tester.getRect(find.byType(ScheduleGrid));
+    for (final cell in tester.widgetList<ScheduleExamCell>(
+      find.byType(ScheduleExamCell),
+    )) {
+      final rect = tester.getRect(find.byWidget(cell));
+      expect(
+        rect.top,
+        greaterThanOrEqualTo(viewport.top - 0.5),
+        reason: '${cell.block.exam.courseName} 滚动后应位于视口内',
+      );
+      expect(
+        rect.bottom,
+        lessThanOrEqualTo(viewport.bottom + 0.5),
+        reason: '${cell.block.exam.courseName} 滚动后应完整可见',
+      );
+    }
   });
 }

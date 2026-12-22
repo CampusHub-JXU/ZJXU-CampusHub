@@ -562,9 +562,9 @@ class _DayColumn extends StatelessWidget {
           for (final placement in placements)
             Positioned(
               left: placement.left,
-              top: (placement.entry.startLesson - 1) * scheduleGridSlotHeight,
+              top: placement.top,
               width: placement.width,
-              height: scheduleGridSlotHeight * placement.span,
+              height: placement.height,
               child: RepaintBoundary(child: _buildCell(context, placement)),
             ),
         ],
@@ -579,7 +579,7 @@ class _DayColumn extends StatelessWidget {
       // 考试块独立渲染：不进入课程编辑 / 调课 / override 链路。
       return ScheduleExamCell(
         block: exam,
-        span: placement.span,
+        height: placement.height,
         dayColumnWidth: placement.width,
       );
     }
@@ -724,17 +724,19 @@ class _DayColumn extends StatelessWidget {
     final columnWidth = availableWidth / totalColumns;
 
     return assignments.map((assignment) {
-      final span =
-          (assignment.entry.endLesson - assignment.entry.startLesson + 1).clamp(
-            1,
-            scheduleSlotCount - assignment.entry.startLesson + 1,
-          );
+      final entry = assignment.entry;
+      final span = (entry.endLesson - entry.startLesson + 1).clamp(
+        1,
+        scheduleSlotCount - entry.startLesson + 1,
+      );
 
       return _PlacedCourse(
-        entry: assignment.entry,
+        entry: entry,
         left: assignment.column * columnWidth,
         width: columnWidth,
         span: span,
+        top: entry.topOffset,
+        height: entry.pixelHeight,
       );
     }).toList();
   }
@@ -788,6 +790,12 @@ class _DisplayCourseEntry {
   int get endLesson => course?.endLesson ?? exam!.endLesson;
   String get courseName => course?.courseName ?? exam!.exam.courseName;
 
+  /// 网格内的纵向像素位置与高度：考试按连续时间轴等比换算，课程按整节。
+  double get topOffset =>
+      exam?.topOffset ?? (startLesson - 1) * scheduleGridSlotHeight;
+  double get pixelHeight =>
+      exam?.height ?? (endLesson - startLesson + 1) * scheduleGridSlotHeight;
+
   int weekDistanceTo(int week) => course?.weekDistanceTo(week) ?? 0;
 }
 
@@ -804,12 +812,16 @@ class _PlacedCourse {
     required this.left,
     required this.width,
     required this.span,
+    required this.top,
+    required this.height,
   });
 
   final _DisplayCourseEntry entry;
   final double left;
   final double width;
   final int span;
+  final double top;
+  final double height;
 }
 
 /// 课表网格底层的节次分隔线：每节一条横线 + 节次列右侧一条竖线。
