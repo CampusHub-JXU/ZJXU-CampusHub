@@ -177,8 +177,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   late final ScrollController _scrollController;
   _CourseDragState? _drag;
   double _dayColumnWidth = 0;
-  bool _showScrollHint = false;
-  bool _examBelowFold = false;
+  _ScrollHintKind _scrollHint = _ScrollHintKind.none;
   bool _hintRefreshScheduled = false;
 
   bool get _gesturesEnabled =>
@@ -215,29 +214,34 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _hintRefreshScheduled = false;
       if (!mounted || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      final hasMoreBelow =
-          position.maxScrollExtent > 4 &&
-          position.pixels < position.maxScrollExtent - 4;
-      final examBelow = hasMoreBelow && _hasExamBelowVisibleBottom(position);
-      if (hasMoreBelow == _showScrollHint && examBelow == _examBelowFold) {
-        return;
-      }
-      setState(() {
-        _showScrollHint = hasMoreBelow;
-        _examBelowFold = examBelow;
-      });
+      final next = _computeScrollHint(_scrollController.position);
+      if (next == _scrollHint) return;
+      setState(() => _scrollHint = next);
     });
   }
 
-  bool _hasExamBelowVisibleBottom(ScrollPosition position) {
+  /// 只有折叠线以下确实存在**本周**课程或考试块时才提示：
+  /// 下方有考试 → exam；否则下方有本周课程 → course；只剩空行 / 非本周
+  /// 课程或已经滚到底 → none。
+  _ScrollHintKind _computeScrollHint(ScrollPosition position) {
     final visibleBottom = position.pixels + position.viewportDimension;
     for (var day = 1; day <= 7; day++) {
       for (final block in widget.weekViewModel.coursesForDay(day).exams) {
-        if (block.topOffset + block.height > visibleBottom + 2) return true;
+        if (block.topOffset + block.height > visibleBottom + 2) {
+          return _ScrollHintKind.exam;
+        }
       }
     }
-    return false;
+    for (var day = 1; day <= 7; day++) {
+      final courses = ScheduleGrid.mergeAdjacentCourses(
+        widget.weekViewModel.coursesForDay(day).currentWeekCourses,
+      );
+      for (final course in courses) {
+        final bottom = course.endLesson * scheduleGridSlotHeight;
+        if (bottom > visibleBottom + 2) return _ScrollHintKind.course;
+      }
+    }
+    return _ScrollHintKind.none;
   }
 
   void _scrollHintTapped() {
@@ -473,14 +477,14 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                         ),
                       ),
                     ),
-                    if (_showScrollHint)
+                    if (_scrollHint != _ScrollHintKind.none)
                       Positioned(
                         left: 0,
                         right: 0,
                         bottom: 6,
                         child: Center(
                           child: _ScrollHintPill(
-                            examBelow: _examBelowFold,
+                            examBelow: _scrollHint == _ScrollHintKind.exam,
                             onTap: _scrollHintTapped,
                           ),
                         ),
@@ -499,6 +503,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   void _cancelDrag() => _finishDrag(cancelled: true);
 }
 
+enum _ScrollHintKind { none, course, exam }
+
 /// 底部「下方还有内容」提示胶囊：课表可纵向滚动时悬浮在网格底部，
 /// 若折叠线以下还有考试则用 danger 语义色强调；点击直接滚到底部。
 class _ScrollHintPill extends StatelessWidget {
@@ -513,7 +519,7 @@ class _ScrollHintPill extends StatelessWidget {
     final background = examBelow ? surfaces.dangerTint : surfaces.card;
     final foreground = examBelow ? surfaces.danger : surfaces.ink2;
     final borderRadius = BorderRadius.circular(999);
-    final label = examBelow ? '下方还有考试，向下滑动查看' : '下方还有课程，向下滑动查看';
+    final label = examBelow ? '下方还有考试，向下滑动查看' : '下方有课程，向下滑动查看';
     return Semantics(
       button: true,
       excludeSemantics: true,

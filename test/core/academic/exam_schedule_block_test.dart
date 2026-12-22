@@ -83,35 +83,35 @@ void main() {
 
   group('examAxisOffsetForMinutes', () {
     test('interpolates inside a lesson slot proportionally', () {
-      // 第 1 节 08:00-08:40 行高 48dp：08:30 = 30/40 * 48 = 36。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:30')!), 36);
-      // 第 2 节 08:45-09:25：09:00 = 48 + 15/40 * 48 = 66。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('09:00')!), 66);
-      // 第 4 节 10:30-11:10：10:40 = 3*48 + 10/40 * 48 = 156。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('10:40')!), 156);
-      // 第 6 节 13:30-14:10：14:00 = 5*48 + 30/40 * 48 = 276。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('14:00')!), 276);
-      // 第 11 节起点 18:30 = 10*48 = 480。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('18:30')!), 480);
-      // 第 13 节 20:00-20:40：20:30 = 12*48 + 30/40 * 48 = 612。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('20:30')!), 612);
+      // 第 1 节 08:00-08:40 行高 64dp：08:30 = 30/40 * 64 = 48。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:30')!), 48);
+      // 第 2 节 08:45-09:25：09:00 = 64 + 15/40 * 64 = 88。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('09:00')!), 88);
+      // 第 4 节 10:30-11:10：10:40 = 3*64 + 10/40 * 64 = 208。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('10:40')!), 208);
+      // 第 6 节 13:30-14:10：14:00 = 5*64 + 30/40 * 64 = 368。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('14:00')!), 368);
+      // 第 11 节起点 18:30 = 10*64 = 640。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('18:30')!), 640);
+      // 第 13 节 20:00-20:40：20:30 = 12*64 + 30/40 * 64 = 816。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('20:30')!), 816);
     });
 
     test('maps slot boundaries and gaps to row edges', () {
       expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:00')!), 0);
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:40')!), 48);
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:45')!), 48);
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('10:30')!), 144);
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('16:00')!), 384);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:40')!), 64);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('08:45')!), 64);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('10:30')!), 192);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('16:00')!), 512);
       // 课间空档折叠到下一行顶部。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('12:00')!), 240);
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('17:30')!), 480);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('12:00')!), 320);
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('17:30')!), 640);
     });
 
     test('clamps before the first and after the last lesson', () {
       expect(examAxisOffsetForMinutes(parseExamClockMinutes('07:30')!), 0);
-      // 13 节 * 48dp = 624。
-      expect(examAxisOffsetForMinutes(parseExamClockMinutes('21:00')!), 624);
+      // 13 节 * 64dp = 832。
+      expect(examAxisOffsetForMinutes(parseExamClockMinutes('21:00')!), 832);
     });
 
     test('examAxisRangeForTime rejects missing, reversed or invalid input', () {
@@ -121,8 +121,8 @@ void main() {
       expect(examAxisRangeForTime('09:00', '09:00'), isNull);
       expect(examAxisRangeForTime('bad', '11:00'), isNull);
       expect(examAxisRangeForTime('08:30', '10:30'), (
-        top: 36.0,
-        bottom: 144.0,
+        top: 48.0,
+        bottom: 192.0,
       ));
     });
   });
@@ -155,8 +155,8 @@ void main() {
       expect(block.startLesson, 2);
       expect(block.endLesson, 4);
       expect(block.span, 3);
-      expect(block.topOffset, 66);
-      expect(block.height, 114);
+      expect(block.topOffset, 88);
+      expect(block.height, 152);
     });
 
     test('maps the six real exams from the device screenshots', () {
@@ -186,38 +186,38 @@ void main() {
       expect(week17.keys, ['马克思主义基本原理']);
       final marx = week17['马克思主义基本原理']!.single;
       expect(marx.weekday, 7);
-      expect(marx.topOffset, 156);
-      expect(marx.height, 66);
+      expect(marx.topOffset, 208);
+      expect(marx.height, 88);
       expect((marx.startLesson, marx.endLesson), (4, 5));
 
       final week19 = byWeek(19);
       expect(week19.keys.toSet(), {'数据库原理及应用', '大学物理C2', '数据结构'});
       final db = week19['数据库原理及应用']!.single;
       expect(db.weekday, 4);
-      expect(db.topOffset, 480);
-      expect(db.height, 132);
+      expect(db.topOffset, 640);
+      expect(db.height, 176);
       expect((db.startLesson, db.endLesson), (11, 13));
       final physics = week19['大学物理C2']!.single;
       expect(physics.weekday, 7);
-      expect(physics.topOffset, 480);
-      expect(physics.height, 132);
+      expect(physics.topOffset, 640);
+      expect(physics.height, 176);
       final ds = week19['数据结构']!.single;
       expect(ds.weekday, 7);
-      expect(ds.topOffset, 276);
-      expect(ds.height, 108);
+      expect(ds.topOffset, 368);
+      expect(ds.height, 144);
       expect((ds.startLesson, ds.endLesson), (6, 8));
 
       final week20 = byWeek(20);
       expect(week20.keys.toSet(), {'线性代数B', '数字逻辑'});
       final algebra = week20['线性代数B']!.single;
       expect(algebra.weekday, 3);
-      expect(algebra.topOffset, 36);
-      expect(algebra.height, 108);
+      expect(algebra.topOffset, 48);
+      expect(algebra.height, 144);
       expect((algebra.startLesson, algebra.endLesson), (1, 3));
       final logic = week20['数字逻辑']!.single;
       expect(logic.weekday, 3);
-      expect(logic.topOffset, 276);
-      expect(logic.height, 108);
+      expect(logic.topOffset, 368);
+      expect(logic.height, 144);
     });
 
     test('keeps a visible minimum height in gaps and at grid edges', () {
@@ -226,7 +226,7 @@ void main() {
         week: 1,
         weekOneStartDate: weekOneMonday,
       ).single;
-      expect(gap.topOffset, 240);
+      expect(gap.topOffset, 320);
       expect(gap.height, scheduleExamMinBlockHeight);
       expect((gap.startLesson, gap.endLesson), (6, 6));
 
@@ -235,7 +235,7 @@ void main() {
         week: 1,
         weekOneStartDate: weekOneMonday,
       ).single;
-      expect(afterLast.topOffset, 624 - scheduleExamMinBlockHeight);
+      expect(afterLast.topOffset, 832 - scheduleExamMinBlockHeight);
       expect(afterLast.height, scheduleExamMinBlockHeight);
       expect((afterLast.startLesson, afterLast.endLesson), (13, 13));
 

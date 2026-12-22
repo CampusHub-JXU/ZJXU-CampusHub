@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/academic/exam_model.dart';
@@ -87,7 +88,8 @@ void main() {
     expect(find.byKey(const ValueKey('schedule-exam-badge')), findsOneWidget);
     expect(find.text('考试'), findsOneWidget);
     expect(find.text('高等数学'), findsOneWidget);
-    expect(find.text('14:00-16:00'), findsOneWidget);
+    expect(find.text('14:00-'), findsOneWidget);
+    expect(find.text('16:00'), findsOneWidget);
     expect(find.text('教学楼A301'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -178,7 +180,8 @@ void main() {
     expect(find.byType(ScheduleCourseCell), findsOneWidget);
     expect(find.text('考试'), findsOneWidget);
     expect(find.text('普通课程'), findsOneWidget);
-    expect(find.text('14:00-16:00'), findsOneWidget);
+    expect(find.text('14:00-'), findsOneWidget);
+    expect(find.text('16:00'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final examRect = tester.getRect(find.byType(ScheduleExamCell));
@@ -188,9 +191,9 @@ void main() {
     expect((examRect.width - courseRect.width).abs(), lessThan(1));
     expect((examRect.left - courseRect.left).abs(), greaterThan(1));
     // 考试 14:00 开始（课程 13:30 开始），块顶按时间轴下移 30 分钟：
-    // 30 / 40 节 * 48dp = 36dp。
-    expect(examRect.top - courseRect.top, closeTo(36, 0.5));
-    expect(examRect.height, closeTo(108, 0.5), reason: '14:00-16:00 共 108dp');
+    // 30 / 40 节 * 64dp = 48dp。
+    expect(examRect.top - courseRect.top, closeTo(48, 0.5));
+    expect(examRect.height, closeTo(144, 0.5), reason: '14:00-16:00 共 144dp');
   });
 
   testWidgets('schedule page overlays exam block in the current week', (
@@ -254,7 +257,8 @@ void main() {
 
     expect(find.byType(ScheduleExamCell), findsOneWidget);
     expect(find.text('考试'), findsOneWidget);
-    expect(find.text('14:00-16:00'), findsOneWidget);
+    expect(find.text('14:00-'), findsOneWidget);
+    expect(find.text('16:00'), findsOneWidget);
     expect(find.text('高等数学'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -351,11 +355,17 @@ void main() {
 
     expect(find.byType(ScheduleExamCell), findsNWidgets(3));
     expect(find.text('考试'), findsNWidgets(3));
-    expect(find.text('18:30-20:30'), findsNWidgets(2));
+    expect(find.text('18:30-'), findsNWidgets(2));
+    expect(find.text('20:30'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
-    // 48dp/节 压缩后 13 节共 624dp：在 360x800 屏幕上无需滚动就能看到
-    // 全部 3 场考试（含两场 18:30-20:30 晚场）。
+    // 64dp/节 下 13 节共 832dp，超出 360x800 屏幕：底部提示胶囊应出现，
+    // 点击后滚到底部，3 场考试（含两场 18:30-20:30 晚场）全部可见。
+    expect(find.text('下方还有考试，向下滑动查看'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
     final viewport = tester.getRect(find.byType(ScheduleGrid));
     for (final cell in tester.widgetList<ScheduleExamCell>(
       find.byType(ScheduleExamCell),
@@ -369,10 +379,9 @@ void main() {
       expect(
         rect.bottom,
         lessThanOrEqualTo(viewport.bottom + 0.5),
-        reason: '${cell.block.exam.courseName} 无需滚动即可完整可见',
+        reason: '${cell.block.exam.courseName} 滚动后应完整可见',
       );
     }
-    expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
   });
 
   testWidgets(
@@ -462,22 +471,134 @@ void main() {
     },
   );
 
-  testWidgets('scroll hint uses neutral copy when only courses are below', (
+  testWidgets(
+    'scroll hint only shows for current-week courses below the fold',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 560);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const eveningCourse = CourseEntry(
+        courseName: '晚间课程',
+        teacherName: '王老师',
+        weekday: 4,
+        startLesson: 11,
+        endLesson: 12,
+        weekRange: '1-18周',
+        classroom: '101',
+        campus: '梁林校区',
+        typeSymbol: '◆',
+      );
+      ScheduleWeekViewModel viewModelWith({
+        List<CourseEntry> currentWeekCourses = const [],
+        List<CourseEntry> otherWeekCourses = const [],
+      }) {
+        return ScheduleWeekViewModel(
+          week: 19,
+          days: {
+            for (var d = 1; d <= 7; d++)
+              d: ScheduleDayCourses(
+                currentWeekCourses: d == 4 ? currentWeekCourses : const [],
+                otherWeekCourses: d == 4 ? otherWeekCourses : const [],
+              ),
+          },
+        );
+      }
+
+      // 只有空行（没有任何本周课程 / 考试）时，即使格子能滚动也不提示。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(
+              weekViewModel: viewModelWith(),
+              actualCurrentWeek: 17,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+
+      // 只有非本周课程在下方，也不算「下方有课程」。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(
+              weekViewModel: viewModelWith(
+                otherWeekCourses: const [eveningCourse],
+              ),
+              actualCurrentWeek: 17,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+
+      // 本周课程位于折叠线以下 → 中性文案提示，点击后滚到可见位置并隐藏。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(
+              weekViewModel: viewModelWith(
+                currentWeekCourses: const [eveningCourse],
+              ),
+              actualCurrentWeek: 17,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('下方有课程，向下滑动查看'), findsOneWidget);
+      expect(find.text('下方还有考试，向下滑动查看'), findsNothing);
+
+      final viewport = tester.getRect(find.byType(ScheduleGrid));
+      final courseCell = find.byType(ScheduleCourseCell);
+      expect(
+        tester.getRect(courseCell).bottom,
+        greaterThan(viewport.bottom),
+        reason: '晚课初始应位于折叠线以下',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+      expect(
+        tester.getRect(courseCell).bottom,
+        lessThanOrEqualTo(viewport.bottom + 0.5),
+      );
+    },
+  );
+
+  testWidgets('course cell fills its height so room text is not truncated', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(360, 560);
-    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    const course = CourseEntry(
+      courseName: '大学物理C2',
+      teacherName: '陈晨',
+      weekday: 1,
+      startLesson: 6,
+      endLesson: 7,
+      weekRange: '1-18周',
+      classroom: '崇礼楼(10号楼)501',
+      campus: '梁林校区',
+      typeSymbol: '◆',
+    );
     final viewModel = ScheduleWeekViewModel(
-      week: 19,
+      week: 17,
       days: {
-        for (var d = 1; d <= 7; d++)
-          d: const ScheduleDayCourses(
-            currentWeekCourses: [],
-            otherWeekCourses: [],
-          ),
+        1: const ScheduleDayCourses(
+          currentWeekCourses: [course],
+          otherWeekCourses: [],
+        ),
       },
     );
     await tester.pumpWidget(
@@ -488,12 +609,107 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(tester.takeException(), isNull);
 
-    expect(find.text('下方还有课程，向下滑动查看'), findsOneWidget);
-    expect(find.text('下方还有考试，向下滑动查看'), findsNothing);
+    final titleFinder = find.text('大学物理C2');
+    final roomFinder = find.text('崇礼楼(10号楼)501');
+    final teacherFinder = find.text('陈晨');
+    expect(
+      tester.renderObject<RenderParagraph>(titleFinder).didExceedMaxLines,
+      isFalse,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(roomFinder).didExceedMaxLines,
+      isFalse,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(teacherFinder).didExceedMaxLines,
+      isFalse,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+    final cellRect = tester.getRect(find.byType(ScheduleCourseCell));
+    final titleRect = tester.getRect(titleFinder);
+    final roomRect = tester.getRect(roomFinder);
+    // 教室紧跟课名下方，把中间空位真正用起来，而不是压到底部截断。
+    expect(roomRect.top - titleRect.bottom, lessThan(8));
+    expect(
+      tester.getRect(teacherFinder).bottom,
+      lessThanOrEqualTo(cellRect.bottom),
+    );
+  });
+
+  testWidgets('one-hour exam cell shows full title, time and room line', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final exam = _examEntry(
+      course: '马克思基本原理',
+      kssj: '第17周 周7(2026-12-27) 10:40-11:40',
+      location: '子良楼207（公共计算机实验室五）',
+    );
+    final blocks = buildWeekExamBlocks(
+      exams: [exam],
+      week: 17,
+      weekOneStartDate: DateTime(2026, 8, 31),
+    );
+    final viewModel = ScheduleWeekViewModel(
+      week: 17,
+      days: {
+        7: ScheduleDayCourses(
+          currentWeekCourses: const [],
+          otherWeekCourses: const [],
+          exams: blocks,
+        ),
+      },
+    );
+    await tester.pumpWidget(
+      PreferredCampusScope(
+        campus: PreferredCampus.lianglin,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(weekViewModel: viewModel, actualCurrentWeek: 17),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    final titleFinder = find.text('马克思基本原理');
+    final timeStartFinder = find.text('10:40-');
+    final timeEndFinder = find.text('11:40');
+    final roomFinder = find.text('子良楼207（公共计算机实验室五）');
+    expect(titleFinder, findsOneWidget);
+    expect(timeStartFinder, findsOneWidget);
+    expect(timeEndFinder, findsOneWidget);
+    expect(roomFinder, findsOneWidget);
+    expect(
+      tester.renderObject<RenderParagraph>(titleFinder).didExceedMaxLines,
+      isFalse,
+      reason: '1 小时考试也要完整显示课名',
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(timeStartFinder).didExceedMaxLines,
+      isFalse,
+      reason: '时间开始部分完整显示',
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(timeEndFinder).didExceedMaxLines,
+      isFalse,
+      reason: '时间结束部分完整显示',
+    );
+    final cellRect = tester.getRect(find.byType(ScheduleExamCell));
+    final titleRect = tester.getRect(titleFinder);
+    final timeStartRect = tester.getRect(timeStartFinder);
+    final timeEndRect = tester.getRect(timeEndFinder);
+    final roomRect = tester.getRect(roomFinder);
+    expect(timeStartRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
+    expect(timeEndRect.top, greaterThanOrEqualTo(timeStartRect.bottom - 0.5));
+    expect(roomRect.top, greaterThanOrEqualTo(timeEndRect.bottom - 0.5));
+    expect(roomRect.bottom, lessThanOrEqualTo(cellRect.bottom + 0.5));
   });
 }

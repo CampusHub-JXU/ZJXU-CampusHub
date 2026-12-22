@@ -135,20 +135,20 @@ class ScheduleExamCell extends StatelessWidget {
     final timeText = exam.timeRange;
     final cellHeight = height;
     final narrow = dayColumnWidth < 24;
-    // 48dp/节刻度下：1 小时考试约 66dp、1.5 小时 108dp、2 小时 132dp。
-    // 最短的整点考试也要同时看到课名、时间和考场，因此门槛压到 64dp。
-    final hasRoom = !narrow && cellHeight >= 64;
+    // 64dp/节刻度下：1 小时考试约 88dp、1.5 小时 144dp、2 小时 176dp。
+    // 内容自顶向下连续排布（徽标 → 课名 → 时间 → 考场），把整块高度
+    // 都用起来：1 小时考试也能完整显示 3 行课名 + 时间 + 1 行考场，
+    // 1.5/2 小时考试考场可换行到 5/8 行。
+    final hasRoom = !narrow && cellHeight >= 78;
     final titleLines = cellHeight >= 150
+        ? 6
+        : cellHeight >= 110
         ? 4
+        : 3;
+    final roomMaxLines = cellHeight >= 160
+        ? 8
         : cellHeight >= 120
-        ? 3
-        : cellHeight >= 96
-        ? 2
-        : 1;
-    final roomMaxLines = cellHeight >= 120
-        ? 3
-        : cellHeight >= 96
-        ? 2
+        ? 5
         : 1;
     final metaColor = surfaces.ink2;
 
@@ -164,7 +164,7 @@ class ScheduleExamCell extends StatelessWidget {
         width: dayColumnWidth,
         height: cellHeight,
         child: Padding(
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1.5),
           child: Material(
             color: surfaces.dangerTint,
             borderRadius: _cellBorderRadius,
@@ -175,10 +175,10 @@ class ScheduleExamCell extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: _cellBorderRadius,
-                  border: Border.all(color: surfaces.danger, width: 1.2),
+                  border: Border.all(color: surfaces.danger, width: 1),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(3, 3, 3, 3),
+                  padding: const EdgeInsets.fromLTRB(3, 1, 3, 1),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -190,66 +190,56 @@ class ScheduleExamCell extends StatelessWidget {
                             key: const ValueKey('schedule-exam-badge'),
                             background: surfaces.danger,
                             foreground: onBadge,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 3,
+                              vertical: 1,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 0.5),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: Text(
-                            exam.courseName,
-                            style: AppScheduleType.cellTitle.copyWith(
-                              color: surfaces.ink1,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: titleLines,
-                            overflow: TextOverflow.ellipsis,
+                        child: SingleChildScrollView(
+                          physics: const NeverScrollableScrollPhysics(),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                exam.courseName,
+                                style: AppScheduleType.cellTitle.copyWith(
+                                  color: surfaces.ink1,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.1,
+                                ),
+                                maxLines: titleLines,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (timeText.isNotEmpty) ...[
+                                const SizedBox(height: 0.5),
+                                // 时间拆成「开始- / 结束」两行完整显示：窄列里
+                                // 11 个字符单行会被 FittedBox 缩到看不清，两行
+                                // 各自仍按原字号等比兜底（仍超宽时才缩小）。
+                                _ExamTimeBlock(
+                                  timeText: timeText,
+                                  color: metaColor,
+                                ),
+                              ],
+                              if (hasRoom && location.isNotEmpty) ...[
+                                const SizedBox(height: 0.5),
+                                Text(
+                                  location,
+                                  style: AppScheduleType.cellRoom.copyWith(
+                                    color: metaColor,
+                                  ),
+                                  maxLines: roomMaxLines,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ),
-                      if (hasRoom || timeText.isNotEmpty)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: cellHeight - 34,
-                          ),
-                          child: SingleChildScrollView(
-                            physics: const NeverScrollableScrollPhysics(),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (timeText.isNotEmpty)
-                                  // 完整时间不折行：窄列时等比缩小，避免
-                                  // 「14:00-1 / 6:00」这种从数字中间断开。
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      timeText,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: AppScheduleType.cellRoom.copyWith(
-                                        color: metaColor,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                if (hasRoom && location.isNotEmpty) ...[
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    location,
-                                    style: AppScheduleType.cellRoom.copyWith(
-                                      color: metaColor,
-                                    ),
-                                    maxLines: roomMaxLines,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -260,6 +250,42 @@ class ScheduleExamCell extends StatelessWidget {
       ),
     );
     return cell;
+  }
+}
+
+/// 考试时间块：把 `HH:mm-HH:mm` 在连字符处拆成两行（第一行带 `-`），
+/// 保持 9.5sp 正常字号完整显示；只有单行仍超宽时才用 [FittedBox] 等比缩小。
+class _ExamTimeBlock extends StatelessWidget {
+  const _ExamTimeBlock({required this.timeText, required this.color});
+
+  final String timeText;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppScheduleType.cellRoom.copyWith(
+      color: color,
+      fontWeight: FontWeight.w600,
+    );
+    final parts = timeText.split('-');
+    final lines =
+        parts.length == 2 &&
+            parts[0].trim().isNotEmpty &&
+            parts[1].trim().isNotEmpty
+        ? ['${parts[0].trim()}-', parts[1].trim()]
+        : [timeText];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in lines)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(line, maxLines: 1, softWrap: false, style: style),
+          ),
+      ],
+    );
   }
 }
 
