@@ -19,6 +19,7 @@ class ScheduleExamCell extends StatelessWidget {
     required this.block,
     required this.height,
     required this.dayColumnWidth,
+    this.slotHeight = scheduleGridSlotHeight,
   });
 
   final ScheduleExamBlock block;
@@ -26,6 +27,9 @@ class ScheduleExamCell extends StatelessWidget {
   /// 网格内高度（考试块按连续时间轴等比换算，不一定是整节课的倍数）。
   final double height;
   final double dayColumnWidth;
+
+  /// 当前纵向时间轴缩放（每节课行高，dp）；用于按比例决定标题 / 考场行数。
+  final double slotHeight;
 
   static const _cellBorderRadius = BorderRadius.all(
     Radius.circular(AppRadius.cell),
@@ -135,19 +139,18 @@ class ScheduleExamCell extends StatelessWidget {
     final timeText = exam.timeRange;
     final cellHeight = height;
     final narrow = dayColumnWidth < 24;
-    // 64dp/节刻度下：1 小时考试约 88dp、1.5 小时 144dp、2 小时 176dp。
-    // 内容自顶向下连续排布（徽标 → 课名 → 时间 → 考场），把整块高度
-    // 都用起来：1 小时考试也能完整显示 3 行课名 + 时间 + 1 行考场，
-    // 1.5/2 小时考试考场可换行到 5/8 行。
-    final hasRoom = !narrow && cellHeight >= 78;
-    final titleLines = cellHeight >= 150
+    // 以标准 64dp/节 为基准按比例换算：1 小时考试约 1.375 节、1.5 小时
+    // 2.25 节、2 小时 2.75 节。内容自顶向下连续排布（徽标 → 课名 →
+    // 时间 → 考场），把整块高度都用起来。
+    final hasRoom = !narrow && cellHeight >= slotHeight * 1.22;
+    final titleLines = cellHeight >= slotHeight * 2.5
         ? 6
-        : cellHeight >= 110
+        : cellHeight >= slotHeight * 1.72
         ? 4
         : 3;
-    final roomMaxLines = cellHeight >= 160
+    final roomMaxLines = cellHeight >= slotHeight * 2.4
         ? 8
-        : cellHeight >= 120
+        : cellHeight >= slotHeight * 1.7
         ? 5
         : 1;
     final metaColor = surfaces.ink2;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../academic/schedule_constants.dart';
 import '../theme/app_preferences_controller.dart';
 import '../preferences/preferred_campus.dart';
 import '../theme/app_icon_style.dart';
@@ -23,6 +24,7 @@ class AppPreferencesStore {
   static const _appIconStyleKey = 'app_icon_style';
   static const _showNonCurrentWeekCoursesKey =
       'schedule_show_non_current_week_courses';
+  static const _scheduleAxisHeightKey = 'schedule_axis_height';
 
   /// 已退役的图标偏好键（深浅自动翻转那套已并入资源限定符）。
   static const _retiredIconKeys = [
@@ -148,6 +150,21 @@ class AppPreferencesStore {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setBool(_showNonCurrentWeekCoursesKey, value)) {
       throw StateError('Unable to save schedule display preference');
+    }
+  }
+
+  Future<double> loadScheduleAxisHeight() async {
+    final prefs = await SharedPreferences.getInstance();
+    return clampScheduleAxisHeight(prefs.getDouble(_scheduleAxisHeightKey));
+  }
+
+  Future<void> saveScheduleAxisHeight(double value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setDouble(
+      _scheduleAxisHeightKey,
+      clampScheduleAxisHeight(value),
+    )) {
+      throw StateError('Unable to save schedule axis height preference');
     }
   }
 }

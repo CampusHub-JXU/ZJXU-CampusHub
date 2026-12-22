@@ -32,6 +32,7 @@ class ScheduleCourseCell extends StatelessWidget {
     required this.span,
     required this.dayColumnWidth,
     required this.isCurrentWeek,
+    this.slotHeight = scheduleGridSlotHeight,
     this.isEditing = false,
     this.editEligible = false,
     this.editReduced = false,
@@ -49,6 +50,9 @@ class ScheduleCourseCell extends StatelessWidget {
   final int span;
   final double dayColumnWidth;
   final bool isCurrentWeek;
+
+  /// 当前纵向时间轴缩放（每节课行高，dp）；随右上角设置实时变化。
+  final double slotHeight;
 
   /// 页面级编辑模式开关。
   final bool isEditing;
@@ -272,16 +276,16 @@ class ScheduleCourseCell extends StatelessWidget {
     // 中性卡面，七列网格才不会变成一块花布。
     final accentColor = hue.foreground;
     final cellFillColor = isCurrentWeek ? surfaces.card : surfaces.tile;
-    final cellHeight = scheduleGridSlotHeight * span;
+    final cellHeight = slotHeight * span;
     final narrow = dayColumnWidth < 24;
-    // 2 节（128dp）起显示教室 / 教师；1 节（64dp）只留课名。
-    final hasRoom = !narrow && cellHeight >= 112;
+    // 2 节起显示教室 / 教师；1 节只留课名（阈值随行高缩放）。
+    final hasRoom = !narrow && cellHeight >= slotHeight * 1.75;
     final hasExtraRoom = hasRoom;
     // 课名行数上限：只防超长课名把教室 / 教师完全挤出卡片，正常课名
     // 用不满；剩余高度全部留给教室自动换行，不再写死 2 行截断。
-    final titleLines = cellHeight >= 192
+    final titleLines = cellHeight >= slotHeight * 3
         ? 6
-        : cellHeight >= 128
+        : cellHeight >= slotHeight * 2
         ? 4
         : 2;
     final room = PreferredCampusScope.location(context, course.classroom);

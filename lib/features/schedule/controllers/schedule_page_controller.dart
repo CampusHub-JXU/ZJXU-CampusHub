@@ -103,6 +103,7 @@ class SchedulePageController extends ChangeNotifier {
 
   final Map<int, ScheduleWeekViewModel> _weekViewModels = {};
   bool _showNonCurrentWeekCourses = true;
+  double _axisHeight = scheduleAxisHeightDefault;
   int _displayPreferenceVersion = 0;
   Future<void> _preferenceWriteChain = Future<void>.value();
   bool _disposed = false;
@@ -130,6 +131,9 @@ class SchedulePageController extends ChangeNotifier {
   String? get infoMessage => _infoMessage;
   bool get automaticLoginPaused => _automaticLoginPaused;
   bool get showNonCurrentWeekCourses => _showNonCurrentWeekCourses;
+
+  /// 纵向时间轴缩放（dp/节），默认 [scheduleAxisHeightDefault]。
+  double get axisHeight => _axisHeight;
   List<CourseEntry> get courses => _courses;
   List<ScheduleDateOverride> get dateOverrides =>
       List.unmodifiable(_dateOverrides);
@@ -248,17 +252,28 @@ class SchedulePageController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 加载课表视图偏好（是否显示非本周课程）。
+  /// 加载课表视图偏好（是否显示非本周课程、纵向时间轴缩放）。
   ///
   /// 若加载途中用户已显式切换开关或控制器已释放，丢弃迟到的读盘结果。
   Future<void> loadDisplayPreferences() async {
     final version = _displayPreferenceVersion;
-    final show = await AppPreferencesStore.instance
-        .loadShowNonCurrentWeekCourses();
+    final results = await Future.wait<Object>([
+      AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+      AppPreferencesStore.instance.loadScheduleAxisHeight(),
+    ]);
     if (_disposed || version != _displayPreferenceVersion) return;
-    if (_showNonCurrentWeekCourses == show) return;
-    _showNonCurrentWeekCourses = show;
-    notifyListeners();
+    final show = results[0] as bool;
+    final axisHeight = results[1] as double;
+    var changed = false;
+    if (_showNonCurrentWeekCourses != show) {
+      _showNonCurrentWeekCourses = show;
+      changed = true;
+    }
+    if (_axisHeight != axisHeight) {
+      _axisHeight = axisHeight;
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   /// 切换并持久化「显示非本周课程」开关。
@@ -283,6 +298,35 @@ class SchedulePageController extends ChangeNotifier {
             version == _displayPreferenceVersion &&
             _showNonCurrentWeekCourses != previous) {
           _showNonCurrentWeekCourses = previous;
+          notifyListeners();
+        }
+      }
+    });
+    _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
+  }
+
+  /// 调整并持久化纵向时间轴缩放（dp/节，4dp 一档，超出范围自动吸附）。
+  ///
+  /// 与「显示非本周课程」共用同一套乐观更新 + 串行写盘 + 失败回滚机制。
+  Future<void> setAxisHeight(double value) {
+    final next = clampScheduleAxisHeight(value);
+    final previous = _axisHeight;
+    if (next == previous) return Future<void>.value();
+    final version = ++_displayPreferenceVersion;
+    _axisHeight = next;
+    if (!_disposed) {
+      notifyListeners();
+    }
+    final task = _preferenceWriteChain.then((_) async {
+      if (version != _displayPreferenceVersion) return;
+      try {
+        await AppPreferencesStore.instance.saveScheduleAxisHeight(next);
+      } catch (_) {
+        if (!_disposed &&
+            version == _displayPreferenceVersion &&
+            _axisHeight == next) {
+          _axisHeight = previous;
           notifyListeners();
         }
       }

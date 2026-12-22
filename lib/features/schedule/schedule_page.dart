@@ -18,6 +18,7 @@ import '../../shared/widgets/glass_dialog_route.dart';
 import '../../shared/widgets/login_shell.dart';
 import 'controllers/schedule_page_controller.dart';
 import '../../core/academic/schedule_constants.dart';
+import 'widgets/schedule_axis_sheet.dart';
 import 'widgets/schedule_change_sheet.dart';
 import 'widgets/schedule_course_edit_sheet.dart';
 import 'widgets/schedule_custom_course_sheet.dart';
@@ -325,6 +326,17 @@ class _SchedulePageState extends State<SchedulePage>
     _onLoginSuccess();
   }
 
+  /// 右上角「时间轴缩放」设置：滑杆与快捷档位调节课表每节行高，立即生效并持久化。
+  Future<void> _openAxisScaleSheet() async {
+    await AppFeedback.sheet<void>(
+      context,
+      builder: (sheetContext) => ScheduleAxisSheet(
+        initialHeight: _controller.axisHeight,
+        onChanged: (value) => unawaited(_controller.setAxisHeight(value)),
+      ),
+    );
+  }
+
   Future<void> _showCourseChangeSheet() async {
     final notices = _controller.courseChangeNotices;
     if (notices.isEmpty) return;
@@ -627,6 +639,7 @@ class _SchedulePageState extends State<SchedulePage>
           child: ScheduleGrid(
             key: ValueKey('week-grid-$week'),
             weekViewModel: weekViewModel,
+            slotHeight: _controller.axisHeight,
             actualCurrentWeek: _controller.hasCurrentWeek
                 ? _controller.currentWeek
                 : null,
@@ -662,8 +675,16 @@ class _SchedulePageState extends State<SchedulePage>
           child: Scaffold(
             appBar: AppAppBar(
               title: const Text('课表'),
+              // 紧凑顶栏（对照星链课表的顶部占用）：44dp 仍保留返回与右侧直达动作。
+              toolbarHeight: 44,
               actions: (_controller.loggedIn || _controller.courses.isNotEmpty)
                   ? [
+                      IconButton(
+                        key: const ValueKey('schedule-axis-scale'),
+                        tooltip: '时间轴缩放',
+                        icon: const Icon(Icons.height_rounded),
+                        onPressed: _openAxisScaleSheet,
+                      ),
                       IconButton(
                         key: const ValueKey('schedule-refresh'),
                         tooltip: '刷新课表',

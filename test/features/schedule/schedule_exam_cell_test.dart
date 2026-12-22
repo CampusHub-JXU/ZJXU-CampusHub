@@ -196,6 +196,79 @@ void main() {
     expect(examRect.height, closeTo(144, 0.5), reason: '14:00-16:00 共 144dp');
   });
 
+  testWidgets(
+    'grid scales rows and exam offsets proportionally with slotHeight',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final block = _block(); // 周三 14:00-16:00
+      const course = CourseEntry(
+        courseName: '普通课程',
+        teacherName: '李老师',
+        weekday: 3,
+        startLesson: 6,
+        endLesson: 8,
+        weekRange: '1-18周',
+        classroom: '101',
+        campus: '梁林校区',
+        typeSymbol: '◆',
+      );
+      final viewModel = ScheduleWeekViewModel(
+        week: 1,
+        days: {
+          3: ScheduleDayCourses(
+            currentWeekCourses: const [course],
+            otherWeekCourses: const [],
+            exams: [block],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(
+              weekViewModel: viewModel,
+              actualCurrentWeek: 1,
+              slotHeight: 88,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      final examRect = tester.getRect(find.byType(ScheduleExamCell));
+      final courseRect = tester.getRect(find.byType(ScheduleCourseCell));
+      // 30/40 节 * 88dp = 66dp；14:00-16:00 = 2.25 节 * 88 = 198dp。
+      expect(examRect.top - courseRect.top, closeTo(66, 0.5));
+      expect(examRect.height, closeTo(198, 0.5));
+      expect(courseRect.height, closeTo(264, 0.5));
+
+      // 紧凑档 52dp 下同槽并排仍不溢出，考试高度同步等比缩放。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(
+              weekViewModel: viewModel,
+              actualCurrentWeek: 1,
+              slotHeight: 52,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byType(ScheduleExamCell)).height,
+        closeTo(117, 0.5),
+      );
+    },
+  );
+
   testWidgets('schedule page overlays exam block in the current week', (
     tester,
   ) async {

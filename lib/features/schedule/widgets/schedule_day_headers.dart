@@ -44,7 +44,8 @@ class ScheduleDayHeaders extends StatelessWidget {
           bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 7),
+      // 紧凑表头（对照星链课表压缩顶部占用）：上下各 3dp，今天胶囊内边距收紧。
+      padding: const EdgeInsets.fromLTRB(0, 3, 0, 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -82,8 +83,8 @@ class ScheduleDayHeaders extends StatelessWidget {
                     children: [
                       Container(
                         padding: EdgeInsets.symmetric(
-                          horizontal: isToday ? 6 : 2,
-                          vertical: 3,
+                          horizontal: isToday ? 5 : 2,
+                          vertical: 2,
                         ),
                         decoration: BoxDecoration(
                           color: isToday

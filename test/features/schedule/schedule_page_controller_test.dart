@@ -10,6 +10,7 @@ import 'package:jxu_campus_hub/core/system_surface/domain_event_bus.dart';
 import 'package:jxu_campus_hub/features/schedule/controllers/schedule_page_controller.dart';
 import 'package:jxu_campus_hub/core/academic/exam_model.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
+import 'package:jxu_campus_hub/core/academic/schedule_constants.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_date_override.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
@@ -1121,6 +1122,41 @@ void main() {
         expect(controller.showNonCurrentWeekCourses, isFalse);
       },
     );
+
+    test('defaults axis height to the standard 64dp row', () {
+      final controller = controllerWith(emptyResult);
+      expect(controller.axisHeight, scheduleAxisHeightDefault);
+      expect(controller.axisHeight, 64);
+    });
+
+    test('loads, clamps and persists schedule axis height', () async {
+      // 77 不是 4dp 档位：读取时吸附到最近的 76。
+      await AppPreferencesStore.instance.saveScheduleAxisHeight(77);
+      final controller = controllerWith(emptyResult);
+      await controller.loadDisplayPreferences();
+      expect(controller.axisHeight, 76);
+
+      await controller.setAxisHeight(90);
+      expect(controller.axisHeight, scheduleAxisHeightMax);
+      expect(
+        await AppPreferencesStore.instance.loadScheduleAxisHeight(),
+        scheduleAxisHeightMax,
+      );
+
+      await controller.setAxisHeight(50);
+      expect(controller.axisHeight, scheduleAxisHeightMin);
+      expect(
+        await AppPreferencesStore.instance.loadScheduleAxisHeight(),
+        scheduleAxisHeightMin,
+      );
+
+      // 无效值时读取仍回到默认范围而不是崩溃或 NaN。
+      await AppPreferencesStore.instance.saveScheduleAxisHeight(double.nan);
+      expect(
+        await AppPreferencesStore.instance.loadScheduleAxisHeight(),
+        scheduleAxisHeightDefault,
+      );
+    });
   });
 
   group('exam overlay', () {
