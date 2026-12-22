@@ -188,9 +188,9 @@ void main() {
     expect((examRect.width - courseRect.width).abs(), lessThan(1));
     expect((examRect.left - courseRect.left).abs(), greaterThan(1));
     // 考试 14:00 开始（课程 13:30 开始），块顶按时间轴下移 30 分钟：
-    // 30 / 40 节 * 68dp = 51dp。
-    expect(examRect.top - courseRect.top, closeTo(51, 0.5));
-    expect(examRect.height, closeTo(153, 0.5), reason: '14:00-16:00 共 153dp');
+    // 30 / 40 节 * 48dp = 36dp。
+    expect(examRect.top - courseRect.top, closeTo(36, 0.5));
+    expect(examRect.height, closeTo(108, 0.5), reason: '14:00-16:00 共 108dp');
   });
 
   testWidgets('schedule page overlays exam block in the current week', (
@@ -354,9 +354,8 @@ void main() {
     expect(find.text('18:30-20:30'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
-    // 晚场 18:30-20:30 位于 11–13 节（折叠线以下），向下滚动后应完整可见。
-    await tester.dragFrom(const Offset(200, 600), const Offset(0, -400));
-    await tester.pump();
+    // 48dp/节 压缩后 13 节共 624dp：在 360x800 屏幕上无需滚动就能看到
+    // 全部 3 场考试（含两场 18:30-20:30 晚场）。
     final viewport = tester.getRect(find.byType(ScheduleGrid));
     for (final cell in tester.widgetList<ScheduleExamCell>(
       find.byType(ScheduleExamCell),
@@ -365,13 +364,136 @@ void main() {
       expect(
         rect.top,
         greaterThanOrEqualTo(viewport.top - 0.5),
-        reason: '${cell.block.exam.courseName} 滚动后应位于视口内',
+        reason: '${cell.block.exam.courseName} 应位于视口内',
       );
       expect(
         rect.bottom,
         lessThanOrEqualTo(viewport.bottom + 0.5),
-        reason: '${cell.block.exam.courseName} 滚动后应完整可见',
+        reason: '${cell.block.exam.courseName} 无需滚动即可完整可见',
       );
     }
+    expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+  });
+
+  testWidgets(
+    'scroll hint announces exams below the fold and scrolls to them',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 560);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final exams = [
+        _examEntry(
+          course: '数据库原理及应用',
+          kssj: '第19周 周4(2027-01-07) 18:30-20:30',
+          location: '博闻楼(7号楼)报告厅',
+        ),
+        _examEntry(
+          course: '大学物理C2',
+          kssj: '第19周 周7(2027-01-10) 18:30-20:30',
+          location: '仁心楼(1号楼)546',
+        ),
+        _examEntry(
+          course: '数据结构',
+          kssj: '第19周 周7(2027-01-10) 14:00-16:00',
+          location: '仁心楼(1号楼)321',
+        ),
+      ];
+      final blocks = buildWeekExamBlocks(
+        exams: exams,
+        week: 19,
+        weekOneStartDate: DateTime(2026, 8, 31),
+      );
+      final viewModel = ScheduleWeekViewModel(
+        week: 19,
+        days: {
+          for (var d = 1; d <= 7; d++)
+            d: ScheduleDayCourses(
+              currentWeekCourses: const [],
+              otherWeekCourses: const [],
+              exams: blocks.where((b) => b.weekday == d).toList(),
+            ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScheduleGrid(weekViewModel: viewModel, actualCurrentWeek: 17),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey('schedule-scroll-hint')),
+        findsOneWidget,
+      );
+      expect(find.text('下方还有考试，向下滑动查看'), findsOneWidget);
+
+      // 晚场考试在折叠线以下。
+      final viewport = tester.getRect(find.byType(ScheduleGrid));
+      final dbCell = tester.widget<ScheduleExamCell>(
+        find.ancestor(
+          of: find.text('数据库原理及应用'),
+          matching: find.byType(ScheduleExamCell),
+        ),
+      );
+      expect(
+        tester.getRect(find.byWidget(dbCell)).bottom,
+        greaterThan(viewport.bottom),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
+      for (final cell in tester.widgetList<ScheduleExamCell>(
+        find.byType(ScheduleExamCell),
+      )) {
+        final rect = tester.getRect(find.byWidget(cell));
+        expect(
+          rect.bottom,
+          lessThanOrEqualTo(viewport.bottom + 0.5),
+          reason: '${cell.block.exam.courseName} 点击提示后应完整可见',
+        );
+      }
+    },
+  );
+
+  testWidgets('scroll hint uses neutral copy when only courses are below', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 560);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final viewModel = ScheduleWeekViewModel(
+      week: 19,
+      days: {
+        for (var d = 1; d <= 7; d++)
+          d: const ScheduleDayCourses(
+            currentWeekCourses: [],
+            otherWeekCourses: [],
+          ),
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleGrid(weekViewModel: viewModel, actualCurrentWeek: 17),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('下方还有课程，向下滑动查看'), findsOneWidget);
+    expect(find.text('下方还有考试，向下滑动查看'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('schedule-scroll-hint')), findsNothing);
   });
 }

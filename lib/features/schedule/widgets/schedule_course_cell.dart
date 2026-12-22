@@ -274,21 +274,21 @@ class ScheduleCourseCell extends StatelessWidget {
     final cellFillColor = isCurrentWeek ? surfaces.card : surfaces.tile;
     final cellHeight = scheduleGridSlotHeight * span;
     final narrow = dayColumnWidth < 24;
-    // 列宽 ≈44dp 时一行仅 3~4 个汉字，场地 / 教师行易折行成一团；
-    // 把元信息门槛从 88dp（2 节）抬到 120dp，矮块只留课名，密度立刻松下来。
-    final hasRoom = !narrow && cellHeight >= 120;
-    final hasExtraRoom = hasRoom && cellHeight >= 120;
-    // 课名最多 7 行：一节 68dp 的竖向空间本来就够，没必要提前截断。
-    final titleLines = cellHeight >= 204
+    // 刻度按 48dp/节 重排（旧门槛 120/136/204/88 对应 68dp/节）：
+    // 2 节 = 96dp 起显示教室 / 教师，1 节（48dp）只留课名。
+    final hasRoom = !narrow && cellHeight >= 86;
+    final hasExtraRoom = hasRoom;
+    // 课名行数按整节高度分档：2 节可写 6 行，3 节及以上放开到 7 行。
+    final titleLines = cellHeight >= 144
         ? 7
-        : cellHeight >= 136
+        : cellHeight >= 96
         ? 6
-        : cellHeight >= 88
+        : cellHeight >= 62
         ? 4
         : 2;
-    final classroomMaxLines = cellHeight >= 200 ? 4 : 2;
+    final classroomMaxLines = cellHeight >= 141 ? 4 : 2;
     final room = PreferredCampusScope.location(context, course.classroom);
-    final teacherMaxLines = cellHeight >= 160 ? 2 : 1;
+    final teacherMaxLines = cellHeight >= 113 ? 2 : 1;
     final showWeekTag = !isCurrentWeek && hasExtraRoom;
     // 「已调」徽标纯悬浮在右上角（半透明底、允许与课名重叠），
     // 不再给课名区预留空间——预留会把本就狭窄的课名再挤窄一截。

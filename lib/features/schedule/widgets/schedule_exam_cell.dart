@@ -135,13 +135,21 @@ class ScheduleExamCell extends StatelessWidget {
     final timeText = exam.timeRange;
     final cellHeight = height;
     final narrow = dayColumnWidth < 24;
-    final hasRoom = !narrow && cellHeight >= 88;
-    final titleLines = cellHeight >= 204
+    // 48dp/节刻度下：1 小时考试约 66dp、1.5 小时 108dp、2 小时 132dp。
+    // 最短的整点考试也要同时看到课名、时间和考场，因此门槛压到 64dp。
+    final hasRoom = !narrow && cellHeight >= 64;
+    final titleLines = cellHeight >= 150
         ? 4
-        : cellHeight >= 136
+        : cellHeight >= 120
         ? 3
-        : 2;
-    final roomMaxLines = cellHeight >= 150 ? 3 : 2;
+        : cellHeight >= 96
+        ? 2
+        : 1;
+    final roomMaxLines = cellHeight >= 120
+        ? 3
+        : cellHeight >= 96
+        ? 2
+        : 1;
     final metaColor = surfaces.ink2;
 
     final cell = Semantics(
@@ -170,7 +178,7 @@ class ScheduleExamCell extends StatelessWidget {
                   border: Border.all(color: surfaces.danger, width: 1.2),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(3, 4, 3, 4),
+                  padding: const EdgeInsets.fromLTRB(3, 3, 3, 3),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

@@ -9,7 +9,16 @@ const scheduleSlotCount = 13;
 /// 宽度——`11sp` 刚好排下 3 个汉字，这正是 `O1` 微字阶成立的前提。
 /// 再宽（48dp）就只能排 2 个汉字，课名与教室号必然截断。
 const scheduleGridSlotColumnWidth = 30.0;
-const scheduleGridSlotHeight = 68.0;
+
+/// 单节课的行高（纵向时间轴刻度）。
+///
+/// 课表卡片里的有效信息只有课名 / 教室 / 教师几行字（11sp / 9.5sp），
+/// 68dp 一节的旧刻度会在每格下方留下大片空白、把 13 节课拉到 884dp，
+/// 导致 18:30 之后的晚课和晚场考试长期藏在折叠线以下。压缩到 48dp 后
+/// 13 节共 624dp，常见手机上整张课表基本一屏可见；同时 48dp 仍高于
+/// 最小触控热区，考试块按同一时间轴等比换算（1 小时考试约 66dp）也
+/// 足够容纳「考试徽标 + 课名 + 时间 + 考场」。
+const scheduleGridSlotHeight = 48.0;
 const scheduleUnknownText = '待定';
 const scheduleUnknownTimeText = '??';
 const scheduleInactiveWeekTag = '非本周';
