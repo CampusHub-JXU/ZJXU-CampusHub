@@ -74,7 +74,7 @@ class NoticeSyncSnapshot {
   });
 
   static final NoticeSyncSnapshot empty = NoticeSyncSnapshot(
-    snapshotIds: const <String, DateTime>{},
+    snapshotIds: const <String, String>{},
     inbox: const <Notice>[],
     unreadIds: const <String>{},
     pendingNotifyIds: const <String>{},
@@ -83,9 +83,12 @@ class NoticeSyncSnapshot {
     baselineBuilt: false,
   );
 
-  /// 已知公告全集（id → 首次收录时间）。去重基准，独立持久化，
-  /// 不随收件箱裁剪；超出容量按收录时间裁最旧（窗口化去重承诺）。
-  final Map<String, DateTime> snapshotIds;
+  /// 已知公告全集（id → 首次收录时间，原样保留持久化的 ISO 文本）。
+  /// 去重基准，独立持久化，不随收件箱裁剪；超出容量按收录顺序裁最旧。
+  ///
+  /// 值仅用于写回时保存时间文本，没有消费方需要 `DateTime` 对象；
+  /// 保持字符串可避免每次 reload 解析 2000 条时间戳阻塞 UI 线程。
+  final Map<String, String> snapshotIds;
 
   /// 收件箱条目（新→旧）。
   final List<Notice> inbox;
@@ -320,12 +323,12 @@ class NoticeSyncStore {
       final acceptedFresh = <Notice>[];
       final acceptedBaseline = <Notice>[];
       final acceptedHistoric = <Notice>[];
-      final snapshotIds = Map<String, DateTime>.of(state.snapshotIds);
+      final snapshotIds = Map<String, String>.of(state.snapshotIds);
 
       void absorb(List<Notice> notices, List<Notice> accepted) {
         for (final notice in notices) {
           if (snapshotIds.containsKey(notice.id)) continue;
-          snapshotIds[notice.id] = commit.now;
+          snapshotIds[notice.id] = commit.now.toIso8601String();
           accepted.add(notice);
         }
       }
@@ -334,7 +337,7 @@ class NoticeSyncStore {
       if (gradeBaselineId != null &&
           !snapshotIds.containsKey(gradeBaselineId)) {
         absorb(commit.freshNotices, acceptedHistoric);
-        snapshotIds[gradeBaselineId] = commit.now;
+        snapshotIds[gradeBaselineId] = commit.now.toIso8601String();
       } else {
         absorb(commit.freshNotices, acceptedFresh);
       }
@@ -548,25 +551,61 @@ class NoticeSyncStore {
         .where((n) => unreadIds.contains(n.id))
         .take(3)
         .toList(growable: false);
-    unreadSummary.value = NoticeUnreadSummary(
+    final nextSummary = NoticeUnreadSummary(
       count: unreadIds.length,
       latest: latestUnread,
     );
+    final prevSummary = unreadSummary.value;
+    // 内容未变时不重复通知：页面进页 reload 会无条件读盘，若每次都推送
+    // 新对象，首页 / 通知中心 / 当前 Tab 会在同一次打开里被无效重建多次。
+    if (prevSummary.count != nextSummary.count ||
+        !_sameNoticeList(prevSummary.latest, nextSummary.latest)) {
+      unreadSummary.value = nextSummary;
+    }
 
     final latestAll = visible.where((n) => !n.isGradeRelease).take(3).toList();
-    inboxHead.value = NoticeInboxHead(
+    final nextHeadUnreadIds = latestAll
+        .where((n) => unreadIds.contains(n.id))
+        .map((n) => n.id)
+        .toSet();
+    final nextHead = NoticeInboxHead(
       latest: latestAll,
-      unreadIds: latestAll
-          .where((n) => unreadIds.contains(n.id))
-          .map((n) => n.id)
-          .toSet(),
+      unreadIds: nextHeadUnreadIds,
       unreadCount: unreadIds.length,
     );
+    final prevHead = inboxHead.value;
+    if (prevHead.unreadCount != nextHead.unreadCount ||
+        !_sameNoticeList(prevHead.latest, nextHead.latest) ||
+        !_sameStringSet(prevHead.unreadIds, nextHead.unreadIds)) {
+      inboxHead.value = nextHead;
+    }
+  }
+
+  static bool _sameNoticeList(List<Notice> a, List<Notice> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final left = a[i];
+      final right = b[i];
+      if (left.id != right.id ||
+          left.title != right.title ||
+          left.url != right.url ||
+          left.category != right.category ||
+          left.date != right.date) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _sameStringSet(Set<String> a, Set<String> b) {
+    if (identical(a, b)) return true;
+    return a.length == b.length && a.containsAll(b);
   }
 
   NoticeSyncSnapshot _copyWith(
     NoticeSyncSnapshot state, {
-    Map<String, DateTime>? snapshotIds,
+    Map<String, String>? snapshotIds,
     List<Notice>? inbox,
     Set<String>? unreadIds,
     Set<String>? pendingNotifyIds,
@@ -624,11 +663,11 @@ class NoticeSyncStore {
 
   NoticeSyncSnapshot _decodeState(Map raw) {
     final snapshotIdsRaw = raw['snapshotIds'];
-    final snapshotIds = <String, DateTime>{};
+    final snapshotIds = <String, String>{};
     if (snapshotIdsRaw is Map) {
       snapshotIdsRaw.forEach((key, value) {
-        final at = DateTime.tryParse(value?.toString() ?? '');
-        if (at != null) snapshotIds[key.toString()] = at;
+        final text = value?.toString() ?? '';
+        if (text.isNotEmpty) snapshotIds[key.toString()] = text;
       });
     }
 
@@ -668,9 +707,7 @@ class NoticeSyncStore {
   }) async {
     final encoded = <String, dynamic>{
       'v': _schemaVersion,
-      'snapshotIds': state.snapshotIds.map(
-        (key, value) => MapEntry(key, value.toIso8601String()),
-      ),
+      'snapshotIds': state.snapshotIds,
       'inbox': state.inbox.map((n) => n.toJson()).toList(),
       'unreadIds': state.unreadIds.toList(),
       'pendingNotifyIds': state.pendingNotifyIds.toList(),
