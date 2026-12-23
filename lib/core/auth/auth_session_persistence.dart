@@ -89,8 +89,23 @@ class AuthSessionPersistence {
   @visibleForTesting
   Future<void> Function()? debugBeforePublish;
 
-  Future<Directory> _storageDirectory() =>
-      (debugDirectoryProvider ?? getApplicationSupportDirectory)();
+  Future<Directory> _storageDirectory() async {
+    final override = debugDirectoryProvider;
+    if (override != null) return override();
+    final cached = _cachedDirectory;
+    if (cached != null) return cached;
+    final dir = await getApplicationSupportDirectory();
+    _cachedDirectory = dir;
+    return dir;
+  }
+
+  Directory? _cachedDirectory;
+
+  /// 已解密 envelope 缓存：同一密文在密钥未轮换时无需重复跨平台解密。
+  /// 仅缓存生产 `CredentialStore` 后端；测试注入后端保持原行为。
+  final Map<String, Map<String, CredentialSessionEnvelope>> _decodedEnvelopes =
+      {};
+  bool get _cacheDecodedEnvelopes => _backend is _CredentialStoreBackend;
 
   @visibleForTesting
   Future<Directory> Function()? debugDirectoryProvider;
@@ -119,6 +134,8 @@ class AuthSessionPersistence {
     debugBeforePublish = null;
     _sharedJarRegistered = false;
     _chains.clear();
+    _cachedDirectory = null;
+    _decodedEnvelopes.clear();
   }
 
   String _envelopeKey(CredentialSessionDomain domain) =>
@@ -143,12 +160,24 @@ class AuthSessionPersistence {
       final epoch = int.tryParse(sealed.substring('revoked:'.length));
       if (epoch != null) return CredentialSessionEnvelope(epoch: epoch);
     }
+    CredentialSessionEnvelope? cachedEnvelope;
+    if (_cacheDecodedEnvelopes) {
+      cachedEnvelope = _decodedEnvelopes[key]?[sealed];
+    }
+    if (cachedEnvelope != null) return cachedEnvelope;
     try {
-      final cleartext = _backend is _CredentialStoreBackend
+      final cleartext = _cacheDecodedEnvelopes
           ? await CredentialStore.instance.openSessionEnvelope(key, sealed)
           : sealed;
       final envelope = CredentialSessionEnvelope.tryParse(cleartext);
-      if (envelope != null) return envelope;
+      if (envelope != null) {
+        if (_cacheDecodedEnvelopes) {
+          final bucket = _decodedEnvelopes.putIfAbsent(key, () => {});
+          if (bucket.length >= 4) bucket.clear();
+          bucket[sealed] = envelope;
+        }
+        return envelope;
+      }
     } on PlatformException {
       // Unreadable Keystore payloads cannot restore identity or use legacy state.
     } on FormatException {
@@ -169,20 +198,27 @@ class AuthSessionPersistence {
     final key = _envelopeKey(domain);
     final sealed = !envelope.active
         ? 'revoked:${envelope.epoch}'
-        : _backend is _CredentialStoreBackend
+        : _cacheDecodedEnvelopes
         ? await CredentialStore.instance.sealSessionEnvelope(key, envelope)
         : jsonEncode(envelope.toJson());
     sessionImage.write(key, sealed);
+    if (_cacheDecodedEnvelopes) {
+      final bucket = _decodedEnvelopes[key];
+      bucket?.clear();
+      if (envelope.active) {
+        _decodedEnvelopes.putIfAbsent(key, () => {})[sealed] = envelope;
+      }
+    }
   }
 
   /// Shared by both production jars: WebVPN academic sessions use the unified jar.
   /// A commit can reenter this lock through a jar operation on the same isolate.
   Future<T> withCookieFileLock<T>(Future<T> Function() action) async {
     if (Zone.current[_cookieLockZoneKey] == true) return action();
-    final dir =
-        await (debugDirectoryProvider ?? getApplicationSupportDirectory)();
+    final dir = await _resolveDir();
     final lock = AuthFileLock(
       lockFile: File('${dir.path}${Platform.pathSeparator}auth_cookies.lock'),
+      maxPollDelay: const Duration(milliseconds: 5),
       acquireTimeout: const Duration(seconds: 10),
     );
     return lock.withLock(
@@ -434,6 +470,7 @@ class AuthSessionPersistence {
         : 'auth_session_academic.lock';
     return AuthFileLock(
       lockFile: File('${dir.path}${Platform.pathSeparator}$name'),
+      maxPollDelay: const Duration(milliseconds: 5),
       acquireTimeout: const Duration(seconds: 10),
     );
   }
@@ -441,13 +478,19 @@ class AuthSessionPersistence {
   Future<Directory> _resolveDir() async {
     final override = debugDirectoryProvider;
     if (override != null) return override();
+    final cached = _cachedDirectory;
+    if (cached != null) return cached;
     try {
-      return await getApplicationSupportDirectory();
+      final dir = await getApplicationSupportDirectory();
+      _cachedDirectory = dir;
+      return dir;
     } catch (error) {
       // 平台目录不可用（如测试环境未注册 path_provider）时回退临时目录，
       // 仅影响锁文件位置，不影响会话内容（存于 CredentialStore）。
       AppLogger.instance.auth(LogLevel.warn, '会话锁目录解析失败，回退临时目录', error: error);
-      return Directory.systemTemp;
+      final fallback = Directory.systemTemp;
+      _cachedDirectory = fallback;
+      return fallback;
     }
   }
 }

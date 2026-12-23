@@ -27,6 +27,28 @@ class SharedPersistCookieJar extends PersistCookieJar {
   final File _deletionVersion;
   _SessionCookieStorage get _sessionStorage => storage as _SessionCookieStorage;
 
+  /// 最近一次完整加载 `.index` / `.domains` 时对应的 session image 版本与
+  /// 旧版 FileStorage 目录快照。二者都未变化时内存 Cookie 索引仍然有效，
+  /// 无需每个请求清空重建；任一变化（含其它 isolate/旧版写入）立即重载。
+  int? _loadedImageVersion;
+  String? _loadedLegacySnapshot;
+
+  String _legacySnapshot() {
+    final dir = Directory(_sessionStorage.legacyRootDir);
+    if (!dir.existsSync()) return '';
+    final entries = <String>[];
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is! File) continue;
+      final stat = entity.statSync();
+      entries.add(
+        '${entity.uri.pathSegments.last}|${stat.size}|'
+        '${stat.modified.microsecondsSinceEpoch}',
+      );
+    }
+    entries.sort();
+    return entries.join('\n');
+  }
+
   Future<CookieRequestVersion> requestVersion() async => (
     academic: await _sessions.readEpoch(CredentialSessionDomain.academic),
     unified: await _sessions.readEpoch(CredentialSessionDomain.unified),
@@ -49,36 +71,70 @@ class SharedPersistCookieJar extends PersistCookieJar {
     hostCookies.clear();
     domainCookies.clear();
     await super.forceInit();
+    _loadedImageVersion = _sessions.sessionImage.version;
+    _loadedLegacySnapshot = _legacySnapshot();
+  }
+
+  Future<void> _ensureFresh() async {
+    if (_loadedImageVersion == _sessions.sessionImage.version &&
+        _loadedLegacySnapshot == _legacySnapshot()) {
+      return;
+    }
+    await _reload();
   }
 
   @override
-  Future<void> forceInit() => withLock(_reload);
+  Future<void> forceInit() => withLock(() async {
+    try {
+      await _reload();
+    } catch (_) {
+      _loadedImageVersion = null;
+      _loadedLegacySnapshot = null;
+      rethrow;
+    }
+  });
 
   @override
   Future<List<Cookie>> loadForRequest(Uri uri) => withLock(() async {
-    await _reload();
+    await _ensureFresh();
     return super.loadForRequest(uri);
   });
 
   @override
   Future<void> saveFromResponse(Uri uri, List<Cookie> cookies) async {
     if (cookies.isEmpty) return;
-    await withLock(() async {
-      _sessions.sessionImage.guard(NetworkEpoch.scoped);
-      await _reload();
-      await super.loadForRequest(uri);
-      await super.saveFromResponse(uri, cookies);
-    });
+    try {
+      await withLock(() async {
+        _sessions.sessionImage.guard(NetworkEpoch.scoped);
+        await _ensureFresh();
+        await super.loadForRequest(uri);
+        await super.saveFromResponse(uri, cookies);
+      });
+      _loadedImageVersion = _sessions.sessionImage.version;
+      _loadedLegacySnapshot = _legacySnapshot();
+    } catch (_) {
+      _loadedImageVersion = null;
+      _loadedLegacySnapshot = null;
+      rethrow;
+    }
   }
 
-  Future<void> _delete(Future<void> Function() action) => withLock(() async {
-    await _reload();
-    final random = Random.secure();
-    _sessionStorage.writeVersion(
-      '${random.nextInt(1 << 32)}:${random.nextInt(1 << 32)}',
-    );
-    await action();
-  });
+  Future<void> _delete(Future<void> Function() action) async {
+    try {
+      await withLock(() async {
+        await _ensureFresh();
+        final random = Random.secure();
+        _sessionStorage.writeVersion(
+          '${random.nextInt(1 << 32)}:${random.nextInt(1 << 32)}',
+        );
+        await action();
+      });
+    } catch (_) {
+      _loadedImageVersion = null;
+      _loadedLegacySnapshot = null;
+      rethrow;
+    }
+  }
 
   @override
   Future<void> delete(Uri uri, [bool withDomainSharedCookie = false]) =>
@@ -99,11 +155,20 @@ class SharedPersistCookieJar extends PersistCookieJar {
 final class _SessionCookieStorage implements Storage {
   _SessionCookieStorage(String directory, this.sessions)
     : legacy = FileStorage(directory),
+      legacyRootDir = _legacyRoot(directory),
       namespace =
           'cookie/${Uri.file(directory).normalizePath().path.replaceFirst(RegExp(r'/+$'), '')}/';
 
+  static String _legacyRoot(String directory) {
+    var base = directory.replaceAll('\\', '/');
+    if (!base.endsWith('/')) base = '$base/';
+    // PersistCookieJar 默认 persistSession=true、ignoreExpires=false。
+    return '${base}ie0_ps1/';
+  }
+
   final AuthSessionPersistence sessions;
   final FileStorage legacy;
+  final String legacyRootDir;
   final String namespace;
 
   @override
