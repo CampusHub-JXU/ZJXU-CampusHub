@@ -66,26 +66,44 @@ class SecondClassroomService {
     return parseSecondClassroomActivityPagePayload(payload);
   }
 
+  /// 列表页一次性拉取所有页时使用的页大小与并发度。
+  ///
+  /// 默认查询的 `limit` 只有 10；「全部状态 / 含未开放」会翻到大量历史活动，
+  /// 串行逐页请求在几十上百页时会拖到几十秒。服务端已支持 50 条/页（持续
+  /// 监测路径同样使用 50），这里统一放大到 50 并以有界并发翻页，兼顾校方
+  /// 接口压力与首屏等待时间。
+  static const int _bulkPageSize = 50;
+  static const int _bulkPageConcurrency = 4;
+
   Future<SecondClassroomActivityPage> fetchAllActivities(
     SecondClassroomActivityQuery query,
   ) async {
-    final pageSize = query.limit <= 0 ? 20 : query.limit;
+    final pageSize = query.limit < _bulkPageSize ? _bulkPageSize : query.limit;
     final firstPage = await searchActivities(
       query.copyWith(page: 1, limit: pageSize),
     );
     final activitiesById = <int, SecondClassroomActivity>{};
-    for (final activity in firstPage.items) {
-      activitiesById[activity.id] = activity;
-    }
-
-    final totalPages = firstPage.totalPages <= 0 ? 1 : firstPage.totalPages;
-    for (var pageIndex = 2; pageIndex <= totalPages; pageIndex += 1) {
-      final page = await searchActivities(
-        query.copyWith(page: pageIndex, limit: pageSize),
-      );
-      for (final activity in page.items) {
+    void merge(Iterable<SecondClassroomActivity> items) {
+      for (final activity in items) {
         activitiesById[activity.id] = activity;
       }
+    }
+
+    merge(firstPage.items);
+    final totalPages = firstPage.totalPages <= 0 ? 1 : firstPage.totalPages;
+    var nextPage = 2;
+    while (nextPage <= totalPages) {
+      final waveEnd = nextPage + _bulkPageConcurrency - 1;
+      final end = waveEnd < totalPages ? waveEnd : totalPages;
+      final pages = await Future.wait<SecondClassroomActivityPage>([
+        for (var pageIndex = nextPage; pageIndex <= end; pageIndex += 1)
+          searchActivities(query.copyWith(page: pageIndex, limit: pageSize)),
+      ]);
+      // Future.wait 保持输入顺序；按页号顺序合并，保证列表顺序与串行一致。
+      for (final page in pages) {
+        merge(page.items);
+      }
+      nextPage = end + 1;
     }
 
     return SecondClassroomActivityPage(
