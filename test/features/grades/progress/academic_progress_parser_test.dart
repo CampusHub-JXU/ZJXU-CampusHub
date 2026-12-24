@@ -72,6 +72,17 @@ void main() {
     expect(leaves, ['其他必修课', '实践环节', '“四史”类', '自然科学类', '其他课程']);
   });
 
+  test('已获学分缺失时不推算缺口，真实零学分仍可计算', () {
+    RequirementNode parse(String value) => parseAcademicProgressIndex(
+      _fixture().replaceFirst("yxxf='70.0'", "yxxf='$value'"),
+    )!.roots.first.children.first;
+    final unknown = parse('');
+    expect(unknown.earnedCredits, isNull);
+    expect(unknown.missingCredits, isNull);
+    expect(unknown.creditStatus, CreditStatus.none);
+    expect(parse('0').missingCredits, 120);
+  });
+
   test('结构无法识别时 fail closed', () {
     expect(parseAcademicProgressIndex('<html><body>登录</body></html>'), isNull);
   });

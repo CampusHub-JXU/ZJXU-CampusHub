@@ -232,15 +232,18 @@ class RequirementNode {
 
   double? get missingCredits {
     final req = requiredCredits;
-    if (req == null) return null;
-    final missing = req - (earnedCredits ?? 0);
+    final earned = earnedCredits;
+    if (req == null || earned == null) return null;
+    final missing = req - earned;
     return missing > 0 ? missing : 0;
   }
 
   CreditStatus get creditStatus {
     final req = requiredCredits;
-    if (req == null || isOtherCourses) return CreditStatus.none;
-    final earned = earnedCredits ?? 0;
+    final earned = earnedCredits;
+    if (req == null || earned == null || isOtherCourses) {
+      return CreditStatus.none;
+    }
     if (earned < req) return CreditStatus.notMet;
     if (earned > req) return CreditStatus.exceeded;
     return CreditStatus.met;

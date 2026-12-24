@@ -149,8 +149,7 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.text('必修课合计'), findsOneWidget);
     expect(find.text('40/120 学分'), findsOneWidget);
-    expect(find.text('其他必修课'), findsOneWidget);
-    expect(find.text('32/56 学分'), findsOneWidget);
+    expect(find.text('其他必修课'), findsNothing);
     expect(find.text('创新创业情况'), findsOneWidget);
     expect(find.text('尚无数据'), findsOneWidget);
 
@@ -245,11 +244,13 @@ void main() {
     );
   });
 
-  testWidgets('点末节点弹出要求学分与修读状态，不含成绩数字', (tester) async {
+  testWidgets('点模块按层级弹出末节点学分与修读状态，不含成绩数字', (tester) async {
     await pumpPage(tester);
 
-    await tester.tap(find.text('其他必修课'));
+    await tester.tap(find.text('必修课合计'));
     await tester.pumpAndSettle();
+    expect(find.text('其他必修课'), findsOneWidget);
+    expect(find.textContaining('要求 120 学分 · 已获 40 学分'), findsOneWidget);
 
     // 节点要求 / 已获学分 + 门次。
     expect(find.textContaining('要求 56 学分 · 已获 32 学分'), findsOneWidget);
@@ -266,6 +267,44 @@ void main() {
     expect(find.textContaining('补考'), findsNothing);
     expect(find.textContaining('重修'), findsNothing);
     expect(find.text('55'), findsNothing);
+  });
+
+  testWidgets('直接点叶模块保留课程，未知已获学分不推算差额', (tester) async {
+    await pumpPage(
+      tester,
+      report: const AcademicProgressReport(
+        summary: AcademicProgressSummary(),
+        roots: [
+          RequirementNode(
+            id: 'root',
+            name: '主修',
+            children: [
+              RequirementNode(
+                id: 'module',
+                name: '实习模块',
+                requiredCredits: 6,
+                isLeaf: true,
+                courses: [
+                  AcademicProgressCourse(
+                    courseCode: 'A',
+                    courseName: '专业见习',
+                    status: CourseStudyStatus.studying,
+                    credits: 2,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    expect(find.text('--/6 学分'), findsOneWidget);
+    await tester.tap(find.text('实习模块'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('要求 6 学分 · 已获 -- 学分'), findsOneWidget);
+    expect(find.textContaining('还差'), findsNothing);
+    expect(find.text('专业见习'), findsOneWidget);
+    expect(find.text('在修'), findsOneWidget);
   });
 
   testWidgets('末节点无课程时给出安全提示', (tester) async {

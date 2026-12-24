@@ -176,7 +176,7 @@ RequirementNode? _parseBlock(String parentId, String block) {
     requiredCredits: requiredCredits,
     earnedCredits: requiredCredits == null
         ? null
-        : double.tryParse(attr('yxxf')) ?? 0,
+        : double.tryParse(attr('yxxf')),
     requiredCount: requiredCount,
     metCount: metCount,
     relation: RequirementRelation.fromCode(attr('xfyqzjdgx')),

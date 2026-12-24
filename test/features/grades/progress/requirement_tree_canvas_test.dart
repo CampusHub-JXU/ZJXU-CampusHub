@@ -1,81 +1,162 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:io';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/features/grades/progress/academic_progress_model.dart';
+import 'package:jxu_campus_hub/features/grades/progress/academic_progress_parser.dart';
 import 'package:jxu_campus_hub/features/grades/progress/requirement_tree_canvas.dart';
 
-RequirementNode _n(
-  String id, [
-  List<RequirementNode> children = const [],
-  RequirementRelation relation = RequirementRelation.all,
-]) => RequirementNode(
-  id: id,
-  name: id,
-  children: children,
-  relation: relation,
-  isLeaf: children.isEmpty,
-);
+List<RequirementNode> _plan(int count) => [
+  RequirementNode(
+    id: 'root',
+    name: '主修',
+    relation: RequirementRelation.any,
+    children: [
+      for (var i = 0; i < count; i++)
+        RequirementNode(
+          id: 'm$i',
+          name: i == 0 ? '超长名称的跨学科课程模块实践教学与专业综合能力训练' : '模块$i',
+          requiredCredits: 10,
+          earnedCredits: i == 0 ? null : i - 1.0,
+        ),
+    ],
+  ),
+];
+
+Future<void> _pump(
+  WidgetTester tester,
+  List<RequirementNode> roots, {
+  bool reduced = false,
+  ValueChanged<RequirementNode>? onTap,
+  double scale = 1,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 360,
+            height: 520,
+            child: MediaQuery(
+              data: MediaQueryData(
+                disableAnimations: reduced,
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: RequirementTreeCanvas(
+                roots: roots,
+                onLeafTap: onTap ?? (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+Finder _node(int i) => find.byKey(ValueKey('m$i'));
+Matrix4 _matrix(WidgetTester tester) => tester
+    .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+    .transformationController!
+    .value;
 
 void main() {
-  const w = RequirementTreeLayout.nodeWidth;
-  const h = RequirementTreeLayout.nodeHeight;
-  const pad = RequirementTreeLayout.padding;
-  const col = RequirementTreeLayout.columnGap;
-  const row = RequirementTreeLayout.rowGap;
+  testWidgets('教务页面解析出的模块与独立根均可进入原始子树', (tester) async {
+    final html = File(
+      'test/fixtures/academic_progress/xsxyqk_index_excerpt.html',
+    ).readAsStringSync();
+    final roots = parseAcademicProgressIndex(html)!.roots;
+    RequirementNode? tapped;
+    await _pump(tester, roots, onTap: (node) => tapped = node);
+    for (final node in [...roots, ...roots.first.children]) {
+      await tester.tap(find.text(node.name));
+      expect(tapped, same(node));
+    }
+    expect(tapped!.children.last.name, '自然科学类');
+    expect(find.text('70/120 学分'), findsOneWidget);
+  });
 
-  test('末节点逐行排列，父节点居中于首尾子节点', () {
-    final layout = layoutRequirementTree([
-      _n('root', [
-        _n('a', [_n('a1'), _n('a2')]),
-        _n('b'),
-      ]),
-      _n('other'),
-    ]);
+  for (final count in [3, 5, 8]) {
+    testWidgets('$count 个模块完整环绕，长名称不溢出，回调保留真实节点', (tester) async {
+      final roots = _plan(count);
+      RequirementNode? tapped;
+      await _pump(tester, roots, scale: 2, onTap: (node) => tapped = node);
+      final center = tester.getCenter(find.byKey(const ValueKey('root')));
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      for (var i = 0; i < count; i++) {
+        final p = tester.getCenter(_node(i));
+        expect(viewport.contains(p), isTrue);
+        expect((p - center).distance, greaterThan(85));
+        for (var j = 0; j < i; j++) {
+          expect((p - tester.getCenter(_node(j))).distance, greaterThan(80));
+        }
+        await tester.tap(_node(i));
+        expect(tapped, same(roots.first.children[i]));
+      }
+      expect(find.text('--/10 学分'), findsOneWidget);
+      expect(find.text('0/10 学分'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
-    expect(layout.nodes['a1']!.top, pad);
-    expect(layout.nodes['a2']!.top, pad + h + row);
-    expect(layout.nodes['b']!.top, pad + 2 * (h + row));
-    expect(layout.nodes['other']!.top, pad + 3 * (h + row));
-    expect(layout.nodes['a']!.top, (pad + pad + h + row) / 2);
-    expect(
-      layout.nodes['root']!.top,
-      (layout.nodes['a']!.top + layout.nodes['b']!.top) / 2,
+  testWidgets('节点相撞立即让位，松手后回弹并停止调度帧', (tester) async {
+    await _pump(tester, _plan(5));
+    final a = tester.getCenter(_node(0));
+    final b = tester.getCenter(_node(1));
+    final finger = await tester.startGesture(a);
+    await finger.moveBy((b - a) * .7);
+    await tester.pump();
+    expect((tester.getCenter(_node(0)) - a).distance, greaterThan(30));
+    expect((tester.getCenter(_node(1)) - b).distance, greaterThan(5));
+    expect(_matrix(tester).isIdentity(), isTrue);
+    await finger.up();
+    await tester.pump();
+    final released = tester.getCenter(_node(0));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.getCenter(_node(0)), isNot(released));
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 16),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 2),
     );
-    expect(layout.nodes['a1']!.left, pad + 2 * (w + col));
-    expect(
-      layout.size,
-      Size(pad * 2 + 3 * w + 2 * col, pad * 2 + 4 * h + 3 * row),
-    );
-    expect(layout.edges, hasLength(4));
+    expect(tester.getCenter(_node(0)), a);
+    expect(tester.getCenter(_node(1)), b);
+    expect(tester.binding.transientCallbackCount, 0);
   });
 
-  test('任意深度都布局，不丢子树', () {
-    final layout = layoutRequirementTree([
-      _n('l0', [
-        _n('l1', [
-          _n('l2', [
-            _n('l3', [_n('l4')]),
-          ]),
-        ]),
-      ]),
-    ]);
-    expect(layout.nodes.keys, containsAll(['l0', 'l1', 'l2', 'l3', 'l4']));
-    expect(layout.nodes['l4']!.left, pad + 4 * (w + col));
-    expect(layout.size.width, pad * 2 + 5 * w + 4 * col);
+  testWidgets('回弹中开启减动效立即归位，保留点击、缩放和复位', (tester) async {
+    final roots = _plan(3);
+    await _pump(tester, roots);
+    final a = tester.getCenter(_node(0));
+    await tester.drag(_node(0), const Offset(65, 0));
+    await tester.pump();
+    expect(tester.getCenter(_node(0)), isNot(a));
+    RequirementNode? tapped;
+    await _pump(tester, roots, reduced: true, onTap: (node) => tapped = node);
+    expect(tester.getCenter(_node(0)), a);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.tap(_node(0));
+    expect(tapped, same(roots.first.children.first));
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    final left = await tester.startGesture(center - const Offset(24, 0));
+    final right = await tester.startGesture(center + const Offset(24, 0));
+    await left.moveBy(const Offset(-40, 0));
+    await right.moveBy(const Offset(40, 0));
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    expect(_matrix(tester).getMaxScaleOnAxis(), greaterThan(1));
+    await tester.tap(find.byTooltip('图谱复位'));
+    await tester.pumpAndSettle();
+    expect(_matrix(tester).isIdentity(), isTrue);
+    expect(tester.getCenter(_node(0)), a);
+    expect(tester.binding.transientCallbackCount, 0);
   });
 
-  test('「或者」关系的连线标记为虚线', () {
-    final layout = layoutRequirementTree([
-      _n('g', [_n('x'), _n('y')], RequirementRelation.any),
-      _n('s', [_n('z')], RequirementRelation.any),
-    ]);
-    final alt = layout.edges.where((e) => e.alternative);
-    expect(alt, hasLength(2));
-  });
-
-  test('空树', () {
-    final layout = layoutRequirementTree(const []);
-    expect(layout.nodes, isEmpty);
-    expect(layout.size.height, pad * 2);
+  testWidgets('空树不生成学分或模块', (tester) async {
+    await _pump(tester, const []);
+    expect(find.text('暂无培养方案数据'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsNothing);
   });
 }

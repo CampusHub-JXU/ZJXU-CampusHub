@@ -368,7 +368,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
               child: ClipRect(
                 child: RequirementTreeCanvas(
                   roots: report.roots,
-                  onLeafTap: _showLeafCourses,
+                  onLeafTap: _showCourses,
                 ),
               ),
             ),
@@ -381,17 +381,15 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
   /// 视口低于该高度（横屏手机等）时用单行紧凑读数。
   static const double _compactHeaderMaxHeight = 560;
 
-  /// 末节点按需明细：只展示该培养方案节点的要求 / 已获学分与课程修读状态，
-  /// 不复刻完整成绩页（不显示成绩 / 补考 / 重修数字）。
-  void _showLeafCourses(RequirementNode node) {
-    if (node.courses.isEmpty) {
+  /// 模块按教务原有层级展示，不跨组汇总或去重课程。
+  void _showCourses(RequirementNode node) {
+    if (node.children.isEmpty && node.courses.isEmpty) {
       AppFeedback.toast(
         context,
         node.id == RequirementNode.innovationId ? '尚无数据信息' : '该类别暂无课程',
       );
       return;
     }
-    final summary = _requirementSummary(node);
     AppFeedback.sheet<void>(
       context,
       builder: (context) => ListView(
@@ -402,45 +400,59 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
           AppSpacing.pageMargin,
           AppSpacing.xl,
         ),
-        children: [
-          PlainSectionHeader(node.name),
-          if (summary != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Text(summary, style: context.appText.meta),
-            ),
-          for (final (index, course) in node.courses.indexed) ...[
-            if (index > 0) const SizedBox(height: AppSpacing.sm),
-            AppListTile(
-              title: course.courseName,
-              titleTrailing: AppStatusTag(
-                course.status.label,
-                tone: _statusTone(course.status),
-              ),
-              dimmed: course.status == CourseStudyStatus.notTaken,
-            ),
-          ],
-        ],
+        children: _courseSections(context, node).toList(),
       ),
     );
   }
 
-  /// 节点要求 / 已获学分与门次的紧凑摘要；无任何要求元数据时返回 null。
-  static String? _requirementSummary(RequirementNode node) {
+  Iterable<Widget> _courseSections(
+    BuildContext context,
+    RequirementNode node,
+  ) sync* {
+    final summary = _requirementSummary(node);
+    yield PlainSectionHeader(node.name);
+    if (summary.isNotEmpty) {
+      yield Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Text(summary, style: context.appText.meta),
+      );
+    }
+    for (final (index, course) in node.courses.indexed) {
+      if (index > 0) yield const SizedBox(height: AppSpacing.sm);
+      yield AppListTile(
+        title: course.courseName,
+        titleTrailing: AppStatusTag(
+          course.status.label,
+          tone: _statusTone(course.status),
+        ),
+        dimmed: course.status == CourseStudyStatus.notTaken,
+      );
+    }
+    for (final child in node.children) {
+      yield const SizedBox(height: AppSpacing.md);
+      yield* _courseSections(context, child);
+    }
+  }
+
+  static String _requirementSummary(RequirementNode node) {
     final parts = <String>[];
     final req = node.requiredCredits;
-    if (req != null) {
-      final earned = node.earnedCredits ?? 0;
-      final missing = node.missingCredits ?? 0;
+    final earned = node.earnedCredits;
+    if (req != null || earned != null) {
+      final missing = node.missingCredits;
       parts.add(
-        '要求 ${_fmt(req)} 学分 · 已获 ${_fmt(earned)} 学分'
-        '${missing > 0 ? ' · 还差 ${_fmt(missing)} 学分' : ''}',
+        '要求 ${formatProgressCredits(req)} 学分 · 已获 ${formatProgressCredits(earned)} 学分'
+        '${missing != null && missing > 0 ? ' · 还差 ${formatProgressCredits(missing)} 学分' : ''}',
       );
     }
     if (node.requiredCount != null) {
-      parts.add('要求 ${node.requiredCount} 门 · 达到 ${node.metCount ?? 0} 门');
+      parts.add('要求 ${node.requiredCount} 门 · 达到 ${node.metCount ?? '--'} 门');
     }
-    parts.add('共 ${node.courseTotal} 门 · 通过 ${node.passedTotal} 门');
+    if (node.children.isEmpty) {
+      parts.add('共 ${node.courseTotal} 门 · 通过 ${node.passedTotal} 门');
+    } else if (node.relation != RequirementRelation.all) {
+      parts.add(node.relation.label);
+    }
     return parts.join('；');
   }
 
@@ -470,10 +482,6 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     );
   }
 }
-
-String _fmt(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value.toStringAsFixed(1);
 
 AppStatusTone _statusTone(CourseStudyStatus status) => switch (status) {
   CourseStudyStatus.failed => AppStatusTone.danger,
