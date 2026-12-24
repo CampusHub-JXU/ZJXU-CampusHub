@@ -12,10 +12,7 @@ import 'schedule_edit_wiggle.dart';
 
 /// 课表网格里的一个课程块（设计系统 v2 · `O1` 微字阶 + 8 色色板）。
 ///
-/// 颜色不再由外部传入、也不再按主题色算色相：v2 规定色相由课程名稳定
-/// 哈希到 8 个无障碍色相之一（[AppSurfaces.hueFor]），同一门课在任何设备、
-/// 任何次启动、任何主题下都是同一个颜色；非本周课程统一走
-/// [AppSurfaces.dimmedHue]（降饱和但不隐形）。
+/// 默认按课名取色，周表会为相邻列的重叠课程分配不重复的色相。
 ///
 /// 特定日期编辑相关参数：
 /// * [editEligible]：该课程块是否参与手动调整（本周有效课程才允许长按 /
@@ -32,6 +29,8 @@ class ScheduleCourseCell extends StatelessWidget {
     required this.span,
     required this.dayColumnWidth,
     required this.isCurrentWeek,
+    this.courseHue,
+    this.height,
     this.isEditing = false,
     this.editEligible = false,
     this.editReduced = false,
@@ -49,6 +48,8 @@ class ScheduleCourseCell extends StatelessWidget {
   final int span;
   final double dayColumnWidth;
   final bool isCurrentWeek;
+  final AppCourseHue? courseHue;
+  final double? height;
 
   /// 页面级编辑模式开关。
   final bool isEditing;
@@ -83,15 +84,28 @@ class ScheduleCourseCell extends StatelessWidget {
   /// 详情弹层「删除课程」（仅自定义课程）；返回是否删除成功。
   final Future<bool> Function()? onRequestCustomDelete;
 
-  static const _cellBorderRadius = BorderRadius.all(
-    Radius.circular(AppRadius.cell),
+  static const _cellBorderRadius = BorderRadius.horizontal(
+    left: Radius.circular(2),
+    right: Radius.circular(AppRadius.cell),
   );
 
-  void _showCourseDetail(BuildContext context) {
-    final override = dateOverride;
-    final onRequestEdit = this.onRequestEdit;
-    final onRequestRevert = this.onRequestRevert;
-    final onRequestCustomDelete = this.onRequestCustomDelete;
+  void _showCourseDetail(BuildContext context) => showDetail(
+    context,
+    course,
+    override: dateOverride,
+    onRequestEdit: onRequestEdit,
+    onRequestRevert: onRequestRevert,
+    onRequestCustomDelete: onRequestCustomDelete,
+  );
+
+  static void showDetail(
+    BuildContext context,
+    CourseEntry course, {
+    ScheduleDateOverride? override,
+    VoidCallback? onRequestEdit,
+    Future<bool> Function()? onRequestRevert,
+    Future<bool> Function()? onRequestCustomDelete,
+  }) {
     AppFeedback.sheet<void>(
       context,
       builder: (sheetContext) {
@@ -264,20 +278,15 @@ class ScheduleCourseCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final surfaces = context.appSurfaces;
     final hue = isCurrentWeek
-        ? surfaces.hueFor(course.courseName)
+        ? courseHue ?? surfaces.hueFor(course.courseName)
         : surfaces.dimmedHue;
     final titleColor = hue.foreground;
     final metaColor = hue.foreground.withValues(alpha: 0.78);
-    // 颜色条 + 白 / 黑底：色相只落在左侧 3dp 竖条与文字上，底面积保持
-    // 中性卡面，七列网格才不会变成一块花布。
     final accentColor = hue.foreground;
-    final cellFillColor = isCurrentWeek ? surfaces.card : surfaces.tile;
-    final cellHeight = scheduleGridSlotHeight * span;
+    final cellFillColor = hue.background.withValues(alpha: .82);
+    final cellHeight = height ?? scheduleGridSlotHeight * span;
     final narrow = dayColumnWidth < 24;
-    // 列宽 ≈44dp 时一行仅 3~4 个汉字，场地 / 教师行易折行成一团；
-    // 把元信息门槛从 88dp（2 节）抬到 120dp，矮块只留课名，密度立刻松下来。
-    final hasRoom = !narrow && cellHeight >= 120;
-    final hasExtraRoom = hasRoom && cellHeight >= 120;
+    final hasRoom = !narrow && cellHeight >= 88;
     // 课名最多 7 行：一节 68dp 的竖向空间本来就够，没必要提前截断。
     final titleLines = cellHeight >= 204
         ? 7
@@ -289,7 +298,7 @@ class ScheduleCourseCell extends StatelessWidget {
     final classroomMaxLines = cellHeight >= 200 ? 4 : 2;
     final room = PreferredCampusScope.location(context, course.classroom);
     final teacherMaxLines = cellHeight >= 160 ? 2 : 1;
-    final showWeekTag = !isCurrentWeek && hasExtraRoom;
+    final showWeekTag = !isCurrentWeek && !narrow;
     // 「已调」徽标纯悬浮在右上角（半透明底、允许与课名重叠），
     // 不再给课名区预留空间——预留会把本就狭窄的课名再挤窄一截。
     final showOverrideBadge = dateOverride != null;
@@ -304,12 +313,17 @@ class ScheduleCourseCell extends StatelessWidget {
           '${course.courseName}，'
           '${room.isEmpty ? scheduleUnknownText : room}'
           '${showOverrideBadge ? '，已手动调整' : ''}',
-      onTap: () => _showCourseDetail(context),
+      onTap: isEditing && editEligible
+          ? onRequestEdit
+          : () => _showCourseDetail(context),
       child: SizedBox(
         width: dayColumnWidth,
         height: cellHeight,
         child: Padding(
-          padding: const EdgeInsets.all(2),
+          padding: EdgeInsets.symmetric(
+            horizontal: narrow ? .5 : 1.5,
+            vertical: 1.5,
+          ),
           child: Material(
             color: cellFillColor,
             borderRadius: _cellBorderRadius,
@@ -325,14 +339,20 @@ class ScheduleCourseCell extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 颜色条：色相只在这里和文字上出现，底面积保持中性卡面。
-                  ColoredBox(
-                    color: accentColor,
-                    child: const SizedBox(width: 3),
+                  Container(
+                    width: (dayColumnWidth - 1).clamp(0, 3),
+                    margin: const EdgeInsets.symmetric(vertical: 1),
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(3, 5, 3, 5),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: narrow ? .5 : 2,
+                        vertical: 4,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -343,6 +363,9 @@ class ScheduleCourseCell extends StatelessWidget {
                                 course.courseName,
                                 style: AppScheduleType.cellTitle.copyWith(
                                   color: titleColor,
+                                  fontSize: narrow
+                                      ? (dayColumnWidth - 5).clamp(5, 10)
+                                      : 11,
                                 ),
                                 maxLines: titleLines,
                                 overflow: TextOverflow.ellipsis,
@@ -376,7 +399,7 @@ class ScheduleCourseCell extends StatelessWidget {
                                         ),
                                       ),
                                     ],
-                                    if (hasRoom &&
+                                    if (cellHeight >= 130 &&
                                         course.teacherName.isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Align(

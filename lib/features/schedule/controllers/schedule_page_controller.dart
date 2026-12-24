@@ -402,8 +402,8 @@ class SchedulePageController extends ChangeNotifier {
   void setDisplayWeek(int week) {
     if (week == _displayWeek) return;
     _displayWeek = week;
-    // 周数变化不驱动任何可见 UI（每页网格的角标取自各自的 view model），
-    // 因此不 notifyListeners，避免在拖拽/settle 动画帧内触发全页重建。
+    // 顶栏、日期条和考试汇总跟随翻页更新。
+    notifyListeners();
     _scheduleNearbyWeekPrime(week);
   }
 

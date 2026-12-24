@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/semester/semester_calendar.dart';
@@ -26,19 +28,23 @@ import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
 import 'widgets/schedule_info_banner.dart';
 import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
+import 'schedule_week_view_model.dart';
+import 'widgets/schedule_agenda.dart';
+import 'widgets/schedule_course_cell.dart';
+import 'widgets/schedule_day_headers.dart';
+import 'widgets/schedule_exam_sheet.dart';
+import 'widgets/schedule_glass.dart';
 
 /// 教务登录弹层的呈现函数：返回 true 表示弹层内登录成功。
 typedef ScheduleLoginPromptPresenter = Future<bool> Function(
   BuildContext context,
 );
 
-/// 右上角溢出菜单动作：学期切换直接以学期值（3 / 12）作为菜单 value，
-/// 其余动作使用 [menuAction] 前缀的哨兵值。
-/// 右上角溢出菜单动作：低频入口（调课提醒、自定义课程、学期切换、显示
-/// 偏好）统一收进「更多操作」，AppBar 只保留一个高频直达图标（见
-/// design-guidelines 4.6「次要动作收进 ⋮」）。
 enum _ScheduleMenuAction {
+  today,
+  refresh,
+  exams,
+  height,
   courseChangeNotices,
   addCustomCourse,
   switchTermFirst,
@@ -69,7 +75,7 @@ class SchedulePage extends StatefulWidget {
 class _SchedulePageState extends State<SchedulePage>
     with SingleTickerProviderStateMixin {
   late final SchedulePageController _controller;
-  late final PageController _weekPageController;
+  late PageController _pager;
   late final AnimationController _wiggleController;
   bool _loginPromptShown = false;
   bool _loginPromptInFlight = false;
@@ -87,7 +93,8 @@ class _SchedulePageState extends State<SchedulePage>
       loggedIn: auth.isLoggedIn,
       studentId: auth.currentStudentId,
     );
-    _weekPageController = PageController(
+    _pager = PageController(
+      keepPage: false,
       initialPage: _controller.displayWeek - 1,
     );
     _wiggleController = AnimationController(
@@ -103,6 +110,7 @@ class _SchedulePageState extends State<SchedulePage>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_controller.fetchSchedule());
+        unawaited(_controller.refreshExams());
       });
     } else if (_controller.courses.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -116,7 +124,7 @@ class _SchedulePageState extends State<SchedulePage>
   void dispose() {
     ZhengfangAuth.instance.removeListener(_handleAuthChanged);
     _wiggleController.dispose();
-    _weekPageController.dispose();
+    _pager.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -208,7 +216,7 @@ class _SchedulePageState extends State<SchedulePage>
       context,
       scrollControlled: true,
       builder: (sheetContext) => ScheduleCustomCourseSheet(
-        initialWeekday: DateTime.now().weekday,
+        initialWeekday: _controller.selectedWeekday,
         onSave: _controller.saveCustomCourse,
       ),
     );
@@ -288,8 +296,122 @@ class _SchedulePageState extends State<SchedulePage>
     return ok;
   }
 
-  void _onWeekPageChanged(int index) {
-    _controller.setDisplayWeek(index + 1);
+  bool get _agenda => _controller.viewMode == ScheduleViewMode.agenda;
+
+  void _go(int week, int day, {ScheduleViewMode? mode}) {
+    _exitEditMode();
+    final changed = mode != null && mode != _controller.viewMode;
+    if (mode != null) _controller.setViewMode(mode);
+    _controller.setSelectedWeekday(day);
+    _controller.setDisplayWeek(week);
+    final index = _agenda ? (week - 1) * 7 + day - 1 : week - 1;
+    if (changed || !_pager.hasClients) {
+      _pager.dispose();
+      _pager = PageController(initialPage: index, keepPage: false);
+    } else {
+      _pager.jumpToPage(index);
+    }
+  }
+
+  void _today() => _go(_controller.currentWeek, DateTime.now().weekday);
+
+  Future<void> _pickWeek(BuildContext anchor) async {
+    final week = await showScheduleMenu<int>(
+      anchor,
+      width: 268,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_controller.hasCurrentWeek)
+            TextButton.icon(
+              onPressed: () => Navigator.of(anchor, rootNavigator: true).pop(0),
+              icon: const Icon(Icons.today_rounded),
+              label: const Text('回到今天'),
+            ),
+          for (var row = 0; row < scheduleWeekCount; row += 4)
+            Row(
+              children: [
+                for (
+                  var i = row + 1;
+                  i <= row + 4 && i <= scheduleWeekCount;
+                  i++
+                )
+                  Expanded(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: i == _controller.displayWeek
+                            ? context.appSurfaces.brandTint
+                            : null,
+                      ),
+                      onPressed: () =>
+                          Navigator.of(anchor, rootNavigator: true).pop(i),
+                      child: Text('第$i周'),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+    if (!mounted || week == null) return;
+    if (week == 0) {
+      _today();
+    } else {
+      _go(week, _controller.selectedWeekday);
+    }
+  }
+
+  Future<void> _tools(BuildContext anchor) async {
+    final action = await showScheduleMenu<_ScheduleMenuAction>(
+      anchor,
+      width: 230,
+      right: true,
+      child: Semantics(
+        role: SemanticsRole.menu,
+        container: true,
+        explicitChildNodes: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: _buildMenuItems(context),
+        ),
+      ),
+    );
+    if (mounted && action != null) _handleMenuAction(action);
+  }
+
+  void _adjustHeight() {
+    AppFeedback.sheet<void>(
+      context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: _controller,
+        builder: (ctx, _) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('时间轴高度 · ${_controller.axisHeight.round()} dp / 节'),
+              Slider(
+                min: scheduleAxisHeightMin,
+                max: scheduleAxisHeightMax,
+                divisions:
+                    ((scheduleAxisHeightMax - scheduleAxisHeightMin) /
+                            scheduleAxisHeightStep)
+                        .round(),
+                value: _controller.axisHeight,
+                onChanged: _controller.setAxisHeight,
+              ),
+              TextButton(
+                onPressed: () =>
+                    _controller.setAxisHeight(scheduleAxisHeightDefault),
+                child: const Text('恢复默认'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _refreshScheduleOrLogin() async {
@@ -360,6 +482,14 @@ class _SchedulePageState extends State<SchedulePage>
   /// 复用各按钮原来的回调，行为与直达图标时代完全一致。
   void _handleMenuAction(_ScheduleMenuAction action) {
     switch (action) {
+      case _ScheduleMenuAction.today:
+        _today();
+      case _ScheduleMenuAction.refresh:
+        unawaited(_refreshScheduleOrLogin());
+      case _ScheduleMenuAction.exams:
+        context.pushNamed('exam');
+      case _ScheduleMenuAction.height:
+        _adjustHeight();
       case _ScheduleMenuAction.courseChangeNotices:
         unawaited(_showCourseChangeSheet());
       case _ScheduleMenuAction.addCustomCourse:
@@ -370,10 +500,10 @@ class _SchedulePageState extends State<SchedulePage>
         if (_controller.term == term) return;
         _exitEditMode();
         _controller.switchTerm(term);
-        if (_weekPageController.hasClients) {
-          _weekPageController.jumpToPage(_controller.displayWeek - 1);
+        _go(_controller.displayWeek, _controller.selectedWeekday);
+        if (!_controller.loading && _controller.loggedIn) {
+          unawaited(_controller.fetchSchedule());
         }
-        unawaited(_controller.fetchSchedule());
       case _ScheduleMenuAction.toggleNonCurrentWeek:
         unawaited(
           _controller.setShowNonCurrentWeekCourses(
@@ -434,6 +564,25 @@ class _SchedulePageState extends State<SchedulePage>
     );
 
     return [
+      if (_controller.hasCurrentWeek)
+        PopupMenuItem(
+          value: _ScheduleMenuAction.today,
+          child: _menuRow(context, icon: Icons.today_outlined, label: '回到今天'),
+        ),
+      PopupMenuItem(
+        key: const ValueKey('schedule-refresh'),
+        value: _ScheduleMenuAction.refresh,
+        child: _menuRow(context, icon: Icons.refresh_rounded, label: '刷新课表'),
+      ),
+      PopupMenuItem(
+        value: _ScheduleMenuAction.exams,
+        child: _menuRow(
+          context,
+          icon: Icons.visibility_outlined,
+          label: '查看考试安排',
+        ),
+      ),
+      const PopupMenuDivider(),
       if (notices.isNotEmpty)
         PopupMenuItem<_ScheduleMenuAction>(
           value: _ScheduleMenuAction.courseChangeNotices,
@@ -459,6 +608,10 @@ class _SchedulePageState extends State<SchedulePage>
         child: termRow(12, '第二学期'),
       ),
       const PopupMenuDivider(),
+      PopupMenuItem(
+        value: _ScheduleMenuAction.height,
+        child: _menuRow(context, icon: Icons.height_rounded, label: '时间轴高度'),
+      ),
       PopupMenuItem<_ScheduleMenuAction>(
         value: _ScheduleMenuAction.toggleNonCurrentWeek,
         child: Semantics(
@@ -474,7 +627,7 @@ class _SchedulePageState extends State<SchedulePage>
                 color: showNonCurrent ? cs.primary : cs.onSurfaceVariant,
               ),
               const SizedBox(width: AppSpacing.md),
-              const Text('显示非本周课程'),
+              const Flexible(child: Text('显示非本周课程')),
             ],
           ),
         ),
@@ -487,7 +640,7 @@ class _SchedulePageState extends State<SchedulePage>
     onAction: () => _presentLoginPrompt(force: true),
   );
 
-  Widget _buildScheduleBody() {
+  Widget _missingSchedule() {
     if (_controller.loading && _controller.courses.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -497,30 +650,69 @@ class _SchedulePageState extends State<SchedulePage>
         onRetry: _refreshScheduleOrLogin,
       );
     }
-    if (_controller.courses.isEmpty) {
-      return AppEmptyView(
-        title: '暂无课表数据',
-        message: '当前学期暂无课程安排，可在右上角切换学期查看',
-        icon: Icons.calendar_month_outlined,
-        actionLabel: _controller.loggedIn ? '刷新课表' : null,
-        onAction: _controller.loggedIn ? _refreshScheduleOrLogin : null,
-      );
-    }
+    return AppEmptyView(
+      title: '暂无课表数据',
+      message: '当前学期没有可用的课表缓存，请刷新或切换学期',
+      icon: Icons.calendar_month_outlined,
+      actionLabel: _controller.loggedIn ? '刷新课表' : null,
+      onAction: _controller.loggedIn ? _refreshScheduleOrLogin : null,
+    );
+  }
 
+  Widget _buildScheduleBody() {
+    final week = _controller.weekViewModelFor(_controller.displayWeek);
+    final examsVisible = _hasExams(
+      week,
+      _agenda ? _controller.selectedWeekday : null,
+    );
     return Column(
       children: [
-        if (_controller.loading) const LinearProgressIndicator(minHeight: 2),
+        if (_controller.loading &&
+            (_controller.courses.isNotEmpty || examsVisible))
+          const LinearProgressIndicator(minHeight: 2),
         // 编辑模式下只保留操作提示条：信息横幅先让位，避免上下叠两条
         // 大横幅挤压课表网格高度。
         if (_isEditing)
           _buildEditModeBar()
         else
           ScheduleInfoBanner(
-            message: _bannerMessage(),
+            message: _bannerMessage(examsVisible),
             updatedAt: _controller.scheduleUpdatedAt,
             loggedIn: _controller.loggedIn,
           ),
-        Expanded(child: _buildWeekPager()),
+        if (_agenda)
+          AppTextScaleGuard.scheduleGrid(
+            child: LayoutBuilder(
+              builder: (context, bounds) => ScheduleDayHeaders(
+                slotColumnWidth: 0,
+                dayColumnWidth: bounds.maxWidth / 7,
+                currentWeek: week.week,
+                isCurrentWeek:
+                    _controller.hasCurrentWeek &&
+                    week.week == _controller.currentWeek,
+                selectedDay: _controller.selectedWeekday,
+                onSelectDay: (day) => _go(week.week, day),
+              ),
+            ),
+          ),
+        Expanded(
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              Positioned.fill(child: _buildPager()),
+              if (!_isEditing)
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    top: false,
+                    child: Center(child: ScheduleExamSummary(week: week)),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -607,28 +799,84 @@ class _SchedulePageState extends State<SchedulePage>
     return null;
   }
 
-  String? _bannerMessage() {
-    final parts = <String>[?_termStatusMessage, ?_controller.infoMessage];
+  String? _bannerMessage(bool examsVisible) {
+    final parts = <String>[
+      ?_termStatusMessage,
+      ?_controller.infoMessage,
+      if (examsVisible && _controller.courses.isEmpty && !_controller.loading)
+        _controller.error == null
+            ? '暂无课表缓存，仅显示考试信息'
+            : '课表加载失败：${_controller.error}',
+    ];
     if (parts.isEmpty) return null;
     return parts.join(' · ');
   }
 
-  Widget _buildWeekPager() {
+  void _agendaDetail(int week, CourseEntry course) {
+    final override = _findOverride(week, course);
+    ScheduleCourseCell.showDetail(
+      context,
+      course,
+      override: override,
+      onRequestEdit: () => _openCourseEdit(week, course),
+      onRequestRevert: override == null
+          ? null
+          : () => _revertDateOverride(override),
+      onRequestCustomDelete: course.isCustom
+          ? () => _deleteCustomCourse(course)
+          : null,
+    );
+  }
+
+  bool _hasExams(ScheduleWeekViewModel week, int? day) {
+    bool hasEntries(ScheduleDayCourses d) =>
+        d.exams.isNotEmpty || d.unscheduledExams.isNotEmpty;
+    return week.undatedExams.isNotEmpty ||
+        (day == null
+            ? week.days.values.any(hasEntries)
+            : hasEntries(week.coursesForDay(day)));
+  }
+
+  Widget _buildPager() {
     final editReduced = AppMotion.reduced(context);
+    final agenda = _agenda;
     return PageView.builder(
-      controller: _weekPageController,
+      key: ValueKey(_controller.viewMode),
+      controller: _pager,
       physics: _isEditing
           ? const NeverScrollableScrollPhysics()
           : const ClampingScrollPhysics(),
-      itemCount: scheduleWeekCount,
-      onPageChanged: _onWeekPageChanged,
+      itemCount: scheduleWeekCount * (agenda ? 7 : 1),
+      onPageChanged: (index) {
+        _controller.setDisplayWeek(agenda ? index ~/ 7 + 1 : index + 1);
+        if (agenda) _controller.setSelectedWeekday(index % 7 + 1);
+      },
       itemBuilder: (context, index) {
-        final week = index + 1;
+        final week = agenda ? index ~/ 7 + 1 : index + 1;
+        final day = index % 7 + 1;
         final weekViewModel = _controller.weekViewModelFor(week);
+        final hasExams = _hasExams(weekViewModel, agenda ? day : null);
+        final bottomInset =
+            MediaQuery.paddingOf(context).bottom +
+            (!_isEditing && _hasExams(weekViewModel, null) ? 84.0 : 0.0);
+        if (_controller.courses.isEmpty && !hasExams) return _missingSchedule();
+        if (agenda) {
+          return ScheduleAgendaDay(
+            week: weekViewModel,
+            day: day,
+            hasCourses: _controller.courses.isNotEmpty,
+            bottomInset: bottomInset,
+            onCourse: (c) => _agendaDetail(week, c),
+          );
+        }
         return RepaintBoundary(
           child: ScheduleGrid(
             key: ValueKey('week-grid-$week'),
             weekViewModel: weekViewModel,
+            axisHeight: _controller.axisHeight,
+            bottomInset: bottomInset,
+            selectedDay: _controller.selectedWeekday,
+            onSelectDay: _isEditing ? null : _controller.setSelectedWeekday,
             actualCurrentWeek: _controller.hasCurrentWeek
                 ? _controller.currentWeek
                 : null,
@@ -655,6 +903,8 @@ class _SchedulePageState extends State<SchedulePage>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
+        final available =
+            _controller.loggedIn || _controller.courses.isNotEmpty;
         return PopScope(
           // 编辑模式下系统返回先退出编辑模式，不直接退出页面。
           canPop: !_isEditing,
@@ -663,28 +913,104 @@ class _SchedulePageState extends State<SchedulePage>
           },
           child: Scaffold(
             appBar: AppAppBar(
-              title: const Text('课表'),
-              actions: (_controller.loggedIn || _controller.courses.isNotEmpty)
-                  ? [
-                      IconButton(
-                        key: const ValueKey('schedule-refresh'),
-                        tooltip: '刷新课表',
-                        icon: const Icon(Icons.refresh),
-                        onPressed: _refreshScheduleOrLogin,
+              leading: BackButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+              centerTitle: false,
+              titleSpacing: 0,
+              title: !available
+                  ? const Text('课表')
+                  : Builder(
+                      builder: (anchor) => InkWell(
+                        onTap: () => _pickWeek(anchor),
+                        borderRadius: BorderRadius.circular(20),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '第 ${_controller.displayWeek} 周',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const Icon(Icons.expand_more, size: 19),
+                            ],
+                          ),
+                        ),
                       ),
-                      AppPopupMenuButton<_ScheduleMenuAction>(
-                        key: const ValueKey('schedule-more-menu'),
-                        tooltip: '更多操作',
-                        icon: const Icon(Icons.more_vert),
-                        onSelected: _handleMenuAction,
-                        itemBuilder: _buildMenuItems,
+                    ),
+              actions: available
+                  ? [
+                      if (_controller.hasCurrentWeek &&
+                          _controller.displayWeek != _controller.currentWeek)
+                        InkWell(
+                          onTap: _today,
+                          child: const Tooltip(
+                            message: '回到今天',
+                            child: Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.today_rounded, size: 20),
+                            ),
+                          ),
+                        ),
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            for (final mode in ScheduleViewMode.values)
+                              Semantics(
+                                selected: mode == _controller.viewMode,
+                                button: true,
+                                child: InkWell(
+                                  key: ValueKey('schedule-${mode.name}'),
+                                  onTap: () => _go(
+                                    _controller.displayWeek,
+                                    _controller.selectedWeekday,
+                                    mode: mode,
+                                  ),
+                                  child: Container(
+                                    width: 46,
+                                    height: 32,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: mode == _controller.viewMode
+                                          ? context.appSurfaces.card
+                                          : null,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      mode == ScheduleViewMode.week ? '周' : '日',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Builder(
+                        builder: (anchor) => IconButton(
+                          key: const ValueKey('schedule-more-menu'),
+                          tooltip: '更多操作',
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          onPressed: () => _tools(anchor),
+                        ),
                       ),
                     ]
                   : null,
             ),
-            body: (_controller.loggedIn || _controller.courses.isNotEmpty)
-                ? _buildScheduleBody()
-                : _buildLoginBody(),
+            body: available ? _buildScheduleBody() : _buildLoginBody(),
           ),
         );
       },

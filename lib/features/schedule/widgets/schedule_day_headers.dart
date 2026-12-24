@@ -1,20 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/semester/semester_calendar.dart';
-import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/theme/app_surface_tokens.dart';
-import '../../../core/theme/app_typography.dart';
 import '../../../core/academic/schedule_constants.dart';
+import '../../../core/semester/semester_calendar.dart';
+import '../../../core/theme/app_surface_tokens.dart';
 
-/// 课表表头：节次列上方是周次，右侧 7 列是「周几 + 日期」。
-///
-/// 设计系统 v2 · `O1` 微字阶：星期 `12/600`、日期 `10.5/400`，今天用
-/// 品牌淡底胶囊 + 品牌色文字标记。表头与网格之间那条线是全 App 唯一
-/// 允许的坐标辅助线之一（`AppSurfaces.matrixLine`）。
-///
-/// 「本周 / 非本周 / 未开学」不再挤在 30dp 的节次列里（挤不下且会把
-/// 周次数字顶掉）——学期状态由 `ScheduleInfoBanner` 在页面顶部说明，
-/// 非本周课程的角标由课程块自己标。
 class ScheduleDayHeaders extends StatelessWidget {
   const ScheduleDayHeaders({
     super.key,
@@ -22,100 +11,85 @@ class ScheduleDayHeaders extends StatelessWidget {
     required this.dayColumnWidth,
     required this.currentWeek,
     required this.isCurrentWeek,
+    this.selectedDay,
+    this.onSelectDay,
   });
-
-  final double slotColumnWidth;
-  final double dayColumnWidth;
+  final double slotColumnWidth, dayColumnWidth;
   final int currentWeek;
   final bool isCurrentWeek;
+  final int? selectedDay;
+  final ValueChanged<int>? onSelectDay;
 
   @override
   Widget build(BuildContext context) {
-    final surfaces = context.appSurfaces;
+    final start = SemesterCalendar.instance.weekStartFor(currentWeek);
+    final s = context.appSurfaces;
     final today = DateTime.now().weekday;
-    // 一周以周一为起点，日期必须与真实星期对齐。
-    final weekStartDate = SemesterCalendar.instance.weekStartFor(currentWeek);
-    final weekAccent = isCurrentWeek ? surfaces.brand : surfaces.ink2;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        border: Border(
-          bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 7),
+    return Material(
+      color: s.card,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SizedBox(
-            width: slotColumnWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$currentWeek',
-                  textAlign: TextAlign.center,
-                  style: AppScheduleType.slotIndex.copyWith(color: weekAccent),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  scheduleWeekLabelSuffix,
-                  textAlign: TextAlign.center,
-                  style: AppScheduleType.slotTime.copyWith(
-                    color: surfaces.ink3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          for (int i = 0; i < scheduleWeekdayLabels.length; i++)
+          SizedBox(width: slotColumnWidth),
+          for (var day = 1; day <= 7; day++)
             Builder(
               builder: (context) {
-                final date = weekStartDate.add(Duration(days: i));
-                final isToday = isCurrentWeek && (i + 1) == today;
-
-                return SizedBox(
-                  width: dayColumnWidth,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isToday ? 6 : 2,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isToday
-                              ? surfaces.brandTint
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(AppRadius.tag),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              scheduleWeekdayLabels[i],
-                              maxLines: 1,
-                              style: AppScheduleType.weekday.copyWith(
-                                color: isToday ? surfaces.brand : surfaces.ink1,
+                final date = start.add(Duration(days: day - 1));
+                final now = isCurrentWeek && day == today;
+                final selected = day == selectedDay;
+                return Semantics(
+                  selected: selected,
+                  button: onSelectDay != null,
+                  label:
+                      '${date.month}月${date.day}日 周${scheduleWeekdayLabels[day - 1]}${now ? ' 今天' : ''}',
+                  excludeSemantics: true,
+                  onTap: onSelectDay == null ? null : () => onSelectDay!(day),
+                  child: InkWell(
+                    key: ValueKey('schedule-day-$day'),
+                    onTap: onSelectDay == null ? null : () => onSelectDay!(day),
+                    child: SizedBox(
+                      width: dayColumnWidth,
+                      height: 60,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            scheduleWeekdayLabels[day - 1],
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: now ? s.brand : s.ink2,
+                            ),
+                          ),
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected
+                                  ? s.brand
+                                  : now
+                                  ? s.brandTint
+                                  : null,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${date.day}',
+                                style: TextStyle(
+                                  color: selected
+                                      ? Theme.of(context).colorScheme.onPrimary
+                                      : now
+                                      ? s.brand
+                                      : s.ink1,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 1),
-                            Text(
-                              '${date.day}',
-                              maxLines: 1,
-                              style: AppScheduleType.date.copyWith(
-                                color: isToday ? surfaces.brand : surfaces.ink2,
-                                fontWeight: isToday
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 );
               },

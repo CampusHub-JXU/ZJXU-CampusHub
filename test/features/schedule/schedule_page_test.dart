@@ -9,6 +9,10 @@ import 'package:jxu_campus_hub/core/network/dio_client.dart';
 import 'package:jxu_campus_hub/core/semester/term_repository.dart';
 import 'package:jxu_campus_hub/core/semester/semester_calendar.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
+import 'package:jxu_campus_hub/core/academic/exam_model.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_exam_sheet.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_cell.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_grid.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_page.dart';
@@ -18,8 +22,6 @@ import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import '../../helpers/mock_http_client_adapter.dart';
 
 import '../../helpers/test_setup.dart';
-
-import 'package:jxu_campus_hub/shared/widgets/app_popup_menu_button.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +62,156 @@ void main() {
       changeRulesUpdatedAt: DateTime.now(),
     );
   }
+
+  // 页面可能仍在刷新缓存；只推进当前路由或翻页动画。
+  Future<void> advance(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+  }
+
+  Future<void> mixedPage(WidgetTester tester) async {
+    const id = '2025000001';
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: id);
+    final term = ScheduleTermContext.current();
+    ScheduleService.instance.debugSetSnapshot(
+      ScheduleCacheSnapshot(
+        studentId: id,
+        termContext: term,
+        courses: [
+          for (final name in ['甲课程', '乙课程'])
+            ...cachedSnapshotFor(id, name, term).courses,
+        ],
+        scheduleUpdatedAt: DateTime.now(),
+        changeRulesUpdatedAt: DateTime.now(),
+      ),
+    );
+    final monday = SemesterCalendar.instance.weekOneStartDate
+        .toIso8601String()
+        .substring(0, 10);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SchedulePage(
+          examEntriesProvider: (_) => [
+            ExamEntry.fromJson({
+              'kssj': '($monday) 08:15-09:15',
+              'kcmc': '甲考试',
+              'kch': 'CODE-1',
+              'cdmc': 'A101',
+              'cdxqmc': '梁林',
+              'zwh': '027',
+            }),
+            ExamEntry.fromJson({'kssj': '($monday) 待定', 'kcmc': '缺时间考试'}),
+            ExamEntry.fromJson({'kssj': '待定', 'kcmc': '缺日期考试'}),
+          ],
+        ),
+      ),
+    );
+    await advance(tester);
+  }
+
+  testWidgets('周日切换保留所选星期，滑动跨周并可从选周菜单返回', (tester) async {
+    await mixedPage(tester);
+    expect(find.byType(ScheduleGrid), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('schedule-day-7')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('schedule-agenda')));
+    await advance(tester);
+    expect(find.textContaining('周日'), findsOneWidget);
+    await tester.drag(find.byType(PageView), const Offset(-600, 0));
+    await advance(tester);
+    expect(find.text('第 2 周'), findsOneWidget);
+    expect(find.textContaining('周一'), findsOneWidget);
+    await tester.tap(find.text('周'));
+    await advance(tester);
+    await tester.tap(find.text('第 2 周'));
+    await advance(tester);
+    await tester.tap(find.text('第1周'));
+    await advance(tester);
+    await tester.tap(find.byKey(const ValueKey('schedule-agenda')));
+    await advance(tester);
+    expect(find.text('甲课程'), findsOneWidget);
+    expect(find.text('甲考试'), findsOneWidget);
+    expect(find.text('027'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('甲课程')).dy,
+      lessThan(tester.getTopLeft(find.text('甲考试')).dy),
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -420));
+    await advance(tester);
+    expect(find.text('缺时间考试'), findsOneWidget);
+    expect(find.text('缺日期考试'), findsOneWidget);
+    await tester.ensureVisible(find.text('甲考试'));
+    await advance(tester);
+    await tester.tap(find.text('甲考试'));
+    await advance(tester);
+    expect(find.text('CODE-1'), findsOneWidget);
+  });
+
+  testWidgets('左右滑周、回到今天和时间轴调节同步更新考试位置', (tester) async {
+    await mixedPage(tester);
+    await tester.drag(find.byType(PageView), const Offset(-600, 0));
+    await advance(tester);
+    expect(find.text('第 2 周'), findsOneWidget);
+    expect(find.text('本周 0 场考试 · 1 场待定'), findsOneWidget);
+    await tester.tap(find.byTooltip('回到今天'));
+    await advance(tester);
+    expect(find.text('第 1 周'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多操作'));
+    await advance(tester);
+    await tester.tap(find.text('时间轴高度'));
+    await advance(tester);
+    await tester.drag(find.byType(Slider), const Offset(500, 0));
+    await advance(tester);
+    final course = tester.getRect(find.byType(ScheduleCourseCell).first);
+    expect(course.height, 176);
+    expect(
+      tester.getRect(find.byType(ScheduleExamCell)).top - course.top,
+      closeTo(88 * 15 / 40, .01),
+    );
+  });
+
+  testWidgets('窄屏冲突课与连续定位考试并排，长按考试不进入编辑，点按显示真实字段', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await mixedPage(tester);
+    final cells = find.byType(ScheduleCourseCell);
+    final exam = find.byType(ScheduleExamCell);
+    expect(cells, findsNWidgets(2));
+    expect(exam, findsOneWidget);
+    final a = tester.getRect(cells.first),
+        b = tester.getRect(cells.last),
+        e = tester.getRect(exam);
+    expect(a.overlaps(b) || a.overlaps(e) || b.overlaps(e), isFalse);
+    expect(e.top - a.top, closeTo(68 * 15 / 40, .01));
+    final gesture = await tester.startGesture(e.center);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('完成'), findsNothing);
+    await gesture.moveBy(const Offset(0, 40));
+    await gesture.up();
+    await advance(tester);
+    expect(find.text('考试详情'), findsNothing);
+    await tester.tap(exam);
+    await advance(tester);
+    for (final field in ['考试详情', 'CODE-1', 'A101', '梁林', '027']) {
+      expect(find.text(field), findsOneWidget);
+    }
+    expect(find.textContaining('08:15–09:15'), findsOneWidget);
+  });
+
+  testWidgets('汇总区分本周考试和两类待定，不向周表插入虚构时间', (tester) async {
+    await mixedPage(tester);
+    expect(find.text('缺日期考试'), findsNothing);
+    await tester.tap(find.text('本周 1 场考试 · 2 场待定'));
+    await advance(tester);
+    expect(find.text('待定考试'), findsOneWidget);
+    expect(find.text('缺时间考试'), findsOneWidget);
+    await tester.tap(find.text('缺日期考试'));
+    await advance(tester);
+    expect(find.text('考试详情'), findsOneWidget);
+    expect(find.textContaining('日期待定'), findsWidgets);
+    expect(find.text('--'), findsWidgets);
+  });
 
   testWidgets('shows course change reminders above the schedule grid', (
     tester,
@@ -161,27 +313,21 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // 直达动作 = 刷新 + 更多（≤2），其余低频入口全部收进溢出菜单。
+      // 顶栏只保留返回、视图与菜单，刷新随其他动作收进菜单。
       final directButtons = find.descendant(
         of: find.byType(AppBar),
         matching: find.byType(IconButton),
       );
-      final directMenus = find.descendant(
-        of: find.byType(AppBar),
-        matching: find.byWidgetPredicate((w) => w is AppPopupMenuButton),
-      );
-      // AppPopupMenuButton 内部自带一个 IconButton，因此「独立 IconButton」
-      // 数量 = 真实直达图标数。
-      final popupCount = tester.widgetList(directMenus).length;
-      final standaloneButtons =
-          tester.widgetList(directButtons).length - popupCount;
-      expect(standaloneButtons + popupCount, lessThanOrEqualTo(2));
-      expect(find.byTooltip('刷新课表'), findsOneWidget);
+      expect(tester.widgetList(directButtons).length, lessThanOrEqualTo(2));
+      expect(find.text('刷新课表'), findsNothing);
       expect(find.byTooltip('更多操作'), findsOneWidget);
 
       // 溢出菜单承载全部既有功能入口。
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
+      expect(find.text('刷新课表'), findsOneWidget);
+      expect(find.text('查看考试安排'), findsOneWidget);
+      expect(find.text('时间轴高度'), findsOneWidget);
       final surface = find.ancestor(
         of: find.text('添加自定义课程'),
         matching: find.byWidgetPredicate(

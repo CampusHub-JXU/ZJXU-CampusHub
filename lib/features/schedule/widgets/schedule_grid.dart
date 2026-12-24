@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/academic/exam_schedule_block.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
@@ -13,6 +14,7 @@ import 'schedule_course_cell.dart';
 import 'schedule_day_headers.dart';
 import 'schedule_date_override_editing.dart';
 import 'schedule_edit_wiggle.dart';
+import 'schedule_exam_sheet.dart';
 import 'schedule_slot_column.dart';
 
 class ScheduleGrid extends StatefulWidget {
@@ -20,6 +22,10 @@ class ScheduleGrid extends StatefulWidget {
     super.key,
     required this.weekViewModel,
     required this.actualCurrentWeek,
+    this.axisHeight = scheduleAxisHeightDefault,
+    this.bottomInset = 0,
+    this.onSelectDay,
+    this.selectedDay,
     this.showNonCurrentWeekCourses = true,
     this.isEditing = false,
     this.editReduced = false,
@@ -33,6 +39,10 @@ class ScheduleGrid extends StatefulWidget {
   });
 
   final ScheduleWeekViewModel weekViewModel;
+  final double axisHeight;
+  final double bottomInset;
+  final ValueChanged<int>? onSelectDay;
+  final int? selectedDay;
 
   /// 真实当前周；null 表示当前不存在"本周"（未开学或学期已结束）。
   final int? actualCurrentWeek;
@@ -171,6 +181,7 @@ class ScheduleGrid extends StatefulWidget {
 }
 
 class _ScheduleGridState extends State<ScheduleGrid> {
+  ScheduleAxis get axis => ScheduleAxis(widget.axisHeight);
   final GlobalKey _scrollAreaKey = GlobalKey();
   _CourseDragState? _drag;
   double _dayColumnWidth = 0;
@@ -196,7 +207,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         span: placement.span,
         cellWidth: placement.width,
         grabOffset: details.localPosition,
-        fingerLocal: details.localPosition,
+        fingerLocal: _scrollLocalOf(details.globalPosition)!,
         targetWeekday: entry.course.weekday,
         targetStartLesson: entry.course.startLesson,
       );
@@ -216,13 +227,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       // 课程块中心落在哪一列，目标就是哪一天（列号 0..6 → 星期 1..7）；
       // 起始节按左上角吸格（行号 0..12 → 节次 1..13）。
       drag.targetWeekday =
-          (((cellLeft + _dayColumnWidth / 2) / _dayColumnWidth).floor() + 1)
+          (((cellLeft + drag.cellWidth / 2) / _dayColumnWidth).floor() + 1)
               .clamp(1, 7);
-      drag.targetStartLesson =
-          (((cellTop / scheduleGridSlotHeight) + 0.5).floor() + 1).clamp(
-            1,
-            maxStart,
-          );
+      drag.targetStartLesson = axis.nearest(cellTop, maxStart);
     });
   }
 
@@ -252,6 +259,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
   Widget build(BuildContext context) {
     final surfaces = context.appSurfaces;
     final editableWeek = widget.editableWeek;
+    final hues = scheduleCourseHues(surfaces, widget.weekViewModel);
     return LayoutBuilder(
       builder: (context, constraints) {
         final dayColumnWidth =
@@ -268,15 +276,21 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 dayColumnWidth: dayColumnWidth,
                 currentWeek: widget.currentWeek,
                 isCurrentWeek: editableWeek,
+                selectedDay: widget.selectedDay,
+                onSelectDay: widget.onSelectDay,
               ),
               Expanded(
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(bottom: widget.bottomInset),
                   physics: const ClampingScrollPhysics(),
                   child: CustomPaint(
                     // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
                     // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
                     // 二维时间 × 星期矩阵没有坐标线就读不出行列关系。
-                    painter: _SlotGridLinePainter(color: surfaces.matrixLine),
+                    painter: _SlotGridLinePainter(
+                      color: surfaces.matrixLine,
+                      axis: axis,
+                    ),
                     child: Stack(
                       key: _scrollAreaKey,
                       children: [
@@ -284,11 +298,17 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             ScheduleSlotColumn(
+                              axis: axis,
                               slotColumnWidth: scheduleGridSlotColumnWidth,
                             ),
                             for (int day = 1; day <= 7; day++)
                               RepaintBoundary(
                                 child: _DayColumn(
+                                  axis: axis,
+                                  hues: hues,
+                                  exams: widget.weekViewModel
+                                      .coursesForDay(day)
+                                      .exams,
                                   currentWeekCourses: widget.weekViewModel
                                       .coursesForDay(day)
                                       .currentWeekCourses,
@@ -334,16 +354,12 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                             left:
                                 (_drag!.targetWeekday - 1) * dayColumnWidth +
                                 scheduleGridSlotColumnWidth,
-                            top:
-                                (_drag!.targetStartLesson - 1) *
-                                scheduleGridSlotHeight,
+                            top: axis.top(_drag!.targetStartLesson),
                             width: dayColumnWidth,
-                            height:
-                                scheduleGridSlotHeight *
-                                (_drag!.entry.course.endLesson -
-                                        _drag!.entry.course.startLesson +
-                                        1)
-                                    .clamp(1, scheduleSlotCount),
+                            height: axis.height(
+                              _drag!.targetStartLesson,
+                              _drag!.span,
+                            ),
                             child: IgnorePointer(
                               child: _DropTargetPreview(
                                 weekday: _drag!.targetWeekday,
@@ -360,7 +376,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                                 scheduleGridSlotColumnWidth,
                             top: _drag!.fingerLocal.dy - _drag!.grabOffset.dy,
                             width: _drag!.cellWidth,
-                            height: scheduleGridSlotHeight * _drag!.span,
+                            height: axis.height(
+                              _drag!.entry.course.startLesson,
+                              _drag!.span,
+                            ),
                             child: IgnorePointer(
                               child: ExcludeSemantics(
                                 child: _DragGhostCard(drag: _drag!),
@@ -483,6 +502,9 @@ class _DragGhostCard extends StatelessWidget {
 
 class _DayColumn extends StatelessWidget {
   const _DayColumn({
+    required this.axis,
+    required this.hues,
+    required this.exams,
     required this.currentWeekCourses,
     required this.otherWeekCourses,
     required this.dayColumnWidth,
@@ -504,6 +526,9 @@ class _DayColumn extends StatelessWidget {
   });
 
   final List<CourseEntry> currentWeekCourses;
+  final ScheduleAxis axis;
+  final Map<CourseEntry, AppCourseHue> hues;
+  final List<ScheduleExamBlock> exams;
   final List<CourseEntry> otherWeekCourses;
   final double dayColumnWidth;
   final int displayWeek;
@@ -537,22 +562,33 @@ class _DayColumn extends StatelessWidget {
       ),
     ];
 
-    final placements = _buildCoursePlacements(displayCourses);
+    final placements = _placements(displayCourses);
 
     return SizedBox(
       width: dayColumnWidth,
-      height: scheduleGridSlotHeight * scheduleSlotCount,
+      height: axis.top(scheduleSlotCount + 1),
       child: Stack(
         children: [
           for (final placement in placements)
             Positioned(
               left: placement.left,
-              top:
-                  (placement.entry.course.startLesson - 1) *
-                  scheduleGridSlotHeight,
+              top: placement.top,
               width: placement.width,
-              height: scheduleGridSlotHeight * placement.span,
-              child: RepaintBoundary(child: _buildCell(context, placement)),
+              height: placement.height,
+              child: RepaintBoundary(
+                child: switch (placement.item) {
+                  ScheduleExamBlock block => ScheduleExamCell(exam: block.exam),
+                  _DisplayCourseEntry entry => _buildCell(
+                    context,
+                    _PlacedCourse(
+                      entry: entry,
+                      width: placement.width,
+                      span: entry.span,
+                    ),
+                  ),
+                  _ => throw StateError('未知课表条目'),
+                },
+              ),
             ),
         ],
       ),
@@ -568,13 +604,15 @@ class _DayColumn extends StatelessWidget {
         : null;
     final cell = ScheduleCourseCell(
       course: course,
+      height: axis.height(course.startLesson, placement.span),
+      courseHue: hues[course],
       span: placement.span,
       dayColumnWidth: placement.width,
       isCurrentWeek: entry.isCurrentWeek,
       isEditing: isEditing && editable,
       editEligible: editable,
       editReduced: editReduced,
-      dragging: identical(draggingEntry, entry),
+      dragging: identical(draggingEntry?.course, course),
       wiggleListenable: wiggleListenable,
       wigglePhase: ScheduleWiggleDriver.courseWigglePhase(course),
       dateOverride: override,
@@ -605,146 +643,64 @@ class _DayColumn extends StatelessWidget {
     );
   }
 
-  List<_PlacedCourse> _buildCoursePlacements(
-    List<_DisplayCourseEntry> displayCourses,
-  ) {
-    if (displayCourses.isEmpty) return const [];
-
-    final sortedCourses = [...displayCourses]
-      ..sort((a, b) {
-        final byStart = a.course.startLesson.compareTo(b.course.startLesson);
-        if (byStart != 0) return byStart;
-
-        if (a.isCurrentWeek != b.isCurrentWeek) {
-          return a.isCurrentWeek ? -1 : 1;
-        }
-
-        final byEnd = a.course.endLesson.compareTo(b.course.endLesson);
-        if (byEnd != 0) return byEnd;
-
-        return a.course.courseName.compareTo(b.course.courseName);
-      });
-
-    final placements = <_PlacedCourse>[];
-    final clusters = <List<_DisplayCourseEntry>>[];
-    var currentCluster = <_DisplayCourseEntry>[];
-    var clusterEnd = 0;
-
-    for (final course in sortedCourses) {
-      if (currentCluster.isEmpty || course.course.startLesson > clusterEnd) {
-        if (currentCluster.isNotEmpty) clusters.add(currentCluster);
-        currentCluster = [course];
-        clusterEnd = course.course.endLesson;
+  // 以实际绘制区间分组，包含课间考试的最小高度。每组独立复用空闲列。
+  Iterable<
+    ({Object item, double left, double top, double width, double height})
+  >
+  _placements(List<_DisplayCourseEntry> courses) sync* {
+    final events = <({Object item, double top, double bottom})>[
+      for (final e in exams)
+        (
+          item: e,
+          top: axis.project(e.topOffset),
+          bottom: axis.project(e.topOffset + e.height, end: true),
+        ),
+    ];
+    // 非本周预览只填空位，优先最近三周；所有有效课程均保留。
+    int distance(_DisplayCourseEntry c) =>
+        c.isCurrentWeek ? 0 : c.course.weekDistanceTo(displayWeek);
+    courses.sort((a, b) => distance(a).compareTo(distance(b)));
+    for (final c in courses) {
+      final top = axis.top(c.course.startLesson);
+      final bottom = top + axis.height(c.course.startLesson, c.span);
+      if (!c.isCurrentWeek &&
+          (distance(c) > 3 ||
+              events.any((e) => e.top < bottom && e.bottom > top))) {
         continue;
       }
-
-      currentCluster.add(course);
-      if (course.course.endLesson > clusterEnd) {
-        clusterEnd = course.course.endLesson;
-      }
+      events.add((item: c, top: top, bottom: bottom));
     }
-
-    if (currentCluster.isNotEmpty) clusters.add(currentCluster);
-
-    for (final cluster in clusters) {
-      placements.addAll(_buildClusterPlacements(cluster));
-    }
-
-    return placements;
-  }
-
-  List<_PlacedCourse> _buildClusterPlacements(
-    List<_DisplayCourseEntry> cluster,
-  ) {
-    final currentEntries = cluster
-        .where((entry) => entry.isCurrentWeek)
-        .toList();
-    final otherEntries = cluster
-        .where((entry) => !entry.isCurrentWeek)
-        .toList();
-
-    if (currentEntries.isNotEmpty) {
-      // Current-week courses take full width; hide non-current-week to avoid conflict
-      return _buildStandardPlacements(currentEntries, dayColumnWidth);
-    }
-
-    // No current-week courses in this slot — show closest non-current-week at full width
-    // Only if within 3 weeks of displayed week to avoid clutter
-    if (otherEntries.isEmpty) return const [];
-
-    var closest = otherEntries.first;
-    var closestDistance = closest.course.weekDistanceTo(displayWeek);
-    for (final entry in otherEntries.skip(1)) {
-      final distance = entry.course.weekDistanceTo(displayWeek);
-      if (distance < closestDistance) {
-        closest = entry;
-        closestDistance = distance;
-      }
-    }
-    if (closestDistance > 3) return const [];
-
-    return _buildStandardPlacements([closest], dayColumnWidth);
-  }
-
-  List<_PlacedCourse> _buildStandardPlacements(
-    List<_DisplayCourseEntry> entries,
-    double availableWidth,
-  ) {
-    if (entries.isEmpty) return const [];
-
-    final assignments = _assignColumns(entries);
-    final totalColumns = assignments.fold<int>(
-      0,
-      (maxColumns, assignment) => assignment.column + 1 > maxColumns
-          ? assignment.column + 1
-          : maxColumns,
-    );
-    final columnWidth = availableWidth / totalColumns;
-
-    return assignments.map((assignment) {
-      final span =
-          (assignment.entry.course.endLesson -
-                  assignment.entry.course.startLesson +
-                  1)
-              .clamp(
-                1,
-                scheduleSlotCount - assignment.entry.course.startLesson + 1,
-              );
-
-      return _PlacedCourse(
-        entry: assignment.entry,
-        left: assignment.column * columnWidth,
-        width: columnWidth,
-        span: span,
-      );
-    }).toList();
-  }
-
-  List<_ColumnAssignment> _assignColumns(List<_DisplayCourseEntry> entries) {
-    final assignments = <_ColumnAssignment>[];
-    final columnEndLessons = <int>[];
-
-    for (final entry in entries) {
-      var targetColumn = -1;
-
-      for (var i = 0; i < columnEndLessons.length; i++) {
-        if (columnEndLessons[i] < entry.course.startLesson) {
-          targetColumn = i;
-          break;
+    events.sort((a, b) => a.top.compareTo(b.top));
+    var i = 0;
+    while (i < events.length) {
+      final start = i;
+      var end = events[i].bottom;
+      final ends = <double>[];
+      final columns = <int>[];
+      do {
+        final e = events[i++];
+        var col = ends.indexWhere((y) => y <= e.top);
+        if (col < 0) {
+          col = ends.length;
+          ends.add(e.bottom);
+        } else {
+          ends[col] = e.bottom;
         }
+        columns.add(col);
+        if (e.bottom > end) end = e.bottom;
+      } while (i < events.length && events[i].top < end);
+      final width = dayColumnWidth / ends.length;
+      for (var j = start; j < i; j++) {
+        final e = events[j];
+        yield (
+          item: e.item,
+          left: columns[j - start] * width,
+          top: e.top,
+          width: width,
+          height: e.bottom - e.top,
+        );
       }
-
-      if (targetColumn == -1) {
-        targetColumn = columnEndLessons.length;
-        columnEndLessons.add(entry.course.endLesson);
-      } else {
-        columnEndLessons[targetColumn] = entry.course.endLesson;
-      }
-
-      assignments.add(_ColumnAssignment(entry: entry, column: targetColumn));
     }
-
-    return assignments;
   }
 }
 
@@ -756,25 +712,46 @@ class _DisplayCourseEntry {
 
   final CourseEntry course;
   final bool isCurrentWeek;
+  int get span => (course.endLesson - course.startLesson + 1).clamp(
+    1,
+    scheduleSlotCount - course.startLesson + 1,
+  );
 }
 
-class _ColumnAssignment {
-  const _ColumnAssignment({required this.entry, required this.column});
-
-  final _DisplayCourseEntry entry;
-  final int column;
+Map<CourseEntry, AppCourseHue> scheduleCourseHues(
+  AppSurfaces surfaces,
+  ScheduleWeekViewModel week,
+) {
+  final result = Map<CourseEntry, AppCourseHue>.identity();
+  for (var day = 1; day <= 7; day++) {
+    for (final c in week.coursesForDay(day).currentWeekCourses) {
+      final taken = {
+        for (final other in result.keys)
+          if (other.weekday >= day - 1 &&
+              other.startLesson <= c.endLesson &&
+              c.startLesson <= other.endLesson)
+            result[other],
+      };
+      final base = surfaces.hueFor(c.courseName);
+      result[c] = taken.contains(base)
+          ? surfaces.hues.firstWhere(
+              (h) => !taken.contains(h),
+              orElse: () => base,
+            )
+          : base;
+    }
+  }
+  return result;
 }
 
 class _PlacedCourse {
   const _PlacedCourse({
     required this.entry,
-    required this.left,
     required this.width,
     required this.span,
   });
 
   final _DisplayCourseEntry entry;
-  final double left;
   final double width;
   final int span;
 }
@@ -782,7 +759,8 @@ class _PlacedCourse {
 /// 课表网格底层的节次分隔线：每节一条横线 + 节次列右侧一条竖线。
 /// 纯装饰、不参与布局，透明度取 outlineVariant 低值，避免与课程块抢层级。
 class _SlotGridLinePainter extends CustomPainter {
-  const _SlotGridLinePainter({required this.color});
+  const _SlotGridLinePainter({required this.color, required this.axis});
+  final ScheduleAxis axis;
 
   final Color color;
 
@@ -792,18 +770,19 @@ class _SlotGridLinePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 0.6;
     for (var i = 1; i < scheduleSlotCount; i++) {
-      final y = i * scheduleGridSlotHeight;
+      final y = axis.top(i + 1);
       if (y >= size.height) break;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
-    canvas.drawLine(
-      Offset(scheduleGridSlotColumnWidth, 0),
-      Offset(scheduleGridSlotColumnWidth, size.height),
-      paint,
-    );
+    for (var i = 0; i < 7; i++) {
+      final x =
+          scheduleGridSlotColumnWidth +
+          i * (size.width - scheduleGridSlotColumnWidth) / 7;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
   }
 
   @override
   bool shouldRepaint(_SlotGridLinePainter oldDelegate) =>
-      oldDelegate.color != color;
+      oldDelegate.color != color || oldDelegate.axis.row != axis.row;
 }
