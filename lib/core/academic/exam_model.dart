@@ -104,7 +104,12 @@ class ExamEntry {
 
     final dateMatch = _datePattern.firstMatch(raw);
     if (dateMatch != null) {
-      examDate = DateTime.tryParse(dateMatch.group(1)!);
+      final rawDate = dateMatch.group(1)!;
+      final parsed = DateTime.tryParse(rawDate);
+      // DateTime 会把 2 月 30 日自动进位，不能据此安排考试。
+      if (parsed != null && parsed.toIso8601String().startsWith(rawDate)) {
+        examDate = parsed;
+      }
     }
 
     final timeMatch = _timePattern.firstMatch(raw);

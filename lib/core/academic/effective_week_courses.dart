@@ -79,6 +79,9 @@ List<CourseEntry> buildEffectiveWeekCourses({
       course.typeSymbol,
       course.courseCode,
       course.labProject,
+      course.campus,
+      course.customId,
+      course.fromLabSchedule,
     ].join('|');
     if (seen.add(signature)) {
       deduped.add(course);

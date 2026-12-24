@@ -10,6 +10,17 @@ const scheduleSlotCount = 13;
 /// 再宽（48dp）就只能排 2 个汉字，课名与教室号必然截断。
 const scheduleGridSlotColumnWidth = 30.0;
 const scheduleGridSlotHeight = 68.0;
+const scheduleAxisHeightDefault = scheduleGridSlotHeight;
+const scheduleAxisHeightMin = 52.0;
+const scheduleAxisHeightMax = 88.0;
+const scheduleAxisHeightStep = 4.0;
+
+double clampScheduleAxisHeight(double? value) {
+  if (value == null || !value.isFinite) return scheduleAxisHeightDefault;
+  final height = value.clamp(scheduleAxisHeightMin, scheduleAxisHeightMax);
+  return (height / scheduleAxisHeightStep).round() * scheduleAxisHeightStep;
+}
+
 const scheduleUnknownText = '待定';
 const scheduleUnknownTimeText = '??';
 const scheduleInactiveWeekTag = '非本周';

@@ -26,6 +26,8 @@ import '../features/service_hall/service_hall_page.dart';
 import '../features/service_hall/service_hall_card_records_page.dart';
 import '../features/notification_center/notification_center_page.dart';
 import '../features/exam/exam_page.dart';
+import '../features/exam/exam_service.dart';
+import '../core/auth/zhengfang_auth.dart';
 import '../features/ai_export/ai_export_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/ai_settings_page.dart';
@@ -148,7 +150,18 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/schedule',
       name: 'schedule',
-      builder: (context, state) => const SchedulePage(),
+      builder: (context, state) => SchedulePage(
+        examEntriesProvider: (owner) =>
+            ZhengfangAuth.instance.verifiedStudentId == owner
+            ? ExamService.instance.cachedExams
+            : null,
+        examRefresher: (owner) async {
+          await ExamService.instance.fetchExams(
+            studentId: owner,
+            forceRefresh: true,
+          );
+        },
+      ),
     ),
     _appRoute(
       path: '/grades',

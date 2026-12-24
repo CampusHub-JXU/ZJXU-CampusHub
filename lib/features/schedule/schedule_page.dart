@@ -47,7 +47,15 @@ enum _ScheduleMenuAction {
 }
 
 class SchedulePage extends StatefulWidget {
-  const SchedulePage({super.key, @visibleForTesting this.loginPromptPresenter});
+  const SchedulePage({
+    super.key,
+    this.examEntriesProvider,
+    this.examRefresher,
+    @visibleForTesting this.loginPromptPresenter,
+  });
+
+  final ScheduleExamEntriesProvider? examEntriesProvider;
+  final ScheduleExamRefresher? examRefresher;
 
   /// 测试注入点：替换教务登录弹层（默认走 shared 的
   /// `showAcademicSystemLoginModal`）。生产路由不传该参数。
@@ -74,6 +82,8 @@ class _SchedulePageState extends State<SchedulePage>
     super.initState();
     final auth = ZhengfangAuth.instance;
     _controller = SchedulePageController(
+      examEntriesProvider: widget.examEntriesProvider,
+      examRefresher: widget.examRefresher,
       loggedIn: auth.isLoggedIn,
       studentId: auth.currentStudentId,
     );

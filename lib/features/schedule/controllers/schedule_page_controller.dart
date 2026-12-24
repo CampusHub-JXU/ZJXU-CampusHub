@@ -1,10 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/semester/semester_calendar.dart';
 import '../../../core/academic/effective_week_courses.dart';
+import '../../../core/academic/exam_model.dart';
+import '../../../core/academic/exam_schedule_block.dart';
+import '../../../core/semester/term_repository.dart';
+import '../../../core/system_surface/domain_event_bus.dart';
 import '../../../core/academic/schedule_cache_snapshot.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
@@ -14,7 +19,11 @@ import '../../../core/network/refresh_failure_message.dart';
 import '../schedule_service.dart';
 import '../../../core/semester/schedule_term_context.dart';
 import '../schedule_week_view_model.dart';
-import '../widgets/schedule_grid.dart';
+
+typedef ScheduleExamEntriesProvider = List<ExamEntry>? Function(
+  String studentId,
+);
+typedef ScheduleExamRefresher = Future<void> Function(String studentId);
 
 typedef ScheduleSnapshotLoader = Future<ScheduleLoadResult> Function({
   ScheduleTermContext? termContext,
@@ -26,6 +35,8 @@ class SchedulePageController extends ChangeNotifier {
   SchedulePageController({
     required this._loggedIn,
     String? studentId,
+    this._examEntriesProvider,
+    this._examRefresher,
     @visibleForTesting this._loader,
     @visibleForTesting ScheduleService? service,
   }) : _service = service ?? ScheduleService.instance,
@@ -35,6 +46,57 @@ class SchedulePageController extends ChangeNotifier {
     _term = _termContext.term;
     if (_studentId != null) {
       _activeAuthRevision = ZhengfangAuth.instance.sessionRevision;
+    }
+    if (_examEntriesProvider != null) {
+      DomainEventBus.instance
+          .revision(CampusDomain.exam)
+          .addListener(_handleExamDomainChanged);
+    }
+  }
+
+  final ScheduleExamEntriesProvider? _examEntriesProvider;
+  final ScheduleExamRefresher? _examRefresher;
+  ScheduleViewMode _viewMode = ScheduleViewMode.week;
+  int _selectedWeekday = DateTime.now().weekday;
+  ScheduleViewMode get viewMode => _viewMode;
+  int get selectedWeekday => _selectedWeekday;
+
+  void setViewMode(ScheduleViewMode mode) {
+    if (_viewMode == mode) return;
+    _viewMode = mode;
+    notifyListeners();
+  }
+
+  void setSelectedWeekday(int day) {
+    RangeError.checkValueInInterval(day, 1, 7, 'day');
+    if (_selectedWeekday == day) return;
+    _selectedWeekday = day;
+    notifyListeners();
+  }
+
+  bool get _isExamTerm =>
+      activeTermContext == TermRepository.instance.currentTerm();
+
+  void _handleExamDomainChanged() {
+    if (_disposed) return;
+    _weekViewModels.clear();
+    notifyListeners();
+  }
+
+  Future<void> refreshExams() async {
+    final refresh = _examRefresher;
+    final owner = _verifiedOwner;
+    if (_disposed || refresh == null || owner == null || !_isExamTerm) return;
+    final epoch = _identityEpoch;
+    final termEpoch = _viewTermEpoch;
+    try {
+      await refresh(owner);
+    } catch (_) {
+      // 考试刷新独立失败时保留本地投影，不影响课表加载。
+      return;
+    }
+    if (_isCurrentView(epoch, termEpoch) && _isExamTerm) {
+      _handleExamDomainChanged();
     }
   }
 
@@ -90,12 +152,21 @@ class SchedulePageController extends ChangeNotifier {
 
   final Map<int, ScheduleWeekViewModel> _weekViewModels = {};
   bool _showNonCurrentWeekCourses = true;
-  int _displayPreferenceVersion = 0;
+  int _nonCurrentVersion = 0;
+  int _axisHeightVersion = 0;
+  static const _axisHeightKey = 'schedule_axis_height';
+  double _axisHeight = scheduleAxisHeightDefault;
+  double get axisHeight => _axisHeight;
   Future<void> _preferenceWriteChain = Future<void>.value();
   bool _disposed = false;
 
   @override
   void dispose() {
+    if (_examEntriesProvider != null) {
+      DomainEventBus.instance
+          .revision(CampusDomain.exam)
+          .removeListener(_handleExamDomainChanged);
+    }
     _disposed = true;
     super.dispose();
   }
@@ -195,6 +266,7 @@ class SchedulePageController extends ChangeNotifier {
     final previousOwner = _verifiedOwner;
     final previousEpoch = _identityEpoch;
     _loggedIn = false;
+    _weekViewModels.clear();
     _identityEpoch++;
     if (previousOwner != null) {
       _loggedOutSession = (
@@ -224,17 +296,53 @@ class SchedulePageController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 加载课表视图偏好（是否显示非本周课程）。
+  /// 两个偏好分别校验版本，任一项被修改不影响另一项恢复。
   ///
   /// 若加载途中用户已显式切换开关或控制器已释放，丢弃迟到的读盘结果。
   Future<void> loadDisplayPreferences() async {
-    final version = _displayPreferenceVersion;
+    final version = _nonCurrentVersion;
+    final heightVersion = _axisHeightVersion;
     final show = await AppPreferencesStore.instance
         .loadShowNonCurrentWeekCourses();
-    if (_disposed || version != _displayPreferenceVersion) return;
-    if (_showNonCurrentWeekCourses == show) return;
-    _showNonCurrentWeekCourses = show;
-    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed) return;
+    final height = clampScheduleAxisHeight(prefs.getDouble(_axisHeightKey));
+    var changed = false;
+    if (version == _nonCurrentVersion && _showNonCurrentWeekCourses != show) {
+      _showNonCurrentWeekCourses = show;
+      changed = true;
+    }
+    if (heightVersion == _axisHeightVersion && height != _axisHeight) {
+      _axisHeight = height;
+      _weekViewModels.clear();
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  Future<void> setAxisHeight(double value) {
+    final next = clampScheduleAxisHeight(value);
+    final previous = _axisHeight;
+    final version = ++_axisHeightVersion;
+    void apply(double height) {
+      if (_axisHeight == height) return;
+      _axisHeight = height;
+      _weekViewModels.clear();
+      if (!_disposed) notifyListeners();
+    }
+
+    apply(next);
+    return _preferenceWriteChain = _preferenceWriteChain.then((_) async {
+      if (version != _axisHeightVersion) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setDouble(_axisHeightKey, next)) {
+          throw StateError('时间轴高度保存失败');
+        }
+      } catch (_) {
+        if (!_disposed && version == _axisHeightVersion) apply(previous);
+      }
+    });
   }
 
   /// 切换并持久化「显示非本周课程」开关。
@@ -243,7 +351,7 @@ class SchedulePageController extends ChangeNotifier {
   /// 时旧写盘覆盖最新选择。若持久化失败且无更新切换，回滚界面态。
   Future<void> setShowNonCurrentWeekCourses(bool value) {
     final previous = _showNonCurrentWeekCourses;
-    final version = ++_displayPreferenceVersion;
+    final version = ++_nonCurrentVersion;
     if (previous != value) {
       _showNonCurrentWeekCourses = value;
       if (!_disposed) {
@@ -251,12 +359,12 @@ class SchedulePageController extends ChangeNotifier {
       }
     }
     final task = _preferenceWriteChain.then((_) async {
-      if (version != _displayPreferenceVersion) return;
+      if (version != _nonCurrentVersion) return;
       try {
         await AppPreferencesStore.instance.saveShowNonCurrentWeekCourses(value);
       } catch (_) {
         if (!_disposed &&
-            version == _displayPreferenceVersion &&
+            version == _nonCurrentVersion &&
             _showNonCurrentWeekCourses != previous) {
           _showNonCurrentWeekCourses = previous;
           notifyListeners();
@@ -354,6 +462,7 @@ class SchedulePageController extends ChangeNotifier {
       _automaticLoginPaused = result.automaticLoginPaused;
 
       _adoptTermContextIfNeeded(result);
+      if (forceRefresh) unawaited(refreshExams());
       _infoMessage = null;
 
       final snapshot = result.snapshot;
@@ -442,6 +551,7 @@ class SchedulePageController extends ChangeNotifier {
     final effective = result.effectiveTermContext;
     if (effective == null || effective == _termContext) return;
     _termContext = effective;
+    _weekViewModels.clear();
     _term = effective.term;
     _displayWeek = currentWeek;
   }
@@ -537,21 +647,34 @@ class SchedulePageController extends ChangeNotifier {
       otherWeekCoursesByDay[course.weekday]?.add(course);
     }
 
+    final owner = _verifiedOwner;
+    final entries = owner != null && _isExamTerm
+        ? _examEntriesProvider?.call(owner)
+        : null;
+    final exams = scheduleExamsForWeek(
+      exams: entries ?? const [],
+      week: week,
+      weekOneStartDate: SemesterCalendar.instance.weekOneStartDate,
+      axisHeight: _axisHeight,
+    );
     final days = <int, ScheduleDayCourses>{};
     for (int day = 1; day <= 7; day++) {
-      final dayCurrent = ScheduleGrid.mergeAdjacentCourses(
-        currentWeekCoursesByDay[day]!,
-      );
-      final dayOther = ScheduleGrid.deduplicateBySlot(
-        otherWeekCoursesByDay[day]!,
-        dayCurrent,
-      );
+      // 保留原始有效条目，同名同槽也可能属于不同教师、地点或自定义课。
       days[day] = ScheduleDayCourses(
-        currentWeekCourses: dayCurrent,
-        otherWeekCourses: dayOther,
+        currentWeekCourses: currentWeekCoursesByDay[day]!,
+        otherWeekCourses: otherWeekCoursesByDay[day]!,
+        exams: exams.blocks.where((block) => block.weekday == day).toList(),
+        unscheduledExams: exams.unscheduledExams
+            .where((e) => e.examDate!.weekday == day)
+            .toList(),
       );
     }
-    return ScheduleWeekViewModel(week: week, days: days);
+    return ScheduleWeekViewModel(
+      week: week,
+      days: days,
+      undatedExams: exams.undatedExams,
+      unscheduledExams: exams.unscheduledExams,
+    );
   }
 
   /// 找到覆盖 [course]（源周的原课程或目标周的合成课程）的那条编辑；
