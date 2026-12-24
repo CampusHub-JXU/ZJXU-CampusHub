@@ -40,8 +40,14 @@ void main() {
     );
 
     await tester.pumpWidget(recovery);
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme?.brightness, Brightness.light);
+    expect(app.darkTheme?.brightness, Brightness.dark);
+    expect(app.debugShowCheckedModeBanner, isFalse);
+    expect(app.themeAnimationDuration, Duration.zero);
     expect(find.text('正在启动 CampusHub…'), findsOneWidget);
-    expect(find.text('打开官方更新下载页'), findsOneWidget);
+    expect(find.text('打开官方更新下载页'), findsNothing);
+    expect(find.textContaining('请勿先卸载旧版'), findsNothing);
     expect(initialized, isFalse);
 
     // 本地策略读取超时仍须阻断，直至迟到的快照确认可以放行。

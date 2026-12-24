@@ -12,6 +12,7 @@ import 'app/campus_refresh_coordinator.dart';
 import 'app/campus_widget_background.dart';
 import 'app/course_reminder_coordinator.dart';
 import 'app/routes.dart';
+import 'app/theme.dart';
 import 'core/academic/schedule_model.dart';
 import 'core/auth/auth_session_persistence.dart';
 import 'core/auth/background_session_gate.dart';
@@ -25,6 +26,7 @@ import 'core/notice/notice_sync_service.dart';
 import 'core/network/campus_network_controller.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/webview_direct_route.dart';
+import 'core/theme/app_preferences_controller.dart';
 import 'core/theme/glass_refraction.dart';
 import 'core/notification/app_notification_service.dart';
 import 'core/notification/background_task_service.dart';
@@ -328,8 +330,17 @@ Future<bool> startForegroundApp({
   void Function(Widget) mountRecovery = runApp,
 }) async {
   final failed = ValueNotifier(false);
+  final prefs = AppPreferencesController.instance.state;
   mountRecovery(
     MaterialApp(
+      theme: AppTheme.lightThemeFor(prefs.seedColor),
+      darkTheme: AppTheme.darkThemeFor(
+        prefs.seedColor,
+        pureBlack: prefs.pureBlack,
+      ),
+      themeMode: prefs.materialThemeMode,
+      themeAnimationDuration: Duration.zero,
+      debugShowCheckedModeBanner: false,
       home: ValueListenableBuilder<bool>(
         valueListenable: failed,
         builder: (context, failed, child) =>

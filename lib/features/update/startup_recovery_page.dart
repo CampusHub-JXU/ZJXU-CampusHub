@@ -13,11 +13,12 @@ class StartupRecoveryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: BoxConstraints(maxWidth: failed ? 460 : 260),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -26,19 +27,25 @@ class StartupRecoveryPage extends StatelessWidget {
                   Text(
                     failed ? 'CampusHub 启动失败' : '正在启动 CampusHub…',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: failed
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 16),
-                  if (!failed) ...[
-                    const LinearProgressIndicator(),
-                    const SizedBox(height: 16),
-                  ],
-                  const OfficialUpdateDownloadButton(),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '下载适合设备的官方 APK 后直接覆盖安装，请勿先卸载旧版。',
-                    textAlign: TextAlign.center,
-                  ),
+                  if (failed) ...[
+                    const OfficialUpdateDownloadButton(),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '下载适合设备的官方 APK 后直接覆盖安装，请勿先卸载旧版。',
+                      textAlign: TextAlign.center,
+                    ),
+                  ] else
+                    LinearProgressIndicator(
+                      minHeight: 3,
+                      color: theme.colorScheme.primary,
+                      backgroundColor:
+                          theme.colorScheme.surfaceContainerHighest,
+                    ),
                 ],
               ),
             ),
