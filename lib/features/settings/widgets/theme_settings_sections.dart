@@ -66,6 +66,12 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                   value: prefs.pureBlack,
                   onChanged: _ctrl.setPureBlack,
                 ),
+                PlainSwitchRow(
+                  title: '减弱动态效果',
+                  subtitle: '关闭液态玻璃弹性与高折射动效，改为轻量过渡',
+                  value: prefs.reduceMotion,
+                  onChanged: _ctrl.setReduceMotion,
+                ),
                 ..._buildTextScale(prefs),
               ],
             ),

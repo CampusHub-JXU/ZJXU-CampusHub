@@ -597,44 +597,50 @@ class _NotificationGlassButtonState extends State<_NotificationGlassButton> {
       onPointerDown: (_) => _setPressed(true),
       onPointerUp: (_) => _setPressed(false),
       onPointerCancel: (_) => _setPressed(false),
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: prism.LiquidGlass(
-                  key: const Key('home_notification_glass'),
-                  style: style,
-                  borderRadius: BorderRadius.circular(24),
-                  pressed: _pressed && !reduceMotion,
-                  hold: hold,
-                  child: const SizedBox.expand(),
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotion ? 0.88 : 1,
+        duration: prismPressDuration(reduced: reduceMotion, pressed: _pressed),
+        curve: reduceMotion ? Curves.linear : prismSpringCurve,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: prism.LiquidGlass(
+                    key: const Key('home_notification_glass'),
+                    shadows: reduceMotion ? const [] : prismGlassShadows,
+                    style: style,
+                    borderRadius: BorderRadius.circular(24),
+                    pressed: _pressed && !reduceMotion,
+                    hold: reduceMotion ? null : hold,
+                    child: const SizedBox.expand(),
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              icon: Badge(
-                isLabelVisible: widget.unreadNoticeCount > 0,
-                label: Text('${widget.unreadNoticeCount}'),
-                child: Icon(
-                  Icons.notifications_outlined,
-                  color: iconColor,
-                  size: 22,
+              IconButton(
+                icon: Badge(
+                  isLabelVisible: widget.unreadNoticeCount > 0,
+                  label: Text('${widget.unreadNoticeCount}'),
+                  child: Icon(
+                    Icons.notifications_outlined,
+                    color: iconColor,
+                    size: 22,
+                  ),
                 ),
+                onPressed: widget.onPressed,
+                highlightColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                style: widget.buttonStyle,
+                tooltip: '通知中心',
               ),
-              onPressed: widget.onPressed,
-              highlightColor: Colors.transparent,
-              hoverColor: Colors.transparent,
-              splashColor: Colors.transparent,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              style: widget.buttonStyle,
-              tooltip: '通知中心',
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_preferences_controller.dart';
+
 /// Design tokens for the 嘉兴大学 App UI system.
 ///
 /// Centralizes radius / spacing / elevation / icon-badge sizing so that
@@ -215,7 +217,8 @@ class AppMotion {
   /// [emphasized] 的镜像：路由倒放（pop）时同样先快后慢。
   static const Curve emphasizedReverse = FlippedCurve(emphasized);
 
-  /// 系统是否要求移除动画（无障碍「移除动画」/ 开发者选项动画缩放为 0）。
+  /// 先订阅 MediaQuery，确保应用开关和系统无障碍变化都能触发重建。
   static bool reduced(BuildContext context) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      AppPreferencesController.instance.state.reduceMotion;
 }

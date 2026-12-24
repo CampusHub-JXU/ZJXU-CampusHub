@@ -78,6 +78,24 @@ void main() {
   });
   tearDown(activity.debugReset);
 
+  testWidgets('默认使用低雾度玻璃和凸透镜，按住按钮收缩、松开复位', (tester) async {
+    await pumpDock(tester);
+    final panes = tester.widgetList<prism.LiquidGlass>(glass);
+    expect(panes.first.style.tint.a, lessThan(0.2));
+    expect(panes.first.style.haze, lessThan(0.15));
+    expect(panes.first.style.refraction, greaterThan(60));
+    expect(panes.last.style.refraction, lessThan(0));
+    final icon = find.byIcon(icons.first);
+    final width = tester.getRect(icon).width;
+    final gesture = await tester.startGesture(tester.getCenter(icon));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.getRect(icon).width, lessThan(width));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(icon).width, closeTo(width, 0.01));
+  });
+
   testWidgets('三栏图标和文字分别在同一高度对齐', (tester) async {
     await pumpDock(tester);
     final iconTop = tester.getTopLeft(find.byIcon(icons.first)).dy;
@@ -218,6 +236,7 @@ void main() {
 
   testWidgets('减弱动态效果时透镜立即就位，按压动画为零时长', (tester) async {
     await pumpDock(tester, reduced: true);
+    expect(tester.widget<prism.LiquidGlass>(glass).style.refraction, 0);
     await tester.tap(find.text('我的'));
     await tester.pump();
     expect(tester.getCenter(lens).dx, tester.getCenter(find.text('我的')).dx);

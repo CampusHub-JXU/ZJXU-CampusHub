@@ -23,6 +23,7 @@ class AppPreferences {
   final int paletteIndex;
   final Color customSeedColor;
   final bool pureBlack;
+  final bool reduceMotion;
   final double textScale;
   final HomeTextColorPreference homeTextColor;
   final AppIconStyle appIconStyle;
@@ -34,6 +35,7 @@ class AppPreferences {
     this.paletteIndex = 0,
     this.customSeedColor = AppThemeController.defaultCustomSeedColor,
     this.pureBlack = false,
+    this.reduceMotion = false,
     this.textScale = 0.9,
     this.homeTextColor = HomeTextColorPreference.system,
     this.appIconStyle = AppIconStyle.monochromeAuto,
@@ -46,6 +48,7 @@ class AppPreferences {
     int? paletteIndex,
     Color? customSeedColor,
     bool? pureBlack,
+    bool? reduceMotion,
     double? textScale,
     HomeTextColorPreference? homeTextColor,
     AppIconStyle? appIconStyle,
@@ -57,6 +60,7 @@ class AppPreferences {
       paletteIndex: paletteIndex ?? this.paletteIndex,
       customSeedColor: customSeedColor ?? this.customSeedColor,
       pureBlack: pureBlack ?? this.pureBlack,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
       textScale: textScale ?? this.textScale,
       homeTextColor: homeTextColor ?? this.homeTextColor,
       appIconStyle: appIconStyle ?? this.appIconStyle,
@@ -157,6 +161,13 @@ class AppPreferencesController extends ChangeNotifier {
     notifyListeners();
 
     await AppPreferencesStore.instance.savePureBlack(value);
+  }
+
+  Future<void> setReduceMotion(bool value) async {
+    if (_state.reduceMotion == value) return;
+    _state = _state.copyWith(reduceMotion: value);
+    notifyListeners();
+    await AppPreferencesStore.instance.saveReduceMotion(value);
   }
 
   // ── Text Scale ─────────────────────────────────────────────────────────

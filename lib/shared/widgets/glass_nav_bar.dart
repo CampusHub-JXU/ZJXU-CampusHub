@@ -1,6 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
-import 'package:prism_ui/motion.dart' as prism_motion;
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -33,11 +34,12 @@ class GlassNavBar extends StatelessWidget {
         ? Color.lerp(cs.primary, cs.onSurface, 0.55)!
         : cs.primary;
     final count = destinations.length;
+    final margin = count == 4 ? 14.0 : 34.0;
     return Center(
       heightFactor: 1,
       child: Container(
-        margin: EdgeInsets.fromLTRB(34, 0, 34, bottomInset + 8),
-        width: 300,
+        margin: EdgeInsets.fromLTRB(margin, 0, margin, bottomInset + 8),
+        width: count == 4 ? double.infinity : 300,
         height: _barHeight,
         child: Stack(
           fit: StackFit.expand,
@@ -65,45 +67,51 @@ class GlassNavBar extends StatelessWidget {
                       prism.LiquidGlass(
                         key: const Key('glass_nav_bar_surface'),
                         style: prismDockGlassStyle(context),
+                        shadows: reduced ? const [] : prismGlassShadows,
                         borderRadius: BorderRadius.circular(999),
                       ),
                     if (count > 0)
                       TweenAnimationBuilder<double>(
+                        key: ValueKey(reduced),
                         tween: Tween<double>(
                           begin: currentIndex.toDouble(),
                           end: currentIndex.toDouble(),
                         ),
-                        duration: reduced
-                            ? Duration.zero
-                            : const Duration(milliseconds: 420),
-                        curve: reduced
-                            ? Curves.linear
-                            : prism_motion.SpringCurve(
-                                prism_motion.dropletSpring,
-                                seconds: 0.42,
-                              ),
-                        builder: (context, index, lens) => FractionallySizedBox(
-                          widthFactor: 1 / count,
-                          alignment: AlignmentDirectional(
-                            count == 1
-                                ? 0
-                                : (2 * index / (count - 1) - 1).clamp(
-                                    -1.0,
-                                    1.0,
-                                  ),
-                            0,
-                          ),
-                          child: lens,
-                        ),
+                        duration: reduced ? Duration.zero : prismSpringDuration,
+                        curve: reduced ? Curves.linear : prismSpringCurve,
+                        builder: (context, index, lens) {
+                          final stretch = reduced
+                              ? 0.0
+                              : math.sin(index * math.pi).abs();
+                          return FractionallySizedBox(
+                            widthFactor: 1 / count,
+                            alignment: AlignmentDirectional(
+                              count == 1
+                                  ? 0
+                                  : (2 * index / (count - 1) - 1).clamp(
+                                      -1.0,
+                                      1.0,
+                                    ),
+                              0,
+                            ),
+                            child: Transform.scale(
+                              scaleX: 1 + 0.11 * stretch,
+                              scaleY: 1 - 0.07 * stretch,
+                              child: lens,
+                            ),
+                          );
+                        },
                         child: Padding(
                           padding: const EdgeInsets.all(3),
                           child: DecoratedBox(
                             key: const Key('glass_nav_lens'),
                             decoration: ShapeDecoration(
-                              color: prismDockLensTint(context),
+                              color: transitioning || reduced
+                                  ? prismDockLensTint(context)
+                                  : null,
                               shape: const StadiumBorder(),
                             ),
-                            child: transitioning
+                            child: transitioning || reduced
                                 ? null
                                 : prism.LiquidGlass(
                                     style: prismDockLensGlassStyle(context),
@@ -181,45 +189,47 @@ class _NavDestinationState extends State<_NavDestination> {
     final selected = widget.selected;
     final accent = widget.accent;
     final color = selected ? accent : cs.onSurfaceVariant;
-    // 系统「移除动画」时指示器与图标直接切换。
     final reduceMotion = AppMotion.reduced(context);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _setPressed(true),
-      onTapUp: (_) => _setPressed(false),
-      onTapCancel: () => _setPressed(false),
-      onTap: widget.onTap,
-      child: Center(
-        child: AnimatedScale(
-          scale: (!reduceMotion && _pressed) ? 0.94 : 1.0,
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 90),
-          curve: AppMotion.standard,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                selected
-                    ? widget.destination.selectedIcon
-                    : widget.destination.icon,
-                size: 27,
-                color: color,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                widget.destination.label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.1,
-                  letterSpacing: 0.1,
-                  fontWeight: FontWeight.w600,
+    return Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Center(
+          child: AnimatedScale(
+            scale: (!reduceMotion && _pressed) ? 0.87 : 1.0,
+            duration: prismPressDuration(
+              reduced: reduceMotion,
+              pressed: _pressed,
+            ),
+            curve: reduceMotion ? Curves.linear : prismSpringCurve,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  selected
+                      ? widget.destination.selectedIcon
+                      : widget.destination.icon,
+                  size: 27,
                   color: color,
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  widget.destination.label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.1,
+                    letterSpacing: 0.1,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

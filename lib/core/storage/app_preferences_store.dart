@@ -18,6 +18,7 @@ class AppPreferencesStore {
   static const _presetSeedIndexKey = 'app_theme_preset_seed_index';
   static const _customSeedColorKey = 'app_theme_custom_seed_color';
   static const _pureBlackKey = 'app_theme_pure_black_mode';
+  static const _reduceMotionKey = 'app_reduce_motion';
   static const _textScaleKey = 'text_scale_factor';
   static const _homeTextColorModeKey = 'app_theme_home_text_color_mode';
   static const _appIconStyleKey = 'app_icon_style';
@@ -85,6 +86,7 @@ class AppPreferencesStore {
       paletteIndex: paletteIndex,
       customSeedColor: customSeedColor,
       pureBlack: pureBlack,
+      reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
       textScale: textScale,
       homeTextColor: homeTextColor,
       appIconStyle: AppIconStyle.values.firstWhere(
@@ -127,6 +129,11 @@ class AppPreferencesStore {
   Future<void> savePureBlack(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_pureBlackKey, value);
+  }
+
+  Future<void> saveReduceMotion(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_reduceMotionKey, value);
   }
 
   Future<void> saveTextScale(double value) async {

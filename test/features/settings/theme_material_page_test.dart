@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_icon_style.dart';
 import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_controller.dart';
@@ -20,6 +21,20 @@ void main() {
 
   Finder option(AppIconStyle style) =>
       find.byKey(Key('personalization_icon_${style.name}'));
+
+  testWidgets('减弱动态效果默认关闭，切换后立即生效并持久化', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    final row = find.text('减弱动态效果');
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(AppMotion.reduced(tester.element(row)), isFalse);
+    for (final enabled in [true, false]) {
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(AppMotion.reduced(tester.element(row)), enabled);
+      expect((await AppPreferencesStore.instance.load()).reduceMotion, enabled);
+    }
+  });
 
   testWidgets('应用图标紧接主题色彩，位于显示与排版之前', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());

@@ -640,6 +640,7 @@ class _FunctionSearchTileState extends State<_FunctionSearchTile> {
   /// 的功能区滚动拖拽」：只有按下/抬起位移在系统触摸 slop 内才算点击并收起
   /// 焦点，滚动拖拽不收起，避免干扰滚动。
   Offset? _outsidePointerDown;
+  bool _pressed = false;
 
   @override
   void initState() {
@@ -674,7 +675,7 @@ class _FunctionSearchTileState extends State<_FunctionSearchTile> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
+    final radius = BorderRadius.circular(999);
     final focused = _focusNode.hasFocus;
     final reduceMotion = AppMotion.reduced(context);
     final glassStyle = prismRegularGlassStyle(context);
@@ -685,60 +686,86 @@ class _FunctionSearchTileState extends State<_FunctionSearchTile> {
       // 搜索框，不改动其它 AppSearchField 调用方。
       onTapOutside: _handleTapDownOutside,
       onTapUpOutside: _handleTapUpOutside,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 搜索框位于纵向 SingleChildScrollView 中：maxHeight 为 Infinity，
-          // 直接拿来做 glow.center / reach 会产出非法 shader uniform。
-          final width = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : 0.0;
-          final height = constraints.maxHeight.isFinite
-              ? constraints.maxHeight
-              : 50.0;
-          final center = Offset(width / 2, height / 2);
-          final reach = math.max(width, height) * 0.5;
-          return TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: focused ? 1.0 : 0.0),
-            duration: reduceMotion ? Duration.zero : AppMotion.quick,
-            curve: AppMotion.standard,
-            builder: (context, focusProgress, child) => AnimatedContainer(
-              duration: reduceMotion ? Duration.zero : AppMotion.quick,
-              foregroundDecoration: ShapeDecoration(
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: radius,
-                  side: focused
-                      ? BorderSide(color: cs.primary, width: 1.4)
-                      : BorderSide.none,
+      child: Listener(
+        onPointerDown: (_) => setState(() => _pressed = true),
+        onPointerUp: (_) => setState(() => _pressed = false),
+        onPointerCancel: (_) => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: reduceMotion
+              ? 1
+              : _pressed
+              ? 0.982
+              : focused
+              ? 1.012
+              : 1,
+          duration: prismPressDuration(
+            reduced: reduceMotion,
+            pressed: _pressed,
+          ),
+          curve: reduceMotion ? Curves.linear : prismSpringCurve,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 搜索框位于纵向 SingleChildScrollView 中：maxHeight 为 Infinity，
+              // 直接拿来做 glow.center / reach 会产出非法 shader uniform。
+              final width = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : 0.0;
+              final height = constraints.maxHeight.isFinite
+                  ? constraints.maxHeight
+                  : 50.0;
+              final center = Offset(width / 2, height / 2);
+              final reach = math.max(width, height) * 0.5;
+              return TweenAnimationBuilder<double>(
+                tween: Tween<double>(
+                  begin: 0,
+                  end: !reduceMotion && (focused || _pressed) ? 1.0 : 0.0,
                 ),
-              ),
-              child: prism.LiquidGlass(
-                key: const Key('function_search_glass'),
-                style: glassStyle,
-                borderRadius: radius,
-                glow: prism.LiquidGlassGlow(
-                  center: center,
-                  reach: reach,
-                  strength: 0.16 * focusProgress,
-                  wash: 0.12 * focusProgress,
+                duration: reduceMotion ? Duration.zero : AppMotion.quick,
+                curve: AppMotion.standard,
+                builder: (context, focusProgress, child) => AnimatedContainer(
+                  duration: reduceMotion ? Duration.zero : AppMotion.quick,
+                  foregroundDecoration: ShapeDecoration(
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: radius,
+                      side: focused
+                          ? BorderSide(color: cs.primary, width: 1.4)
+                          : BorderSide.none,
+                    ),
+                  ),
+                  child: prism.LiquidGlass(
+                    key: const Key('function_search_glass'),
+                    shadows: reduceMotion ? const [] : prismGlassShadows,
+                    style: glassStyle,
+                    borderRadius: radius,
+                    glow: prism.LiquidGlassGlow(
+                      center: center,
+                      reach: reach,
+                      strength: 0.35 * focusProgress,
+                      wash: 0.14 * focusProgress,
+                    ),
+                    child: child,
+                  ),
                 ),
-                child: child,
-              ),
-            ),
-            // 水平内边距与 _WideFunctionTile 一致（图标左缘对齐）；
-            // 垂直收窄成细条，避免比磁贴还高显得臃肿。
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: AppSearchField(
-                controller: widget.controller,
-                focusNode: _focusNode,
-                hintText: '搜索功能，如 成绩、电费、请假',
-                onChanged: widget.onChanged,
-                onClear: widget.onClear,
-                borderless: true,
-              ),
-            ),
-          );
-        },
+                // 水平内边距与 _WideFunctionTile 一致（图标左缘对齐）；
+                // 垂直收窄成细条，避免比磁贴还高显得臃肿。
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: AppSearchField(
+                    controller: widget.controller,
+                    focusNode: _focusNode,
+                    hintText: '搜索功能，如 成绩、电费、请假',
+                    onChanged: widget.onChanged,
+                    onClear: widget.onClear,
+                    borderless: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }

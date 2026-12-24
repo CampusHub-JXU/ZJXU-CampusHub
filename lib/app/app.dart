@@ -204,6 +204,7 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
       themeAnimationDuration: Duration.zero,
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
+        final media = MediaQuery.of(context);
         // Relative to the ambient system textScaler: AppTextScaleScope
         // multiplies the system scale by the user factor and passes the
         // system scale through untouched at the default factor (0.9).
@@ -211,9 +212,15 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
         return MaterialUiCompatibilityBridge(
           child: PreferredCampusScope(
             campus: prefs.preferredCampus,
-            child: AppTextScaleScope(
-              scaleFactor: prefs.textScale,
-              child: child,
+            child: MediaQuery(
+              data: media.copyWith(
+                disableAnimations:
+                    media.disableAnimations || prefs.reduceMotion,
+              ),
+              child: AppTextScaleScope(
+                scaleFactor: prefs.textScale,
+                child: child,
+              ),
             ),
           ),
         );
