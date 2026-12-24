@@ -224,9 +224,6 @@ class QzxyBathEnvelope {
 class QzxyBathBalance {
   const QzxyBathBalance({this.money, this.realMoney, this.givenMoney});
 
-  /// 官方趣智校园小程序在余额低于 10 元时会先提示充值，但允许用户继续使用。
-  static const double lowBalanceThresholdYuan = 10;
-
   final String? money;
   final String? realMoney;
   final String? givenMoney;
@@ -248,12 +245,6 @@ class QzxyBathBalance {
         .replaceAll('元', '')
         .trim();
     return double.tryParse(normalized);
-  }
-
-  /// 余额低于 10 元时为 true；余额未知（`--` / 解析失败）时返回 false，不阻断操作。
-  bool get isLowBalance {
-    final value = yuan;
-    return value != null && value < lowBalanceThresholdYuan;
   }
 
   static QzxyBathBalance fromData(dynamic data) {

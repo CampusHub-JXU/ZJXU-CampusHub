@@ -352,18 +352,11 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 
   Future<void> _startWater() async {
     if (_service.snapshot.busy) return;
-    final balance = _service.snapshot.balance;
-    final lowBalance = balance?.isLowBalance ?? false;
-    final threshold = QzxyBathBalance.lowBalanceThresholdYuan.toStringAsFixed(
-      0,
-    );
     final confirmed = await AppFeedback.confirm(
       context,
-      title: lowBalance ? '余额不足 $threshold 元' : '开始用水？',
-      message: lowBalance
-          ? '当前热水余额 ${balance?.text ?? '--'} 元，低于 $threshold 元。\n\n可以前往官方趣智校园 App 或微信小程序充值；也可以选择「继续使用」，若余额不足以支付预扣费用，服务端会拒绝开阀。'
-          : '开始后服务端会先预扣费用，结束用水时按实际用量结算。请确认手机靠近这台热水器。',
-      confirmLabel: lowBalance ? '继续使用' : '开始用水',
+      title: '开始用水？',
+      message: '开始后服务端会先预扣费用，结束用水时按实际用量结算。请确认手机靠近这台热水器。',
+      confirmLabel: '开始用水',
     );
     if (!confirmed || !mounted) return;
     await _attemptStartWater(allowBalanceRetry: true);

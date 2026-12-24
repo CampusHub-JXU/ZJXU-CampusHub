@@ -364,19 +364,14 @@ void main() {
       expect(isQzxyBathSessionExpired(401, null), isTrue);
     });
 
-    test('余额解析容错与 10 元低余额判定', () {
-      const low = QzxyBathBalance(money: '6.500');
-      expect(low.text, '6.500');
-      expect(low.yuan, 6.5);
-      expect(low.isLowBalance, isTrue);
-      expect(const QzxyBathBalance(money: '10.00').isLowBalance, isFalse);
-      expect(const QzxyBathBalance(money: '¥12.50').isLowBalance, isFalse);
-      expect(const QzxyBathBalance().isLowBalance, isFalse);
+    test('余额解析容错', () {
+      const balance = QzxyBathBalance(money: '6.500');
+      expect(balance.text, '6.500');
+      expect(balance.yuan, 6.5);
+      expect(const QzxyBathBalance(money: '¥12.50').yuan, 12.5);
+      expect(const QzxyBathBalance().text, '--');
       expect(const QzxyBathBalance(money: '').text, '--');
-      expect(
-        const QzxyBathBalance(money: '', realMoney: '9.99').isLowBalance,
-        isTrue,
-      );
+      expect(const QzxyBathBalance(money: '', realMoney: '9.99').text, '9.99');
     });
   });
 }

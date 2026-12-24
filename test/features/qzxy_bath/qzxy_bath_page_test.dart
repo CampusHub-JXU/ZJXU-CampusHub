@@ -281,8 +281,8 @@ void main() {
 
     await tester.tap(find.text('开始用水'));
     await tester.pumpAndSettle();
-    expect(find.text('余额不足 10 元'), findsOneWidget);
-    expect(find.text('继续使用'), findsOneWidget);
+    expect(find.text('开始用水？'), findsOneWidget);
+    expect(find.textContaining('余额不足'), findsNothing);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('设备空闲'), findsOneWidget);
@@ -292,35 +292,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('余额达到 10 元时显示普通开始用水确认', (tester) async {
-    final api = _PageFakeApi()..balance = const QzxyBathBalance(money: '10.50');
-    final store = MemoryQzxyBathStore(
-      state: const QzxyBathStoredState(
-        session: _session,
-        device: QzxyBathBoundDevice(
-          macAddress: 'C0:11:22:33:44:55',
-          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
-          info: _deviceInfo,
-        ),
-      ),
-    );
-    final service = _buildService(api: api, store: store);
-    await _pumpPage(tester, service);
-
-    expect(find.text('10.50'), findsOneWidget);
-    await tester.tap(find.text('开始用水'));
-    await tester.pumpAndSettle();
-    expect(find.text('开始用水？'), findsOneWidget);
-    expect(find.text('余额不足 10 元'), findsNothing);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(api.rateOrderCalls, 0);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('余额不足时选择继续使用仍可正常开阀', (tester) async {
+  testWidgets('余额低于 10 元时不再弹前置提示，确认后正常开阀', (tester) async {
     final api = _PageFakeApi();
     final store = MemoryQzxyBathStore(
       state: const QzxyBathStoredState(
@@ -335,10 +307,13 @@ void main() {
     final service = _buildService(api: api, store: store);
     await _pumpPage(tester, service);
 
+    expect(find.text('6.50'), findsOneWidget);
     await tester.tap(find.text('开始用水'));
     await tester.pumpAndSettle();
-    expect(find.text('余额不足 10 元'), findsOneWidget);
-    await tester.tap(find.text('继续使用'));
+    expect(find.text('开始用水？'), findsOneWidget);
+    expect(find.textContaining('余额不足'), findsNothing);
+    expect(find.text('继续使用'), findsNothing);
+    await tester.tap(find.text('开始用水').last);
     await tester.pumpAndSettle();
     expect(api.rateOrderCalls, 1);
     expect(find.text('服务端提示余额不足'), findsNothing);
