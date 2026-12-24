@@ -41,6 +41,8 @@ dependencies:
     path: packages/campus_widget_store
   campus_captcha_ocr:
     path: packages/campus_captcha_ocr
+  # iOS 27 Liquid Glass 材质与原生交互（固定缓存版本 0.1.3）。
+  prism_ui: 0.1.3
   material_ui: ^1.11.1
   cupertino_ui: ^1.1.7
   jni: ^1.1.2

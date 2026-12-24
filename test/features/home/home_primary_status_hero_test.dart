@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_builder.dart';
@@ -27,6 +28,7 @@ void main() {
     int unreadNoticeCount = 0,
     VoidCallback? onNotificationTap,
     VoidCallback? onUpdateTap,
+    MediaQueryData? mediaQueryData,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -34,18 +36,21 @@ void main() {
             theme ??
             AppThemeBuilder.light(AppThemeController.defaultCustomSeedColor),
         themeAnimationDuration: Duration.zero,
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.all(AppSpacing.pageMargin),
-            child: HomePrimaryStatusHero(
-              hero: sampleHero,
-              envDateText: envDateText,
-              envStatusText: envStatusText,
-              canShowUpdateAction: canShowUpdateAction,
-              unreadNoticeCount: unreadNoticeCount,
-              onOpenSchedule: () {},
-              onNotificationTap: onNotificationTap ?? () {},
-              onUpdateTap: onUpdateTap,
+        home: MediaQuery(
+          data: mediaQueryData ?? MediaQueryData.fromView(tester.view),
+          child: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(AppSpacing.pageMargin),
+              child: HomePrimaryStatusHero(
+                hero: sampleHero,
+                envDateText: envDateText,
+                envStatusText: envStatusText,
+                canShowUpdateAction: canShowUpdateAction,
+                unreadNoticeCount: unreadNoticeCount,
+                onOpenSchedule: () {},
+                onNotificationTap: onNotificationTap ?? () {},
+                onUpdateTap: onUpdateTap,
+              ),
             ),
           ),
         ),
@@ -68,6 +73,7 @@ void main() {
 
     final notificationFinder = find.byType(IconButton);
     expect(notificationFinder, findsOneWidget);
+    expect(find.byKey(const Key('home_notification_glass')), findsOneWidget);
     final buttonSize = tester.getSize(notificationFinder);
     expect(buttonSize.width, greaterThanOrEqualTo(48));
     expect(buttonSize.height, greaterThanOrEqualTo(48));
@@ -81,7 +87,7 @@ void main() {
     expect(notificationTapped, 1);
   });
 
-  testWidgets('有更新时展示更新红点按钮与通知铃，均无毛玻璃底且保持 48dp 点击范围', (tester) async {
+  testWidgets('有更新时展示更新红点按钮与通知铃，通知铃为液态玻璃底且均保持 48dp 点击范围', (tester) async {
     var updateTapped = 0;
     var notificationTapped = 0;
     await pumpHero(
@@ -136,6 +142,73 @@ void main() {
 
     expect(find.byType(IconButton), findsOneWidget);
     expect(find.byIcon(Icons.system_update_outlined), findsNothing);
+  });
+
+  testWidgets('通知铃 hold 覆盖放大前左上源区且保持有限值', (tester) async {
+    await pumpHero(tester, unreadNoticeCount: 3);
+    final glass = tester.widget<prism.LiquidGlass>(
+      find.byKey(const Key('home_notification_glass')),
+    );
+    final hold = glass.hold!;
+    expect(hold.left.isFinite, isTrue);
+    expect(hold.top.isFinite, isTrue);
+    expect(hold.right, 48);
+    expect(hold.bottom, 48);
+    expect(hold.left, lessThanOrEqualTo(-300));
+    expect(hold.top, lessThanOrEqualTo(-100));
+    expect(hold.width, greaterThan(300));
+  });
+
+  testWidgets('减弱动态效果下通知铃不触发 prism 按压缩放动画', (tester) async {
+    await pumpHero(
+      tester,
+      unreadNoticeCount: 3,
+      mediaQueryData: MediaQueryData.fromView(tester.view)
+          .copyWith(disableAnimations: true),
+    );
+    final glassFinder = find.byKey(const Key('home_notification_glass'));
+    await tester.press(find.byIcon(Icons.notifications_outlined));
+    await tester.pump();
+    expect(tester.widget<prism.LiquidGlass>(glassFinder).pressed, isFalse);
+  });
+
+  testWidgets('历史强制文字色偏好下铃铛按主题表面色保持可读对比', (tester) async {
+    Future<Color> notificationIconColor(ThemeData theme) async {
+      await pumpHero(tester, theme: theme, unreadNoticeCount: 3);
+      return tester
+          .widget<Icon>(find.byIcon(Icons.notifications_outlined))
+          .color!;
+    }
+
+    final lightTheme = AppThemeBuilder.light(
+      AppThemeController.defaultCustomSeedColor,
+    );
+    final darkTheme = AppThemeBuilder.dark(
+      AppThemeController.defaultCustomSeedColor,
+    );
+
+    // 系统模式保留主题原文字色。
+    AppThemeController.instance.updateHomeTextColorMode(
+      HomeTextColorMode.system,
+    );
+    final lightSystem = await notificationIconColor(lightTheme);
+    expect(lightSystem, lightTheme.colorScheme.onSurface);
+    final darkSystem = await notificationIconColor(darkTheme);
+    expect(darkSystem, darkTheme.colorScheme.onSurface);
+
+    // 浅色主题 + 旧偏好强制白字：白对白不可读，铃铛局部退回 onSurface。
+    AppThemeController.instance.updateHomeTextColorMode(
+      HomeTextColorMode.light,
+    );
+    final lightForced = await notificationIconColor(lightTheme);
+    expect(lightForced, lightTheme.colorScheme.onSurface);
+    expect(lightForced.computeLuminance(), lessThan(0.3));
+
+    // 深色主题 + 旧偏好强制近黑字：黑对黑不可读，铃铛局部退回 onSurface。
+    AppThemeController.instance.updateHomeTextColorMode(HomeTextColorMode.dark);
+    final darkForced = await notificationIconColor(darkTheme);
+    expect(darkForced, darkTheme.colorScheme.onSurface);
+    expect(darkForced.computeLuminance(), greaterThan(0.5));
   });
 
   testWidgets('超长周次日期文案在窄屏下省略不溢出', (tester) async {

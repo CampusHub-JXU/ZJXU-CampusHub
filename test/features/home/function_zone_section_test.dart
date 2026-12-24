@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
@@ -11,10 +12,11 @@ import 'package:jxu_campus_hub/shared/widgets/app_icon_badge.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 
 /// 默认（无使用记录）状态下的卡面数：全部入口各一块 + 「常用」快捷方式
-/// （默认补位 5 个，入口本体仍留在分类里）+ 搜索框卡面 1 块。
+/// （默认补位 5 个，入口本体仍留在分类里）。搜索框已改为独立 Prism
+/// 液态玻璃控件，不再计入 [AppTileSurface]。
 const _defaultCommonCount = 5;
 int get _defaultSurfaceCount =>
-    AppFeaturesConfig.entries.length + _defaultCommonCount + 1;
+    AppFeaturesConfig.entries.length + _defaultCommonCount;
 
 /// 搜索框卡面的聚焦描边画在一个 [AnimatedContainer] 的
 /// `foregroundDecoration`（[RoundedSuperellipseBorder]）上；本函数取出它的
@@ -466,18 +468,19 @@ void main() {
     expect(find.text('搜索结果 · 2'), findsOneWidget);
     expect(find.text('一卡通'), findsOneWidget);
     expect(find.text('付款码'), findsOneWidget);
-    // 结果磁贴 + 搜索框卡面。
-    expect(find.byType(AppTileSurface), findsNWidgets(3));
+    // 结果磁贴；搜索框已改为独立 Prism 液态玻璃，不再计入 AppTileSurface。
+    expect(find.byType(AppTileSurface), findsNWidgets(2));
+    expect(find.byKey(const Key('function_search_glass')), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'gpa');
     await tester.pump();
     expect(find.text('成绩'), findsOneWidget);
-    expect(find.byType(AppTileSurface), findsNWidgets(2));
+    expect(find.byType(AppTileSurface), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '不存在的功能');
     await tester.pump();
     expect(find.text('没有找到相关功能'), findsOneWidget);
-    expect(find.byType(AppTileSurface), findsOneWidget);
+    expect(find.byType(AppTileSurface), findsNothing);
 
     await tester.tap(find.byTooltip('清除搜索'));
     await tester.pump();
@@ -696,9 +699,20 @@ void main() {
     testWidgets('touching the interior of the card (search glyph) keeps the '
         'input focused and the ring on', (tester) async {
       await _pumpSection(tester);
+      final glass = tester.widget<prism.LiquidGlass>(
+        find.byKey(const Key('function_search_glass')),
+      );
+      final glow = glass.glow!;
+      expect(glow.center.dx.isFinite, isTrue);
+      expect(glow.center.dy.isFinite, isTrue);
+      expect(glow.reach.isFinite, isTrue);
+      expect(glow.center.dy, 25);
+      expect(tester.takeException(), isNull);
+
       await tester.tap(find.byType(TextField));
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
+      expect(_ringVisible(_searchRing(tester)), isTrue);
 
       // The leading search glyph is inside the card but outside the editable
       // text; the card-local TapRegion treats the whole card as "inside".
