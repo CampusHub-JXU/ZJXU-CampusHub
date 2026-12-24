@@ -22,6 +22,11 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+    final start = SemesterCalendar.instance.semesterStartDate;
+    final previous = start.value;
+    addTearDown(() => start.value = previous);
+    addTearDown(ConnectModeResolver.instance.debugReset);
+    addTearDown(DioClient.instance.debugReset);
     ConnectModeResolver.instance.directReachabilityChecker = () async => true;
     ConnectModeResolver.instance.webVpnReachabilityChecker = () async => false;
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>

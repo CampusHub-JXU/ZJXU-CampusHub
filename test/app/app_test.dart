@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jxu_campus_hub/app/app.dart';
 import 'package:jxu_campus_hub/core/network/proxy_mode.dart';
 import 'package:jxu_campus_hub/core/telemetry/dau_telemetry_service.dart';
+import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
 import '../helpers/test_setup.dart';
@@ -59,6 +61,37 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  testWidgets('路由内继承纯黑表面和应用、系统两种减动效设置', (tester) async {
+    final prefs = AppPreferencesController.instance;
+    addTearDown(prefs.debugReset);
+    await pumpApp(
+      tester,
+      welcomeGate: (_) async {},
+      systemProxyDetector: ({testUrl = 'https://newca.zjxu.edu.cn/'}) async =>
+          null,
+    );
+    BuildContext page() => tester.element(find.text('首页内容'));
+    expect(CampusMotion.reduced(page()), isFalse);
+    await prefs.setThemeMode(AppThemePreference.dark);
+    await prefs.setPureBlack(true);
+    await prefs.setReduceMotion(true);
+    await tester.pumpAndSettle();
+    expect(Theme.of(page()).extension<CampusThemeData>()?.canvas, Colors.black);
+    expect(MediaQuery.disableAnimationsOf(page()), isTrue);
+    expect(CampusMotion.reduced(page()), isTrue);
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    await prefs.setReduceMotion(false);
+    await tester.pumpAndSettle();
+    expect(CampusMotion.reduced(page()), isTrue);
+    dispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pumpAndSettle();
+    expect(CampusMotion.reduced(page()), isFalse);
+  });
 
   testWidgets('does not show startup proxy warning when proxy and vpn absent', (
     tester,

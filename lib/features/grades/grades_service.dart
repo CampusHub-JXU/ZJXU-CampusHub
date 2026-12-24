@@ -18,7 +18,14 @@ import 'grades_model.dart';
 import 'grade_release_notifications.dart';
 
 class GradesService {
-  GradesService._();
+  GradesService._() {
+    ZhengfangAuth.instance.addListener(() {
+      final identity = currentAcademicIdentity;
+      if (identity == _detailIdentity) return;
+      _detailCache.clear();
+      _detailIdentity = identity;
+    });
+  }
 
   static final GradesService instance = GradesService._();
 
@@ -61,6 +68,7 @@ class GradesService {
 
   /// 课程分项明细会话级缓存：key 含 owner、revision、学年学期与教学班 ID。
   final Map<String, GradeDetailResult> _detailCache = {};
+  AcademicRequestIdentity _detailIdentity = currentAcademicIdentity;
 
   /// 测试注入：restore 读取持久 epoch 之后、获取同域锁之前的屏障，
   /// 用于在锁前推进 epoch 以验证 restore 竞态。
@@ -261,7 +269,9 @@ class GradesService {
       );
 
       final settledSession = guarded.session;
-      if (settledSession == null || settledSession.owner != owner) {
+      if (settledSession == null ||
+          settledSession.owner != owner ||
+          !isAcademicIdentityCurrent(settledSession)) {
         throw const GradesAuthExpiredException();
       }
       if (AcademicAuthGuard.responseRouteFailure(guarded.response)

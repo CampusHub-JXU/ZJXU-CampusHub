@@ -616,10 +616,16 @@ class _HomePageState extends State<HomePage> {
 
   // ── dock ScrollSpy 与锚点滚动 ─────────────────────────────────────────────
 
-  Future<void> _scrollToTop() async {
+  Future<void> _scrollToTop() => _scrollToOffset(0);
+
+  Future<void> _scrollToOffset(double target) async {
     if (!_scrollController.hasClients) return;
+    if (AppMotion.reduced(context)) {
+      _scrollController.jumpTo(target);
+      return;
+    }
     await _scrollController.animateTo(
-      0,
+      target,
       duration: AppMotion.scroll,
       curve: AppMotion.standard,
     );
@@ -646,11 +652,7 @@ class _HomePageState extends State<HomePage> {
       0.0,
       _scrollController.position.maxScrollExtent,
     );
-    await _scrollController.animateTo(
-      target,
-      duration: AppMotion.scroll,
-      curve: AppMotion.standard,
-    );
+    await _scrollToOffset(target);
   }
 
   /// ScrollSpy：功能区越过判定线或页面滚到底时高亮功能，其余高亮主页。

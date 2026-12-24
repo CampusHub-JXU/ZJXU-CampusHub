@@ -160,9 +160,11 @@ RequirementNode? _parseBlock(String parentId, String block) {
   final literals = _requirementLiterals.firstMatch(block);
   // 「主修」这类容器节点的要求学分字面量是 0.0：视为无学分要求。
   final rawCredits = double.tryParse(literals?.group(1) ?? '');
-  final requiredCredits = rawCredits != null && rawCredits > 0
+  final requiredCredits =
+      rawCredits != null && rawCredits.isFinite && rawCredits > 0
       ? rawCredits
       : null;
+  final earned = double.tryParse(attr('yxxf'));
   final requiredCount = double.tryParse(literals?.group(2) ?? '')?.round();
   final metCount = requiredCount == null
       ? null
@@ -174,9 +176,9 @@ RequirementNode? _parseBlock(String parentId, String block) {
     name: _decodeEntities(name),
     parentId: parentId,
     requiredCredits: requiredCredits,
-    earnedCredits: requiredCredits == null
-        ? null
-        : double.tryParse(attr('yxxf')),
+    earnedCredits: requiredCredits != null && earned != null && earned.isFinite
+        ? earned
+        : null,
     requiredCount: requiredCount,
     metCount: metCount,
     relation: RequirementRelation.fromCode(attr('xfyqzjdgx')),

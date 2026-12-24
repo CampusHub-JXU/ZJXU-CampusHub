@@ -29,6 +29,13 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+    final start = SemesterCalendar.instance.semesterStartDate;
+    final previous = start.value;
+    final checker = ConnectModeResolver.instance.directReachabilityChecker;
+    addTearDown(() {
+      start.value = previous;
+      ConnectModeResolver.instance.directReachabilityChecker = checker;
+    });
     ConnectModeResolver.instance.directReachabilityChecker = () async => true;
     final today = DateTime.now();
     SemesterCalendar.instance.semesterStartDate.value = DateTime(
@@ -224,6 +231,9 @@ void main() {
     expect(find.text('考试详情'), findsOneWidget);
     expect(find.textContaining('日期待定'), findsWidgets);
     expect(find.text('--'), findsWidgets);
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+    await advance(tester);
+    expect(find.byType(CampusBottomSheet), findsNothing);
   });
 
   testWidgets('shows course change reminders above the schedule grid', (
@@ -377,17 +387,19 @@ void main() {
     expect(find.text('A班专属课程'), findsWidgets);
     expect(find.text('B班专属课程'), findsNothing);
 
-    // 切账号必须让页面收到身份通知（debugSetSession 只改状态不通知）。
-    await ZhengfangAuth.instance.markLoggedOut();
+    // 直接 A → B，不经登出，仍必须清除 A 的详情和底页数据。
+    await tester.tap(find.text('A班专属课程').first);
+    await advance(tester);
+    expect(find.textContaining('教室：101'), findsOneWidget);
     ZhengfangAuth.instance.debugSetSession(
       active: true,
       studentId: '2025000002',
     );
-    await ZhengfangAuth.instance.markLoggedIn();
-    await tester.pump();
+    await advance(tester);
 
     expect(find.text('B班专属课程'), findsWidgets);
     expect(find.text('A班专属课程'), findsNothing);
+    expect(find.textContaining('教室：101'), findsNothing);
   });
 
   testWidgets('switching terms from the menu shows the selected term cache', (

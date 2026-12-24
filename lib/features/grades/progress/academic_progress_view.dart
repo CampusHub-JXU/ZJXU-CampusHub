@@ -7,6 +7,7 @@ import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/network/refresh_failure_message.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../shared/widgets/academic_sheet_builder.dart';
 import '../../../shared/widgets/app_empty_view.dart';
 import '../../../shared/widgets/app_error_view.dart';
 import '../../../shared/widgets/app_feedback.dart';
@@ -391,15 +392,17 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     }
     AppFeedback.sheet<void>(
       context,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.pageMargin,
-          0,
-          AppSpacing.pageMargin,
-          AppSpacing.xl,
+      builder: academicSheetBuilder(
+        (context) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageMargin,
+            0,
+            AppSpacing.pageMargin,
+            AppSpacing.xl,
+          ),
+          children: _courseSections(context, node).toList(),
         ),
-        children: _courseSections(context, node).toList(),
       ),
     );
   }
@@ -565,7 +568,7 @@ class AcademicProgressOverview extends StatelessWidget {
     final text = context.appText;
     final s = summary;
     final gpa = s?.gpa;
-    final gpaColor = gpa == null ? cs.outlineVariant : cs.primary;
+    final gpaColor = gpa == null ? cs.onSurfaceVariant : cs.primary;
     final statTime = s != null && s.statTime.isNotEmpty
         ? '统计截至 ${s.statTime}'
         : '';

@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -37,6 +37,8 @@ void main() {
       () => messenger.setMockMethodCallHandler(pathProviderChannel, null),
     );
     await resetTestEnvironment();
+    addTearDown(ConnectModeResolver.instance.debugReset);
+    addTearDown(DioClient.instance.debugReset);
     ConnectModeResolver.instance.directReachabilityChecker = () async => true;
     ConnectModeResolver.instance.webVpnReachabilityChecker = () async => false;
     DioClient.instance.debugCookieDirectoryPathProvider = (folderName) async =>
@@ -257,6 +259,49 @@ void main() {
   });
 
   group('GradesPage breakdown detail sheet UI', () {
+    testWidgets('旧账号分项过期不能关闭上层对话框或清空新账号成绩', (tester) async {
+      final auth = ZhengfangAuth.instance;
+      auth.debugSetSession(active: true, studentId: 'A');
+      final pending = Completer<GradeDetailResult>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GradesPage(
+            fetchGrades: (owner, {bool forceRefresh = false}) async => [
+              GradeEntry.fromJson({
+                'kcmc': '$owner课程',
+                'cj': '88',
+                'xnmmc': '2025-2026',
+                'xqmmc': '第一学期',
+              }),
+            ],
+            fetchGradeDetail: (_, _, {bool forceRefresh = false}) =>
+                pending.future,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('A课程'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final context = tester.element(find.text('成绩构成与占比'));
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (_) => const AlertDialog(title: Text('保留对话框')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      auth.debugSetSession(active: true, studentId: 'B');
+      pending.completeError(const GradesAuthExpiredException());
+      await tester.pumpAndSettle();
+      expect(find.text('保留对话框'), findsOneWidget);
+      Navigator.of(tester.element(find.text('保留对话框'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('B课程'), findsOneWidget);
+      expect(find.text('成绩构成与占比'), findsNothing);
+    });
+
     testWidgets('tapping a course opens detail sheet and supports retry', (
       tester,
     ) async {
@@ -270,7 +315,7 @@ void main() {
         grade: '89',
         percentageScore: '89',
         gpaPoints: 3.9,
-        credits: 4.0,
+        credits: null,
         academicYear: '2025-2026',
         semester: '1',
         examType: '正常考试',
@@ -312,6 +357,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('成绩构成与占比'), findsOneWidget);
+      expect(find.text('-- 学分'), findsOneWidget);
       expect(find.textContaining('临时超时'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
 
@@ -327,8 +373,10 @@ void main() {
       expect(find.text('88'), findsOneWidget);
       expect(find.text('总评'), findsOneWidget);
 
-      // Keep jsonEncode imported cleanly for future tests if needed; suppress lint if unused.
-      expect(jsonDecode('{"ok":true}'), isA<Map<String, dynamic>>());
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+      await tester.pumpAndSettle();
+      expect(find.text('成绩构成与占比'), findsNothing);
+      expect(find.text('平时'), findsNothing);
     });
   });
 }

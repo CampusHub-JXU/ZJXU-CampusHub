@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../shared/widgets/academic_sheet_builder.dart';
 import '../../../shared/widgets/app_feedback.dart';
 import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../core/academic/schedule_constants.dart';
@@ -108,7 +109,7 @@ class ScheduleCourseCell extends StatelessWidget {
   }) {
     AppFeedback.sheet<void>(
       context,
-      builder: (sheetContext) {
+      builder: academicSheetBuilder((sheetContext) {
         final textTheme = Theme.of(sheetContext).textTheme;
         final room = PreferredCampusScope.location(
           sheetContext,
@@ -238,7 +239,7 @@ class ScheduleCourseCell extends StatelessWidget {
             ),
           ),
         );
-      },
+      }),
     );
   }
 

@@ -62,6 +62,9 @@ void main() {
     GradesService.instance.debugReset();
     UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
+    final start = SemesterCalendar.instance.semesterStartDate;
+    final previous = start.value;
+    addTearDown(() => start.value = previous);
     SemesterCalendar.instance.semesterStartDate.value = DateTime(
       now.year,
       now.month,
@@ -82,7 +85,8 @@ void main() {
     // 单例注入点在页面 dispose 时置空；这里兜底防止失败用例泄漏。
     HomeZoneController.instance
       ..scrollToTop = null
-      ..scrollToFunction = null;
+      ..scrollToFunction = null
+      ..updateZone(0);
   });
 
   /// 手机尺寸视口：ScrollSpy 判定依赖真实的首屏/视口比例。可传高度压矮
@@ -529,6 +533,26 @@ void main() {
 
     expect(_scrollOffset(tester), 0);
     expect(HomeZoneController.instance.zoneIndex, 0);
+  });
+
+  testWidgets('减弱动态效果时 Dock 立即定位并同步高亮', (tester) async {
+    usePhoneSurface(tester, height: 600);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: HomePage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    final zones = HomeZoneController.instance;
+    unawaited(zones.requestFunction());
+    expect(_scrollOffset(tester), greaterThan(0));
+    expect(zones.zoneIndex, 1);
+    unawaited(zones.requestHome());
+    expect(_scrollOffset(tester), 0);
+    expect(zones.zoneIndex, 0);
   });
 
   testWidgets('scroll spy highlights function zone while scrolled down', (

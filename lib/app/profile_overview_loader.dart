@@ -160,9 +160,9 @@ ProfileOverview _buildProfileOverview({
 
   return ProfileOverview(
     termLabel: _emptyToNull(termLabel),
-    gpa: summary != null && summary.credits > 0 ? summary.gpa : null,
+    gpa: summary != null && (summary.credits ?? 0) > 0 ? summary.gpa : null,
     averageScore: summary?.averageScore,
-    gradedCredits: summary != null && summary.credits > 0
+    gradedCredits: summary != null && (summary.credits ?? 0) > 0
         ? summary.credits
         : null,
     earnedCredits: credits,

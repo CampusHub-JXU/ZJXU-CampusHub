@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:campus_ui/campus_ui.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/features/grades/progress/academic_progress_model.dart';
@@ -27,6 +29,7 @@ Future<void> _pump(
   WidgetTester tester,
   List<RequirementNode> roots, {
   bool reduced = false,
+  bool appReduced = false,
   ValueChanged<RequirementNode>? onTap,
   double scale = 1,
 }) async {
@@ -42,9 +45,12 @@ Future<void> _pump(
                 disableAnimations: reduced,
                 textScaler: TextScaler.linear(scale),
               ),
-              child: RequirementTreeCanvas(
-                roots: roots,
-                onLeafTap: onTap ?? (_) {},
+              child: CampusMotionScope(
+                reduceMotion: appReduced,
+                child: RequirementTreeCanvas(
+                  roots: roots,
+                  onLeafTap: onTap ?? (_) {},
+                ),
               ),
             ),
           ),
@@ -123,6 +129,15 @@ void main() {
     expect(tester.getCenter(_node(0)), a);
     expect(tester.getCenter(_node(1)), b);
     expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('仅应用开启减动效时关闭节点弹簧', (tester) async {
+    await _pump(tester, _plan(3), appReduced: true);
+    final node = find.descendant(
+      of: _node(0),
+      matching: find.byType(GestureDetector),
+    );
+    expect(tester.widget<GestureDetector>(node).onPanStart, isNull);
   });
 
   testWidgets('回弹中开启减动效立即归位，保留点击、缩放和复位', (tester) async {

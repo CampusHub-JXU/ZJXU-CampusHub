@@ -23,7 +23,7 @@ class GradeEntry {
   final String grade;
   final String percentageScore;
   final double gpaPoints;
-  final double credits;
+  final double? credits;
   final String academicYear;
   final String semester;
   final String examType;
@@ -38,12 +38,13 @@ class GradeEntry {
   final String collegeName;
 
   factory GradeEntry.fromJson(Map<String, dynamic> json) {
+    final credits = double.tryParse(json['xf']?.toString() ?? '');
     return GradeEntry(
       courseName: json['kcmc'] as String? ?? '',
       grade: json['cj'] as String? ?? '',
       percentageScore: json['bfzcj'] as String? ?? '',
       gpaPoints: double.tryParse(json['jd'] as String? ?? '0') ?? 0.0,
-      credits: double.tryParse(json['xf'] as String? ?? '0') ?? 0.0,
+      credits: credits != null && credits.isFinite ? credits : null,
       academicYear: json['xnmmc'] as String? ?? '',
       semester: json['xqmmc'] as String? ?? '',
       examType: json['ksxz'] as String? ?? '',
@@ -64,7 +65,7 @@ class GradeEntry {
     'cj': grade,
     'bfzcj': percentageScore,
     'jd': gpaPoints.toString(),
-    'xf': credits.toString(),
+    'xf': credits?.toString(),
     'xnmmc': academicYear,
     'xqmmc': semester,
     'ksxz': examType,

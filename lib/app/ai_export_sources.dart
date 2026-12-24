@@ -98,7 +98,7 @@ GradesModuleData gradesModuleDataFromEntries(
         grade: exportOptional(e.grade),
         percentageScore: exportOptional(e.percentageScore),
         gpaPoints: e.gpaPoints,
-        credits: e.credits,
+        credits: e.credits ?? 0,
         academicYear: e.academicYear.trim(),
         semester: e.semester.trim(),
         examType: exportOptional(e.examType),

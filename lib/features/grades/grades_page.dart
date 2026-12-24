@@ -8,6 +8,7 @@ import '../../core/network/refresh_failure_message.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/auth/zhengfang_auth.dart';
+import '../../shared/widgets/academic_sheet_builder.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -306,7 +307,13 @@ class _GradesPageState extends State<GradesPage>
       });
       _ensureSelectedTerm();
       // 只有从空到有数据时播入场动画；刷新替换数据不重播，避免闪烁。
-      if (!hadRows && grades.isNotEmpty) _staggerController.forward(from: 0);
+      if (!hadRows && grades.isNotEmpty && mounted) {
+        if (CampusMotion.reduced(context)) {
+          _staggerController.value = 1;
+        } else {
+          _staggerController.forward(from: 0);
+        }
+      }
     } on GradesAuthExpiredException catch (e) {
       // 过期结果只对「发起时的身份」有效；换号/重登后的迟到过期不得影响新会话。
       if (!mounted) return;
@@ -386,28 +393,30 @@ class _GradesPageState extends State<GradesPage>
     await AppFeedback.sheet<void>(
       context,
       scrollControlled: true,
-      builder: (_) => GradesDetailSheet(
-        grade: grade,
-        fetchDetail: (target, {bool forceRefresh = false}) =>
-            fetchDetail(owner, target, forceRefresh: forceRefresh),
-        onAuthExpired: (error) {
-          if (!mounted) return;
-          final paused = error is GradesAuthExpiredException
-              ? error.automaticLoginPaused
-              : false;
-          setState(() {
-            _clearIdentityBoundState();
-            _identity = (
-              owner: null,
-              revision: currentAcademicIdentity.revision,
-            );
-            _automaticLoginPaused = paused;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            unawaited(_presentLoginPrompt(force: true));
-          });
-        },
+      builder: academicSheetBuilder(
+        (_) => GradesDetailSheet(
+          grade: grade,
+          fetchDetail: (target, {bool forceRefresh = false}) =>
+              fetchDetail(owner, target, forceRefresh: forceRefresh),
+          onAuthExpired: (error) {
+            if (!mounted || _identity.owner != owner) return;
+            final paused = error is GradesAuthExpiredException
+                ? error.automaticLoginPaused
+                : false;
+            setState(() {
+              _clearIdentityBoundState();
+              _identity = (
+                owner: null,
+                revision: currentAcademicIdentity.revision,
+              );
+              _automaticLoginPaused = paused;
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              unawaited(_presentLoginPrompt(force: true));
+            });
+          },
+        ),
       ),
     );
   }
@@ -734,7 +743,7 @@ class _GradesPageState extends State<GradesPage>
   /// [summary] 为 null 时（无缓存首次加载）数字显示 `--`。
   Widget _buildOverview(GradesSummary? summary) {
     final cs = Theme.of(context).colorScheme;
-    final hasGpa = summary != null && summary.credits > 0;
+    final hasGpa = summary != null && (summary.credits ?? 0) > 0;
     final avg = summary?.averageScore;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -756,7 +765,7 @@ class _GradesPageState extends State<GradesPage>
                   hasGpa ? summary.gpa.toStringAsFixed(2) : '--',
                   style: AcademicProgressOverview.gpaTextStyle(
                     context,
-                    color: hasGpa ? cs.primary : cs.outlineVariant,
+                    color: hasGpa ? cs.primary : cs.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -771,9 +780,7 @@ class _GradesPageState extends State<GradesPage>
               children: [
                 _OverviewStat(
                   label: '学分',
-                  value: summary == null
-                      ? '--'
-                      : summary.credits.toStringAsFixed(1),
+                  value: summary?.credits?.toStringAsFixed(1) ?? '--',
                 ),
                 _OverviewStat(
                   label: '均分',

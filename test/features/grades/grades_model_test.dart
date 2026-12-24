@@ -41,7 +41,10 @@ void main() {
       expect(entry.grade, '');
       expect(entry.percentageScore, '');
       expect(entry.gpaPoints.isNaN, isTrue);
-      expect(entry.credits, 0.0);
+      expect(entry.credits, isNull);
+      expect(GradeEntry.fromJson(entry.toJson()).credits, isNull);
+      expect(GradeEntry.fromJson({'xf': 'NaN'}).credits, isNull);
+      expect(GradeEntry.fromJson({'xf': '0'}).credits, 0);
       expect(entry.academicYear, '');
       expect(entry.semester, '');
       expect(entry.examType, '');

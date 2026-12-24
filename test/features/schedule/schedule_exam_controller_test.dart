@@ -17,6 +17,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() async {
     await resetTestEnvironment();
+    final start = SemesterCalendar.instance.semesterStartDate;
+    final previous = start.value;
+    addTearDown(() => start.value = previous);
     SemesterCalendar.instance.semesterStartDate.value = DateTime(2026, 3, 2);
   });
 
@@ -85,14 +88,23 @@ void main() {
     await c.fetchSchedule();
     final week = c.weekViewModelFor(1);
     final day = week.coursesForDay(1);
-    final slot = day.entriesForSlot(2);
     expect(
-      slot.courses.map((e) => e.teacherName),
-      unorderedEquals(['甲', '乙', '甲', '甲']),
+      day.currentWeekCourses.map(
+        (e) => (e.teacherName, e.customId, e.startLesson, e.endLesson),
+      ),
+      unorderedEquals([
+        ('甲', '', 1, 2),
+        ('乙', '', 2, 2),
+        ('甲', '1', 1, 2),
+        ('甲', '2', 1, 2),
+      ]),
     );
-    expect(slot.otherWeekCourses.single.teacherName, '丙');
-    expect(slot.exams.map((e) => e.exam.courseName), ['A', 'B']);
-    expect(day.entriesForSlot(1).exams, isEmpty);
+    expect(day.otherWeekCourses.single.teacherName, '丙');
+    expect(
+      day.exams.map((e) => e.exam.courseName),
+      unorderedEquals(['A', 'B']),
+    );
+    expect(day.exams.map((e) => e.startLesson), everyElement(2));
     expect(week.undatedExams.single.courseName, 'C');
     expect(day.unscheduledExams.single.courseName, 'D');
     expect(c.weekViewModelFor(2).unscheduledExams, isEmpty);

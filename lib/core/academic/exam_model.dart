@@ -1,3 +1,16 @@
+final _clockPattern = RegExp(r'^\d{1,2}:\d{2}$');
+
+/// 解析 H:mm / HH:mm 为当天分钟数，非法或空串返回 null。
+int? parseExamClockMinutes(String raw) {
+  final text = raw.trim();
+  if (!_clockPattern.hasMatch(text)) return null;
+  final parts = text.split(':');
+  final hour = int.parse(parts[0]);
+  final minute = int.parse(parts[1]);
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
 class ExamEntry {
   const ExamEntry({
     required this.courseName,
@@ -40,7 +53,7 @@ class ExamEntry {
   bool get isPast {
     if (examDate == null) return false;
     final end = _parseEndTime();
-    if (end == null) return DateTime.now().isAfter(examDate!);
+    if (end == null) return daysUntil < 0;
     return DateTime.now().isAfter(end);
   }
 
@@ -75,22 +88,21 @@ class ExamEntry {
 
   DateTime? _parseEndTime() {
     if (examDate == null || endTime.isEmpty) return null;
-    final parts = endTime.split(':');
-    if (parts.length != 2) return null;
-    final hour = int.tryParse(parts[0]);
-    final minute = int.tryParse(parts[1]);
-    if (hour == null || minute == null) return null;
+    final minutes = parseExamClockMinutes(endTime);
+    if (minutes == null) return null;
     return DateTime(
       examDate!.year,
       examDate!.month,
       examDate!.day,
-      hour,
-      minute,
+      minutes ~/ 60,
+      minutes % 60,
     );
   }
 
   static final _datePattern = RegExp(r'\((\d{4}-\d{2}-\d{2})\)');
-  static final _timePattern = RegExp(r'(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$');
+  static final _timePattern = RegExp(
+    r'(?<![\d:])(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s*$',
+  );
   static final _weekPattern = RegExp(r'第(\d+)周');
   static final _weekdayPattern = RegExp(r'周(\d)');
 
@@ -114,8 +126,14 @@ class ExamEntry {
 
     final timeMatch = _timePattern.firstMatch(raw);
     if (timeMatch != null) {
-      startTime = timeMatch.group(1)!;
-      endTime = timeMatch.group(2)!;
+      final start = timeMatch.group(1)!;
+      final end = timeMatch.group(2)!;
+      final from = parseExamClockMinutes(start);
+      final to = parseExamClockMinutes(end);
+      if (from != null && to != null && from < to) {
+        startTime = start;
+        endTime = end;
+      }
     }
 
     final weekMatch = _weekPattern.firstMatch(raw);

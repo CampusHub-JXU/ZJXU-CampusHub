@@ -36,7 +36,7 @@ class RequirementTreeCanvas extends StatelessWidget {
       for (final other in roots)
         if (other != root) other,
     ];
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    final reduced = CampusMotion.reduced(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;

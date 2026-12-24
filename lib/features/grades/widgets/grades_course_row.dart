@@ -28,7 +28,7 @@ class GradesCourseRow extends StatelessWidget {
         ? grade.assessmentMethod
         : grade.examType;
     final meta = [
-      if (grade.credits > 0) '${_formatNumber(grade.credits)} 学分',
+      '${grade.credits == null ? '--' : _formatNumber(grade.credits!)} 学分',
       if (method.isNotEmpty) method,
       if (grade.gpaPoints > 0) '绩点 ${_formatNumber(grade.gpaPoints)}',
       if (termLabel != null && termLabel!.isNotEmpty) termLabel!,
@@ -57,15 +57,13 @@ class GradesCourseRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: context.appText.rowTitle,
                 ),
-                if (meta.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.appText.meta,
-                  ),
-                ],
+                const SizedBox(height: 2),
+                Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.appText.meta,
+                ),
               ],
             ),
           ),

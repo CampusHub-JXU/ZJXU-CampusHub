@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -129,6 +131,34 @@ void main() {
       .widget<InteractiveViewer>(find.byType(InteractiveViewer))
       .transformationController!
       .value;
+
+  testWidgets('换号后旧账号迟到的进度报告不能覆盖新图谱', (tester) async {
+    final pending = Completer<AcademicProgressReport>();
+    const next = AcademicProgressReport(
+      summary: AcademicProgressSummary(gpa: '2.500'),
+      roots: [RequirementNode(id: 'b', name: '新账号模块')],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GradesPage(
+          initialView: GradesPageView.progress,
+          fetchReport: ({bool forceRefresh = false}) async =>
+              ZhengfangAuth.instance.verifiedStudentId == 'B'
+              ? next
+              : pending.future,
+        ),
+      ),
+    );
+    await tester.pump();
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+    await tester.pumpAndSettle();
+    expect(find.text('新账号模块'), findsOneWidget);
+    pending.complete(_report);
+    await tester.pumpAndSettle();
+    expect(find.text('新账号模块'), findsOneWidget);
+    expect(find.text('必修课合计'), findsNothing);
+    expect(find.text('3.120'), findsNothing);
+  });
 
   testWidgets('默认只显示主修 GPA 与可交互培养方案 Graph', (tester) async {
     await pumpPage(tester);
@@ -267,6 +297,10 @@ void main() {
     expect(find.textContaining('补考'), findsNothing);
     expect(find.textContaining('重修'), findsNothing);
     expect(find.text('55'), findsNothing);
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+    await tester.pumpAndSettle();
+    expect(find.text('高等数学C1'), findsNothing);
+    expect(find.text('体育3'), findsNothing);
   });
 
   testWidgets('直接点叶模块保留课程，未知已获学分不推算差额', (tester) async {

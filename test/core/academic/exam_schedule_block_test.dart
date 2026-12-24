@@ -158,6 +158,16 @@ void main() {
   group('buildWeekExamBlocks', () {
     final weekOneMonday = DateTime(2026, 3, 2);
 
+    test('当天待定考试不按零点判为已结束，异常时刻不截取为有效时间', () {
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      for (final raw in ['待定', '109:00-11:00', '09:60-11:00', '22:00-01:00']) {
+        final exam = examEntry(kssj: '($today) $raw');
+        expect(exam.timeRange, isEmpty);
+        expect(exam.isPast, isFalse);
+        expect(exam.examTimeRaw, contains(raw));
+      }
+    });
+
     test('待定考试按学期和周分开，非法日期不进位，倒挂时间不猜跨夜', () {
       final missing = examEntry(kssj: '待定');
       final invalid = examEntry(kssj: '(2026-02-30) 09:00-10:00');

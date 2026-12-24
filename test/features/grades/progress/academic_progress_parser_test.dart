@@ -80,6 +80,8 @@ void main() {
     expect(unknown.earnedCredits, isNull);
     expect(unknown.missingCredits, isNull);
     expect(unknown.creditStatus, CreditStatus.none);
+    expect(parse('NaN').earnedCredits, isNull);
+    expect(parse('Infinity').earnedCredits, isNull);
     expect(parse('0').missingCredits, 120);
   });
 

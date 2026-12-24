@@ -9,6 +9,7 @@ import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_cell.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_edit_sheet.dart';
 
 import '../../helpers/test_setup.dart';
@@ -21,6 +22,9 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+    final start = SemesterCalendar.instance.semesterStartDate;
+    final previous = start.value;
+    addTearDown(() => start.value = previous);
     // 今天即开学日：本周 = 第 1 教学周。
     final today = DateTime.now();
     SemesterCalendar.instance.semesterStartDate.value = DateTime(
@@ -163,6 +167,49 @@ void main() {
       find.byKey(const ValueKey('schedule-edit-highlight')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('编辑中改为减动效会停止抖动计时器，关闭后能恢复', (tester) async {
+    ScheduleService.instance.debugSetSnapshot(
+      snapshotWith(courses: [courseAt()]),
+    );
+    await pumpPage(tester);
+    await enterEditMode(tester);
+    final wiggle = find.byKey(const ValueKey('schedule-wiggle'));
+    expect(wiggle, findsOneWidget);
+    final cell = tester.widget<ScheduleCourseCell>(
+      find.byType(ScheduleCourseCell),
+    );
+    final controller = cell.wiggleListenable! as AnimationController;
+    expect(controller.isAnimating, isTrue);
+    await pumpPage(tester, disableAnimations: true);
+    expect(controller.isAnimating, isFalse);
+    expect(wiggle, findsNothing);
+    expect(
+      find.byKey(const ValueKey('schedule-edit-highlight')),
+      findsOneWidget,
+    );
+    await pumpPage(tester);
+    expect(controller.isAnimating, isTrue);
+    expect(wiggle, findsOneWidget);
+  });
+
+  testWidgets('直接换号会退出课表编辑并关闭旧课程表单', (tester) async {
+    ScheduleService.instance.debugSetSnapshot(
+      snapshotWith(courses: [courseAt()]),
+    );
+    await pumpPage(tester);
+    await enterEditMode(tester);
+    await tester.tap(find.text(courseName));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ScheduleCourseEditSheet), findsOneWidget);
+    ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'B');
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ScheduleCourseEditSheet), findsNothing);
+    expect(find.text('完成'), findsNothing);
+    expect(find.text(courseName), findsNothing);
   });
 
   testWidgets('编辑模式点击课程打开编辑弹层，修改地点与老师并持久化', (tester) async {

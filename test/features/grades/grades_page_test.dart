@@ -326,7 +326,21 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('360 wide at 1.3x text renders without overflow', (tester) async {
+  testWidgets('缺失学分不显示为零，不用部分数据计算总学分与绩点', (tester) async {
+    await pumpGradesPage(
+      tester,
+      items: [
+        grade('已知', '2025-2026', '第二学期'),
+        grade('未知', '2025-2026', '第二学期')..remove('xf'),
+        grade('零学分', '2025-2026', '第二学期')..['xf'] = '0',
+      ],
+    );
+    expect(find.textContaining('-- 学分'), findsOneWidget);
+    expect(find.textContaining('0 学分'), findsOneWidget);
+    expect(find.text('--'), findsNWidgets(2));
+  });
+
+  testWidgets('360 wide at 1.5x text renders without overflow', (tester) async {
     tester.view.physicalSize = const Size(360, 780);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -334,7 +348,7 @@ void main() {
       MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
           child: child!,
         ),
         home: Scaffold(

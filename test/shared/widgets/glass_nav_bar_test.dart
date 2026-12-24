@@ -104,10 +104,11 @@ void main() {
   testWidgets('拖选时透镜跟手，越界拉伸，松手只提交一次', (tester) async {
     final selected = <int>[];
     await pumpDock(tester, onSelected: selected.add);
-    final gesture = await tester.startGesture(tester.getCenter(lens));
+    final start = tester.getCenter(lens);
+    final gesture = await tester.startGesture(start);
     await gesture.moveBy(const Offset(60, 0));
     await tester.pump();
-    expect(tester.getCenter(lens).dx, closeTo(136, .1));
+    expect(tester.getCenter(lens).dx - start.dx, closeTo(60, .1));
     final width = tester.getRect(glass.first).width;
     await gesture.moveBy(const Offset(190, 0));
     await tester.pump();
@@ -116,10 +117,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(selected, [2]);
-    expect(
-      tester.getCenter(lens).dx,
-      tester.getCenter(find.byKey(const Key('glass_nav_lens'))).dx,
-    );
+    expect(tester.getCenter(lens).dx, tester.getCenter(find.text('我的')).dx);
   });
 
   testWidgets('三栏图标和文字分别在同一高度对齐', (tester) async {

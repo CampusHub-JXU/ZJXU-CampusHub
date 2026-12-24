@@ -63,7 +63,13 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
     } catch (e) {
       if (!mounted) return;
       if (e is GradesAuthExpiredException && widget.onAuthExpired != null) {
-        Navigator.of(context).pop();
+        final route = ModalRoute.of(context);
+        if (route == null || !route.isActive) return;
+        if (route.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          route.navigator!.removeRoute(route);
+        }
         widget.onAuthExpired!(e);
         return;
       }
@@ -82,7 +88,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
     final scoreColor = gradeScoreColor(cs, gradeBandForEntry(grade));
 
     final tags = [
-      if (grade.credits > 0) '${_formatNum(grade.credits)} 学分',
+      '${grade.credits == null ? '--' : _formatNum(grade.credits!)} 学分',
       if (grade.gpaPoints > 0) '绩点 ${_formatNum(grade.gpaPoints)}',
       if (grade.assessmentMethod.isNotEmpty) grade.assessmentMethod,
       if (grade.examType.isNotEmpty) grade.examType,

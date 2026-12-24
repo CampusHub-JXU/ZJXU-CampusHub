@@ -14,6 +14,7 @@ import '../../core/theme/app_surface_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
+import '../../shared/widgets/academic_sheet_builder.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/glass_dialog_route.dart';
@@ -81,6 +82,7 @@ class _SchedulePageState extends State<SchedulePage>
 
   /// 「特定日期课程编辑」模式：长按本周课程块进入，本周块抖动 + 可拖拽改期。
   bool _isEditing = false;
+  String? _editingOwner;
 
   @override
   void initState() {
@@ -120,6 +122,18 @@ class _SchedulePageState extends State<SchedulePage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = AppMotion.reduced(context);
+    if (!_isEditing) return;
+    if (reduced) {
+      _wiggleController.stop();
+    } else if (!_wiggleController.isAnimating) {
+      _wiggleController.repeat();
+    }
+  }
+
+  @override
   void dispose() {
     ZhengfangAuth.instance.removeListener(_handleAuthChanged);
     _wiggleController.dispose();
@@ -134,6 +148,7 @@ class _SchedulePageState extends State<SchedulePage>
     final nextLoggedIn = auth.isLoggedIn;
     final becameLoggedOut = _controller.loggedIn && !nextLoggedIn;
     final retainedOwner = auth.retainedStudentId;
+    if (_isEditing && _editingOwner != auth.verifiedStudentId) _exitEditMode();
 
     // 被动会话过期（非用户主动登出）：保留当前课表与本地缓存不清空，只退出
     // 编辑态并在顶部轻提示需要重登。
@@ -165,6 +180,7 @@ class _SchedulePageState extends State<SchedulePage>
     HapticFeedback.mediumImpact();
     setState(() {
       _isEditing = true;
+      _editingOwner = ZhengfangAuth.instance.verifiedStudentId;
       if (!AppMotion.reduced(context)) {
         _wiggleController.repeat();
       }
@@ -175,6 +191,7 @@ class _SchedulePageState extends State<SchedulePage>
     if (!_isEditing) return;
     setState(() {
       _isEditing = false;
+      _editingOwner = null;
       _wiggleController.stop();
     });
   }
@@ -191,12 +208,14 @@ class _SchedulePageState extends State<SchedulePage>
     final result = await AppFeedback.sheet<String>(
       context,
       scrollControlled: true,
-      builder: (sheetContext) => ScheduleCourseEditSheet(
-        week: week,
-        course: course,
-        existingOverride: _controller.findOverrideForCourse(week, course),
-        onSave: _controller.saveDateOverride,
-        onRevert: (override) => _revertDateOverride(override),
+      builder: academicSheetBuilder(
+        (sheetContext) => ScheduleCourseEditSheet(
+          week: week,
+          course: course,
+          existingOverride: _controller.findOverrideForCourse(week, course),
+          onSave: _controller.saveDateOverride,
+          onRevert: (override) => _revertDateOverride(override),
+        ),
       ),
     );
     if (!mounted) return;
@@ -214,9 +233,11 @@ class _SchedulePageState extends State<SchedulePage>
     final result = await AppFeedback.sheet<String>(
       context,
       scrollControlled: true,
-      builder: (sheetContext) => ScheduleCustomCourseSheet(
-        initialWeekday: _controller.selectedWeekday,
-        onSave: _controller.saveCustomCourse,
+      builder: academicSheetBuilder(
+        (sheetContext) => ScheduleCustomCourseSheet(
+          initialWeekday: _controller.selectedWeekday,
+          onSave: _controller.saveCustomCourse,
+        ),
       ),
     );
     if (!mounted) return;
@@ -229,10 +250,12 @@ class _SchedulePageState extends State<SchedulePage>
     final result = await AppFeedback.sheet<String>(
       context,
       scrollControlled: true,
-      builder: (sheetContext) => ScheduleCustomCourseSheet(
-        existing: course,
-        onSave: _controller.saveCustomCourse,
-        onDelete: (target) => _deleteCustomCourse(target),
+      builder: academicSheetBuilder(
+        (sheetContext) => ScheduleCustomCourseSheet(
+          existing: course,
+          onSave: _controller.saveCustomCourse,
+          onDelete: (target) => _deleteCustomCourse(target),
+        ),
       ),
     );
     if (!mounted) return;
@@ -415,7 +438,7 @@ class _SchedulePageState extends State<SchedulePage>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) {
+      builder: academicSheetBuilder((context) {
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.68,
@@ -432,7 +455,7 @@ class _SchedulePageState extends State<SchedulePage>
             );
           },
         );
-      },
+      }),
     );
   }
 

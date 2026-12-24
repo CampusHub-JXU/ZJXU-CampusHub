@@ -39,19 +39,6 @@ class ScheduleExamBlock {
   int get span => endLesson - startLesson + 1;
 }
 
-final _clockPattern = RegExp(r'^\d{1,2}:\d{2}$');
-
-/// 解析 `H:mm` / `HH:mm` 为当天分钟数；非法或空串返回 null。
-int? parseExamClockMinutes(String raw) {
-  final text = raw.trim();
-  if (!_clockPattern.hasMatch(text)) return null;
-  final parts = text.split(':');
-  final hour = int.parse(parts[0]);
-  final minute = int.parse(parts[1]);
-  if (hour > 23 || minute > 59) return null;
-  return hour * 60 + minute;
-}
-
 /// 把一天中的时刻（分钟）映射到课表纵轴的逻辑像素位置。
 ///
 /// 坐标轴自上而下：每一节课的 [开始, 结束] 时刻线性对应其 68dp 行高

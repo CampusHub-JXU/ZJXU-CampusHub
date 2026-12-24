@@ -16,7 +16,7 @@ class GradesSummary {
   });
 
   final double gpa;
-  final double credits;
+  final double? credits;
   final double? averageScore;
   final int courseCount;
 
@@ -27,13 +27,19 @@ class GradesSummary {
 GradesSummary computeGradesSummary(List<GradeEntry> grades) {
   double totalPoints = 0;
   double totalCredits = 0;
+  var missingCredits = false;
   double scoreSum = 0;
   var scoreCount = 0;
   final bandCounts = {for (final band in GradeBand.values) band: 0};
   for (final g in grades) {
     if (g.gpaPoints > 0) {
-      totalPoints += g.gpaPoints * g.credits;
-      totalCredits += g.credits;
+      final credits = g.credits;
+      if (credits == null) {
+        missingCredits = true;
+      } else {
+        totalPoints += g.gpaPoints * credits;
+        totalCredits += credits;
+      }
     }
     final score = double.tryParse(g.percentageScore);
     if (score != null) {
@@ -45,7 +51,7 @@ GradesSummary computeGradesSummary(List<GradeEntry> grades) {
   }
   return GradesSummary(
     gpa: totalCredits > 0 ? totalPoints / totalCredits : 0,
-    credits: totalCredits,
+    credits: missingCredits ? null : totalCredits,
     averageScore: scoreCount > 0 ? scoreSum / scoreCount : null,
     courseCount: grades.length,
     bandCounts: bandCounts,
@@ -81,7 +87,7 @@ List<GradeEntry> sortGrades(List<GradeEntry> grades, GradesSortMode mode) {
       });
     case GradesSortMode.credits:
       indexed.sort((a, b) {
-        final c = b.$2.credits.compareTo(a.$2.credits);
+        final c = (b.$2.credits ?? -1).compareTo(a.$2.credits ?? -1);
         return c != 0 ? c : byOriginal(a, b);
       });
     case GradesSortMode.term:

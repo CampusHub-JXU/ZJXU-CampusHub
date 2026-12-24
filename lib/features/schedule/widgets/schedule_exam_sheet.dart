@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/exam_model.dart';
 import '../../../core/academic/exam_schedule_block.dart';
+import '../../../shared/widgets/academic_sheet_builder.dart';
 import '../schedule_week_view_model.dart';
 
 const examAmber = Color(0xffed9416);
@@ -32,42 +33,44 @@ void showScheduleExamDetail(BuildContext context, ExamEntry exam) {
   };
   showCampusBottomSheet<void>(
     context,
-    builder: (context) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('考试详情', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
-        Text(
-          examField(exam.courseName),
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 12),
-        for (final field in fields.entries)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 88,
-                  child: Text(
-                    field.key,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    builder: academicSheetBuilder(
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('考试详情', style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Text(
+            examField(exam.courseName),
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 12),
+          for (final field in fields.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 88,
+                    child: Text(
+                      field.key,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: Text(
-                    examField(field.value),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  Expanded(
+                    child: Text(
+                      examField(field.value),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -86,30 +89,32 @@ class ScheduleExamSummary extends StatelessWidget {
     void open() {
       showCampusBottomSheet<void>(
         context,
-        builder: (ctx) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final section in {
-              '第 ${week.week} 周考试': scheduled,
-              '待定考试': pending,
-            }.entries)
-              if (section.value.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    section.key,
-                    style: Theme.of(ctx).textTheme.titleLarge,
+        builder: academicSheetBuilder(
+          (ctx) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final section in {
+                '第 ${week.week} 周考试': scheduled,
+                '待定考试': pending,
+              }.entries)
+                if (section.value.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      section.key,
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
                   ),
-                ),
-                for (final e in section.value)
-                  CampusListTile(
-                    title: examField(e.courseName),
-                    subtitle: _when(e),
-                    onTap: () => showScheduleExamDetail(ctx, e),
-                  ),
-              ],
-          ],
+                  for (final e in section.value)
+                    CampusListTile(
+                      title: examField(e.courseName),
+                      subtitle: _when(e),
+                      onTap: () => showScheduleExamDetail(ctx, e),
+                    ),
+                ],
+            ],
+          ),
         ),
       );
     }
@@ -207,7 +212,7 @@ class ScheduleExamCell extends StatelessWidget {
                                   child: const Text(
                                     '考',
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: Color(0xff321900),
                                       fontSize: 10,
                                     ),
                                   ),
