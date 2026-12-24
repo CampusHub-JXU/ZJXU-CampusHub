@@ -352,13 +352,24 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 
   Future<void> _startWater() async {
     if (_service.snapshot.busy) return;
+    final balance = _service.snapshot.balance;
+    final lowBalance = balance?.isLowBalance ?? false;
+    final threshold = QzxyBathBalance.lowBalanceThresholdYuan.toStringAsFixed(
+      0,
+    );
     final confirmed = await AppFeedback.confirm(
       context,
-      title: '开始用水？',
-      message: '开始后服务端会先预扣费用，结束用水时按实际用量结算。请确认手机靠近这台热水器。',
-      confirmLabel: '开始用水',
+      title: lowBalance ? '余额不足 $threshold 元' : '开始用水？',
+      message: lowBalance
+          ? '当前热水余额 ${balance?.text ?? '--'} 元，低于 $threshold 元。\n\n可以前往官方趣智校园 App 或微信小程序充值；也可以选择「继续使用」，若余额不足以支付预扣费用，服务端会拒绝开阀。'
+          : '开始后服务端会先预扣费用，结束用水时按实际用量结算。请确认手机靠近这台热水器。',
+      confirmLabel: lowBalance ? '继续使用' : '开始用水',
     );
     if (!confirmed || !mounted) return;
+    await _attemptStartWater(allowBalanceRetry: true);
+  }
+
+  Future<void> _attemptStartWater({required bool allowBalanceRetry}) async {
     try {
       await _service.startWater();
       if (!mounted) return;
@@ -372,9 +383,26 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
       if (!mounted) return;
       if (_service.snapshot.hasPendingOpen) {
         AppFeedback.toast(context, '开阀指令没送到热水器，服务端已预扣。请点「重发开阀数据」');
-      } else {
-        _toast(qzxyBathThrowableMessage(error));
+        return;
       }
+      if (allowBalanceRetry && qzxyBathIsLowBalanceError(error)) {
+        final apiError = error is QzxyBathApiException
+            ? error
+            : const QzxyBathApiException('余额不足');
+        final retry = await AppFeedback.confirm(
+          context,
+          title: '服务端提示余额不足',
+          message:
+              '${qzxyBathErrorCopy(apiError.errorCode, apiError.message)}\n\n可以前往官方趣智校园 App 或微信小程序充值，返回本页刷新余额后再试；也可以现在再试一次（若上一笔预扣尚未结算，通常需要稍等再试）。',
+          confirmLabel: '继续使用',
+          cancelLabel: '取消',
+        );
+        if (retry && mounted) {
+          await _attemptStartWater(allowBalanceRetry: false);
+        }
+        return;
+      }
+      _toast(qzxyBathThrowableMessage(error));
     }
   }
 

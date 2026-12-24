@@ -61,6 +61,10 @@ void main() {
     expect(qzxyBath.title, '洗澡');
     expect(qzxyBath.primaryActionId, CampusActionIds.qzxyBathOpen);
     expect(qzxyBath.sortOrder, 39);
+    expect(qzxyBath.isNew, isTrue);
+    expect(entries.where((entry) => entry.isNew).map((entry) => entry.id), [
+      'qzxy-bath',
+    ]);
     expect(qzxyBath.keywords, contains('趣智校园'));
     expect(qzxyBath.primaryActionId, isNot('campus-water.scan'));
     // 学业情况已并入成绩页，不再单独占一个功能入口；搜索仍能命中成绩。

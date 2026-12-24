@@ -100,6 +100,8 @@ void main() {
       expect(find.text('付款码'), findsOneWidget);
       expect(find.text('图书馆'), findsOneWidget);
       expect(find.text('第二课堂'), findsOneWidget);
+      // 洗澡入口是新功能，功能磁贴上展示 NEW 标识。
+      expect(find.text('NEW'), findsWidgets);
     },
   );
 

@@ -35,6 +35,8 @@ class _PageFakeApi extends QzxyBathApi {
   QzxyBathBalance balance = const QzxyBathBalance(money: '6.50');
   bool expireWallet = false;
   int loginCalls = 0;
+  int rateOrderCalls = 0;
+  bool failRateOrderWith204 = false;
   String? lastPhone;
   String? lastPassword;
 
@@ -67,6 +69,24 @@ class _PageFakeApi extends QzxyBathApi {
     QzxyBathSession session,
     String macAddress,
   ) async => _deviceInfo;
+
+  @override
+  Future<QzxyBathRateOrderData> rateOrder(
+    QzxyBathSession session,
+    QzxyBathRateOrderRequest request, {
+    bool useLegacyFieldNames = true,
+  }) async {
+    rateOrderCalls++;
+    if (failRateOrderWith204) {
+      throw const QzxyBathApiException('余额不足', errorCode: 204);
+    }
+    final frame = QzxyBathFrame.encode(QzxyBathCommand.downRate, [0x80, 1, 2]);
+    return QzxyBathRateOrderData(
+      downData: qzxyBathBytesToHex(QzxyBathFrame.wrap(frame)),
+      preDeductMoney: '5000',
+      orderNo: 'ORDER1',
+    );
+  }
 }
 
 class _PageFakeTransport implements QzxyBathBleTransport {
@@ -102,6 +122,9 @@ class _PageFakeTransport implements QzxyBathBleTransport {
     final frame = QzxyBathFrame.parseFrame(
       qzxyBathHexToBytes(text.startsWith('#') ? text.substring(1) : text)!,
     );
+    if (frame?.functionCode == QzxyBathCommand.downRate) {
+      return _wrappedResponse(QzxyBathCommand.downRate, [0x80]);
+    }
     if (frame?.functionCode != QzxyBathCommand.queryDevice) return null;
     final data = <int>[
       0x80,
@@ -258,10 +281,103 @@ void main() {
 
     await tester.tap(find.text('开始用水'));
     await tester.pumpAndSettle();
-    expect(find.text('开始用水？'), findsOneWidget);
+    expect(find.text('余额不足 10 元'), findsOneWidget);
+    expect(find.text('继续使用'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('设备空闲'), findsOneWidget);
+    expect(api.rateOrderCalls, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('余额达到 10 元时显示普通开始用水确认', (tester) async {
+    final api = _PageFakeApi()..balance = const QzxyBathBalance(money: '10.50');
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, store: store);
+    await _pumpPage(tester, service);
+
+    expect(find.text('10.50'), findsOneWidget);
+    await tester.tap(find.text('开始用水'));
+    await tester.pumpAndSettle();
+    expect(find.text('开始用水？'), findsOneWidget);
+    expect(find.text('余额不足 10 元'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(api.rateOrderCalls, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('余额不足时选择继续使用仍可正常开阀', (tester) async {
+    final api = _PageFakeApi();
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, store: store);
+    await _pumpPage(tester, service);
+
+    await tester.tap(find.text('开始用水'));
+    await tester.pumpAndSettle();
+    expect(find.text('余额不足 10 元'), findsOneWidget);
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+    expect(api.rateOrderCalls, 1);
+    expect(find.text('服务端提示余额不足'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('服务端返回 204 时允许取消或继续重试一次', (tester) async {
+    final api = _PageFakeApi()
+      ..balance = const QzxyBathBalance(money: '12.00')
+      ..failRateOrderWith204 = true;
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, store: store);
+    await _pumpPage(tester, service);
+
+    await tester.tap(find.text('开始用水'));
+    await tester.pumpAndSettle();
+    expect(find.text('开始用水？'), findsOneWidget);
+    await tester.tap(find.text('开始用水').last);
+    await tester.pumpAndSettle();
+    expect(find.text('服务端提示余额不足'), findsOneWidget);
+    expect(find.text('继续使用'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(api.rateOrderCalls, 1);
+
+    await tester.tap(find.text('继续使用'));
+    await tester.pumpAndSettle();
+    expect(api.rateOrderCalls, 2);
+    expect(find.text('服务端提示余额不足'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

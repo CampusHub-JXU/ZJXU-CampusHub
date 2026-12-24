@@ -333,6 +333,22 @@ void main() {
   group('错误文案', () {
     test('业务码映射到可操作的中文提示', () {
       expect(qzxyBathErrorCopy(204, null), contains('余额不足'));
+      expect(
+        qzxyBathIsLowBalanceError(
+          const QzxyBathApiException('x', errorCode: 204),
+        ),
+        isTrue,
+      );
+      expect(
+        qzxyBathIsLowBalanceError(const QzxyBathApiException('账户余额不足')),
+        isTrue,
+      );
+      expect(
+        qzxyBathIsLowBalanceError(
+          const QzxyBathApiException('签名错误', errorCode: 170),
+        ),
+        isFalse,
+      );
       expect(qzxyBathErrorCopy(206, null), contains('设备记录已保留'));
       expect(qzxyBathErrorCopy(307, null), contains('进行中的订单'));
       expect(qzxyBathErrorCopy(519, null), contains('找不到'));
@@ -346,6 +362,21 @@ void main() {
       expect(isQzxyBathSessionExpired(170, '签名已过期'), isFalse);
       expect(isQzxyBathSessionExpired(8, '登录已失效'), isTrue);
       expect(isQzxyBathSessionExpired(401, null), isTrue);
+    });
+
+    test('余额解析容错与 10 元低余额判定', () {
+      const low = QzxyBathBalance(money: '6.500');
+      expect(low.text, '6.500');
+      expect(low.yuan, 6.5);
+      expect(low.isLowBalance, isTrue);
+      expect(const QzxyBathBalance(money: '10.00').isLowBalance, isFalse);
+      expect(const QzxyBathBalance(money: '¥12.50').isLowBalance, isFalse);
+      expect(const QzxyBathBalance().isLowBalance, isFalse);
+      expect(const QzxyBathBalance(money: '').text, '--');
+      expect(
+        const QzxyBathBalance(money: '', realMoney: '9.99').isLowBalance,
+        isTrue,
+      );
     });
   });
 }

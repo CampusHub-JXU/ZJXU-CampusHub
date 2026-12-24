@@ -28,6 +28,7 @@ class FeatureEntryDefinition {
     required this.sortOrder,
     required this.category,
     this.keywords = const [],
+    this.isNew = false,
   });
 
   final String id;
@@ -40,6 +41,9 @@ class FeatureEntryDefinition {
 
   /// 搜索别名：标题 / 副标题之外用户可能输入的叫法（如「校园卡」→ 一卡通）。
   final List<String> keywords;
+
+  /// 是否在功能磁贴上展示 `NEW` 新功能标识。
+  final bool isNew;
 
   /// 该入口的主 CampusAction ID（见 `lib/core/actions/campus_action_ids.dart`）。
   final String primaryActionId;
@@ -136,6 +140,7 @@ class AppFeaturesConfig {
       primaryActionId: 'qzxy-bath.open',
       sortOrder: 39,
       category: FeatureEntryCategory.life,
+      isNew: true,
       keywords: ['洗澡', '沐浴', '浴室', '热水', '宿舍热水', '趣智校园', '蓝牙水控', '水卡'],
     ),
     const FeatureEntryDefinition(
