@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/system_surface/system_settings_launcher.dart';
-import './app_app_bar.dart';
+import './glass_top_bar.dart';
 import './app_feedback.dart';
 
 class QrScannerPage extends StatefulWidget {
@@ -205,7 +205,7 @@ class _QrScannerPageState extends State<QrScannerPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        appBar: AppAppBar(
+        appBar: GlassTopBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
           title: Text(widget.title),

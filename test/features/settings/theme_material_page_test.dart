@@ -23,6 +23,22 @@ void main() {
   Finder option(AppIconStyle style) =>
       find.byKey(Key('personalization_icon_${style.name}'));
 
+  testWidgets('主题设置在手机上占满宽度，在宽屏上居中限宽并保留内容边距', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final scroll = find.byKey(const Key('theme_material_scroll'));
+    for (final width in [360.0, 1024.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await pumpPage(tester, const ThemeMaterialPage());
+      final rect = tester.getRect(scroll);
+      expect(rect.width, width > 640 ? 640 : width);
+      expect(rect.center.dx, width / 2);
+      final padding = tester.widget<SliverPadding>(
+        find.descendant(of: scroll, matching: find.byType(SliverPadding)).first,
+      );
+      expect(padding.padding, const EdgeInsets.fromLTRB(16, 12, 16, 32));
+    }
+  });
+
   testWidgets('玻璃通透度默认均衡，三档选择立即生效并持久化', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());
     final controller = AppPreferencesController.instance;

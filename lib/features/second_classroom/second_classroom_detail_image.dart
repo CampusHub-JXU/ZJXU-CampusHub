@@ -206,9 +206,7 @@ class _ActivityDetailImageState extends State<_ActivityDetailImage> {
                                         child: SizedBox(
                                           width: 28,
                                           height: 28,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.5,
-                                          ),
+                                          child: CampusSpinner(),
                                         ),
                                       ),
                                 errorBuilder: (context, error, stackTrace) =>
@@ -256,9 +254,9 @@ class _DetailImageLoadError extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          TextButton(
+          CampusButton(
             onPressed: onRetry,
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            variant: CampusButtonVariant.ghost,
             child: const Text('重试'),
           ),
         ],
@@ -320,9 +318,9 @@ class _ActivityImagePreviewSheetState
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  tooltip: '关闭',
+                CampusGlassIconButton(
+                  label: '关闭',
+                  icon: Icons.close_rounded,
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
@@ -356,9 +354,7 @@ class _ActivityImagePreviewSheetState
                                 child: SizedBox(
                                   width: 28,
                                   height: 28,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                  ),
+                                  child: CampusSpinner(),
                                 ),
                               ),
                         errorBuilder: (context, error, stackTrace) =>

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/campus.dart';
 
 import 'package:jxu_campus_hub/app/app_bootstrap_controller.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
@@ -487,7 +488,7 @@ void main() {
     // 刷新中：旧金额不闪成 --，卡内状态行提示正在刷新，没有通栏按钮。
     expect(find.text('23.50'), findsOneWidget);
     expect(find.textContaining('正在刷新'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '刷新余额'), findsNothing);
+    expect(find.widgetWithText(CampusButton, '刷新余额'), findsNothing);
 
     pending.complete(30.0);
     await tester.pumpAndSettle();
@@ -552,7 +553,7 @@ void main() {
         await _closeLoginModal(tester);
         expect(find.byType(LoginShell), findsNothing);
         expect(find.byType(AuthRequiredView), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, '登录统一认证'), findsOneWidget);
+        expect(find.widgetWithText(CampusButton, '登录统一认证'), findsOneWidget);
 
         // 一次性窗口已关闭：认证通知与反复 rebuild 都不再自动弹窗。
         UnifiedAuthService.instance.notifyListeners();
@@ -579,7 +580,7 @@ void main() {
         await _closeLoginModal(tester);
 
         // 点击登录门按钮再次唤起统一认证登录弹窗。
-        await tester.tap(find.widgetWithText(FilledButton, '登录统一认证'));
+        await tester.tap(find.widgetWithText(CampusButton, '登录统一认证'));
         await _pumpLoginModal(tester);
         expect(find.byType(LoginShell), findsOneWidget);
 
@@ -631,7 +632,7 @@ void main() {
         await _closeLoginModal(tester);
 
         // 点击登录门按钮再次唤起统一认证登录弹窗。
-        await tester.tap(find.widgetWithText(FilledButton, '登录统一认证'));
+        await tester.tap(find.widgetWithText(CampusButton, '登录统一认证'));
         await _pumpLoginModal(tester);
 
         // 登录进行中的认证通知先到、账号仍未就绪（identity.account 为 null）：
@@ -682,7 +683,7 @@ void main() {
         await _pumpLoginModal(tester);
         await _closeLoginModal(tester);
 
-        await tester.tap(find.widgetWithText(FilledButton, '登录统一认证'));
+        await tester.tap(find.widgetWithText(CampusButton, '登录统一认证'));
         await _pumpLoginModal(tester);
 
         // 弹窗内登录成功的通知先到（身份推进、账号就绪）。
@@ -762,7 +763,7 @@ void main() {
 
         // 登录门外没有查询入口：不再先报错，再让用户找隐藏的登录按钮。
         expect(find.byTooltip('刷新余额'), findsNothing);
-        expect(find.widgetWithText(FilledButton, '刷新余额'), findsNothing);
+        expect(find.widgetWithText(CampusButton, '刷新余额'), findsNothing);
         expect(find.text('付款码'), findsNothing);
         expect(find.text('账单'), findsNothing);
         expect(find.text('充值'), findsNothing);
@@ -791,7 +792,7 @@ void main() {
         expect(find.text('--'), findsNothing);
         expect(find.byType(AuthRequiredView), findsOneWidget);
         expect(find.text('需要登录统一认证后继续'), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, '登录统一认证'), findsOneWidget);
+        expect(find.widgetWithText(CampusButton, '登录统一认证'), findsOneWidget);
       },
     );
 
@@ -822,7 +823,7 @@ void main() {
 
         expect(find.byType(AuthRequiredView), findsOneWidget);
         expect(find.text('需要登录统一认证后继续'), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, '登录统一认证'), findsOneWidget);
+        expect(find.widgetWithText(CampusButton, '登录统一认证'), findsOneWidget);
         expect(find.text('登录已失效，请重新登录统一认证'), findsNothing);
         expect(find.text('重新登录'), findsNothing);
         expect(find.text('--'), findsNothing);
@@ -851,7 +852,7 @@ void main() {
         expect(find.text('23.50'), findsNothing);
         expect(find.byType(AuthRequiredView), findsOneWidget);
         expect(find.text('需要登录统一认证后继续'), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, '登录统一认证'), findsOneWidget);
+        expect(find.widgetWithText(CampusButton, '登录统一认证'), findsOneWidget);
         expect(find.byType(LoginShell), findsNothing);
       },
     );

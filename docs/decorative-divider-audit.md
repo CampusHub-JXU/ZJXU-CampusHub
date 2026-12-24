@@ -43,7 +43,7 @@
 | `shared/widgets/app_filter_chips.dart` `RoundedRectangleBorder(AppRadius.chipBorder)` | 筛选 chip 圆角容器（填充态，无描边） | 容器形状 |
 | `shared/widgets/app_tile_surface.dart:70-72` `BorderSide` | 亚克力磁贴亮边（配方一部分） | 材质配方 |
 | `shared/widgets/glass_container.dart:112-114` `BorderSide` | 玻璃容器描边（配方一部分） | 材质配方 |
-| `shared/widgets/app_app_bar.dart:175` `Border(bottom: BorderSide(width:0.8))` | 顶栏玻璃条的容器下边界 | 容器自身极弱轮廓 |
+| `shared/widgets/glass_top_bar.dart:175` `Border(bottom: BorderSide(width:0.8))` | 顶栏玻璃条的容器下边界 | 容器自身极弱轮廓 |
 | `shared/widgets/webview_page_build.dart:24` `Border(top: BorderSide)` | 教务快速填充条的容器上边界 | 覆盖面板容器边界 |
 | `shared/widgets/plain_list.dart:42` 等 `RoundedSuperellipseBorder` / `StadiumBorder` | 分组卡 / chip 的**圆角轮廓**（无 1px 直线语义） | 容器形状 |
 | `shared/widgets/app_card.dart` / `app_list_tile.dart` / `app_banner.dart` / `detail_readout.dart` / `app_surface_style.dart` 的 `RoundedSuperellipseBorder` | 卡片 / 磁贴圆角轮廓 | 容器形状 |

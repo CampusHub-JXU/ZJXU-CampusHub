@@ -13,8 +13,8 @@
 | `59f309c` | Property-based Testing（另一会话产出，周一对齐模型） |
 | `77e98e6` | 玻璃基建 Phase 1：AppRadius/AppShape(squircle)、GlassContainer、GlassNavBar 悬浮胶囊底栏（74 高）、主题组件 squircle 化 |
 | `e7dfc03` | 学期解析单测 |
-| `feat(theme)` (8/29) | Phase 2a：玻璃参数收敛 GlassStyleController（enabled/blurSigma/tintOpacity 持久化）、HomeCardContainer 薄包装、个性化页全局材质开关（总开关+模糊强度+透明度滑条）、新增 AppAppBar/GlassAppBarSpace |
-| `refactor(ui)` (8/29) | Phase 2c：32 处 `AppBar(` → `AppAppBar(`（28 页）+ campus_card SliverAppBar 接 GlassAppBarSpace |
+| `feat(theme)` (8/29) | Phase 2a：玻璃参数收敛 GlassStyleController（enabled/blurSigma/tintOpacity 持久化）、HomeCardContainer 薄包装、个性化页全局材质开关（总开关+模糊强度+透明度滑条）、新增 GlassTopBar/GlassAppBarSpace |
+| `refactor(ui)` (8/29) | Phase 2c：32 处 `AppBar(` → `GlassTopBar(`（28 页）+ campus_card SliverAppBar 接 GlassAppBarSpace |
 | `05093f2` | Phase 2d（3 个并行子智能体完成）：AppCard 接全局参数+squircle、ShipCard 描边/阴影对齐、课表信息横幅玻璃化+圆角 token 化、功能页 tile 玻璃 tint 面（无新增模糊） |
 
 质量门现状：`flutter analyze` 0 issue；`flutter test` 414 过 / 1 跳过；`test_diagnostics` 0 error / 2 warning（均为历史超大文件：changxing_jiada 840 行、second_classroom 958 行）。

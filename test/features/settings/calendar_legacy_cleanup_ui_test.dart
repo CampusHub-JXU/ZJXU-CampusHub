@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:prism_ui/campus.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart' show CampusButton, CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -424,7 +424,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('清理已确认的日程'), findsOneWidget);
-    final size = tester.getSize(find.widgetWithText(TextButton, '清理已确认的日程'));
+    final size = tester.getSize(find.widgetWithText(CampusButton, '清理已确认的日程'));
     expect(size.height, greaterThanOrEqualTo(48));
   }, timeout: perTestTimeout);
 

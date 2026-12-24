@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,7 +152,7 @@ void main() {
 
     expect(networkCalled, isFalse);
     expect(find.text('已有更新 v0.2.9'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '安装更新'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '安装更新'), findsOneWidget);
     ApkUpdateController.instance.debugReset(); // 见上：先停控制器轮询再销毁树
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

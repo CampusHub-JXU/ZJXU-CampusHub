@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +11,6 @@ import '../../core/update/apk_download_route.dart';
 import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_model.dart';
 import 'app_feedback.dart';
-import 'glass_dialog_route.dart';
 
 /// 点「更新」（或「重试」/「重新下载」）成功发起受管下载后是否自动关闭弹窗
 /// 转入后台：生产为 true（默认后台异步下载，不把用户卡在前台模态里）；
@@ -39,8 +40,10 @@ Future<void> showUpdateDialog(
   AppRelease release, {
   ApkUpdateController? controller,
 }) {
-  return showGlassDialog<void>(
-    context: context,
+  return showCampusBottomSheet<void>(
+    context,
+    useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     builder: (_) => _UpdateDialogContent(
       release: release,
       controller: controller ?? ApkUpdateController.instance,
@@ -53,8 +56,10 @@ Future<void> showManagedUpdateDialog(
   BuildContext context, {
   ApkUpdateController? controller,
 }) {
-  return showGlassDialog<void>(
-    context: context,
+  return showCampusBottomSheet<void>(
+    context,
+    useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     builder: (_) => _UpdateDialogContent(
       controller: controller ?? ApkUpdateController.instance,
     ),
@@ -272,45 +277,48 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
         ? '发现新版本 v${release.version}'
         : '已有更新 v$_managedVersion';
 
-    return AlertDialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      title: Text(title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showRelease)
-                Text(
-                  '发布时间：${_formatDate(release.publishedAt.toLocal())}',
-                  style: context.appText.secondary,
-                ),
-              if (_bootstrapped) ...[
-                const SizedBox(height: AppSpacing.md),
-                _buildManagedSection(context),
-              ],
-              if (showRelease) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text('更新内容', style: context.appText.label),
-                const SizedBox(height: AppSpacing.sm),
-                _buildChangelog(context, release.changelog),
-              ],
-              if (!_releaseMatchesManaged) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  '现有更新与 v${release!.version} 不同；可取消现有更新，或重新下载该版本。',
-                  style: context.appText.secondary,
-                ),
-              ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DefaultTextStyle.merge(style: CampusTokens.section, child: Text(title)),
+        const SizedBox(height: 12),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showRelease)
+              Text(
+                '发布时间：${_formatDate(release.publishedAt.toLocal())}',
+                style: context.appText.secondary,
+              ),
+            if (_bootstrapped) ...[
+              const SizedBox(height: AppSpacing.md),
+              _buildManagedSection(context),
             ],
-          ),
+            if (showRelease) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text('更新内容', style: context.appText.label),
+              const SizedBox(height: AppSpacing.sm),
+              _buildChangelog(context, release.changelog),
+            ],
+            if (!_releaseMatchesManaged) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                '现有更新与 v${release!.version} 不同；可取消现有更新，或重新下载该版本。',
+                style: context.appText.secondary,
+              ),
+            ],
+          ],
         ),
-      ),
-      actions: _buildActions(context),
+        const SizedBox(height: 16),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: _buildActions(context),
+        ),
+      ],
     );
   }
 
@@ -508,11 +516,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
         ),
       );
     }
-    return LinearProgressIndicator(
-      value: value,
-      minHeight: 4,
-      borderRadius: BorderRadius.circular(AppRadius.control),
-    );
+    return CampusProgressBar(value: value, height: 4);
   }
 
   // ── 状态文案 ──────────────────────────────────────────────────────────────
@@ -660,8 +664,9 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
   /// 关闭按钮：只关闭弹窗，**不**取消下载。
   Widget _dismissButton(BuildContext context) {
     final downloading = _canManaged && _phase != ApkUpdatePhase.idle;
-    return TextButton(
+    return CampusButton(
       onPressed: _busy ? null : () => Navigator.of(context).pop(),
+      variant: CampusButtonVariant.ghost,
       child: Text(downloading ? '关闭' : '稍后再说'),
     );
   }
@@ -671,7 +676,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     String label,
     Future<void> Function() action,
   ) {
-    return FilledButton(
+    return CampusButton(
       onPressed: _busy ? null : () => unawaited(action()),
       child: Text(label),
     );
@@ -679,8 +684,9 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
 
   /// 取消当前受管下载（只影响原生受管的那一条，并清理其文件）。
   Widget _cancelButton(BuildContext context) {
-    return TextButton(
+    return CampusButton(
       onPressed: _busy ? null : () => unawaited(_cancelDownload()),
+      variant: CampusButtonVariant.ghost,
       child: const Text('取消下载'),
     );
   }
@@ -689,13 +695,14 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
   Widget _legacyButton(BuildContext context, {required bool filled}) {
     final label = widget.release?.hasDownloadUrl == true ? '下载 APK' : '查看版本';
     if (filled) {
-      return FilledButton(
+      return CampusButton(
         onPressed: _busy ? null : () => unawaited(_openLegacyLink(context)),
         child: Text(label),
       );
     }
-    return TextButton(
+    return CampusButton(
       onPressed: _busy ? null : () => unawaited(_openLegacyLink(context)),
+      variant: CampusButtonVariant.ghost,
       child: const Text('改用浏览器下载'),
     );
   }

@@ -160,61 +160,45 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
   }
 
   Widget _buildWebViewPopupMenu() {
-    return AppPopupMenuButton<_WebViewMenuAction>(
-      icon: const Icon(Icons.more_vert),
-      tooltip: '更多操作',
-      onSelected: (action) {
-        switch (action) {
-          case _WebViewMenuAction.refresh:
-            _reloadCurrentPage();
-          case _WebViewMenuAction.toggleDesktopLayout:
-            _toggleDesktopLayoutMode();
-          case _WebViewMenuAction.openExternal:
-            _openCurrentUrlInExternalBrowser();
-        }
-      },
-      itemBuilder: (context) => [
-        const PopupMenuItem(
-          value: _WebViewMenuAction.refresh,
-          child: Row(
-            children: [
-              Icon(Icons.refresh, size: 20),
-              SizedBox(width: 12),
-              Text('刷新'),
-            ],
-          ),
-        ),
-        if (widget.preferDesktopContent)
-          PopupMenuItem(
-            value: _WebViewMenuAction.toggleDesktopLayout,
-            child: Row(
-              children: [
-                Icon(
-                  _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted
-                      ? Icons.desktop_windows_outlined
-                      : Icons.smartphone_outlined,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted
-                      ? '切换原始桌面排版'
-                      : '恢复手机适配排版',
-                ),
-              ],
-            ),
-          ),
-        const PopupMenuItem(
-          value: _WebViewMenuAction.openExternal,
-          child: Row(
-            children: [
-              Icon(Icons.open_in_browser, size: 20),
-              SizedBox(width: 12),
-              Text('在浏览器中打开'),
-            ],
-          ),
-        ),
-      ],
+    return Builder(
+      builder: (anchor) => CampusGlassIconButton(
+        key: StandardComponentType.moreButton.key,
+        icon: Icons.more_vert,
+        label: '更多操作',
+        onPressed: () async {
+          final mobile =
+              _desktopLayoutMode == DesktopWebViewLayoutMode.mobileAdapted;
+          final action = await showCampusGlassMenu<_WebViewMenuAction>(
+            anchor,
+            expressive: true,
+            anchorGap: 8,
+            items: {
+              _WebViewMenuAction.refresh: '刷新',
+              if (widget.preferDesktopContent)
+                _WebViewMenuAction.toggleDesktopLayout: mobile
+                    ? '切换原始桌面排版'
+                    : '恢复手机适配排版',
+              _WebViewMenuAction.openExternal: '在浏览器中打开',
+            },
+            icons: {
+              _WebViewMenuAction.refresh: Icons.refresh,
+              _WebViewMenuAction.toggleDesktopLayout: mobile
+                  ? Icons.desktop_windows_outlined
+                  : Icons.smartphone_outlined,
+              _WebViewMenuAction.openExternal: Icons.open_in_browser,
+            },
+          );
+          if (!anchor.mounted || action == null) return;
+          switch (action) {
+            case _WebViewMenuAction.refresh:
+              _reloadCurrentPage();
+            case _WebViewMenuAction.toggleDesktopLayout:
+              _toggleDesktopLayoutMode();
+            case _WebViewMenuAction.openExternal:
+              _openCurrentUrlInExternalBrowser();
+          }
+        },
+      ),
     );
   }
 

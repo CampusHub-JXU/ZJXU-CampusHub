@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -169,19 +171,24 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
             _Status.loading => const Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: Center(
-                child: SizedBox.square(
-                  dimension: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
-                ),
+                child: SizedBox.square(dimension: 22, child: CampusSpinner()),
               ),
             ),
             _Status.authRequired => hint(
               '登录统一认证后可搜索全部通知',
-              action: TextButton(onPressed: _login, child: const Text('登录')),
+              action: CampusButton(
+                onPressed: _login,
+                variant: CampusButtonVariant.ghost,
+                child: const Text('登录'),
+              ),
             ),
             _Status.failed => hint(
               '全站搜索暂时不可用',
-              action: TextButton(onPressed: _schedule, child: const Text('重试')),
+              action: CampusButton(
+                onPressed: _schedule,
+                variant: CampusButtonVariant.ghost,
+                child: const Text('重试'),
+              ),
             ),
             _Status.loaded when visible.isEmpty && !_hasMore => hint(
               _notices.isEmpty ? '没有找到相关通知' : '没有更多结果',
@@ -200,13 +207,12 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: SizedBox.square(
                                 dimension: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
-                                ),
+                                child: CampusSpinner(),
                               ),
                             )
-                          : TextButton(
+                          : CampusButton(
                               onPressed: _loadMore,
+                              variant: CampusButtonVariant.ghost,
                               child: const Text('加载更多'),
                             ),
                     ),

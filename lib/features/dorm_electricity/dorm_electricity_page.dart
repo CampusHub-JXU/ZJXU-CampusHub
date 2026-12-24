@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +14,7 @@ import '../../core/theme/app_design_tokens.dart';
 import 'dorm_electricity_service.dart';
 import 'dorm_usage_chart.dart';
 import 'dorm_usage_background.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/detail_readout.dart';
@@ -21,7 +23,6 @@ import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 页面当前绑定的统一认证身份（账号 + sessionRevision）；未登录 / 空白
 /// 账号一律账号 null，与服务 owner 判定保持一致。
@@ -405,30 +406,34 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('寝室电费'),
         actions: [
-          AppPopupMenuButton<_DormElectricityMenuAction>(
-            tooltip: '更多操作',
-            icon: const Icon(Icons.more_vert),
-            onSelected: (action) {
-              switch (action) {
-                case _DormElectricityMenuAction.refresh:
-                  unawaited(_refresh());
-                case _DormElectricityMenuAction.chooseRoom:
-                  unawaited(_openSettings());
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: _DormElectricityMenuAction.refresh,
-                child: Text('刷新电量'),
-              ),
-              PopupMenuItem(
-                value: _DormElectricityMenuAction.chooseRoom,
-                child: Text('选择寝室'),
-              ),
-            ],
+          Builder(
+            builder: (anchor) => CampusGlassIconButton(
+              key: StandardComponentType.moreButton.key,
+              icon: Icons.more_vert,
+              label: '更多操作',
+              onPressed: () async {
+                final action =
+                    await showCampusGlassMenu<_DormElectricityMenuAction>(
+                      anchor,
+                      expressive: true,
+                      anchorGap: 8,
+                      items: const {
+                        _DormElectricityMenuAction.refresh: '刷新电量',
+                        _DormElectricityMenuAction.chooseRoom: '选择寝室',
+                      },
+                    );
+                if (!anchor.mounted || action == null) return;
+                switch (action) {
+                  case _DormElectricityMenuAction.refresh:
+                    unawaited(_refresh());
+                  case _DormElectricityMenuAction.chooseRoom:
+                    unawaited(_openSettings());
+                }
+              },
+            ),
           ),
         ],
       ),

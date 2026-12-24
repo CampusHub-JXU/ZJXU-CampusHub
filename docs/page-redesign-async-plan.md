@@ -221,7 +221,7 @@ lib/shared/widgets/refresh_status_line.dart
 ## 5. 个性化（P2，改动面最大）
 
 ### 5.1 现状
-- `lib/features/settings/personalization_page.dart:11-48`：`PersonalizationPage(homeSceneBuilder)` → `AppAppBar`「个性化」→ `AppearancePreview(maxHeight: 320)` → ListView（Background / Shader / Glass / Home 四个 section，`widgets/personalization_*_section.dart`，各自复制了私有 `_SectionHeader` / `_Hairline` / `_SwitchRow` / `_PrefRow`）。
+- `lib/features/settings/personalization_page.dart:11-48`：`PersonalizationPage(homeSceneBuilder)` → `GlassTopBar`「个性化」→ `AppearancePreview(maxHeight: 320)` → ListView（Background / Shader / Glass / Home 四个 section，`widgets/personalization_*_section.dart`，各自复制了私有 `_SectionHeader` / `_Hairline` / `_SwitchRow` / `_PrefRow`）。
 - `AppearancePreview`（`widgets/appearance_preview.dart:16-320`）只预览首页，捏合/拖动改 alignment/scale。
 - 路由 `routes.dart:211-218`。无页面 widget 测试、无 Key；控制器测试 `test/core/theme/personalization_controller_test.dart`、`glass_style_controller_test.dart`。
 - 设置项与字段（`PersonalizationController`，除注明外）：

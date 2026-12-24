@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -364,17 +366,17 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                       label: '周次频率',
                       child: SizedBox(
                         width: double.infinity,
-                        child: SegmentedButton<CustomCourseWeekParity>(
-                          showSelectedIcon: false,
-                          segments: [
-                            for (final p in CustomCourseWeekParity.values)
-                              ButtonSegment(value: p, label: Text(p.label)),
-                          ],
-                          selected: {_parity},
-                          onSelectionChanged: (selection) {
-                            setState(() => _parity = selection.first);
-                          },
-                        ),
+                        child:
+                            CampusGlassSegmentedControl<CustomCourseWeekParity>(
+                              items: {
+                                for (final p in CustomCourseWeekParity.values)
+                                  p: p.label,
+                              },
+                              value: _parity,
+                              onChanged: (selection) {
+                                setState(() => _parity = selection);
+                              },
+                            ),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -418,7 +420,7 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
             if (!isEdit || widget.onDelete == null)
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
+                child: CampusButton(
                   key: const ValueKey('custom-course-save-button'),
                   onPressed: _busy ? null : _save,
                   child: Text(_busy ? '保存中…' : '保存课程'),
@@ -429,19 +431,18 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: OutlinedButton(
+                    child: CampusButton(
                       key: const ValueKey('custom-course-delete-button'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Theme.of(context).colorScheme.error,
-                      ),
                       onPressed: _busy ? null : _delete,
+                      variant: CampusButtonVariant.secondary,
+                      destructive: true,
                       child: const Text('删除课程'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     flex: 3,
-                    child: FilledButton(
+                    child: CampusButton(
                       key: const ValueKey('custom-course-save-button'),
                       onPressed: _busy ? null : _save,
                       child: Text(_busy ? '保存中…' : '保存修改'),

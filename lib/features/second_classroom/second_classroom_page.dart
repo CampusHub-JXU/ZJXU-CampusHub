@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -12,9 +14,8 @@ import '../../core/notification/app_notification_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -37,7 +38,6 @@ import 'second_classroom_qr_checkin.dart';
 import 'second_classroom_rules_page.dart';
 import 'second_classroom_service.dart';
 import 'second_classroom_subscription_service.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
 
 part 'second_classroom_detail_image.dart';
 part 'second_classroom_widgets.dart';
@@ -568,9 +568,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     var subscribed = _isActivitySubscribed(currentDetail.activity);
     var busy = false;
     var enrolling = false;
-    await AppFeedback.sheet<void>(
+    await showCampusBottomSheet<void>(
       context,
-      scrollControlled: true,
+      scrollable: false,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (sheetContext) {
         return Theme(
           data: Theme.of(sheetContext)
@@ -752,23 +754,40 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
 
     final target = parseSecondClassroomQrCheckIn(rawCode);
     if (target == null) {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('不是第二课堂签到码'),
-          content: SelectableText('识别到的内容不属于学校第二课堂签到链接：\n\n$rawCode'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: rawCode));
-                Navigator.of(dialogContext).pop();
-                _showSnackBar('已复制识别内容');
-              },
-              child: const Text('复制内容'),
+      await showCampusBottomSheet<void>(
+        context,
+        useRootNavigator: true,
+        constraints: const BoxConstraints(maxWidth: 640),
+        builder: (dialogContext) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DefaultTextStyle.merge(
+              style: CampusTokens.section,
+              child: const Text('不是第二课堂签到码'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('知道了'),
+            const SizedBox(height: 12),
+            SelectableText('识别到的内容不属于学校第二课堂签到链接：\n\n$rawCode'),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                CampusButton(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: rawCode));
+                    Navigator.of(dialogContext).pop();
+                    _showSnackBar('已复制识别内容');
+                  },
+                  variant: CampusButtonVariant.ghost,
+                  child: const Text('复制内容'),
+                ),
+                CampusButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
             ),
           ],
         ),
@@ -867,8 +886,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     final subscriptions = await _subscriptionService.loadSubscriptions();
     if (!mounted) return;
 
-    await AppFeedback.sheet<void>(
+    await showCampusBottomSheet<void>(
       context,
+      scrollable: false,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (sheetContext) {
         var activities = subscriptions;
         return Theme(
@@ -930,9 +952,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   }
 
   Future<void> _openFilterSheet() async {
-    final next = await AppFeedback.sheet<SecondClassroomActivityQuery>(
+    final next = await showCampusBottomSheet<SecondClassroomActivityQuery>(
       context,
-      scrollControlled: true,
+      scrollable: false,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (sheetContext) => _FilterSheet(query: _query, catalog: _catalog),
     );
     if (!mounted || next == null || _isSameFilter(next, _query)) return;
@@ -945,7 +969,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     return Theme(
       data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
       child: Scaffold(
-        appBar: AppAppBar(
+        appBar: GlassTopBar(
           title: _SecondClassroomTitleTabs(
             selected: _activeTab,
             myActivityCount: _myActivities.length,
@@ -966,42 +990,41 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               onPressed: _openQrCheckIn,
               icon: const Icon(Icons.qr_code_scanner_rounded),
             ),
-            AppPopupMenuButton<_SecondClassroomAction>(
-              tooltip: '更多操作',
-              onSelected: (action) {
-                switch (action) {
-                  case _SecondClassroomAction.subscriptions:
-                    _openSubscriptionsSheet();
-                  case _SecondClassroomAction.webPortal:
-                    unawaited(_openProtectedPortalWebView());
-                  case _SecondClassroomAction.rules:
-                    _openRuleManager();
-                  case _SecondClassroomAction.wechat:
-                    _openInWeChat(_wechatPageUrl);
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: _SecondClassroomAction.subscriptions,
-                  child: Text(
-                    _subscribedKeys.isEmpty
-                        ? '订阅管理'
-                        : '订阅管理 (${_subscribedKeys.length})',
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: _SecondClassroomAction.rules,
-                  child: Text('关键词订阅规则'),
-                ),
-                const PopupMenuItem(
-                  value: _SecondClassroomAction.webPortal,
-                  child: Text('社会实践与学分申请（校方平台）'),
-                ),
-                const PopupMenuItem(
-                  value: _SecondClassroomAction.wechat,
-                  child: Text('在微信中打开'),
-                ),
-              ],
+            Builder(
+              builder: (anchor) => CampusGlassIconButton(
+                key: StandardComponentType.moreButton.key,
+                icon: Icons.more_vert,
+                label: '更多操作',
+                onPressed: () async {
+                  final action =
+                      await showCampusGlassMenu<_SecondClassroomAction>(
+                        anchor,
+                        expressive: true,
+                        anchorGap: 8,
+                        items: {
+                          _SecondClassroomAction.subscriptions:
+                              _subscribedKeys.isEmpty
+                              ? '订阅管理'
+                              : '订阅管理 (${_subscribedKeys.length})',
+                          _SecondClassroomAction.rules: '关键词订阅规则',
+                          _SecondClassroomAction.webPortal: '社会实践与学分申请（校方平台）',
+                          _SecondClassroomAction.wechat: '在微信中打开',
+                        },
+                        width: 300,
+                      );
+                  if (!anchor.mounted || action == null) return;
+                  switch (action) {
+                    case _SecondClassroomAction.subscriptions:
+                      _openSubscriptionsSheet();
+                    case _SecondClassroomAction.webPortal:
+                      unawaited(_openProtectedPortalWebView());
+                    case _SecondClassroomAction.rules:
+                      _openRuleManager();
+                    case _SecondClassroomAction.wechat:
+                      _openInWeChat(_wechatPageUrl);
+                  }
+                },
+              ),
             ),
           ],
         ),
@@ -1035,7 +1058,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
             onRetry: _retrySecondClassroomAuth,
           ),
           const SizedBox(height: AppSpacing.md),
-          AppCard(
+          CampusCard(
             onTap: () => unawaited(_openProtectedPortalWebView()),
             child: const Row(
               children: [
@@ -1460,54 +1483,66 @@ class _CompactFilterBar extends StatelessWidget {
             runSpacing: AppSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              AppPopupMenuButton<SecondClassroomActivityStatus>(
-                tooltip: '活动状态',
-                initialValue: _statusChipValues.contains(status)
-                    ? status
-                    : SecondClassroomActivityStatus.all,
-                onSelected: onStatusChanged,
-                itemBuilder: (context) => [
-                  for (final value in _statusChipValues)
-                    PopupMenuItem(
-                      value: value,
-                      child: Text(
-                        value == SecondClassroomActivityStatus.all
-                            ? '全部'
-                            : value.label,
+              Builder(
+                builder: (anchor) => Tooltip(
+                  message: '活动状态',
+                  child: InkWell(
+                    onTap: () async {
+                      final picked =
+                          await showCampusGlassMenu<
+                            SecondClassroomActivityStatus
+                          >(
+                            anchor,
+                            expressive: true,
+                            selected: _statusChipValues.contains(status)
+                                ? status
+                                : SecondClassroomActivityStatus.all,
+                            items: {
+                              for (final v in _statusChipValues)
+                                v: v == SecondClassroomActivityStatus.all
+                                    ? '全部'
+                                    : v.label,
+                            },
+                            width: 184,
+                            anchorGap: 8,
+                          );
+                      if (anchor.mounted && picked != null) {
+                        onStatusChanged(picked);
+                      }
+                    },
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.only(left: 11, right: 6),
+                      decoration: BoxDecoration(
+                        color: statusFiltered
+                            ? cs.secondaryContainer
+                            : cs.surfaceContainerLow,
+                        borderRadius: AppRadius.chipBorder,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _statusLabel,
+                            style: text.secondary.copyWith(
+                              color: statusFiltered
+                                  ? cs.onSecondaryContainer
+                                  : cs.onSurface,
+                              fontWeight: statusFiltered
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_drop_down_rounded,
+                            size: 18,
+                            color: statusFiltered
+                                ? cs.onSecondaryContainer
+                                : cs.onSurfaceVariant,
+                          ),
+                        ],
                       ),
                     ),
-                ],
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.only(left: 11, right: 6),
-                  decoration: BoxDecoration(
-                    color: statusFiltered
-                        ? cs.secondaryContainer
-                        : cs.surfaceContainerLow,
-                    borderRadius: AppRadius.chipBorder,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _statusLabel,
-                        style: text.secondary.copyWith(
-                          color: statusFiltered
-                              ? cs.onSecondaryContainer
-                              : cs.onSurface,
-                          fontWeight: statusFiltered
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_drop_down_rounded,
-                        size: 18,
-                        color: statusFiltered
-                            ? cs.onSecondaryContainer
-                            : cs.onSurfaceVariant,
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -1552,29 +1587,47 @@ class _CompactFilterBar extends StatelessWidget {
               ),
             ],
           ),
-          AppPopupMenuButton<SecondClassroomActivitySort>(
-            tooltip: '排序',
-            initialValue: sort,
-            onSelected: onSortChanged,
-            itemBuilder: (context) => [
-              for (final value in SecondClassroomActivitySort.values)
-                PopupMenuItem(value: value, child: Text(value.label)),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    sort.label,
-                    style: text.secondary.copyWith(color: cs.onSurfaceVariant),
+          Builder(
+            builder: (anchor) => Tooltip(
+              message: '排序',
+              child: InkWell(
+                onTap: () async {
+                  final picked =
+                      await showCampusGlassMenu<SecondClassroomActivitySort>(
+                        anchor,
+                        expressive: true,
+                        selected: sort,
+                        items: {
+                          for (final v in SecondClassroomActivitySort.values)
+                            v: v.label,
+                        },
+                        width: 184,
+                        anchorGap: 8,
+                      );
+                  if (anchor.mounted && picked != null) onSortChanged(picked);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
                   ),
-                  Icon(
-                    Icons.arrow_drop_down_rounded,
-                    size: 18,
-                    color: cs.onSurfaceVariant,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        sort.label,
+                        style: text.secondary.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 18,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1726,14 +1779,15 @@ class _FilterSheetState extends State<_FilterSheet> {
             child: Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
+                  child: CampusButton(
                     onPressed: _reset,
+                    variant: CampusButtonVariant.secondary,
                     child: const Text('重置'),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
-                  child: FilledButton(
+                  child: CampusButton(
                     onPressed: () => Navigator.of(context).pop(_draft),
                     child: const Text('完成'),
                   ),

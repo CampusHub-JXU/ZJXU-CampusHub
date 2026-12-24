@@ -1,8 +1,8 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/plain_list.dart';
 import 'changxing_jiada_model.dart';
 
@@ -130,11 +130,7 @@ PlainListRow changxingAttachmentRow({
     title: '附件',
     value: label.isEmpty ? '未上传' : label,
     trailing: uploading
-        ? const SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
+        ? const SizedBox(width: 18, height: 18, child: CampusSpinner())
         : null,
     showChevron: !uploading,
     onTap: uploading ? null : onTap,
@@ -149,7 +145,7 @@ class ChangxingEmptyApplications extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final text = context.appText;
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
       child: Column(
         children: [

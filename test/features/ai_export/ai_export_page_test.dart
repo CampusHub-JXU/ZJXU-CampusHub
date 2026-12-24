@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,7 +147,7 @@ void main() {
       find.byKey(Key('ai_export_check_${m.key}'));
 
   bool isChecked(WidgetTester tester, ExportModule m) =>
-      tester.widget<Checkbox>(checkbox(m)).value!;
+      tester.widget<prism.Checkbox>(checkbox(m)).value!;
 
   Future<void> setChecked(
     WidgetTester tester,
@@ -162,9 +164,9 @@ void main() {
   bool actionEnabled(WidgetTester tester, String label) {
     final button = find.ancestor(
       of: find.text(label),
-      matching: find.bySubtype<ButtonStyleButton>(),
+      matching: find.byType(CampusButton),
     );
-    return tester.widget<ButtonStyleButton>(button).onPressed != null;
+    return tester.widget<CampusButton>(button).onPressed != null;
   }
 
   List<MethodCall> mockClipboard(WidgetTester tester) {
@@ -277,7 +279,9 @@ void main() {
       }
       expect(isChecked(tester, ExportModule.progress), isTrue);
       expect(
-        tester.widget<Checkbox>(checkbox(ExportModule.progress)).onChanged,
+        tester
+            .widget<prism.Checkbox>(checkbox(ExportModule.progress))
+            .onChanged,
         isNull,
         reason: '最后一个不能取消',
       );
@@ -404,7 +408,7 @@ void main() {
       await tester.tap(action(ExportModule.exams));
       await tester.pump();
       expect(status(tester, ExportModule.exams), '获取中…');
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
       expect(action(ExportModule.exams), findsNothing);
 
       await tester.pump(const Duration(seconds: 2));

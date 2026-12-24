@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -10,8 +11,7 @@ import '../../core/actions/campus_action_executor.dart';
 import '../../core/actions/campus_action_ids.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/epay100/epay100_gateway.dart';
-import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_state_view_transition.dart';
 import '../../shared/widgets/auth_required_view.dart';
@@ -23,7 +23,6 @@ import '../../shared/widgets/app_feedback.dart';
 
 // 旧版备用码页已机械拆分到独立文件；此处保持原导出兼容
 // （import campus_card_payment_page.dart 仍可直接使用
-import '../../shared/widgets/app_popup_menu_button.dart';
 // CampusCardFallbackPaymentPage）。
 export 'campus_card_fallback_payment_page.dart';
 
@@ -381,18 +380,25 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('付款码'),
         actions: [
-          AppPopupMenuButton<String>(
-            tooltip: '更多操作',
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'legacy') _openLegacyFallbackPage();
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'legacy', child: Text('旧版备用码')),
-            ],
+          Builder(
+            builder: (anchor) => CampusGlassIconButton(
+              key: StandardComponentType.moreButton.key,
+              icon: Icons.more_vert,
+              label: '更多操作',
+              onPressed: () async {
+                final value = await showCampusGlassMenu<String>(
+                  anchor,
+                  expressive: true,
+                  anchorGap: 8,
+                  items: const {'legacy': '旧版备用码'},
+                );
+                if (!anchor.mounted || value == null) return;
+                if (value == 'legacy') _openLegacyFallbackPage();
+              },
+            ),
           ),
         ],
       ),
@@ -417,14 +423,15 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
       return AppErrorView(message: _error, onRetry: _fetchCode);
     }
     if (_loading && _code == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CampusSpinner());
     }
     if (_code == null) {
       return Center(
-        child: OutlinedButton.icon(
+        child: CampusButton.icon(
           onPressed: _fetchCode,
           icon: const Icon(Icons.refresh, size: 18),
           label: const Text('获取付款码'),
+          variant: CampusButtonVariant.secondary,
         ),
       );
     }
@@ -464,7 +471,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
                       ],
                     ),
                   ),
-                AppCard(
+                CampusCard(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 32,
@@ -506,22 +513,23 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
                   ),
                 ),
                 const SizedBox(height: 20),
-                FilledButton.icon(
+                CampusButton.icon(
                   onPressed: _openOfficialWebPage,
                   icon: const Icon(Icons.open_in_browser, size: 18),
                   label: const Text('前往官方付款页'),
                 ),
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
+                CampusButton.icon(
                   onPressed: _loading ? null : _fetchCode,
                   icon: _loading
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CampusSpinner(),
                         )
                       : const Icon(Icons.refresh, size: 18),
                   label: const Text('已完成，重新获取'),
+                  variant: CampusButtonVariant.secondary,
                 ),
               ],
             ),
@@ -563,7 +571,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
                     ],
                   ),
                 ),
-              AppCard(
+              CampusCard(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 24,
                   vertical: 24,
@@ -631,25 +639,23 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
                 ),
               ),
               const SizedBox(height: 20),
-              OutlinedButton.icon(
+              CampusButton.icon(
                 onPressed: _loading ? null : _fetchCode,
                 icon: _loading
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CampusSpinner(),
                       )
                     : const Icon(Icons.refresh, size: 18),
                 label: const Text('手动刷新'),
+                variant: CampusButtonVariant.secondary,
               ),
               const SizedBox(height: 4),
               Center(
-                child: TextButton(
+                child: CampusButton(
                   onPressed: _openResetPassword,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: colorScheme.outline,
-                  ),
+                  variant: CampusButtonVariant.ghost,
                   child: const Text('忘记一卡通密码？'),
                 ),
               ),

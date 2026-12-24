@@ -86,7 +86,7 @@ flutter build apk --profile --target-platform android-x64 --dart-define=JXU_PERF
 **磨砂闪粉可选开关**（用户要求）：个性化 → 效果 →「磨砂闪粉」，**默认关闭**，只控制贴图层，模糊 / 雾 / 描边不变。
 
 - `lib/core/theme/glass_style_controller.dart`：新增 `frostGrainEnabled`、`surfaceChanged`、`setFrostGrainEnabled`，键 `frost_grain_enabled_v1`。
-- 三处调用点改监听 `surfaceChanged`：`app_tile_surface.dart` / `app_app_bar.dart` / `glass_container.dart`。
+- 三处调用点改监听 `surfaceChanged`：`app_tile_surface.dart` / `glass_top_bar.dart` / `glass_container.dart`。
 - 首帧前恢复：`lib/app/app_bootstrap_controller.dart`。
 - 设置行：`lib/features/settings/widgets/personalization_effects_section.dart`。
 - 测试：`glass_style_controller_test.dart`、`frost_grain_test.dart`（「用户开关」组）、`personalization_page_test.dart`（含滑条用例补了 `ensureVisible`，因新行把滑条挤出首屏）。

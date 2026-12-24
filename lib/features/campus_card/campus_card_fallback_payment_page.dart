@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -8,8 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import 'ecard_service.dart';
@@ -423,9 +423,9 @@ class _CampusCardFallbackPaymentPageState
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppAppBar(title: const Text('旧版备用码')),
+      appBar: GlassTopBar(title: const Text('旧版备用码')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CampusSpinner())
           : _error != null
           ? _buildError()
           : _buildContent(theme, colorScheme),
@@ -486,16 +486,17 @@ class _CampusCardFallbackPaymentPageState
                 ),
               _buildQRCodeCard(theme, colorScheme),
               const SizedBox(height: 20),
-              OutlinedButton.icon(
+              CampusButton.icon(
                 onPressed: _loading ? null : _refreshQRCode,
                 icon: _loading
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CampusSpinner(),
                       )
                     : const Icon(Icons.refresh, size: 18),
                 label: const Text('刷新消费码'),
+                variant: CampusButtonVariant.secondary,
               ),
             ],
           ),
@@ -505,7 +506,7 @@ class _CampusCardFallbackPaymentPageState
   }
 
   Widget _buildQRCodeCard(ThemeData theme, ColorScheme colorScheme) {
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),

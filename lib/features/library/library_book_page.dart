@@ -1,9 +1,9 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/skeleton_box.dart';
@@ -44,7 +44,7 @@ class _LibraryBookPageState extends State<LibraryBookPage> {
   Widget build(BuildContext context) {
     final title = widget.title?.trim() ?? '';
     return Scaffold(
-      appBar: AppAppBar(title: Text(title.isEmpty ? '馆藏详情' : title)),
+      appBar: GlassTopBar(title: Text(title.isEmpty ? '馆藏详情' : title)),
       body: FutureBuilder<LibraryBookDetail>(
         future: _future,
         builder: (context, snapshot) {
@@ -89,7 +89,7 @@ class _LibraryBookPageState extends State<LibraryBookPage> {
               AppSpacing.xl,
             ),
             children: <Widget>[
-              AppCard(
+              CampusCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
@@ -109,7 +109,7 @@ class _LibraryBookPageState extends State<LibraryBookPage> {
               for (final holding in detail.libraries)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: AppCard(
+                  child: CampusCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[

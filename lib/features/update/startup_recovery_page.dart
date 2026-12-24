@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/widgets/app_feedback.dart';
@@ -40,12 +41,7 @@ class StartupRecoveryPage extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                   ] else
-                    LinearProgressIndicator(
-                      minHeight: 3,
-                      color: theme.colorScheme.primary,
-                      backgroundColor:
-                          theme.colorScheme.surfaceContainerHighest,
-                    ),
+                    CampusProgressBar(height: 3),
                 ],
               ),
             ),
@@ -60,7 +56,7 @@ class OfficialUpdateDownloadButton extends StatelessWidget {
   const OfficialUpdateDownloadButton({super.key});
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context) => CampusButton.icon(
     onPressed: () async {
       final messenger = ScaffoldMessenger.maybeOf(context);
       final opened = await openInExternalBrowser(
@@ -73,5 +69,6 @@ class OfficialUpdateDownloadButton extends StatelessWidget {
     },
     icon: const Icon(Icons.open_in_new_rounded),
     label: const Text('打开官方更新下载页'),
+    variant: CampusButtonVariant.secondary,
   );
 }

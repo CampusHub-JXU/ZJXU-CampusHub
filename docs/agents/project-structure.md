@@ -238,7 +238,7 @@ lib/
     sjjx_notice/
   shared/
     widgets/
-      app_app_bar.dart
+      glass_top_bar.dart
       app_banner.dart            # 页内细横幅（neutral / error，可带动作按钮）
       app_card.dart
       app_dropdown.dart

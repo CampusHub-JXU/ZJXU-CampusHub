@@ -5,7 +5,7 @@ import 'sjjx_notice_model.dart';
 import 'sjjx_notice_service.dart';
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_filter_chips.dart';
@@ -146,7 +146,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('实践通知'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadNotices),

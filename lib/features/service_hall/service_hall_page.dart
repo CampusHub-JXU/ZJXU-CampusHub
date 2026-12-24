@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/protected_web_entry_preparer.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import '../../shared/widgets/webview_page.dart';
@@ -96,14 +98,15 @@ class _ServiceHallPageState extends State<ServiceHallPage> {
   Widget build(BuildContext context) {
     if (_cardRecordsUnavailable) {
       return Scaffold(
-        appBar: AppAppBar(title: const Text(ServiceHallPage.titleText)),
+        appBar: GlassTopBar(title: const Text(ServiceHallPage.titleText)),
         body: AppErrorView(
           title: '校园卡消费记录暂时无法连接',
           message: '校园卡账单可查看最近 5 笔消费。',
           retryLabel: '打开校园卡账单',
           onRetry: () => context.pushNamed('campus-card-bill'),
-          secondaryAction: TextButton(
+          secondaryAction: CampusButton(
             onPressed: () => setState(() => _cardRecordsUnavailable = false),
+            variant: CampusButtonVariant.ghost,
             child: const Text('重新进入服务大厅'),
           ),
         ),

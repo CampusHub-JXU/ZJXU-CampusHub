@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -277,7 +279,7 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
               if (existing == null)
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
+                  child: CampusButton(
                     onPressed: _busy ? null : _save,
                     child: Text(_busy ? '保存中…' : '保存调整'),
                   ),
@@ -291,8 +293,9 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
                       flex: 2,
                       child: Tooltip(
                         message: '快捷回退，撤销本次调整',
-                        child: OutlinedButton(
+                        child: CampusButton(
                           onPressed: _busy ? null : _revert,
+                          variant: CampusButtonVariant.secondary,
                           child: const Text('恢复原课'),
                         ),
                       ),
@@ -300,7 +303,7 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       flex: 3,
-                      child: FilledButton(
+                      child: CampusButton(
                         onPressed: _busy ? null : _save,
                         child: Text(_busy ? '保存中…' : '保存调整'),
                       ),

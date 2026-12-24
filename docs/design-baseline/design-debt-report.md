@@ -308,7 +308,7 @@ void _onDestinationSelected(int index) {
 
 ### 9.2 实际覆盖
 
-**[代码]** `BackdropFilter` 的真实创建点只有 4 处：`app_tile_surface.dart`、`app_app_bar.dart`、`glass_nav_bar.dart`、`glass_container.dart`。
+**[代码]** `BackdropFilter` 的真实创建点只有 4 处：`app_tile_surface.dart`、`glass_top_bar.dart`、`glass_nav_bar.dart`、`glass_container.dart`。
 
 **[代码]** `AppTileSurface` 调用点：首页功能区（3 个 builder 覆盖 17 + 5 = 22 个 tile）、我的页（2）、外观预览（1）、`detail_readout`（1）。`AppCard` **永不创建** `BackdropFilter`。
 
@@ -427,7 +427,7 @@ void _onDestinationSelected(int index) {
 | 1 | `AppFeedback` | 63 / 28 |
 | 2 | `PlainSectionHeader` | 49 / 18 |
 | 3 | `PlainListRow` | 44 / 13 |
-| 4 | `AppAppBar` | 32 / 31 |
+| 4 | `GlassTopBar` | 32 / 31 |
 | 5 | `PlainListGroup` | 32 / 16 |
 
 前三个决定了"层级怎么表达"，后两个决定了"容器怎么表达"。**先动后两个会白改一遍。**

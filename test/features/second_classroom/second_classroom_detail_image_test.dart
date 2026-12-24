@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -50,7 +52,7 @@ void main() {
       expect(_imagePadding(tester, imageFinder).left, 0);
 
       // 加载中有反馈，不是空白区。
-      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      expect(find.byType(CampusSpinner), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   });

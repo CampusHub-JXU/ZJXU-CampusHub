@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/theme/app_typography.dart';
@@ -38,7 +39,7 @@ void main() {
       ),
     );
     expect(find.text('证明.pdf'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CampusSpinner), findsOneWidget);
     await tester.tap(find.text('附件'));
     expect(taps, 0);
   });

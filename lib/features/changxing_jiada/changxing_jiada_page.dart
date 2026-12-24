@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,9 +8,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_status_tag.dart';
@@ -471,7 +472,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     // profile 存在但身份戳不符（监听时序异常）时也按连接态 fail closed，
     // 绝不把上一个身份的 profile / 申请渲染给当前会话。
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text(ChangxingJiadaPage.titleText),
         actions: loggedIn
             ? [
@@ -512,11 +513,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                ),
+                const SizedBox(width: 22, height: 22, child: CampusSpinner()),
                 const SizedBox(height: 14),
                 Text(
                   '正在连接校园通行服务…',
@@ -635,7 +632,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     final trimmedName = profile.name.trim();
     final initial = trimmedName.isEmpty ? '通' : trimmedName.substring(0, 1);
 
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -770,15 +767,18 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     return PlainListGroup(
       children: [
         for (final action in ChangxingFormType.values)
-          PlainListRow(
-            leading: AppIconBadge(
-              icon: _actionIcon(action),
-              accentColor: cs.primary,
-              size: AppIconBadgeSize.small,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: PlainListRow(
+              leading: AppIconBadge(
+                icon: _actionIcon(action),
+                accentColor: cs.primary,
+                size: AppIconBadgeSize.small,
+              ),
+              title: action.actionLabel,
+              value: _actionHint(action),
+              onTap: () => _openForm(action),
             ),
-            title: action.actionLabel,
-            value: _actionHint(action),
-            onTap: () => _openForm(action),
           ),
       ],
     );
@@ -809,7 +809,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
       if (item.upTime != null) (label: '更新', value: _fmt(item.upTime)),
     ];
 
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -863,7 +863,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
+              child: CampusButton.icon(
                 onPressed: () {
                   final type = item.formType;
                   if (type == null) return;
@@ -871,6 +871,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
                 },
                 icon: const Icon(Icons.edit_outlined, size: 16),
                 label: const Text('编辑申请'),
+                variant: CampusButtonVariant.secondary,
               ),
             ),
           ],

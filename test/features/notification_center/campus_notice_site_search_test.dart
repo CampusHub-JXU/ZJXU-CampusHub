@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -121,7 +123,7 @@ void main() {
     await pumpSearch(tester);
 
     expect(find.text('登录统一认证后可搜索全部通知'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '登录'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '登录'), findsOneWidget);
     expect(find.byType(PlainListGroup), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -131,7 +133,7 @@ void main() {
     await pumpSearch(tester);
 
     expect(find.text('全站搜索暂时不可用'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '重试'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '重试'), findsOneWidget);
     expect(find.byType(PlainListGroup), findsNothing);
     expect(tester.takeException(), isNull);
   });

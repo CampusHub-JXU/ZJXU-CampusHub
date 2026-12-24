@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -415,7 +416,7 @@ void main() {
       expect(service.calls, contains('upload:证明.pdf'));
       expect(find.text('证明.pdf'), findsOneWidget);
       expect(find.text('附件上传成功'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
 
       await tester.pump(const Duration(seconds: 5));
       await _tapSubmit(tester, '确认修改');
@@ -432,7 +433,7 @@ void main() {
 
       expect(find.text('附件上传失败：Exception: 网络断开'), findsOneWidget);
       expect(find.text('未上传'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     });
 
     testWidgets('取消选择文件：不上传、不提示、spinner 复位', (tester) async {
@@ -445,7 +446,7 @@ void main() {
       expect(service.calls.where((c) => c.startsWith('upload')), isEmpty);
       expect(find.byType(SnackBar), findsNothing);
       expect(find.text('未上传'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     });
   });
 

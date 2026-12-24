@@ -229,11 +229,10 @@ void main() {
   testWidgets('点按预览放大，关闭后回到编辑页', (tester) async {
     await pumpPersonalization(tester);
     await tapKey(tester, 'personalization_preview_expand');
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.text('收起预览'), findsOneWidget);
     await tester.tap(find.text('收起预览'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.text('收起预览'), findsNothing);
     expect(find.text('更换壁纸'), findsOneWidget);
   });

@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// 顶栏沿用页面画布，仅操作控件绘制玻璃。
-class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const AppAppBar({
+class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const GlassTopBar({
     super.key,
     this.title,
     this.actions,

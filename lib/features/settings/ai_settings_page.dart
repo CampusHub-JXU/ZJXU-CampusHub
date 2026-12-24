@@ -1,3 +1,5 @@
+import '../../shared/widgets/app_banner.dart';
+
 import 'package:prism_ui/campus.dart';
 
 import 'dart:async';
@@ -10,11 +12,10 @@ import '../../core/ai/llm_config_controller.dart';
 import '../../core/ai/llm_profile.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
 
 enum _ProfileRowAction { edit, delete }
 
@@ -41,8 +42,6 @@ class AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<AiSettingsPage> {
-  static const double _contentMaxWidth = 640;
-
   late LlmConfigController _controller;
   late LlmClient _client;
 
@@ -187,7 +186,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     final saved = await AppFeedback.sheet<bool>(
       context,
       scrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+      constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
       builder: (sheetContext) => _ProfileEditorSheet(
         controller: _controller,
         client: _client,
@@ -222,17 +221,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     final outcome = _testOutcome;
 
     return Scaffold(
-      appBar: const AppAppBar(title: Text('AI 模型与接口')),
+      appBar: const GlassTopBar(title: Text('AI 模型与接口')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
+          ),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              12,
-              AppSpacing.lg,
-              32,
-            ),
+            padding: AppLayout.contentPadding,
             children: [
               PlainSectionHeader(
                 profiles.isEmpty ? '模型配置' : '模型配置 · ${profiles.length}',
@@ -240,7 +236,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               if (_initializing && profiles.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: CampusSpinner()),
                 )
               else if (profiles.isEmpty)
                 const PlainListGroup(
@@ -267,14 +263,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: CampusButton.icon(
                       key: const Key('ai_test_connection_button'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                      ),
                       onPressed: activeProfile == null || _testing
                           ? null
                           : () => unawaited(_testActiveConnection()),
@@ -282,22 +272,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CampusSpinner(),
                             )
                           : const Icon(Icons.bolt_outlined, size: 18),
                       label: Text(_testing ? '测试中…' : '测试连接'),
+                      variant: CampusButtonVariant.secondary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: FilledButton.icon(
+                    child: CampusButton.icon(
                       key: const Key('ai_add_profile_button'),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                      ),
                       onPressed: () => unawaited(_openProfileEditor()),
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('添加配置'),
@@ -338,33 +323,32 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         subtitle: _profileSubtitle(profile),
         showChevron: false,
         onTap: () => unawaited(_activateProfile(profile.id)),
-        trailing: AppPopupMenuButton<_ProfileRowAction>(
+        trailing: Builder(
           key: Key('ai_profile_menu_${profile.id}'),
-          tooltip: '更多操作',
-          icon: Icon(Icons.more_vert, size: 20, color: cs.onSurfaceVariant),
-          onSelected: (action) {
-            switch (action) {
-              case _ProfileRowAction.edit:
-                unawaited(_openProfileEditor(profile: profile));
-              case _ProfileRowAction.delete:
-                unawaited(_deleteProfile(profile));
-            }
-          },
-          itemBuilder: (itemContext) => [
-            const PopupMenuItem(
-              value: _ProfileRowAction.edit,
-              child: Text('编辑'),
-            ),
-            PopupMenuItem(
-              value: _ProfileRowAction.delete,
-              child: Text(
-                '删除',
-                style: itemContext.appText.body.copyWith(
-                  color: Theme.of(itemContext).colorScheme.error,
-                ),
-              ),
-            ),
-          ],
+          builder: (anchor) => CampusGlassIconButton(
+            key: StandardComponentType.moreButton.key,
+            icon: Icons.more_vert,
+            label: '更多操作',
+            onPressed: () async {
+              final action = await showCampusGlassMenu<_ProfileRowAction>(
+                anchor,
+                expressive: true,
+                anchorGap: 8,
+                items: const {
+                  _ProfileRowAction.edit: '编辑',
+                  _ProfileRowAction.delete: '删除',
+                },
+                destructive: const {_ProfileRowAction.delete},
+              );
+              if (!anchor.mounted || action == null) return;
+              switch (action) {
+                case _ProfileRowAction.edit:
+                  unawaited(_openProfileEditor(profile: profile));
+                case _ProfileRowAction.delete:
+                  unawaited(_deleteProfile(profile));
+              }
+            },
+          ),
         ),
       ),
     );
@@ -378,39 +362,10 @@ class _ConnectionResultBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final background = outcome.isError
-        ? cs.errorContainer
-        : cs.secondaryContainer;
-    final foreground = outcome.isError
-        ? cs.onErrorContainer
-        : cs.onSecondaryContainer;
-
-    return Material(
-      color: background,
-      shape: RoundedSuperellipseBorder(borderRadius: AppRadius.chipBorder),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            Icon(
-              outcome.isError
-                  ? Icons.error_outline
-                  : Icons.check_circle_outline,
-              size: 18,
-              color: foreground,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                outcome.message,
-                style: context.appText.secondary.copyWith(color: foreground),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return AppBanner(
+      message: outcome.message,
+      tone: outcome.isError ? AppBannerTone.error : AppBannerTone.neutral,
+      icon: outcome.isError ? Icons.error_outline : null,
     );
   }
 }
@@ -646,9 +601,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     final selected = await AppFeedback.sheet<LlmModelOption>(
       context,
       scrollControlled: true,
-      constraints: const BoxConstraints(
-        maxWidth: _AiSettingsPageState._contentMaxWidth,
-      ),
+      constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
       builder: (sheetContext) => _ModelPickerSheet(
         models: models,
         currentModel: _modelController.text.trim(),
@@ -705,22 +658,14 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
               ),
               const SizedBox(height: AppSpacing.lg),
               const PlainSectionHeader('服务类型'),
-              SegmentedButton<LlmProviderPreset>(
+              CampusGlassSegmentedControl<LlmProviderPreset>(
                 key: const Key('ai_preset_segmented'),
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: LlmProviderPreset.deepseek,
-                    label: Text('DeepSeek'),
-                  ),
-                  ButtonSegment(
-                    value: LlmProviderPreset.openaiCompatible,
-                    label: Text('OpenAI 兼容'),
-                  ),
-                ],
-                selected: {_preset},
-                onSelectionChanged: (selection) =>
-                    _onPresetChanged(selection.first),
+                items: const {
+                  LlmProviderPreset.deepseek: 'DeepSeek',
+                  LlmProviderPreset.openaiCompatible: 'OpenAI 兼容',
+                },
+                value: _preset,
+                onChanged: (selection) => _onPresetChanged(selection),
               ),
               const SizedBox(height: AppSpacing.lg),
               TextFormField(
@@ -792,12 +737,13 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                           child: SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CampusSpinner(),
                           ),
                         )
-                      : TextButton(
+                      : CampusButton(
                           key: const Key('ai_fetch_models_button'),
                           onPressed: () => unawaited(_fetchModels()),
+                          variant: CampusButtonVariant.ghost,
                           child: const Text('获取模型'),
                         ),
                 ),
@@ -810,9 +756,10 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   runSpacing: AppSpacing.sm,
                   children: [
                     for (final model in _preset.commonModels)
-                      ChoiceChip(
+                      CampusChip(
+                        model,
                         key: Key('ai_model_chip_$model'),
-                        label: Text(model),
+
                         selected: selectedModel == model,
                         onSelected: (_) {
                           _modelController.text = model;
@@ -835,20 +782,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   ),
                 ],
               ),
-              SliderTheme(
-                data: SliderTheme.of(context)
-                    .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
-                child: Slider(
-                  key: const Key('ai_temperature_slider'),
-                  value: _temperature,
-                  min: 0.0,
-                  max: 1.5,
-                  divisions: 15,
-                  label: _roundedTemperature.toStringAsFixed(1),
-                  onChanged: (value) {
-                    setState(() => _temperature = value);
-                  },
-                ),
+              CampusSlider(
+                key: const Key('ai_temperature_slider'),
+                value: _temperature,
+                max: 1.5,
+                onChanged: (value) =>
+                    setState(() => _temperature = (value * 10).round() / 10),
               ),
               if (outcome != null) ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -864,7 +803,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  TextButton.icon(
+                  CampusButton.icon(
                     key: const Key('ai_sheet_test_connection_button'),
                     onPressed: _testing || _saving
                         ? null
@@ -873,22 +812,24 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                         ? const SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CampusSpinner(),
                           )
                         : const Icon(Icons.bolt_outlined, size: 18),
                     label: Text(_testing ? '测试中…' : '测试连接'),
+                    variant: CampusButtonVariant.ghost,
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextButton(
+                      CampusButton(
                         onPressed: _saving
                             ? null
                             : () => Navigator.of(context).pop(false),
+                        variant: CampusButtonVariant.ghost,
                         child: const Text('取消'),
                       ),
                       const SizedBox(width: AppSpacing.sm),
-                      FilledButton(
+                      CampusButton(
                         key: const Key('ai_save_profile_button'),
                         onPressed: _saving ? null : () => unawaited(_save()),
                         child: const Text('保存'),
@@ -974,10 +915,11 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                       final showSubtitle =
                           displayName != null && displayName != option.id;
                       final isCurrent = option.id == widget.currentModel;
-                      return ListTile(
+                      return CampusListTile(
                         key: Key('ai_model_option_${option.id}'),
-                        title: Text(displayName ?? option.id),
-                        subtitle: showSubtitle ? Text(option.id) : null,
+                        title: displayName ?? option.id,
+                        showChevron: false,
+                        subtitle: showSubtitle ? option.id : null,
                         trailing: isCurrent
                             ? Icon(Icons.check, size: 20, color: cs.primary)
                             : null,

@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -16,7 +18,7 @@ import '../../core/notification/background_task_service.dart';
 import '../../core/perf/frame_timing_collector.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_brand_icon.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -160,10 +162,10 @@ class _AboutPageState extends State<AboutPage> {
   Future<void> _showCampusNetworkDiagnostics(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     var reportFuture = CampusNetworkDiagnostics.instance.run();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    await showCampusBottomSheet<void>(
+      context,
+      scrollable: false,
+      constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
@@ -180,7 +182,7 @@ class _AboutPageState extends State<AboutPage> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            CircularProgressIndicator(),
+                            CampusSpinner(),
                             SizedBox(height: 14),
                             Text('正在对比物理直连与系统默认路由...'),
                           ],
@@ -277,7 +279,7 @@ class _AboutPageState extends State<AboutPage> {
                           Row(
                             children: [
                               Expanded(
-                                child: OutlinedButton(
+                                child: CampusButton(
                                   onPressed: () {
                                     setSheetState(() {
                                       reportFuture = CampusNetworkDiagnostics
@@ -285,12 +287,13 @@ class _AboutPageState extends State<AboutPage> {
                                           .run();
                                     });
                                   },
+                                  variant: CampusButtonVariant.secondary,
                                   child: const Text('重新探测'),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: FilledButton(
+                                child: CampusButton(
                                   onPressed: () async {
                                     try {
                                       await Clipboard.setData(
@@ -518,7 +521,7 @@ class _AboutPageState extends State<AboutPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _onTitleTap,
@@ -528,67 +531,77 @@ class _AboutPageState extends State<AboutPage> {
           ),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 32),
-        children: [
-          _buildHeader(context),
-          Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
-          const SizedBox(height: kPlainListGroupGap),
-          const PlainSectionHeader('开发者'),
-          _buildAuthor(context),
-          const SizedBox(height: kPlainListGroupGap),
-          PlainListGroup(
-            children: [
-              PlainListRow(
-                title: '联系邮箱',
-                value: kAppAuthorEmail,
-                onTap: () => _open('mailto:$kAppAuthorEmail'),
-              ),
-              PlainListRow(title: '发布页', onTap: () => _open(kAppProjectUrl)),
-            ],
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
           ),
-          const SizedBox(height: kPlainListGroupGap),
-          const PlainSectionHeader('诊断'),
-          PlainListGroup(
+          child: ListView(
+            padding: AppLayout.contentPadding,
             children: [
-              PlainListRow(
-                title: '导出诊断报告',
-                showChevron: false,
-                onTap: () => _exportDiagnosticReport(context),
+              _buildHeader(context),
+              Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
+              const SizedBox(height: kPlainListGroupGap),
+              const PlainSectionHeader('开发者'),
+              _buildAuthor(context),
+              const SizedBox(height: kPlainListGroupGap),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    title: '联系邮箱',
+                    value: kAppAuthorEmail,
+                    onTap: () => _open('mailto:$kAppAuthorEmail'),
+                  ),
+                  PlainListRow(
+                    title: '发布页',
+                    onTap: () => _open(kAppProjectUrl),
+                  ),
+                ],
               ),
-              ValueListenableBuilder<bool>(
-                valueListenable: AppLogger.instance.diagnosticCapture,
-                builder: (context, capture, child) {
-                  final active = AppLogger.instance.diagnosticCaptureActive;
-                  return PlainSwitchRow(
-                    title: '记录完整诊断日志',
-                    value: active,
-                    enabled: !kDebugMode,
-                    onChanged: (value) => unawaited(
-                      AppLogger.instance.setDiagnosticCapture(value),
+              const SizedBox(height: kPlainListGroupGap),
+              const PlainSectionHeader('诊断'),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    title: '导出诊断报告',
+                    showChevron: false,
+                    onTap: () => _exportDiagnosticReport(context),
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: AppLogger.instance.diagnosticCapture,
+                    builder: (context, capture, child) {
+                      final active = AppLogger.instance.diagnosticCaptureActive;
+                      return PlainSwitchRow(
+                        title: '记录完整诊断日志',
+                        value: active,
+                        enabled: !kDebugMode,
+                        onChanged: (value) => unawaited(
+                          AppLogger.instance.setDiagnosticCapture(value),
+                        ),
+                      );
+                    },
+                  ),
+                  PlainListRow(
+                    title: '校园直连诊断',
+                    onTap: () => _showCampusNetworkDiagnostics(context),
+                  ),
+                  // 性能诊断是内部工具：未以 --dart-define 启用时整行不出现。
+                  if (kPerfDiagnosticsEnabled)
+                    PlainListRow(
+                      title: '性能诊断',
+                      titleBadge: '内部',
+                      onTap: () => context.pushNamed('performance-diagnostics'),
                     ),
-                  );
-                },
+                ],
               ),
-              PlainListRow(
-                title: '校园直连诊断',
-                onTap: () => _showCampusNetworkDiagnostics(context),
-              ),
-              // 性能诊断是内部工具：未以 --dart-define 启用时整行不出现。
-              if (kPerfDiagnosticsEnabled)
-                PlainListRow(
-                  title: '性能诊断',
-                  titleBadge: '内部',
-                  onTap: () => context.pushNamed('performance-diagnostics'),
-                ),
+              if (_debugToolsUnlocked) ...[
+                const SizedBox(height: kPlainListGroupGap),
+                const PlainSectionHeader('调试'),
+                _buildDebugSection(context),
+              ],
             ],
           ),
-          if (_debugToolsUnlocked) ...[
-            const SizedBox(height: kPlainListGroupGap),
-            const PlainSectionHeader('调试'),
-            _buildDebugSection(context),
-          ],
-        ],
+        ),
       ),
     );
   }

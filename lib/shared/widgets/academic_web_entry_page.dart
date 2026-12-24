@@ -15,7 +15,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/maintenance_window.dart';
 import '../../core/network/campus_network_controller.dart';
 import '../../core/network/webview_direct_route.dart';
-import 'app_app_bar.dart';
+import 'glass_top_bar.dart';
 import 'app_error_view.dart';
 import 'app_feedback.dart';
 import 'auth_required_view.dart';
@@ -740,7 +740,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
 
   Widget _scaffold(Widget body) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         automaticallyImplyLeading: true,
         title: Text(widget.title),
       ),

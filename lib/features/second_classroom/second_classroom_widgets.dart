@@ -47,7 +47,7 @@ class _SecondClassroomAuthBanner extends StatelessWidget {
 
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.md,
@@ -81,7 +81,11 @@ class _SecondClassroomAuthBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          TextButton(onPressed: action, child: Text(actionLabel)),
+          CampusButton(
+            onPressed: action,
+            variant: CampusButtonVariant.ghost,
+            child: Text(actionLabel),
+          ),
         ],
       ),
     );
@@ -141,7 +145,6 @@ class _ActivityDetailSheet extends StatelessWidget {
           children: [
             Expanded(
               child: ListView(
-                shrinkWrap: true,
                 children: [
                   _ActivityDetailImage(
                     imageUrl: imageUrl,
@@ -287,68 +290,24 @@ class _ActivityDetailSheet extends StatelessWidget {
               children: [
                 Expanded(child: _buildPrimaryAction(context)),
                 const SizedBox(width: 10),
-                Tooltip(
-                  message: subscribed ? '取消开招提醒' : '订阅同名活动开招提醒',
-                  child: Material(
-                    color: subscribed
-                        ? cs.primaryContainer
-                        : cs.surfaceContainerHighest,
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      splashFactory: InkRipple.splashFactory,
-                      onTap: busy ? null : onToggleSubscription,
-                      child: SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: busy
-                            ? const Center(
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                              )
-                            : Icon(
-                                subscribed
-                                    ? Icons.notifications_active_rounded
-                                    : Icons.notifications_active_outlined,
-                                size: 20,
-                                color: subscribed
-                                    ? cs.onPrimaryContainer
-                                    : cs.onSurfaceVariant,
-                              ),
-                      ),
-                    ),
+                if (busy)
+                  const SizedBox.square(
+                    dimension: 48,
+                    child: Center(child: CampusSpinner(size: 18)),
+                  )
+                else
+                  CampusGlassIconButton(
+                    label: subscribed ? '取消开招提醒' : '订阅同名活动开招提醒',
+                    icon: subscribed
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_active_outlined,
+                    onPressed: onToggleSubscription,
                   ),
-                ),
                 const SizedBox(width: 8),
-                Tooltip(
-                  message: '微信版',
-                  child: Material(
-                    color: cs.surfaceContainerHighest,
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      splashFactory: InkRipple.splashFactory,
-                      onTap: onOpenInWeChat,
-                      child: SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Icon(
-                          Icons.open_in_new_rounded,
-                          size: 20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
+                CampusGlassIconButton(
+                  label: '微信版',
+                  icon: Icons.open_in_new_rounded,
+                  onPressed: onOpenInWeChat,
                 ),
               ],
             ),
@@ -363,13 +322,12 @@ class _ActivityDetailSheet extends StatelessWidget {
     final state = detail.registrationState;
 
     if (state == SecondClassroomRegistrationState.unknown) {
-      return FilledButton.icon(
+      return CampusButton.icon(
         onPressed: enrolling ? null : onLogin,
         icon: enrolling
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+            ? CampusSpinner(
+                size: 18,
+                color: Theme.of(context).colorScheme.onPrimary,
               )
             : const Icon(Icons.login_rounded),
         label: const Text('登录后报名'),
@@ -378,22 +336,20 @@ class _ActivityDetailSheet extends StatelessWidget {
 
     if (state == SecondClassroomRegistrationState.registered) {
       if (activity.hasCheckedIn) {
-        return FilledButton.tonalIcon(
+        return CampusButton.icon(
           onPressed: null,
           icon: const Icon(Icons.verified_outlined),
           label: const Text('已报名并签到'),
+          variant: CampusButtonVariant.secondary,
         );
       }
-      return OutlinedButton.icon(
+      return CampusButton.icon(
         onPressed: enrolling ? null : onCancelEnroll,
         icon: enrolling
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+            ? const SizedBox(width: 18, height: 18, child: CampusSpinner())
             : const Icon(Icons.event_busy_outlined),
         label: const Text('取消报名'),
+        variant: CampusButtonVariant.secondary,
       );
     }
 
@@ -405,20 +361,19 @@ class _ActivityDetailSheet extends StatelessWidget {
           : activity.recruitmentLabel == '招募中'
           ? '暂不可报名'
           : activity.recruitmentLabel;
-      return FilledButton.icon(
+      return CampusButton.icon(
         onPressed: null,
         icon: const Icon(Icons.block_outlined),
         label: Text(disabledLabel),
       );
     }
 
-    return FilledButton.icon(
+    return CampusButton.icon(
       onPressed: enrolling ? null : onEnroll,
       icon: enrolling
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+          ? CampusSpinner(
+              size: 18,
+              color: Theme.of(context).colorScheme.onPrimary,
             )
           : Icon(
               needsForm ? Icons.assignment_outlined : Icons.how_to_reg_rounded,
@@ -883,7 +838,7 @@ class _ActivityCard extends StatelessWidget {
       activity.organizerName,
     ].where((item) => item.isNotEmpty).join(' · ');
 
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.all(12),
       onTap: onTap,
       child: Row(
@@ -991,11 +946,7 @@ class _SubscribeButton extends StatelessWidget {
         width: 36,
         height: 36,
         child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          child: SizedBox(width: 18, height: 18, child: CampusSpinner()),
         ),
       );
     }
@@ -1062,13 +1013,7 @@ class _EnrollmentBar extends StatelessWidget {
         ),
         if (capacity > 0) ...[
           const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: progress,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(AppRadius.control),
-            backgroundColor: cs.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation(barColor),
-          ),
+          CampusProgressBar(value: progress, height: 6, color: barColor),
         ],
       ],
     );
@@ -1198,7 +1143,7 @@ class _MyClassroomView extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        AppCard(
+        CampusCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1256,7 +1201,7 @@ class _MyClassroomView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        AppCard(
+        CampusCard(
           onTap: onOpenWebPortal,
           child: Row(
             children: [
@@ -1296,7 +1241,7 @@ class _MyClassroomView extends StatelessWidget {
           )
         else
           for (final record in records) ...[
-            AppCard(
+            CampusCard(
               onTap: () => onOpenActivity(record),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

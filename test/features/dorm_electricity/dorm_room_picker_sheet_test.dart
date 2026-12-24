@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -176,11 +178,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// 点列表行 / chip；面包屑里可能有同名文字，所以限定在 ListTile /
+    /// 点列表行 / chip；面包屑里可能有同名文字，所以限定在 CampusListTile /
     /// AppFilterChips 里（原 ChoiceChip 已改为自定义 chip，文字在其 InkWell 内）。
     Future<void> tapText(WidgetTester tester, String text) async {
       final target = find.descendant(
-        of: find.byWidgetPredicate((w) => w is ListTile || w is AppFilterChips),
+        of: find.byWidgetPredicate(
+          (w) => w is CampusListTile || w is AppFilterChips,
+        ),
         matching: find.text(text),
       );
       await tester.tap(target);
@@ -396,7 +400,7 @@ void main() {
       await tapText(tester, '梁林校区');
       await tester.tap(find.text('HX4'));
       await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       // 还在加载时回到楼幢级改选 HX5。
       await tester.tap(find.byKey(const Key('dorm_crumb_1')));
@@ -408,12 +412,12 @@ void main() {
       gates['114']!.complete([_room('9', 'HX4-901')]);
       await tester.pump();
       expect(find.text('HX4-901'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       gates['115']!.complete(multiFloorRooms);
       await tester.pumpAndSettle();
       expect(find.text('1楼'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     });
   });
 }

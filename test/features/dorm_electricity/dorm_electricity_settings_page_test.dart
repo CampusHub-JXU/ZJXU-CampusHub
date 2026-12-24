@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:prism_ui/campus.dart' show CampusButton, CampusSwitch;
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -247,12 +247,17 @@ Future<void> _openPicker(WidgetTester tester) async {
   await _settleCatalog(tester, rounds: 6);
 }
 
-/// 点弹层里的列表行 / chip（面包屑里可能有同名文字，故限定 ListTile /
+/// 点弹层里的列表行 / chip（面包屑里可能有同名文字，故限定 CampusListTile /
 /// AppFilterChips；原 ChoiceChip 已改为自定义 chip，文字在其 InkWell 内）并
 /// 放行目录请求（房间列表经 JsonCacheStore 文件 I/O）。
 Future<void> _tapPickerItem(WidgetTester tester, String text) async {
   final target = find.descendant(
-    of: find.byWidgetPredicate((w) => w is ListTile || w is AppFilterChips),
+    of: find.descendant(
+      of: find.byType(CampusBottomSheet),
+      matching: find.byWidgetPredicate(
+        (w) => w is CampusListTile || w is AppFilterChips,
+      ),
+    ),
     matching: find.text(text),
   );
   await tester.tap(target);
@@ -273,8 +278,8 @@ Future<void> _pickRoomViaSheet(
   await _tapPickerItem(tester, room);
 }
 
-FilledButton _saveButton(WidgetTester tester) =>
-    tester.widget<FilledButton>(find.byKey(const Key('dorm_save_button')));
+CampusButton _saveButton(WidgetTester tester) =>
+    tester.widget<CampusButton>(find.byKey(const Key('dorm_save_button')));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -315,7 +320,7 @@ void main() {
       // 首帧即整页登录闸门：无转圈、无错误态，且绝不打 epay100 网关。
       expect(find.byType(AuthRequiredView), findsOneWidget);
       expect(find.text('需要登录一卡通后继续'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
       expect(find.byType(AppErrorView), findsNothing);
       expect(find.byKey(const Key('dorm_save_button')), findsNothing);
       expect(gateway.callCount, 0);
@@ -385,7 +390,7 @@ void main() {
       expect(find.byType(LoginShell), findsNothing);
       expect(find.byType(AuthRequiredView), findsNothing);
       expect(find.byType(AppErrorView), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
       // 只作废 epay100 隐藏会话，随后经既有网关拉目录。
       expect(gateway.invalidateCount, greaterThanOrEqualTo(1));
       expect(gateway.callCount, greaterThanOrEqualTo(1));
@@ -656,7 +661,7 @@ void main() {
       );
       expect(find.text('预警阈值'), findsOneWidget);
       expect(find.textContaining('HX4-111'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
       expect(find.byType(AuthRequiredView), findsNothing);
       expect(find.byType(AppErrorView), findsNothing);
 
@@ -775,7 +780,7 @@ void main() {
       // fail closed：A 的迟到目录绝不填充表单，也不出现反馈/闸门/错误态。
       expect(find.byKey(_pickerRowKey), findsNothing);
       expect(find.byKey(const Key('dorm_save_button')), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
       expect(find.byType(AuthRequiredView), findsNothing);
       expect(find.byType(AppErrorView), findsNothing);
@@ -1054,7 +1059,13 @@ void main() {
     await _openPicker(tester);
     gateway.holdMethod = 'app.electric.getRoomList';
     await tester.tap(
-      find.descendant(of: find.byType(ListTile), matching: find.text('HX4')),
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(CampusBottomSheet),
+          matching: find.byType(CampusListTile),
+        ),
+        matching: find.text('HX4'),
+      ),
     );
     await _settleCatalog(tester, until: () => gateway.holdReached);
     expect(gateway.holdReached, isTrue);

@@ -36,7 +36,7 @@ dart run tools/architecture/check_design_ratchet.dart   # 不带 --write 时只�
 | 文件 | 导出类 / 符号 | 一句话用途 | 调用点 | 文件 | test |
 |---|---|---|---:|---:|---:|
 | `academic_web_entry_page.dart` | `AcademicWebEntryPage` | 受信教务 H5 入口壳：先做登录态预检，再决定直连 / WebVPN 打开 | 1 | 1 | 2 |
-| `app_app_bar.dart` | `AppAppBar`、`GlassAppBarSpace` | 全局亚克力 / 磨砂 AppBar；`GlassAppBarSpace` 是给 sliver 预留的同款占位 | 32 / 0 | 31 / 0 | 9 / 0 |
+| `glass_top_bar.dart` | `GlassTopBar`、`GlassAppBarSpace` | 全局亚克力 / 磨砂 AppBar；`GlassAppBarSpace` 是给 sliver 预留的同款占位 | 32 / 0 | 31 / 0 | 9 / 0 |
 | `app_banner.dart` | `AppBanner`、`AppBannerTone` | 页面内提示条：图标 + 一句话 + 可选行动按钮，颜色只取 ColorScheme | 7 | 7 | 2 |
 | `app_card.dart` | `AppCard` | 纯平色内容卡片（**不做模糊**），squircle + 默认 16 圆角 | 12 | 7 | 6 |
 | `app_dropdown.dart` | `AppDropdown`、`AppDropdownItem` | 菜单 / 内联两种形态的下拉选择控件，自带 overlay | 7 / 9 | 6 / 6 | 37 / 17 |
@@ -93,7 +93,7 @@ dart run tools/architecture/check_design_ratchet.dart   # 不带 --write 时只�
 
 ### 2.1 页面骨架（app bar / dock / shell）
 
-`AppAppBar` 是唯一高频骨架件（32 处 / 31 文件），全 App 的顶栏几乎都走它，改它等于改全站。`GlassNavBar` 只有 1 个调用点（`lib/app/app_shell_page.dart:98`），`GlassNavBarDestination` 3 个都在同一文件，说明 dock 是单点组件、风险集中但影响面小。`GlassAppBarSpace` 是**零调用**的 sliver 占位（`app_app_bar.dart` 内导出，仅测试引用 0 次）。
+`GlassTopBar` 是唯一高频骨架件（32 处 / 31 文件），全 App 的顶栏几乎都走它，改它等于改全站。`GlassNavBar` 只有 1 个调用点（`lib/app/app_shell_page.dart:98`），`GlassNavBarDestination` 3 个都在同一文件，说明 dock 是单点组件、风险集中但影响面小。`GlassAppBarSpace` 是**零调用**的 sliver 占位（`glass_top_bar.dart` 内导出，仅测试引用 0 次）。
 
 真正意义上的「页面壳」有三套且互不复用：`WebViewPage`（3 处）、`UnifiedAuthProtectedWebViewPage`（5 处）、`AcademicWebEntryPage`（1 处，`lib/app/routes.dart:320`）。三者共享 AppBar / 进度条思路，但各自 build 一份 Scaffold。
 
@@ -108,7 +108,7 @@ dart run tools/architecture/check_design_ratchet.dart   # 不带 --write 时只�
 | `PlainListGroup` | 与磁贴同配方（glass tint + squircle），组内不画分隔线 | 32 | 分组容器 |
 | `GlassContainer` | 亚克力容器（`GlassTier` 分层） | 5 | 弹窗 / banner / dock 内部 |
 
-配方本身由 `app_surface_style.dart` 的 6 个纯函数提供，`frost_grain.dart` 只负责闪粉贴图（3 处：`app_app_bar.dart`、`app_tile_surface.dart`、`glass_container.dart`）。
+配方本身由 `app_surface_style.dart` 的 6 个纯函数提供，`frost_grain.dart` 只负责闪粉贴图（3 处：`glass_top_bar.dart`、`app_tile_surface.dart`、`glass_container.dart`）。
 
 关键不变量：**`AppCard` 明确不做 BackdropFilter**（`app_card.dart:14-17` 注释），模糊只允许出现在磁贴 / dock / 弹窗上。
 
@@ -362,7 +362,7 @@ style: Theme.of(context).textTheme.titleLarge
 
 | 组件 | 生产调用点 | 判定 |
 |---|---:|---|
-| `GlassAppBarSpace` | **0** | 死代码（仅 `app_app_bar.dart` 内导出，测试 0 次） |
+| `GlassAppBarSpace` | **0** | 死代码（仅 `glass_top_bar.dart` 内导出，测试 0 次） |
 | `LoginShell` | **0**（外部） | 只被自己的两个模态函数与测试使用；作为公开件时是死的 |
 | `GlassOverlaySurface` | **0**（外部） | 仅 `glass_dialog_route.dart` 内部使用（属内部实现，不建议外部用） |
 | `WebViewMainFrameLoadFailure` | 0 构造 | 数据载体，由 `webview_page.dart:436` 内部构造，不是 UI 死码 |
@@ -389,7 +389,7 @@ style: Theme.of(context).textTheme.titleLarge
 |---|---:|---:|---|
 | `PlainSectionHeader` | 49 | 18 | 设置 / 长兴 / 二课 / 诊断页 |
 | `PlainListRow` | 44 | 13 | `settings_page`(15)、`performance_diagnostics_page`(8) |
-| `AppAppBar` | 32 | 31 | 全站 |
+| `GlassTopBar` | 32 | 31 | 全站 |
 | `PlainListGroup` | 32 | 16 | 设置 / 长兴 / 桌面组件 |
 | `SkeletonBox` | 20 | 10 | 各页加载态 |
 | `AppErrorView` | 19 | 17 | 各页错误态 |

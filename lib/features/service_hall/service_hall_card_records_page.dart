@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,7 +8,7 @@ import '../../core/auth/cas_routed_access.dart';
 import '../../core/auth/protected_web_entry_preparer.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/network/webvpn_routes.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import '../../shared/widgets/webview_page.dart';
@@ -113,7 +114,7 @@ class _ServiceHallCardRecordsPageState
   Widget build(BuildContext context) {
     if (_unavailable) {
       return Scaffold(
-        appBar: AppAppBar(
+        appBar: GlassTopBar(
           title: const Text(ServiceHallCardRecordsPage.titleText),
         ),
         body: AppErrorView(
@@ -121,8 +122,9 @@ class _ServiceHallCardRecordsPageState
           message: '校园卡账单可查看最近 5 笔消费。',
           retryLabel: '打开校园卡账单',
           onRetry: () => context.pushNamed('campus-card-bill'),
-          secondaryAction: TextButton(
+          secondaryAction: CampusButton(
             onPressed: () => context.pop(),
+            variant: CampusButtonVariant.ghost,
             child: const Text('返回服务大厅'),
           ),
         ),
@@ -138,8 +140,9 @@ class _ServiceHallCardRecordsPageState
       ),
       loginDescription: '校园卡消费记录需经统一认证访问',
       preparationFailureMessage: '校园卡消费记录暂时无法连接',
-      preparationFailureAction: TextButton(
+      preparationFailureAction: CampusButton(
         onPressed: () => context.pushNamed('campus-card-bill'),
+        variant: CampusButtonVariant.ghost,
         child: const Text('打开校园卡账单'),
       ),
       onMainFrameLoadFailure: _handleLoadFailure,

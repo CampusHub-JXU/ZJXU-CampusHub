@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -343,13 +345,13 @@ void main() {
 
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const Key('perf_copy_json_button')))
+          .widget<CampusButton>(find.byKey(const Key('perf_copy_json_button')))
           .onPressed,
       isNull,
     );
     expect(
       tester
-          .widget<OutlinedButton>(find.byKey(const Key('perf_export_button')))
+          .widget<CampusButton>(find.byKey(const Key('perf_export_button')))
           .onPressed,
       isNull,
     );
@@ -405,13 +407,13 @@ void main() {
 
     // 记录「停止状态下」的按钮回调，用来模拟「点到了旧的可用按钮」。
     final staleExport = tester
-        .widget<OutlinedButton>(find.byKey(const Key('perf_export_button')))
+        .widget<CampusButton>(find.byKey(const Key('perf_export_button')))
         .onPressed;
     final staleCopyJson = tester
-        .widget<FilledButton>(find.byKey(const Key('perf_copy_json_button')))
+        .widget<CampusButton>(find.byKey(const Key('perf_copy_json_button')))
         .onPressed;
     final staleCopyCsv = tester
-        .widget<FilledButton>(find.byKey(const Key('perf_copy_csv_button')))
+        .widget<CampusButton>(find.byKey(const Key('perf_copy_csv_button')))
         .onPressed;
     expect(staleExport, isNotNull);
     expect(staleCopyJson, isNotNull);
@@ -428,19 +430,19 @@ void main() {
     // 采集中：三个动作按钮都禁用，并给出原因提示。
     expect(
       tester
-          .widget<OutlinedButton>(find.byKey(const Key('perf_export_button')))
+          .widget<CampusButton>(find.byKey(const Key('perf_export_button')))
           .onPressed,
       isNull,
     );
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const Key('perf_copy_json_button')))
+          .widget<CampusButton>(find.byKey(const Key('perf_copy_json_button')))
           .onPressed,
       isNull,
     );
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const Key('perf_copy_csv_button')))
+          .widget<CampusButton>(find.byKey(const Key('perf_copy_csv_button')))
           .onPressed,
       isNull,
     );

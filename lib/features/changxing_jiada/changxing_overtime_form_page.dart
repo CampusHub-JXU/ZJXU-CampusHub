@@ -1,10 +1,11 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'changxing_form_support.dart';
 import 'changxing_jiada_form_validator.dart';
 import 'changxing_jiada_service.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 
 class ChangxingOvertimeFormPage extends StatefulWidget {
   const ChangxingOvertimeFormPage({
@@ -91,9 +92,9 @@ class _ChangxingOvertimeFormPageState extends State<ChangxingOvertimeFormPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(title: Text(_isEdit ? '编辑超时登记' : '超时登记')),
+      appBar: GlassTopBar(title: Text(_isEdit ? '编辑超时登记' : '超时登记')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CampusSpinner())
           : ListView(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
               children: [
@@ -109,7 +110,7 @@ class _ChangxingOvertimeFormPageState extends State<ChangxingOvertimeFormPage> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                FilledButton(
+                CampusButton(
                   onPressed: _submitting ? null : _submit,
                   child: Text(
                     _submitting ? '提交中...' : (_isEdit ? '确认修改' : '提交'),

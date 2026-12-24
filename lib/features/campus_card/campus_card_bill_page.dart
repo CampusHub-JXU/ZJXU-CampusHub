@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
@@ -6,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/detail_readout.dart';
@@ -155,7 +157,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
   Widget build(BuildContext context) {
     final summary = _summary;
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('校园卡账单'),
         actions: [
           IconButton(
@@ -222,10 +224,11 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
           onRetry: _retryAfterFailure,
           retryLabel: '重试',
         ),
-        TextButton.icon(
+        CampusButton.icon(
           onPressed: () => unawaited(_openH5()),
           icon: const Icon(Icons.open_in_new_rounded, size: 18),
           label: const Text('去官方页面查看'),
+          variant: CampusButtonVariant.ghost,
         ),
       ],
     );

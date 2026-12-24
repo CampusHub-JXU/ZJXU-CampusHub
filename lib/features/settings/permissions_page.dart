@@ -7,7 +7,7 @@ import '../../core/notification/app_notification_service.dart';
 import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
 
@@ -101,24 +101,23 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(
-        title: const Text('权限与后台'),
-        leading: const BackButton(),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          16,
-          AppSpacing.lg,
-          32,
+      appBar: GlassTopBar(title: const Text('权限与后台')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
+          ),
+          child: ListView(
+            padding: AppLayout.contentPadding,
+            children: [
+              const PlainSectionHeader('应用权限'),
+              PlainListGroup(children: _permissionRows(context)),
+              const SizedBox(height: kPlainListGroupGap),
+              const PlainSectionHeader('后台运行'),
+              PlainListGroup(children: _backgroundRows(context)),
+            ],
+          ),
         ),
-        children: [
-          const PlainSectionHeader('应用权限'),
-          PlainListGroup(children: _permissionRows(context)),
-          const SizedBox(height: kPlainListGroupGap),
-          const PlainSectionHeader('后台运行'),
-          PlainListGroup(children: _backgroundRows(context)),
-        ],
       ),
     );
   }
@@ -257,7 +256,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
     final opened = await AppShortcutService.instance
         .openShortcutPermissionSettings();
     if (!context.mounted) return;
-    if (!opened) _toast(context, '未能打开系统设置，请手动前往系统应用管理');
+    if (!opened) AppFeedback.toast(context, '未能打开系统设置，请手动前往系统应用管理');
   }
 
   Future<void> _openNotificationSettings(BuildContext context) async {
@@ -272,7 +271,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
       SystemSettingsOpenResult.settings => '未能直达通知设置，已打开系统设置首页，请在「通知管理」中手动开启',
       SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
     };
-    if (message != null) _toast(context, message);
+    if (message != null) AppFeedback.toast(context, message);
   }
 
   /// 跳转系统设置页；命中目标页不打扰，降级 / 失败时明确说明实际打开的页面。
@@ -283,7 +282,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
     final result = await SystemSettingsLauncher.instance.open(target);
     if (!context.mounted) return;
     final message = _systemSettingsFallbackMessage(target, result);
-    if (message != null) _toast(context, message);
+    if (message != null) AppFeedback.toast(context, message);
   }
 
   /// 打开设置页失败 / 降级时的提示；命中目标页返回 null。
@@ -306,6 +305,3 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage>
     };
   }
 }
-
-void _toast(BuildContext context, String message) =>
-    AppFeedback.toast(context, message);

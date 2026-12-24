@@ -27,7 +27,7 @@ import 'progress/academic_progress_view.dart';
 import 'widgets/grades_course_row.dart';
 import 'widgets/grades_detail_sheet.dart';
 import 'widgets/grades_distribution_bar.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 
 typedef GradesFetcher = Future<List<GradeEntry>> Function(
   String studentId, {
@@ -480,7 +480,7 @@ class _GradesPageState extends State<GradesPage>
     final onGrades = _view == GradesPageView.grades;
     final searching = onGrades && _searchOpen && _loggedIn;
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         // 与通知页一致：搜索展开时标题位换成紧凑搜索胶囊，图标切为关闭。
         centerTitle: searching ? false : null,
         titleSpacing: 8,

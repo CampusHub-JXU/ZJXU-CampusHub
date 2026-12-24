@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/calendar/calendar_sync_control.dart';
@@ -102,11 +103,6 @@ String _summaryLine(CalendarLegacyCleanupScan scan) {
 class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
   const CalendarLegacyCleanupPreviewSheet({super.key, required this.scan});
 
-  /// 动作按钮统一 48 高点击区，窄屏 / 大字号 / 深浅色下都可点。
-  static final ButtonStyle _actionStyle = TextButton.styleFrom(
-    minimumSize: const Size(0, 48),
-  );
-
   final CalendarLegacyCleanupScan scan;
 
   @override
@@ -120,6 +116,17 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
     final permissionDenied =
         reason == CalendarLegacyCleanupFailure.permissionDenied;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.8;
+
+    Widget action(String label, CalendarLegacyCleanupDecision decision) =>
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: CampusButton(
+            onPressed: () => Navigator.of(context).pop(decision),
+            variant: CampusButtonVariant.ghost,
+            destructive: decision == CalendarLegacyCleanupDecision.cleanup,
+            child: Text(label),
+          ),
+        );
 
     final headerBlock = Padding(
       padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
@@ -242,39 +249,18 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  TextButton(
-                    style: _actionStyle,
-                    onPressed: () =>
-                        Navigator.of(context)
-                            .pop(CalendarLegacyCleanupDecision.dismiss),
-                    child: const Text('取消'),
-                  ),
+                  action('取消', CalendarLegacyCleanupDecision.dismiss),
                   if (permissionDenied)
-                    TextButton(
-                      style: _actionStyle,
-                      onPressed: () => Navigator.of(context)
-                          .pop(CalendarLegacyCleanupDecision.requestPermission),
-                      child: const Text('授予日历权限'),
+                    action(
+                      '授予日历权限',
+                      CalendarLegacyCleanupDecision.requestPermission,
                     )
                   else if (incomplete)
-                    TextButton(
-                      style: _actionStyle,
-                      onPressed: () =>
-                          Navigator.of(context)
-                              .pop(CalendarLegacyCleanupDecision.rescan),
-                      child: const Text('重新扫描'),
-                    ),
+                    action('重新扫描', CalendarLegacyCleanupDecision.rescan),
                   if (canCleanup || staleOnly)
-                    TextButton(
-                      style: _actionStyle.copyWith(
-                        foregroundColor: WidgetStatePropertyAll<Color>(
-                          cs.error,
-                        ),
-                      ),
-                      onPressed: () =>
-                          Navigator.of(context)
-                              .pop(CalendarLegacyCleanupDecision.cleanup),
-                      child: Text(staleOnly ? '清除过期记录' : '清理已确认的日程'),
+                    action(
+                      staleOnly ? '清除过期记录' : '清理已确认的日程',
+                      CalendarLegacyCleanupDecision.cleanup,
                     ),
                 ],
               ),
@@ -294,7 +280,6 @@ class _CalendarPreviewTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = context.appText;
     final rawName = calendar.displayName?.trim();
     final name = (rawName == null || rawName.isEmpty) ? '日历' : rawName;
     final status = switch (calendar.writable) {
@@ -302,21 +287,11 @@ class _CalendarPreviewTile extends StatelessWidget {
       null => '归属日历状态未确认，不能清理',
       true => null,
     };
-    return ListTile(
-      title: Text(name, style: text.listTitle),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '已记账 ${calendar.recordedCount} · 未确认 ${calendar.orphanCount} · '
-            '共 ${calendar.ownedCount} 条',
-            style: text.secondary,
-          ),
-          if (status != null) Text(status, style: text.meta),
-        ],
-      ),
-      isThreeLine: status != null,
+    return CampusListTile(
+      title: name,
+      subtitle:
+          '已记账 ${calendar.recordedCount} · 未确认 ${calendar.orphanCount} · 共 ${calendar.ownedCount} 条',
+      value: status == null ? null : Text(status, style: context.appText.meta),
     );
   }
 }

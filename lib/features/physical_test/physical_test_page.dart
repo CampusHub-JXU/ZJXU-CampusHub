@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,8 +8,7 @@ import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
@@ -321,7 +322,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: _PhysicalTestTitleTabs(
           key: const Key('physical_test_mode_switch'),
           selected: _mode,
@@ -338,7 +339,11 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                 onPressed: () => _load(forceRefresh: true),
               ),
           ] else
-            TextButton(onPressed: _resetCalculator, child: const Text('重置')),
+            CampusButton(
+              onPressed: _resetCalculator,
+              variant: CampusButtonVariant.ghost,
+              child: const Text('重置'),
+            ),
         ],
       ),
       body: _mode == PhysicalTestPageMode.scores
@@ -513,7 +518,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         : cs.primary;
     final gapHint = numericTotal != null ? _scoreGapHint(numericTotal) : null;
 
-    return AppCard(
+    return CampusCard(
       key: const Key('physical_test_primary_readout'),
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
@@ -593,11 +598,10 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
             const SizedBox(height: AppSpacing.sm),
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.control),
-              child: LinearProgressIndicator(
+              child: CampusProgressBar(
                 value: (numericTotal / 100).clamp(0.0, 1.0),
-                minHeight: 7,
-                backgroundColor: cs.surfaceContainerHighest,
-                valueColor: AlwaysStoppedAnimation(barColor),
+                height: 7,
+                color: barColor,
               ),
             ),
           ],
@@ -768,7 +772,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
         ? cs.primary
         : cs.onSurfaceVariant;
 
-    return AppCard(
+    return CampusCard(
       key: ValueKey('physical_test_item_row_$index'),
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -818,13 +822,10 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.control),
-              child: LinearProgressIndicator(
+              child: CampusProgressBar(
                 value: (numericScore / 100).clamp(0.0, 1.0),
-                minHeight: 4,
-                backgroundColor: cs.surfaceContainerHighest,
-                valueColor: AlwaysStoppedAnimation(
-                  isFail ? cs.error : cs.primary,
-                ),
+                height: 4,
+                color: isFail ? cs.error : cs.primary,
               ),
             ),
           ],

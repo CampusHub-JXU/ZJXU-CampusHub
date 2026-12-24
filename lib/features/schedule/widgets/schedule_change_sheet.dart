@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/schedule_change_rule.dart';
@@ -83,7 +84,6 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final notices = _effectiveNotices;
 
     final reflected = notices.where((n) => n.isReflected).toList()
@@ -115,15 +115,6 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
 
     return Column(
       children: [
-        const SizedBox(height: 10),
-        Container(
-          width: 32,
-          height: 4,
-          decoration: BoxDecoration(
-            color: cs.onSurfaceVariant.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(AppRadius.control),
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
           child: Row(
@@ -144,23 +135,17 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: SizedBox(
             width: double.infinity,
-            child: SegmentedButton<CourseChangeNoticeStatus>(
-              key: const Key('schedule_change_segments'),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                  value: CourseChangeNoticeStatus.reflected,
-                  label: Text('已显示 ${reflected.length}'),
-                  enabled: reflected.isNotEmpty,
-                ),
-                ButtonSegment(
-                  value: CourseChangeNoticeStatus.unapplied,
-                  label: Text('待确认 ${unapplied.length}'),
-                  enabled: unapplied.isNotEmpty,
-                ),
-              ],
-              selected: {selected},
-              onSelectionChanged: (value) => _select(value.first),
+            child: IgnorePointer(
+              ignoring: reflected.isEmpty || unapplied.isEmpty,
+              child: CampusGlassSegmentedControl<CourseChangeNoticeStatus>(
+                key: const Key('schedule_change_segments'),
+                items: {
+                  CourseChangeNoticeStatus.reflected: '已显示 ${reflected.length}',
+                  CourseChangeNoticeStatus.unapplied: '待确认 ${unapplied.length}',
+                },
+                value: selected,
+                onChanged: _select,
+              ),
             ),
           ),
         ),
@@ -215,7 +200,6 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
   }
 
   Widget _buildNoticeCard(BuildContext context, CourseChangeNotice notice) {
-    final cs = Theme.of(context).colorScheme;
     final rule = notice.rule;
     final pending = notice.isUnapplied;
     final roomOnly = isRoomOnlyChange(rule);
@@ -232,14 +216,11 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     final weekText = _formatNoticeWeek(notice);
     final rawMessage = (notice.rawMessage ?? '').trim();
 
-    return Container(
+    return CampusCard(
       // 按提醒对象区分，切换分段时「查看原文」的展开态不串到另一组卡片。
       key: ObjectKey(notice),
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
+
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

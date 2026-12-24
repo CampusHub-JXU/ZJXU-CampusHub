@@ -1,15 +1,17 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
-import '../../../shared/widgets/app_feedback.dart';
 
 Future<Color?> showHsvColorPickerSheet(
   BuildContext context, {
   required Color initialColor,
 }) {
-  return AppFeedback.sheet<Color>(
+  return showCampusBottomSheet<Color>(
     context,
-    scrollControlled: true,
+    scrollable: false,
+    useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
     builder: (context) => _HsvColorPickerSheet(initialColor: initialColor),
   );
 }
@@ -92,25 +94,28 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
                 ),
               ],
             ),
-            Slider.adaptive(
+            CampusSlider(
               min: 0,
               max: 1,
-              divisions: 100,
+
               value: _hsv.value,
               onChanged: (value) {
-                setState(() => _hsv = _hsv.withValue(value));
+                setState(
+                  () => _hsv = _hsv.withValue((value * 100).round() / 100),
+                );
               },
             ),
             const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
+                CampusButton(
                   onPressed: () => Navigator.of(context).pop(),
+                  variant: CampusButtonVariant.ghost,
                   child: const Text('取消'),
                 ),
                 const SizedBox(width: 10),
-                FilledButton.icon(
+                CampusButton.icon(
                   onPressed: () => Navigator.of(context).pop(_selectedColor),
                   icon: const Icon(Icons.save_outlined),
                   label: const Text('保存'),

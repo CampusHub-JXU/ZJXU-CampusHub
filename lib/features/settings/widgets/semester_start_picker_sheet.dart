@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -6,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_feedback.dart';
 
 /// 底部弹出「选择开学日」中文三列滚轮选择器。
 ///
@@ -15,9 +16,11 @@ Future<DateTime?> showSemesterStartPickerSheet(
   BuildContext context, {
   required DateTime initialDate,
 }) {
-  return AppFeedback.sheet<DateTime>(
+  return showCampusBottomSheet<DateTime>(
     context,
-    scrollControlled: true,
+    scrollable: false,
+    useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
     builder: (context) => _SemesterStartPickerSheet(initialDate: initialDate),
   );
 }
@@ -289,18 +292,15 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
+                CampusButton.icon(
                   key: const ValueKey('align-monday-button'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colors.onSurface,
-                    side: isMonday ? null : BorderSide(color: colors.outline),
-                  ),
                   onPressed: isMonday ? null : _alignToMonday,
                   icon: Icon(
                     isMonday ? Icons.check : Icons.calendar_view_week_outlined,
                     size: 18,
                   ),
                   label: Text(isMonday ? '已是周一' : '对齐周一'),
+                  variant: CampusButtonVariant.secondary,
                 ),
               ],
             ),
@@ -370,12 +370,13 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
+                CampusButton(
                   onPressed: () => Navigator.of(context).pop(),
+                  variant: CampusButtonVariant.ghost,
                   child: const Text('取消'),
                 ),
                 const SizedBox(width: 10),
-                FilledButton(
+                CampusButton(
                   onPressed: () => Navigator.of(context).pop(selected),
                   child: const Text('确定'),
                 ),

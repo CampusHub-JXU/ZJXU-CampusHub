@@ -8,7 +8,7 @@ import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/system_surface/campus_widget_bridge.dart';
 import '../../core/system_surface/widget_refresh_state.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/plain_list.dart';
 
@@ -103,28 +103,30 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(title: const Text('桌面组件'), leading: const BackButton()),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          16,
-          AppSpacing.lg,
-          32,
-        ),
-        children: [
-          const PlainSectionHeader('桌面组件'),
-          PlainListGroup(children: _widgetRows(context)),
-          const SizedBox(height: kPlainListGroupGap),
-          const PlainSectionHeader('快捷方式'),
-          PlainListGroup(
+      appBar: GlassTopBar(title: const Text('桌面组件')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
+          ),
+          child: ListView(
+            padding: AppLayout.contentPadding,
             children: [
-              PlainListRow(
-                title: '今日课表快捷方式',
-                onTap: () => _addShortcut(context),
+              const PlainSectionHeader('桌面组件'),
+              PlainListGroup(children: _widgetRows(context)),
+              const SizedBox(height: kPlainListGroupGap),
+              const PlainSectionHeader('快捷方式'),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    title: '今日课表快捷方式',
+                    onTap: () => _addShortcut(context),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -197,11 +199,11 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
     if (!context.mounted) return;
     switch (result) {
       case CampusWidgetPinResult.requested:
-        _toast(context, '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统桌面的小组件列表');
+        AppFeedback.toast(context, '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统桌面的小组件列表');
       case CampusWidgetPinResult.unsupported:
-        _toast(context, '当前桌面不支持一键添加。若桌面有小组件列表，可搜索「嘉兴大学」');
+        AppFeedback.toast(context, '当前桌面不支持一键添加。若桌面有小组件列表，可搜索「嘉兴大学」');
       case CampusWidgetPinResult.rejected:
-        _toast(context, '桌面未接受一键添加请求，可查看系统桌面的小组件列表');
+        AppFeedback.toast(context, '桌面未接受一键添加请求，可查看系统桌面的小组件列表');
       case CampusWidgetPinResult.permissionDenied:
         AppFeedback.toast(
           context,
@@ -210,7 +212,7 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
           onAction: () => unawaited(_openShortcutSettings(context)),
         );
       case CampusWidgetPinResult.error:
-        _toast(context, '未能添加。若桌面有小组件列表，可搜索「嘉兴大学」');
+        AppFeedback.toast(context, '未能添加。若桌面有小组件列表，可搜索「嘉兴大学」');
     }
   }
 
@@ -228,7 +230,7 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
         onAction: () => unawaited(_openShortcutSettings(context)),
       );
     } else {
-      _toast(context, result.message);
+      AppFeedback.toast(context, result.message);
     }
   }
 
@@ -236,12 +238,9 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
     final opened = await AppShortcutService.instance
         .openShortcutPermissionSettings();
     if (!context.mounted) return;
-    if (!opened) _toast(context, '未能打开系统设置，请手动前往系统应用管理');
+    if (!opened) AppFeedback.toast(context, '未能打开系统设置，请手动前往系统应用管理');
   }
 }
-
-void _toast(BuildContext context, String message) =>
-    AppFeedback.toast(context, message);
 
 /// 原生 previewLayout 位图预览，按真实桌面格子占位：2×2 半宽方形，
 /// 4×2 / 4×4 全宽。位图缺失（通道不可用 / 渲染失败）时整块隐藏。

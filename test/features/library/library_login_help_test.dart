@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -55,7 +56,7 @@ void main() {
     expect(find.textContaining('自动填充'), findsNothing);
 
     expect(
-      tester.getSize(find.widgetWithText(FilledButton, '知道了')).height,
+      tester.getSize(find.widgetWithText(CampusButton, '知道了')).height,
       greaterThanOrEqualTo(48),
     );
     await tester.tap(find.text('知道了'));

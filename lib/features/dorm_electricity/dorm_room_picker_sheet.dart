@@ -1,9 +1,9 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_filter_chips.dart';
 import 'dorm_electricity_service.dart';
 
@@ -106,9 +106,11 @@ Future<DormRoomPick?> showDormRoomPickerSheet(
   String? initialFloor,
   DormRoom? initialRoom,
 }) {
-  return AppFeedback.sheet<DormRoomPick>(
+  return showCampusBottomSheet<DormRoomPick>(
     context,
-    scrollControlled: true,
+    scrollable: false,
+    useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     builder: (_) => _DormRoomPickerSheet(
       areas: areas,
       loadRooms: loadRooms,
@@ -375,29 +377,21 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
     ColorScheme cs,
     List<(String, bool, VoidCallback)> options,
   ) {
-    final text = context.appText;
-    return ListView(
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-      children: [
-        for (final (label, selected, onTap) in options)
-          ListTile(
-            dense: true,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(AppRadius.control),
-            ),
-            title: Text(
-              label,
-              style: text.listTitle.copyWith(
-                color: selected ? cs.primary : null,
-                fontWeight: selected ? FontWeight.w600 : null,
-              ),
-            ),
-            trailing: selected
-                ? Icon(Icons.check_rounded, size: 20, color: cs.primary)
-                : null,
-            onTap: onTap,
-          ),
-      ],
+      itemCount: options.length,
+      itemBuilder: (context, index) {
+        final (label, selected, onTap) = options[index];
+        return CampusListTile(
+          title: label,
+          titleColor: selected ? cs.primary : null,
+          showChevron: false,
+          trailing: selected
+              ? Icon(Icons.check_rounded, size: 20, color: cs.primary)
+              : null,
+          onTap: onTap,
+        );
+      },
     );
   }
 
@@ -423,10 +417,7 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
   Widget _buildBody(ColorScheme cs) {
     if (_level >= 2 && _loadingRooms) {
       return const Center(
-        child: SizedBox.square(
-          dimension: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        child: SizedBox.square(dimension: 24, child: CampusSpinner()),
       );
     }
     if (_level >= 2 && _error != null) {
@@ -510,9 +501,9 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
                         ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                IconButton(
-                  tooltip: '取消',
-                  icon: const Icon(Icons.close_rounded),
+                CampusGlassIconButton(
+                  label: '取消',
+                  icon: Icons.close_rounded,
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],

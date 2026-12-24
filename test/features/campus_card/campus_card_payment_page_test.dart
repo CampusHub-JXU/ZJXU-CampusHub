@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -119,7 +121,7 @@ void main() {
       await tester.pumpWidget(buildSubject(service: service));
 
       // 正在加载时展示进度指示器，无二维码
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
       expect(find.byType(QrImageView), findsNothing);
 
       // 请求成功，渲染二维码与中文提示
@@ -187,7 +189,7 @@ void main() {
 
       // 刷新开始：旧码必须立即清空，不留旧码
       expect(find.byType(QrImageView), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       // 新码完成返回
       secondCompleter!.complete(
@@ -959,13 +961,13 @@ void main() {
 
         expect(service.fetchCount, 1);
         expect(find.byType(AuthRequiredView), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(CampusSpinner), findsNothing);
 
         // 连续触发无实质身份变化的 notifyListeners()
         UnifiedAuthService.instance.notifyListeners();
         await tester.pump();
         expect(service.fetchCount, 1);
-        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(CampusSpinner), findsNothing);
         expect(find.byType(AuthRequiredView), findsOneWidget);
 
         UnifiedAuthService.instance.debugSetSession(

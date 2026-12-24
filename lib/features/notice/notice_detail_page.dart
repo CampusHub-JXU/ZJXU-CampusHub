@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -12,7 +13,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/notice/notice_detail.dart';
 import '../../core/notice/notice_detail_service.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/auth_required_view.dart';
@@ -20,7 +21,6 @@ import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/system_downloader.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
 
 /// 原网页（受统一认证保护的 WebView）路由参数：详情页兜底与「查看原网页」
 /// 共用，与改造前列表直接打开 WebView 的参数一致。
@@ -142,23 +142,31 @@ class _NoticeDetailPageState extends State<NoticeDetailPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('通知详情'),
         actions: [
-          AppPopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'original') _openOriginal();
-              if (value == 'copy') copyTextWithFeedback(context, widget.url);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'original', child: Text('查看原网页')),
-              PopupMenuItem(value: 'copy', child: Text('复制链接')),
-            ],
+          Builder(
+            builder: (anchor) => CampusGlassIconButton(
+              key: StandardComponentType.moreButton.key,
+              icon: Icons.more_vert,
+              label: '更多操作',
+              onPressed: () async {
+                final value = await showCampusGlassMenu<String>(
+                  anchor,
+                  expressive: true,
+                  anchorGap: 8,
+                  items: const {'original': '查看原网页', 'copy': '复制链接'},
+                );
+                if (!context.mounted || value == null) return;
+                if (value == 'original') _openOriginal();
+                if (value == 'copy') copyTextWithFeedback(context, widget.url);
+              },
+            ),
           ),
         ],
       ),
       body: switch (_result) {
-        null => const Center(child: CircularProgressIndicator()),
+        null => const Center(child: CampusSpinner()),
         NoticeDetailAuthRequired() => AuthRequiredView(
           title: '登录后查看通知',
           message: '通知公告需要统一认证会话，登录后即可阅读。',
@@ -400,19 +408,19 @@ class _UnsupportedTableCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-      borderRadius: BorderRadius.circular(AppRadius.control),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Row(
-          children: [
-            Icon(Icons.table_chart_outlined, color: cs.onSurfaceVariant),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('这个表格结构过于复杂，无法在应用内完整还原')),
-            TextButton(onPressed: onOpenOriginal, child: const Text('查看原网页')),
-          ],
-        ),
+    return CampusCard(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      child: Row(
+        children: [
+          Icon(Icons.table_chart_outlined, color: cs.onSurfaceVariant),
+          const SizedBox(width: 12),
+          const Expanded(child: Text('这个表格结构过于复杂，无法在应用内完整还原')),
+          CampusButton(
+            onPressed: onOpenOriginal,
+            variant: CampusButtonVariant.ghost,
+            child: const Text('查看原网页'),
+          ),
+        ],
       ),
     );
   }
@@ -738,24 +746,18 @@ class _AttachmentTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadius.control),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(_icon, color: cs.primary),
-                const SizedBox(width: 12),
-                Expanded(child: Text(attachment.name)),
-                const SizedBox(width: 8),
-                Icon(Icons.download_outlined, color: cs.onSurfaceVariant),
-              ],
-            ),
-          ),
+      child: CampusCard(
+        onTap: onTap,
+
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(_icon, color: cs.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text(attachment.name)),
+            const SizedBox(width: 8),
+            Icon(Icons.download_outlined, color: cs.onSurfaceVariant),
+          ],
         ),
       ),
     );

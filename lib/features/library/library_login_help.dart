@@ -1,8 +1,8 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_feedback.dart';
 
 /// 图书馆登录说明（Issue 54）。
 ///
@@ -25,7 +25,7 @@ abstract final class LibraryLoginHelp {
 
   /// 打开说明弹层：亚克力底部弹层，可滚动、点遮罩或返回键关闭；
   /// 不是首次进入强制弹窗，也不改变任何登录流程。
-  static Future<void> show(BuildContext context) => AppFeedback.sheet<void>(
+  static Future<void> show(BuildContext context) => showCampusBottomSheet<void>(
     context,
     builder: (_) => const LibraryLoginHelpSheet(),
   );
@@ -42,14 +42,9 @@ class LibraryLoginHelpSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final text = context.appText;
     final cs = theme.colorScheme;
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        0,
-        AppSpacing.pageMargin,
-        AppSpacing.xl,
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
@@ -72,10 +67,12 @@ class LibraryLoginHelpSheet extends StatelessWidget {
         const SizedBox(height: AppSpacing.xl),
         Align(
           alignment: Alignment.centerRight,
-          child: FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
-            child: const Text('知道了'),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: CampusButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
           ),
         ),
       ],

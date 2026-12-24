@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -18,8 +19,7 @@ import 'desktop_webview_adapter.dart';
 import 'external_url_launcher.dart';
 import 'qr_scanner_page.dart';
 import 'system_downloader.dart';
-import './app_app_bar.dart';
-import 'app_popup_menu_button.dart';
+import './glass_top_bar.dart';
 
 part 'webview_page_helpers.dart';
 part 'webview_page_build.dart';
@@ -934,9 +934,10 @@ class _WebViewPageState extends State<WebViewPage> {
         _handleAppBackPressed();
       },
       child: Scaffold(
-        appBar: AppAppBar(
+        appBar: GlassTopBar(
           automaticallyImplyLeading: !hasCustomLeading,
-          leadingWidth: showBackButton && showHomeButton ? 96 : null,
+          // 顶栏左边距 12dp，返回和首页各占 48dp。
+          leadingWidth: showBackButton && showHomeButton ? 108 : null,
           leading: hasCustomLeading
               ? Row(
                   mainAxisSize: MainAxisSize.min,

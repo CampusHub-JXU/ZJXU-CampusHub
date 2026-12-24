@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +12,7 @@ import '../../core/perf/frame_timing_stats.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/personalization_controller.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -201,29 +203,36 @@ class _PerformanceDiagnosticsPageState
   Widget build(BuildContext context) {
     if (!_collector.enabled) return _buildDisabled(context);
     return Scaffold(
-      appBar: const AppAppBar(title: Text('性能诊断')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 32),
-        children: [
-          _buildIntro(context),
-          const SizedBox(height: kPlainListGroupGap),
-          _buildScenarioSection(context),
-          const SizedBox(height: kPlainListGroupGap),
-          _buildCaptureSection(context),
-          const SizedBox(height: kPlainListGroupGap),
-          _buildStepsSection(context),
-          const SizedBox(height: kPlainListGroupGap),
-          _buildResultSection(context),
-          const SizedBox(height: kPlainListGroupGap),
-          _buildExportSection(context),
-        ],
+      appBar: const GlassTopBar(title: Text('性能诊断')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
+          ),
+          child: ListView(
+            padding: AppLayout.contentPadding,
+            children: [
+              _buildIntro(context),
+              const SizedBox(height: kPlainListGroupGap),
+              _buildScenarioSection(context),
+              const SizedBox(height: kPlainListGroupGap),
+              _buildCaptureSection(context),
+              const SizedBox(height: kPlainListGroupGap),
+              _buildStepsSection(context),
+              const SizedBox(height: kPlainListGroupGap),
+              _buildResultSection(context),
+              const SizedBox(height: kPlainListGroupGap),
+              _buildExportSection(context),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildDisabled(BuildContext context) {
     return Scaffold(
-      appBar: const AppAppBar(title: Text('性能诊断')),
+      appBar: const GlassTopBar(title: Text('性能诊断')),
       body: const AppEmptyView(
         title: '性能诊断未启用',
         message:
@@ -319,29 +328,23 @@ class _PerformanceDiagnosticsPageState
           ],
         ),
         const SizedBox(height: 12),
-        FilledButton(
-          key: const Key('perf_start_button'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          // 导出在途时也不允许开始新运行（避免混淆导出的是哪一次）。
+        CampusButton(
+          key: const Key('perf_start_button'), // 导出在途时也不允许开始新运行（避免混淆导出的是哪一次）。
           onPressed: (running || _exporting) ? null : _start,
           child: const Text('开始采样'),
         ),
         const SizedBox(height: 8),
-        OutlinedButton(
+        CampusButton(
           key: const Key('perf_stop_button'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
           onPressed: running ? _stop : null,
+          variant: CampusButtonVariant.secondary,
           child: const Text('停止采样'),
         ),
         const SizedBox(height: 8),
-        OutlinedButton(
+        CampusButton(
           key: const Key('perf_home_button'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
           onPressed: running ? _goHome : null,
+          variant: CampusButtonVariant.secondary,
           child: const Text('回到首页采样'),
         ),
       ],
@@ -485,26 +488,24 @@ class _PerformanceDiagnosticsPageState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PlainSectionHeader('导出'),
-        FilledButton.tonal(
+        CampusButton(
           key: const Key('perf_copy_json_button'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: canAct ? _copyJson : null,
+          variant: CampusButtonVariant.secondary,
           child: const Text('复制 JSON 报告'),
         ),
         const SizedBox(height: 8),
-        FilledButton.tonal(
+        CampusButton(
           key: const Key('perf_copy_csv_button'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: canAct ? _copyCsv : null,
+          variant: CampusButtonVariant.secondary,
           child: const Text('复制 CSV 原始帧'),
         ),
         const SizedBox(height: 8),
-        OutlinedButton(
+        CampusButton(
           key: const Key('perf_export_button'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
           onPressed: canAct ? _exportToFile : null,
+          variant: CampusButtonVariant.secondary,
           child: const Text('导出到文件'),
         ),
         const SizedBox(height: 8),

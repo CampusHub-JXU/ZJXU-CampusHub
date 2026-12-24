@@ -17,7 +17,6 @@ import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/academic_sheet_builder.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/auth_required_view.dart';
-import '../../shared/widgets/glass_dialog_route.dart';
 import '../../shared/widgets/login_shell.dart';
 import 'controllers/schedule_page_controller.dart';
 import '../../core/academic/schedule_constants.dart';
@@ -28,7 +27,7 @@ import 'widgets/schedule_date_override_editing.dart';
 import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
 import 'widgets/schedule_info_banner.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import 'schedule_week_view_model.dart';
 import 'widgets/schedule_agenda.dart';
 import 'widgets/schedule_course_cell.dart';
@@ -438,10 +437,11 @@ class _SchedulePageState extends State<SchedulePage>
     final notices = _controller.courseChangeNotices;
     if (notices.isEmpty) return;
 
-    await showGlassModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showCampusBottomSheet<void>(
+      context,
+      scrollable: false,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: academicSheetBuilder((context) {
         return DraggableScrollableSheet(
           expand: false,
@@ -773,7 +773,7 @@ class _SchedulePageState extends State<SchedulePage>
             if (!didPop) _exitEditMode();
           },
           child: Scaffold(
-            appBar: AppAppBar(
+            appBar: GlassTopBar(
               leading: Center(
                 child: CampusGlassIconButton(
                   icon: Icons.arrow_back_rounded,

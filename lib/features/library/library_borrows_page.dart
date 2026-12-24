@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,8 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/webvpn_compat.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
-import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -182,7 +183,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(title: const Text('我的借阅')),
+      appBar: GlassTopBar(title: const Text('我的借阅')),
       body: Column(
         children: <Widget>[
           Padding(
@@ -192,16 +193,14 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
               AppSpacing.pageMargin,
               AppSpacing.sm,
             ),
-            child: SegmentedButton<bool>(
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: false, label: Text('借阅中')),
-                ButtonSegment<bool>(value: true, label: Text('历史借阅')),
-              ],
-              selected: <bool>{_history},
-              onSelectionChanged: (selection) {
+            child: CampusGlassSegmentedControl<bool>(
+              items: const {false: '借阅中', true: '历史借阅'},
+              value: _history,
+              onChanged: (selection) {
+                if (selection == _history) return;
                 // 历史 / 在借是两份不同数据：先清空再走首次加载（骨架）。
                 setState(() {
-                  _history = selection.first;
+                  _history = selection;
                   _page = null;
                   _error = null;
                   _updatedAt = null;
@@ -299,7 +298,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     final text = context.appText;
     final busy = _renewing.contains(item.renewId);
     final hint = item.dueHint;
-    return AppCard(
+    return CampusCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -350,13 +349,14 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(
+              child: CampusButton(
                 onPressed: busy ? null : () => _renew(item),
+                variant: CampusButtonVariant.ghost,
                 child: busy
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CampusSpinner(),
                       )
                     : const Text('续借'),
               ),

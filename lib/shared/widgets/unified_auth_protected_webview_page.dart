@@ -17,7 +17,7 @@ import 'app_error_view.dart';
 import 'external_url_launcher.dart';
 import 'login_shell.dart';
 import 'webview_page.dart';
-import './app_app_bar.dart';
+import './glass_top_bar.dart';
 
 class UnifiedAuthProtectedWebViewPage extends StatefulWidget {
   const UnifiedAuthProtectedWebViewPage({
@@ -854,7 +854,7 @@ class UnifiedAuthProtectedWebViewPageState
 
   Widget _buildScaffold(Widget body) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         automaticallyImplyLeading: true,
         title: Text(widget.title),
         actions: widget.appBarActions,

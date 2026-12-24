@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:prism_ui/campus.dart' show CampusButton;
+import 'package:prism_ui/campus.dart' show CampusButton, CampusSpinner;
 
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
@@ -16,7 +16,7 @@ import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_app_bar.dart';
+import 'package:jxu_campus_hub/shared/widgets/glass_top_bar.dart';
 import 'package:jxu_campus_hub/shared/widgets/plain_list.dart';
 
 import '../../helpers/pump_app.dart';
@@ -242,11 +242,11 @@ void main() {
       }
       expect(route.animation!.isAnimating, isFalse);
       expect(transitions.isBusy, isTrue);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       transitions.release();
       await tester.pumpAndSettle();
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     } finally {
       if (transitions.isBusy) transitions.release();
     }
@@ -517,7 +517,7 @@ void main() {
     expect(beforeTopLeft.dy, greaterThanOrEqualTo(kToolbarHeight));
 
     expect(
-      find.ancestor(of: searchField, matching: find.byType(AppAppBar)),
+      find.ancestor(of: searchField, matching: find.byType(GlassTopBar)),
       findsOneWidget,
     );
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));

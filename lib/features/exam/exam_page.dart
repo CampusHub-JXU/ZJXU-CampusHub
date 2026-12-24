@@ -20,7 +20,7 @@ import '../../shared/widgets/skeleton_box.dart';
 import '../../core/academic/exam_model.dart';
 import '../../core/network/refresh_failure_message.dart';
 import 'exam_service.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 
 typedef ExamFetcher = Future<List<ExamEntry>> Function({bool forceRefresh});
 
@@ -315,7 +315,7 @@ class _ExamPageState extends State<ExamPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('考试安排'),
         actions: [
           if (_loggedIn || _exams.isNotEmpty)

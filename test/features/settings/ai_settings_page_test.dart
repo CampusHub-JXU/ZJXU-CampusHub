@@ -206,7 +206,7 @@ void main() {
 
     final sliderFinder = find.byKey(const Key('ai_temperature_slider'));
     await tester.ensureVisible(sliderFinder);
-    final slider = tester.widget<Slider>(sliderFinder);
+    final slider = tester.widget<CampusSlider>(sliderFinder);
     slider.onChanged!(1.2);
     await tester.pump();
     expect(find.text('1.2'), findsOneWidget);

@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,7 +59,7 @@ void main() {
     await _openDialog(tester);
 
     expect(tester.takeException(), isNull);
-    final dialogRect = tester.getRect(find.byType(AlertDialog));
+    final dialogRect = tester.getRect(find.byType(CampusBottomSheet));
     expect(dialogRect.width, greaterThan(300));
     final dropdownRect = tester.getRect(
       find.byType(AppDropdown<ChangxingAreaNode>).first,

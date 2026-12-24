@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -221,7 +222,7 @@ void main() {
 
     await tester.tap(chipText('建筑工程学院'));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '完成'));
+    await tester.tap(find.widgetWithText(CampusButton, '完成'));
     await tester.pumpAndSettle();
 
     final last = service.queries.last;
@@ -376,16 +377,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.widgetWithText(FilledButton, '立即报名'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, '立即报名'));
+      expect(find.widgetWithText(CampusButton, '立即报名'), findsOneWidget);
+      await tester.tap(find.widgetWithText(CampusButton, '立即报名'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(service.enrollCalls, [2485]);
-      expect(find.widgetWithText(OutlinedButton, '取消报名'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '取消报名'), findsOneWidget);
 
       // 点击「取消报名」并确认
-      await tester.tap(find.widgetWithText(OutlinedButton, '取消报名'));
+      await tester.tap(find.widgetWithText(CampusButton, '取消报名'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('确认取消'));
@@ -393,7 +394,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(service.cancelCalls, [2485]);
-      expect(find.widgetWithText(FilledButton, '立即报名'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '立即报名'), findsOneWidget);
     },
   );
 

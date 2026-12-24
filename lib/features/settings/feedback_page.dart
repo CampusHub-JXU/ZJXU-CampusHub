@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -6,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
@@ -29,8 +31,6 @@ class FeedbackPage extends StatefulWidget {
 }
 
 class _FeedbackPageState extends State<FeedbackPage> {
-  static const double _contentMaxWidth = 640;
-
   late final FeedbackService _service;
   late final FeedbackStore _store;
   Timer? _saveTimer;
@@ -242,36 +242,56 @@ class _FeedbackPageState extends State<FeedbackPage> {
     _descriptionController.clear();
 
     final created = result;
-    final openIssue = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('提交成功'),
-        content: SelectableText(
-          '已创建反馈 #${created.issueNumber}，感谢你的帮助！\n${created.issueUrl}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              try {
-                await Clipboard.setData(ClipboardData(text: created.issueUrl));
-                if (dialogContext.mounted) {
-                  AppFeedback.toast(dialogContext, '已复制 Issue 链接');
-                }
-              } on PlatformException {
-                if (dialogContext.mounted) {
-                  AppFeedback.toast(dialogContext, '复制失败，请重试');
-                }
-              }
-            },
-            child: const Text('复制链接'),
+    final openIssue = await showCampusBottomSheet<bool>(
+      context,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
+      builder: (dialogContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DefaultTextStyle.merge(
+            style: CampusTokens.section,
+            child: const Text('提交成功'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('完成'),
+          const SizedBox(height: 12),
+          SelectableText(
+            '已创建反馈 #${created.issueNumber}，感谢你的帮助！\n${created.issueUrl}',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('查看 Issue'),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              CampusButton(
+                onPressed: () async {
+                  try {
+                    await Clipboard.setData(
+                      ClipboardData(text: created.issueUrl),
+                    );
+                    if (dialogContext.mounted) {
+                      AppFeedback.toast(dialogContext, '已复制 Issue 链接');
+                    }
+                  } on PlatformException {
+                    if (dialogContext.mounted) {
+                      AppFeedback.toast(dialogContext, '复制失败，请重试');
+                    }
+                  }
+                },
+                variant: CampusButtonVariant.ghost,
+                child: const Text('复制链接'),
+              ),
+              CampusButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                variant: CampusButtonVariant.ghost,
+                child: const Text('完成'),
+              ),
+              CampusButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('查看 Issue'),
+              ),
+            ],
           ),
         ],
       ),
@@ -308,23 +328,41 @@ class _FeedbackPageState extends State<FeedbackPage> {
       final env = _environment ?? await _service.collectEnvironment();
       final report = await _service.collectDiagnostics(env.appVersion);
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('诊断报告预览'),
-          content: SizedBox(
-            width: 560,
-            height: 400,
-            child: SingleChildScrollView(child: SelectableText(report)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('不附带'),
+      final confirmed = await showCampusBottomSheet<bool>(
+        context,
+        useRootNavigator: true,
+        constraints: const BoxConstraints(maxWidth: AppLayout.contentMaxWidth),
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DefaultTextStyle.merge(
+              style: CampusTokens.section,
+              child: const Text('诊断报告预览'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认附带并公开'),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .5,
+              ),
+              child: SingleChildScrollView(child: SelectableText(report)),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                CampusButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  variant: CampusButtonVariant.ghost,
+                  child: const Text('不附带'),
+                ),
+                CampusButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('确认附带并公开'),
+                ),
+              ],
             ),
           ],
         ),
@@ -349,22 +387,18 @@ class _FeedbackPageState extends State<FeedbackPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final envSummary = _environment?.summary ?? '正在读取设备与版本信息...';
 
     return Scaffold(
-      appBar: const AppAppBar(title: Text('问题反馈与建议')),
+      appBar: const GlassTopBar(title: Text('问题反馈与建议')),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.contentMaxWidth,
+          ),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              12,
-              AppSpacing.lg,
-              32,
-            ),
+            padding: AppLayout.contentPadding,
             children: [
               Text(
                 '无需 GitHub 账号。反馈正文和自愿提供的联系方式将公开显示在 GitHub，任何人可见。请勿填写学号、密码或 Cookie 等敏感信息。',
@@ -372,27 +406,19 @@ class _FeedbackPageState extends State<FeedbackPage> {
               ),
               if (_draftFailed) const Text('本机草稿存储不可用，请复制文本备份；仍可提交反馈。'),
               const SizedBox(height: 16),
-              SegmentedButton<FeedbackType>(
-                segments: FeedbackType.values
-                    .map(
-                      (item) => ButtonSegment<FeedbackType>(
-                        value: item,
-                        label: Text(item.label),
-                        icon: Icon(
-                          item == FeedbackType.bug
-                              ? Icons.bug_report_outlined
-                              : Icons.lightbulb_outline,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                selected: {_type},
-                onSelectionChanged: _submitting || !_draftReady
-                    ? null
-                    : (selected) {
-                        setState(() => _type = selected.first);
-                        _scheduleSave();
-                      },
+              IgnorePointer(
+                ignoring: _submitting || !_draftReady,
+                child: CampusGlassSegmentedControl<FeedbackType>(
+                  items: {
+                    for (final item in FeedbackType.values) item: item.label,
+                  },
+                  value: _type,
+                  onChanged: (selected) {
+                    if (selected == _type) return;
+                    setState(() => _type = selected);
+                    _scheduleSave();
+                  },
+                ),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -478,16 +504,12 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 ],
               ),
               const SizedBox(height: 24),
-              FilledButton.icon(
+              CampusButton.icon(
                 onPressed: _submitting || !_draftReady ? null : _submit,
                 icon: _posting
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.onPrimary,
-                        ),
+                    ? CampusSpinner(
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       )
                     : const Icon(Icons.send_outlined),
                 label: Text(
@@ -499,12 +521,13 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 ),
               ),
               const SizedBox(height: 8),
-              TextButton.icon(
+              CampusButton.icon(
                 onPressed: _submitting ? null : _copyFallbackText,
                 icon: const Icon(Icons.copy_outlined, size: 18),
                 label: const Text('复制反馈文本（网络不佳时备用）'),
+                variant: CampusButtonVariant.ghost,
               ),
-              TextButton.icon(
+              CampusButton.icon(
                 onPressed: _submitting
                     ? null
                     : () => openInExternalBrowser(
@@ -513,6 +536,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                       ),
                 icon: const Icon(Icons.open_in_new, size: 18),
                 label: const Text('查看 GitHub 反馈列表'),
+                variant: CampusButtonVariant.ghost,
               ),
             ],
           ),

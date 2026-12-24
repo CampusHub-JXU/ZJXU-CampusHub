@@ -1,12 +1,11 @@
 // Preview scenes use test-only fixture hooks.
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/features/library/library_login_help.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
 
 import '../../test/helpers/preview_support.dart';
 
@@ -50,12 +49,7 @@ class _HelpSheetScene extends StatelessWidget {
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
       body: Align(
         alignment: Alignment.bottomCenter,
-        child: GlassOverlaySurface(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadius.sheet),
-          ),
-          child: const SafeArea(top: false, child: LibraryLoginHelpSheet()),
-        ),
+        child: const CampusBottomSheet(child: LibraryLoginHelpSheet()),
       ),
     );
   }

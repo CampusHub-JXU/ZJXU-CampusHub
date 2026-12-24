@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/theme/glass_style_controller.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_app_bar.dart';
+import 'package:jxu_campus_hub/shared/widgets/glass_top_bar.dart';
 
 import '../../helpers/test_setup.dart';
 
@@ -21,7 +21,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          appBar: bar ?? const AppAppBar(title: Text('标题')),
+          appBar: bar ?? const GlassTopBar(title: Text('标题')),
           body: const Center(child: Text('内容')),
         ),
       ),
@@ -35,7 +35,7 @@ void main() {
       await tester.binding.setSurfaceSize(Size(width, 700));
       await pumpBar(
         tester,
-        bar: AppAppBar(
+        bar: GlassTopBar(
           leading: const BackButton(),
           title: const Text('成绩'),
           actions: [
@@ -87,7 +87,7 @@ void main() {
     var taps = 0;
     await pumpBar(
       tester,
-      bar: AppAppBar(
+      bar: GlassTopBar(
         title: const Text('标题'),
         actions: [
           IconButton(onPressed: () => taps++, icon: const Icon(Icons.add)),
@@ -120,7 +120,7 @@ void main() {
   testWidgets('显式 backgroundColor 跳过玻璃层', (tester) async {
     await pumpBar(
       tester,
-      bar: AppAppBar(title: const Text('扫码'), backgroundColor: Colors.black),
+      bar: GlassTopBar(title: const Text('扫码'), backgroundColor: Colors.black),
     );
 
     expect(find.text('扫码'), findsOneWidget);
@@ -128,7 +128,7 @@ void main() {
   });
 
   testWidgets('preferredSize 计入 bottom 高度', (tester) async {
-    final bar = AppAppBar(
+    final bar = GlassTopBar(
       title: const Text('标题'),
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(48),
@@ -152,7 +152,7 @@ void main() {
       MaterialApp(
         theme: ThemeData.dark(useMaterial3: true),
         home: Scaffold(
-          appBar: const AppAppBar(title: Text('标题')),
+          appBar: const GlassTopBar(title: Text('标题')),
           body: const Center(child: Text('内容')),
         ),
       ),
@@ -170,7 +170,7 @@ void main() {
   testWidgets('显式 backgroundColor 时交由 AppBar 推导状态栏样式', (tester) async {
     await pumpBar(
       tester,
-      bar: AppAppBar(title: const Text('扫码'), backgroundColor: Colors.black),
+      bar: GlassTopBar(title: const Text('扫码'), backgroundColor: Colors.black),
     );
 
     expect(

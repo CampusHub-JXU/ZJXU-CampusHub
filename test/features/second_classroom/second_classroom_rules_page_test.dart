@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_rules_page.dart';
@@ -20,7 +21,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '虚构 活动');
       await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, '添加'));
+      await tester.tap(find.widgetWithText(CampusButton, '添加'));
       await tester.pumpAndSettle();
       expect(await service.loadRuleSubscriptions(), hasLength(1));
       expect(find.byTooltip('删除规则'), findsOneWidget);

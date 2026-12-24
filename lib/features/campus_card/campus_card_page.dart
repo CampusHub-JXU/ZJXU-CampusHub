@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +12,7 @@ import '../../core/config/app_config.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/shortcut/app_shortcut_service.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/detail_readout.dart';
@@ -24,7 +26,6 @@ import 'campus_card_consumption.dart';
 import 'campus_card_service.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
-import '../../shared/widgets/app_popup_menu_button.dart';
 
 class CampusCardPage extends StatefulWidget {
   const CampusCardPage({super.key});
@@ -343,45 +344,48 @@ class _CampusCardPageState extends State<CampusCardPage> {
     final isAndroid = Theme.of(context).platform == TargetPlatform.android;
 
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('校园卡'),
         // AppBar 只留 ⋮：刷新主要靠下拉 + 余额卡状态行，菜单里保留「刷新
         // 余额」给不习惯下拉的用户（见 design-guidelines 4.5 / 4.6）。
         actions: [
           if (!authRequired || isAndroid)
-            AppPopupMenuButton<_CampusCardMenuAction>(
-              tooltip: '更多操作',
-              onSelected: (action) {
-                switch (action) {
-                  case _CampusCardMenuAction.refresh:
-                    _refreshBalance();
-                  case _CampusCardMenuAction.addShortcut:
-                    _requestPaymentShortcut();
-                }
-              },
-              itemBuilder: (context) => [
-                if (!authRequired)
-                  PopupMenuItem<_CampusCardMenuAction>(
-                    value: _CampusCardMenuAction.refresh,
-                    enabled: !_balanceLoading,
-                    child: const ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.refresh_rounded),
-                      title: Text('刷新余额'),
-                    ),
-                  ),
-                if (isAndroid)
-                  const PopupMenuItem<_CampusCardMenuAction>(
-                    value: _CampusCardMenuAction.addShortcut,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.add_to_home_screen_outlined),
-                      title: Text('添加付款码到桌面'),
-                    ),
-                  ),
-              ],
+            Builder(
+              builder: (anchor) => CampusGlassIconButton(
+                key: StandardComponentType.moreButton.key,
+                icon: Icons.more_vert,
+                label: '更多操作',
+                onPressed: () async {
+                  final action =
+                      await showCampusGlassMenu<_CampusCardMenuAction>(
+                        anchor,
+                        expressive: true,
+                        anchorGap: 8,
+                        items: {
+                          if (!authRequired)
+                            _CampusCardMenuAction.refresh: '刷新余额',
+                          if (isAndroid)
+                            _CampusCardMenuAction.addShortcut: '添加付款码到桌面',
+                        },
+                        enabled: {
+                          _CampusCardMenuAction.refresh: !_balanceLoading,
+                        },
+                        icons: const {
+                          _CampusCardMenuAction.refresh: Icons.refresh_rounded,
+                          _CampusCardMenuAction.addShortcut:
+                              Icons.add_to_home_screen_outlined,
+                        },
+                        width: 260,
+                      );
+                  if (!anchor.mounted || action == null) return;
+                  switch (action) {
+                    case _CampusCardMenuAction.refresh:
+                      _refreshBalance();
+                    case _CampusCardMenuAction.addShortcut:
+                      _requestPaymentShortcut();
+                  }
+                },
+              ),
             ),
         ],
       ),

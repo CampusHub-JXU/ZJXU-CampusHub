@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -422,7 +424,7 @@ void main() {
     expect(find.text(LibraryLoginHelp.notFailureHint), findsOneWidget);
     // 「知道了」按钮满足 48 最小点按高度。
     expect(
-      tester.getSize(find.widgetWithText(FilledButton, '知道了')).height,
+      tester.getSize(find.widgetWithText(CampusButton, '知道了')).height,
       greaterThanOrEqualTo(48),
     );
 

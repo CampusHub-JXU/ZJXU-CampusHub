@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/features/settings/widgets/semester_start_picker_sheet.dart';
@@ -32,7 +33,7 @@ void main() {
 
   testWidgets('描边按钮跨年对齐到本周一，点确定才返回日期', (tester) async {
     await openPicker(tester, DateTime(2026, 1, 1, 12));
-    expect(tester.widget<OutlinedButton>(align).onPressed, isNotNull);
+    expect(tester.widget<CampusButton>(align).onPressed, isNotNull);
     expect(
       find.descendant(of: align, matching: find.byType(Icon)),
       findsOneWidget,
@@ -41,19 +42,19 @@ void main() {
     await tester.tap(align);
     await tester.pumpAndSettle();
     expect(find.text('2025 年 12 月 29 日 · 周一'), findsOneWidget);
-    expect(tester.widget<OutlinedButton>(align).onPressed, isNull);
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    expect(tester.widget<CampusButton>(align).onPressed, isNull);
+    await tester.tap(find.widgetWithText(CampusButton, '确定'));
     await tester.pumpAndSettle();
     expect(await result, DateTime(2025, 12, 29));
   });
 
   testWidgets('周一禁用对齐，滚轮切换到周二后可直接确认周二', (tester) async {
     await openPicker(tester, DateTime(2026, 9, 7));
-    expect(tester.widget<OutlinedButton>(align).onPressed, isNull);
+    expect(tester.widget<CampusButton>(align).onPressed, isNull);
     expect(find.text('已是周一'), findsOneWidget);
     await tester.tap(find.text('08 日'));
     await tester.pumpAndSettle();
-    expect(tester.widget<OutlinedButton>(align).onPressed, isNotNull);
+    expect(tester.widget<CampusButton>(align).onPressed, isNotNull);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     expect(await result, DateTime(2026, 9, 8));

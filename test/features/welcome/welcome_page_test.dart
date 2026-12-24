@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -720,7 +722,7 @@ void main() {
       find.byKey(const Key('welcome_theme_selector')),
       120,
     );
-    await tester.tap(find.widgetWithText(ChoiceChip, '深色'));
+    await tester.tap(find.widgetWithText(CampusChip, '深色'));
     await tester.pumpAndSettle();
 
     expect(

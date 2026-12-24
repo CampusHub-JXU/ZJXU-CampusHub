@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -162,10 +164,11 @@ void main() {
     await pumpSheet(tester, [unappliedNotice]);
 
     expect(find.text('宏观经济学'), findsOneWidget);
-    final segments = tester.widget<SegmentedButton<CourseChangeNoticeStatus>>(
-      find.byKey(const Key('schedule_change_segments')),
-    );
-    expect(segments.selected, {CourseChangeNoticeStatus.unapplied});
+    final segments = tester
+        .widget<CampusGlassSegmentedControl<CourseChangeNoticeStatus>>(
+          find.byKey(const Key('schedule_change_segments')),
+        );
+    expect(segments.value, CourseChangeNoticeStatus.unapplied);
   });
 
   testWidgets('current week shows 本周 header and omits this week in slots', (

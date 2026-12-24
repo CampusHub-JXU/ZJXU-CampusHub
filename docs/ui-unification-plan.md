@@ -171,10 +171,10 @@ f1dcce2 新增的共享件自己也写死了字号（`DetailReadout` 13 / 76 / 2
 | 分型 | 适用 | 页头 | 页边距 | 骨架 | 样板 |
 |---|---|---|---|---|---|
 | **A Tab 页** | 首页、我的 | 页内大标题 | 24 | 壁纸 + 无框 / 磁贴 | home、my |
-| **B 分组列表页** | 设置及全部子页、关于、寝室设置 | `AppAppBar` | 24 | `PlainSectionHeader` + `PlainListGroup` + `Plain*Row`，**不加图标，组内不画分隔线** | settings、personalization |
-| **C1 单值详情页** | 校园卡、寝室电费（以后：网费、图书馆欠款等） | `AppAppBar`，右侧只留 ⋮ | 16 | `DetailReadout` → `DetailLevelBar`（有上限才加）→ `RefreshStatusLine` → `DetailActionGrid` → 页脚说明（设计规范 §4.7） | dorm_electricity、campus_card |
-| **C2 列表数据页** | 成绩、考试、体测、图书馆、第二课堂、畅行嘉大、通知中心、sjjx 通知 | `AppAppBar`，最多一个直达图标 + ⋮ | 16 | 可选概览（48 号数字，不套卡）→ 筛选（`ChoiceChip` / `SegmentedButton`）→ `RefreshStatusLine` → 单列行列表；首次加载用 `SkeletonBox`；支持下拉刷新 | grades |
-| **D 表单页** | 请假 / 返校 / 加班申请 | `AppAppBar` | 16 | 实色 MD3 输入框，分组用 `PlainSectionHeader` | — |
+| **B 分组列表页** | 设置及全部子页、关于、寝室设置 | `GlassTopBar` | 24 | `PlainSectionHeader` + `PlainListGroup` + `Plain*Row`，**不加图标，组内不画分隔线** | settings、personalization |
+| **C1 单值详情页** | 校园卡、寝室电费（以后：网费、图书馆欠款等） | `GlassTopBar`，右侧只留 ⋮ | 16 | `DetailReadout` → `DetailLevelBar`（有上限才加）→ `RefreshStatusLine` → `DetailActionGrid` → 页脚说明（设计规范 §4.7） | dorm_electricity、campus_card |
+| **C2 列表数据页** | 成绩、考试、体测、图书馆、第二课堂、畅行嘉大、通知中心、sjjx 通知 | `GlassTopBar`，最多一个直达图标 + ⋮ | 16 | 可选概览（48 号数字，不套卡）→ 筛选（`ChoiceChip` / `SegmentedButton`）→ `RefreshStatusLine` → 单列行列表；首次加载用 `SkeletonBox`；支持下拉刷新 | grades |
+| **D 表单页** | 请假 / 返校 / 加班申请 | `GlassTopBar` | 16 | 实色 MD3 输入框，分组用 `PlainSectionHeader` | — |
 | **E WebView / 阅读页** | 刷题、受保护 H5、公告详情 | 自带 | — | — | notice_detail |
 
 **保留定制布局的页面**（只要求字号、颜色、反馈、状态视图走统一规则）：课表网格、首页 hero、两个付款码页、第二课堂活动卡（封面图 + 报名进度）、畅行个人卡。

@@ -117,6 +117,6 @@ To-Be 把它压成两串，**文本不承担数字的职责，数字不参与文
 4. `Segmented` 收敛到主题层（4 → 1）
 5. `EmptyState` 收敛（6 → 1）
 6. `Metric` 抽取（3 → 1），接校园卡 / 电费 / 成绩
-7. 最后才动 `AppAppBar`（32 点）与 `AppFeedback`（63 点）——它们已经是单点，改动收益低于风险
+7. 最后才动 `GlassTopBar`（32 点）与 `AppFeedback`（63 点）——它们已经是单点，改动收益低于风险
 
-> 反向顺序（先动 AppFeedback/AppAppBar）会白改一遍：因为上面 6 步里每一屏都要重新排版，排完再看 AppBar 才谈得上要不要改。
+> 反向顺序（先动 AppFeedback/GlassTopBar）会白改一遍：因为上面 6 步里每一屏都要重新排版，排完再看 AppBar 才谈得上要不要改。

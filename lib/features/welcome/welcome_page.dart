@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -580,8 +582,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                     (AppThemePreference.light, '浅色'),
                     (AppThemePreference.dark, '深色'),
                   ])
-                    ChoiceChip(
-                      label: Text(entry.$2),
+                    CampusChip(
+                      entry.$2,
+
                       selected: mode == entry.$1,
                       onSelected: (_) =>
                           unawaited(prefs.setThemeMode(entry.$1)),
@@ -660,8 +663,9 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                           child: Row(
                             children: [
                               const Spacer(),
-                              TextButton(
+                              CampusButton(
                                 onPressed: _finish,
+                                variant: CampusButtonVariant.ghost,
                                 child: const Text('跳过'),
                               ),
                             ],
@@ -1006,7 +1010,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                           ),
                           child: SizedBox(
                             width: double.infinity,
-                            child: FilledButton(
+                            child: CampusButton(
                               onPressed: _finish,
                               child: Text(isWhatsNew ? '继续使用' : '开始使用'),
                             ),

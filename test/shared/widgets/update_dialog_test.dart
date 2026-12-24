@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -88,6 +89,8 @@ void main() {
       await tester.pump(); // 打开弹窗路由
       await tester.pump(); // 能力探测
       await tester.pump(); // 初始原生状态查询
+      // 下载中可能有持续动画，只推进弹层入场所需的时间。
+      await tester.pump(CampusMotion.springDuration);
     }
 
     // 活动状态会启动控制器的 ~1s 前台轮询与不定进度动画：收尾时销毁弹窗并复位
@@ -102,8 +105,8 @@ void main() {
     testWidgets('受支持且资产可信时提供「更新」入口', (tester) async {
       await open(tester, managedTestRelease());
 
-      expect(find.widgetWithText(FilledButton, '更新'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '稍后再说'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '稍后再说'), findsOneWidget);
       expect(find.text('下载 APK'), findsNothing);
       expect(find.text('查看版本'), findsNothing);
       await disposeDialog(tester);
@@ -118,7 +121,7 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(FilledButton, '更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '更新'));
       await tester.pump();
       await tester.pump();
 
@@ -150,7 +153,7 @@ void main() {
 
       expect(find.byType(SegmentedButton<ApkDownloadRoute>), findsNothing);
 
-      await tester.tap(find.widgetWithText(FilledButton, '更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '更新'));
       await tester.pump();
       await tester.pump();
 
@@ -177,7 +180,7 @@ void main() {
       );
       await open(tester, managedTestRelease(r2MirrorAvailable: true));
 
-      await tester.tap(find.widgetWithText(FilledButton, '更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '更新'));
       await tester.pump();
       await tester.pump();
 
@@ -204,7 +207,7 @@ void main() {
         fellBackFrom: ApkDownloadSource.r2,
       );
       await open(tester, managedTestRelease());
-      await tester.tap(find.widgetWithText(FilledButton, '更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '更新'));
       await tester.pump();
       await tester.pump();
 
@@ -229,8 +232,8 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('该版本不新于当前版本'), findsNothing);
-      expect(find.widgetWithText(FilledButton, '更新'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.widgetWithText(CampusButton, '更新'), findsOneWidget);
+      expect(find.byType(CampusProgressBar), findsNothing);
       await disposeDialog(tester);
     });
 
@@ -244,7 +247,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('已取消下载'), findsNothing);
-      expect(find.widgetWithText(FilledButton, '更新'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -260,10 +263,10 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('正在清理上一次下载…'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '取消下载'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '关闭'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '更新'), findsNothing);
-      expect(find.widgetWithText(FilledButton, '重试'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '取消下载'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '关闭'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '重试'), findsNothing);
       await disposeDialog(tester);
     });
 
@@ -286,8 +289,8 @@ void main() {
       expect(find.text('正在切换到 EdgeOne…'), findsOneWidget);
       expect(find.text('Cloudflare R2 连接超时。'), findsOneWidget);
       expect(find.text('正在清理上一次下载…'), findsNothing);
-      expect(find.widgetWithText(TextButton, '取消下载'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '关闭'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '取消下载'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '关闭'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -301,9 +304,9 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('正在确认上一次下载的状态…'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '取消下载'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '关闭'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '取消下载'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '关闭'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsNothing);
       await disposeDialog(tester);
     });
 
@@ -325,7 +328,7 @@ void main() {
         requestKey: 'k',
       );
 
-      await tester.tap(find.widgetWithText(TextButton, '取消下载'));
+      await tester.tap(find.widgetWithText(CampusButton, '取消下载'));
       await tester.pump();
       await tester.pump();
 
@@ -404,7 +407,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('网络连接失败，请检查网络后重试'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '重试'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '重试'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -421,8 +424,8 @@ void main() {
 
       expect(find.text('正在下载安装包…'), findsOneWidget);
       expect(find.text('1.0 MB / 2.0 MB'), findsOneWidget);
-      final indicator = tester.widget<LinearProgressIndicator>(
-        find.byType(LinearProgressIndicator),
+      final indicator = tester.widget<CampusProgressBar>(
+        find.byType(CampusProgressBar),
       );
       expect(indicator.value, 0.5);
       await disposeDialog(tester);
@@ -441,8 +444,8 @@ void main() {
       expect(find.text('正在下载安装包…'), findsOneWidget);
       expect(find.text('已下载 512 KB'), findsOneWidget);
       expect(find.textContaining(' / '), findsNothing);
-      final indicator = tester.widget<LinearProgressIndicator>(
-        find.byType(LinearProgressIndicator),
+      final indicator = tester.widget<CampusProgressBar>(
+        find.byType(CampusProgressBar),
       );
       expect(indicator.value, isNull);
       await disposeDialog(tester);
@@ -458,7 +461,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('下载完成，可安装更新'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, '安装更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '安装更新'));
       await tester.pump();
       await tester.pump();
 
@@ -483,7 +486,7 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(FilledButton, '安装更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '安装更新'));
       await tester.pump();
       await tester.pump();
       await tester.pump();
@@ -518,7 +521,7 @@ void main() {
       };
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(FilledButton, '安装更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '安装更新'));
       await tester.pump();
       await tester.pump();
       await tester.pump();
@@ -540,9 +543,9 @@ void main() {
 
       expect(find.text('已有更新 v0.2.9'), findsOneWidget);
       expect(find.text('新版本专属日志'), findsNothing);
-      expect(find.widgetWithText(FilledButton, '安装更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '安装更新'), findsNothing);
       expect(transport.installCalls, 0);
-      await tester.tap(find.widgetWithText(FilledButton, '重新下载 v0.3.0'));
+      await tester.tap(find.widgetWithText(CampusButton, '重新下载 v0.3.0'));
       await tester.pump();
       expect(transport.startCalls, 1);
       expect(transport.lastRequest?.version, '0.3.0');
@@ -558,8 +561,8 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      expect(find.widgetWithText(FilledButton, '安装更新'), findsNothing);
-      expect(find.widgetWithText(FilledButton, '重新下载 v0.3.0'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '安装更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '重新下载 v0.3.0'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -585,9 +588,10 @@ void main() {
       await tester.pump();
       await tester.pump();
       await tester.pump();
+      await tester.pump(CampusMotion.springDuration);
       expect(find.text('已有更新 v0.2.9'), findsOneWidget);
       expect(find.text('发布时间：'), findsNothing);
-      await tester.tap(find.widgetWithText(FilledButton, '安装更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '安装更新'));
       await tester.pump();
       expect(transport.installCalls, 1);
       expect(transport.lastExpectedReleaseTag, 'v0.2.9');
@@ -605,7 +609,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('需要允许安装应用'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, '允许安装应用'));
+      await tester.tap(find.widgetWithText(CampusButton, '允许安装应用'));
       await tester.pump();
       await tester.pump();
 
@@ -623,7 +627,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('已打开系统安装确认'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '安装更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '安装更新'), findsNothing);
       expect(find.textContaining('已安装'), findsNothing);
       await disposeDialog(tester);
     });
@@ -639,7 +643,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('网络连接失败，请检查网络后重试'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '重试'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '重试'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -671,8 +675,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
-        expect(find.widgetWithText(FilledButton, '安装更新'), findsOneWidget);
-        await tester.tap(find.widgetWithText(FilledButton, '安装更新'));
+        expect(find.widgetWithText(CampusButton, '安装更新'), findsOneWidget);
+        await tester.tap(find.widgetWithText(CampusButton, '安装更新'));
         await tester.pump();
         expect(transport.installCalls, 1);
         expect(transport.startCalls, 0);
@@ -690,7 +694,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.text('已取消下载'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, '重试'));
+      await tester.tap(find.widgetWithText(CampusButton, '重试'));
       await tester.pump();
       await tester.pump();
       expect(transport.startCalls, 1);
@@ -708,7 +712,7 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(TextButton, '关闭'));
+      await tester.tap(find.widgetWithText(CampusButton, '关闭'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -728,7 +732,7 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(TextButton, '取消下载'));
+      await tester.tap(find.widgetWithText(CampusButton, '取消下载'));
       await tester.pump();
       await tester.pump();
 
@@ -778,7 +782,7 @@ void main() {
       );
       await open(tester, managedTestRelease());
 
-      await tester.tap(find.widgetWithText(TextButton, '关闭'));
+      await tester.tap(find.widgetWithText(CampusButton, '关闭'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('正在下载安装包…'), findsNothing);
@@ -813,7 +817,7 @@ void main() {
       await open(tester, managedTestRelease());
 
       expect(find.textContaining('当前平台不支持应用内更新'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '下载 APK'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '下载 APK'), findsOneWidget);
       await disposeDialog(tester);
     });
 
@@ -821,8 +825,8 @@ void main() {
       await open(tester, managedTestRelease(canonicalAssetUrl: null));
 
       expect(find.textContaining('该版本未提供可校验的安装包'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '下载 APK'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '下载 APK'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsNothing);
       await disposeDialog(tester);
     });
 
@@ -835,7 +839,7 @@ void main() {
       );
 
       expect(find.textContaining('该版本未提供可校验的安装包'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '更新'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '更新'), findsNothing);
       await disposeDialog(tester);
     });
   });
@@ -873,6 +877,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       await tester.pump();
+      await tester.pump(CampusMotion.springDuration);
     }
 
     testWidgets('发起下载成功后弹窗自动关闭并提示已转入后台', (tester) async {
@@ -883,9 +888,9 @@ void main() {
         requestKey: 'k',
       );
       await open(tester, managedTestRelease());
-      expect(find.widgetWithText(FilledButton, '更新'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '更新'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, '更新'));
+      await tester.tap(find.widgetWithText(CampusButton, '更新'));
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -913,9 +918,9 @@ void main() {
         requestKey: 'k',
       );
       await open(tester, managedTestRelease());
-      expect(find.widgetWithText(FilledButton, '重试'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '重试'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, '重试'));
+      await tester.tap(find.widgetWithText(CampusButton, '重试'));
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

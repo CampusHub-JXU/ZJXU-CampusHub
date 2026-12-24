@@ -5,7 +5,6 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/academic_sheet_builder.dart';
-import '../../../shared/widgets/app_feedback.dart';
 import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
@@ -107,8 +106,11 @@ class ScheduleCourseCell extends StatelessWidget {
     Future<bool> Function()? onRequestRevert,
     Future<bool> Function()? onRequestCustomDelete,
   }) {
-    AppFeedback.sheet<void>(
+    showCampusBottomSheet<void>(
       context,
+      scrollable: false,
+      useRootNavigator: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: academicSheetBuilder((sheetContext) {
         final textTheme = Theme.of(sheetContext).textTheme;
         final room = PreferredCampusScope.location(
@@ -196,38 +198,37 @@ class ScheduleCourseCell extends StatelessWidget {
                       children: [
                         if (onRequestCustomDelete != null)
                           Expanded(
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: Theme.of(sheetContext)
-                                    .colorScheme
-                                    .error,
-                              ),
+                            child: CampusButton(
                               onPressed: () async {
                                 final ok = await onRequestCustomDelete();
                                 if (!sheetContext.mounted) return;
                                 if (ok) Navigator.of(sheetContext).pop();
                               },
+                              variant: CampusButtonVariant.ghost,
+                              destructive: true,
                               child: const Text('删除课程'),
                             ),
                           )
                         else if (override != null && onRequestRevert != null)
                           Expanded(
-                            child: TextButton(
+                            child: CampusButton(
                               onPressed: () async {
                                 final ok = await onRequestRevert();
                                 if (!sheetContext.mounted) return;
                                 if (ok) Navigator.of(sheetContext).pop();
                               },
+                              variant: CampusButtonVariant.ghost,
                               child: const Text('快捷回退'),
                             ),
                           ),
                         if (onRequestEdit != null)
                           Expanded(
-                            child: FilledButton.tonal(
+                            child: CampusButton(
                               onPressed: () {
                                 Navigator.of(sheetContext).pop();
                                 onRequestEdit();
                               },
+                              variant: CampusButtonVariant.secondary,
                               child: Text(course.isCustom ? '编辑课程' : '调整此日课程'),
                             ),
                           ),

@@ -154,7 +154,7 @@ flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
 
 ## 7. 人工视觉 gate（模型没有图像输入）
 
-本 PR 产出可人工审阅的 PNG（真实组件 `AppTileSurface` / `AppAppBar` / `GlassContainer`，
+本 PR 产出可人工审阅的 PNG（真实组件 `AppTileSurface` / `GlassTopBar` / `GlassContainer`，
 浅 / 深 × DPR 1 / 2 / 3）：
 
 - `tiles_*`：首页功能区式磁贴网格（十几块）。
@@ -202,7 +202,7 @@ flutter test --update-goldens test/preview/sparse_acrylic_preview_test.dart
 - 保留部分：`frost_grain.dart`（`frostGrainImage`）、
   `assets/textures/frost_grain_peaks.png` 与
   `@visibleForTesting` 的 `setFrostGrainEnabled` 全部保留——
-  `AppTileSurface` / `AppAppBar` / `GlassContainer` 三个调用点仍经
+  `AppTileSurface` / `GlassTopBar` / `GlassContainer` 三个调用点仍经
   `frostGrainImage` 接贴图层，`sparse_grain_asset_test` / `frost_grain_test`
   继续守住配方常量、贴图结构与「静态无新帧」契约；只是生产路径上
   `grain` 恒为 false，贴图不会被画上去。

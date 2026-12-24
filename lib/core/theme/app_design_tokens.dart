@@ -23,6 +23,16 @@ abstract final class AppRadius {
   static BorderRadius get sheetBorder => BorderRadius.circular(sheet);
 }
 
+abstract final class AppLayout {
+  static const double contentMaxWidth = 640;
+  static const contentPadding = EdgeInsets.fromLTRB(
+    AppSpacing.lg,
+    AppSpacing.md,
+    AppSpacing.lg,
+    32,
+  );
+}
+
 class AppSpacing {
   AppSpacing._();
 

@@ -37,7 +37,7 @@ import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/preferred_campus_row.dart';
@@ -48,9 +48,6 @@ import 'widgets/semester_start_picker_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
-
-  /// 宽屏（平板 / 折叠屏展开）下内容列限宽居中；手机宽度不受影响。
-  static const double _contentMaxWidth = 640;
 
   /// 同一节内列表之间的间距。
   static const double _groupGap = 14;
@@ -319,7 +316,7 @@ class _SettingsPageState extends State<SettingsPage>
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CampusSpinner(),
                             )
                           : null,
                       showChevron: false,
@@ -590,14 +587,14 @@ class _SettingsPageState extends State<SettingsPage>
       MediaQuery.textScalerOf(context).scale(16) * 1.5 + 24,
     );
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         title: const Text('设置'),
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(searchHeight + 8),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(
-                maxWidth: SettingsPage._contentMaxWidth,
+                maxWidth: AppLayout.contentMaxWidth,
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -624,7 +621,7 @@ class _SettingsPageState extends State<SettingsPage>
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(
-              maxWidth: SettingsPage._contentMaxWidth,
+              maxWidth: AppLayout.contentMaxWidth,
             ),
             child: CustomScrollView(
               slivers: [
@@ -742,7 +739,7 @@ class _SettingsPageState extends State<SettingsPage>
                     const SizedBox(
                       width: 12,
                       height: 12,
-                      child: CircularProgressIndicator(strokeWidth: 1.8),
+                      child: CampusSpinner(),
                     ),
                   ],
                 ],

@@ -696,7 +696,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // 顶部预估总分卡片：与「我的成绩」总分卡视觉完全同构。
-              AppCard(
+              CampusCard(
                 key: const Key('physical_test_calculator_readout'),
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
@@ -766,15 +766,14 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                     const SizedBox(height: AppSpacing.sm),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadius.control),
-                      child: LinearProgressIndicator(
+                      child: CampusProgressBar(
                         value: totalScore == null
                             ? (filledCount / 8).clamp(0.0, 1.0)
                             : (totalScore / 100).clamp(0.0, 1.0),
-                        minHeight: 7,
-                        backgroundColor: cs.surfaceContainerHighest,
-                        valueColor: AlwaysStoppedAnimation(
-                          totalScore == null ? cs.outlineVariant : barColor,
-                        ),
+                        height: 7,
+                        color: totalScore == null
+                            ? cs.outlineVariant
+                            : barColor,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -848,7 +847,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppCard(
+              CampusCard(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1086,7 +1085,7 @@ class _CalcMetricCard extends StatelessWidget {
         ? cs.primary
         : cs.onSurfaceVariant;
 
-    return AppCard(
+    return CampusCard(
       padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1157,13 +1156,10 @@ class _CalcMetricCard extends StatelessWidget {
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.control),
-              child: LinearProgressIndicator(
+              child: CampusProgressBar(
                 value: (score! / 100).clamp(0.0, 1.0),
-                minHeight: 3.5,
-                backgroundColor: cs.surfaceContainerHighest,
-                valueColor: AlwaysStoppedAnimation(
-                  isFail ? cs.error : cs.primary,
-                ),
+                height: 3.5,
+                color: isFail ? cs.error : cs.primary,
               ),
             ),
           ],

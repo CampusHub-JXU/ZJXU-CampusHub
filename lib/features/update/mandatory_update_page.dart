@@ -1,8 +1,9 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme/app_design_tokens.dart';
 import '../../core/update/apk_download_route.dart';
 import '../../core/update/apk_update_controller.dart';
 import '../../core/update/mandatory_update_controller.dart';
@@ -196,7 +197,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                     ),
                     if (loadingRelease && release == null) ...[
                       const SizedBox(height: 16),
-                      const Center(child: CircularProgressIndicator()),
+                      const Center(child: CampusSpinner()),
                     ],
                     if (releaseError != null && release == null) ...[
                       const SizedBox(height: 12),
@@ -212,7 +213,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                     if (canManaged)
                       ..._buildManagedActions(release, updateState)
                     else if (release != null)
-                      FilledButton.icon(
+                      CampusButton.icon(
                         onPressed: _busy
                             ? null
                             : () => unawaited(_openBrowserFallback(release)),
@@ -221,19 +222,21 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                       ),
                     if (release == null) const OfficialUpdateDownloadButton(),
                     const SizedBox(height: 10),
-                    OutlinedButton.icon(
+                    CampusButton.icon(
                       onPressed: _busy
                           ? null
                           : () => _runBusy(_mandatory.retryFromMandatoryPage),
                       icon: const Icon(Icons.refresh_rounded),
                       label: const Text('重新检查更新策略'),
+                      variant: CampusButtonVariant.secondary,
                     ),
                     if (canManaged && release != null) ...[
                       const SizedBox(height: 4),
-                      TextButton(
+                      CampusButton(
                         onPressed: _busy
                             ? null
                             : () => unawaited(_openBrowserFallback(release)),
+                        variant: CampusButtonVariant.ghost,
                         child: const Text('改用浏览器下载完整安装包'),
                       ),
                     ],
@@ -254,7 +257,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
     if (phase == ApkUpdatePhase.readyToInstall ||
         phase == ApkUpdatePhase.installerOpened) {
       return [
-        FilledButton.icon(
+        CampusButton.icon(
           onPressed: _busy
               ? null
               : () => _runBusy(
@@ -272,7 +275,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
 
     if (phase == ApkUpdatePhase.permissionRequired) {
       return [
-        FilledButton.icon(
+        CampusButton.icon(
           onPressed: _busy
               ? null
               : () => _runBusy(_updater.openInstallPermissionSettings),
@@ -296,12 +299,9 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                 '${isUsingDelta ? '（增量包）' : ''}'
           : null;
       return [
-        Container(
+        CampusCard(
+          style: CampusCardStyle.tinted,
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -320,7 +320,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                   state.totalBytes != null &&
                   state.totalBytes! > 0) ...[
                 const SizedBox(height: 8),
-                LinearProgressIndicator(
+                CampusProgressBar(
                   value: (state.bytesDownloaded! / state.totalBytes!).clamp(
                     0.0,
                     1.0,
@@ -330,7 +330,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
                   phase == ApkUpdatePhase.verifying ||
                   phase == ApkUpdatePhase.enqueued) ...[
                 const SizedBox(height: 8),
-                const LinearProgressIndicator(),
+                const CampusProgressBar(),
               ],
             ],
           ),
@@ -338,10 +338,11 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
         const SizedBox(height: 10),
         if (phase != ApkUpdatePhase.verifying &&
             phase != ApkUpdatePhase.patching)
-          OutlinedButton(
+          CampusButton(
             onPressed: _busy
                 ? null
                 : () => _runBusy(_updater.cancelActiveUpdate),
+            variant: CampusButtonVariant.secondary,
             child: const Text('取消本次下载'),
           ),
       ];
@@ -365,7 +366,7 @@ class _MandatoryUpdatePageState extends State<MandatoryUpdatePage> {
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
-      FilledButton.icon(
+      CampusButton.icon(
         onPressed: _busy
             ? null
             : () => unawaited(_startOrRetryDownload(release)),
@@ -396,13 +397,8 @@ class _InfoCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final threshold = policy?.thresholdForAbi(currentAbi);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: colors.outlineVariant),
-        color: colors.surfaceContainerLow,
-      ),
+    return CampusCard(
+      side: BorderSide(color: colors.outlineVariant),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

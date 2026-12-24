@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -20,9 +22,8 @@ import '../sjjx_notice/sjjx_notice_service.dart';
 import 'campus_notice_site_search.dart';
 import 'notice_group_section.dart';
 import 'practice_notice_list_view.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_filter_chips.dart';
@@ -116,7 +117,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
         (_tabController.index == 0 && _unreadCount > 0) ||
         (_tabController.index == 2 && _reminderUnreadCount > 0);
     return Scaffold(
-      appBar: AppAppBar(
+      appBar: GlassTopBar(
         centerTitle: _searchOpen ? false : null,
         titleSpacing: _searchOpen ? 0 : null,
         title: _searchOpen
@@ -259,7 +260,7 @@ class _AppRemindersTab extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
           itemBuilder: (context, index) {
             final item = filtered[index];
-            return AppCard(
+            return CampusCard(
               onTap: () {
                 unawaited(FeatureNotificationInbox.instance.markRead(item.id));
                 final route = item.routeName;
@@ -595,7 +596,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: CampusSpinner());
     final query = widget.query.trim().toLowerCase();
     if (query.isNotEmpty) return _buildSearchResults(query);
     final syncBanner = _buildSyncBanner();
@@ -700,8 +701,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Center(
-          child: TextButton(
+          child: CampusButton(
             onPressed: _authRequired ? _presentLoginPrompt : _loadMore,
+            variant: CampusButtonVariant.ghost,
             child: Text(_authRequired ? '登录后加载更早通知' : '加载失败，点击重试'),
           ),
         ),
@@ -715,10 +717,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 16),
       child: Center(
-        child: SizedBox.square(
-          dimension: 22,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: SizedBox.square(dimension: 22, child: CampusSpinner()),
       ),
     );
   }
@@ -804,7 +803,7 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: CampusSpinner());
     if (_authRequired) {
       return AuthRequiredView(
         title: '登录后查看实践通知',

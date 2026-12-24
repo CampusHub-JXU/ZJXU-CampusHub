@@ -1,8 +1,8 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/glass_dialog_route.dart';
 import 'changxing_jiada_model.dart';
 import 'changxing_jiada_service.dart';
 
@@ -11,11 +11,10 @@ Future<ChangxingAreaSelection?> showChangxingAreaPickerDialog({
   required ChangxingJiadaService service,
   int? initialAreaId,
 }) {
-  return showGlassDialog<ChangxingAreaSelection>(
-    context: context,
-    // 外层 Dialog 的边距由这里统一给定，内层 AlertDialog 的 insetPadding 置零，
-    // 避免窄屏上边距被叠加两次。
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+  return showCampusBottomSheet<ChangxingAreaSelection>(
+    context,
+    constraints: const BoxConstraints(maxWidth: 420),
+    useRootNavigator: true,
     builder: (_) => _ChangxingAreaPickerDialog(
       service: service,
       initialAreaId: initialAreaId,
@@ -244,61 +243,61 @@ class _ChangxingAreaPickerDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: EdgeInsets.zero,
-      title: const Text('选择生源地'),
-      content: SizedBox(
-        width: 380,
-        child: _loading && _provinces.isEmpty
-            ? const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_error != null) ...[
-                      AppBanner(message: _error!, tone: AppBannerTone.error),
-                      const SizedBox(height: 12),
-                    ],
-                    _buildDropdown(
-                      label: '省份',
-                      items: _provinces,
-                      value: _selectedProvince,
-                      onChanged: _onProvinceChanged,
-                    ),
-                    const SizedBox(height: 10),
-                    _buildDropdown(
-                      label: '城市',
-                      items: _cities,
-                      value: _selectedCity,
-                      onChanged: _onCityChanged,
-                    ),
-                    const SizedBox(height: 10),
-                    _buildDropdown(
-                      label: '区县',
-                      items: _districts,
-                      value: _selectedDistrict,
-                      onChanged: (value) {
-                        setState(() => _selectedDistrict = value);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _loading ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DefaultTextStyle.merge(
+          style: CampusTokens.section,
+          child: const Text('选择生源地'),
         ),
-        FilledButton(
-          onPressed: _loading ? null : _onConfirm,
-          child: const Text('确定'),
+        const SizedBox(height: 12),
+        if (_loading && _provinces.isEmpty)
+          const SizedBox(height: 120, child: Center(child: CampusSpinner()))
+        else ...[
+          if (_error != null) ...[
+            AppBanner(message: _error!, tone: AppBannerTone.error),
+            const SizedBox(height: 12),
+          ],
+          _buildDropdown(
+            label: '省份',
+            items: _provinces,
+            value: _selectedProvince,
+            onChanged: _onProvinceChanged,
+          ),
+          const SizedBox(height: 10),
+          _buildDropdown(
+            label: '城市',
+            items: _cities,
+            value: _selectedCity,
+            onChanged: _onCityChanged,
+          ),
+          const SizedBox(height: 10),
+          _buildDropdown(
+            label: '区县',
+            items: _districts,
+            value: _selectedDistrict,
+            onChanged: (value) {
+              setState(() => _selectedDistrict = value);
+            },
+          ),
+        ],
+        const SizedBox(height: 16),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            CampusButton(
+              onPressed: _loading ? null : () => Navigator.of(context).pop(),
+              variant: CampusButtonVariant.ghost,
+              child: const Text('取消'),
+            ),
+            CampusButton(
+              onPressed: _loading ? null : _onConfirm,
+              child: const Text('确定'),
+            ),
+          ],
         ),
       ],
     );

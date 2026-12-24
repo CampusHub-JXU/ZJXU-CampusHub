@@ -32,7 +32,7 @@ import 'package:jxu_campus_hub/features/notification_center/notification_center_
 import 'package:jxu_campus_hub/features/settings/home_personalization_page.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/features/settings/theme_material_page.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_app_bar.dart';
+import 'package:jxu_campus_hub/shared/widgets/glass_top_bar.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_card.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_empty_view.dart';
@@ -842,7 +842,7 @@ class _ComponentGallery extends StatelessWidget {
     final searchController = TextEditingController();
 
     return Scaffold(
-      appBar: AppAppBar(title: const Text('组件画廊')),
+      appBar: GlassTopBar(title: const Text('组件画廊')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
         children: [
@@ -1067,7 +1067,7 @@ class _ComponentGallery extends StatelessWidget {
   }
 }
 
-/// 诊断场景：内容滚动到 AppAppBar 之下，验证毛玻璃是否真实生效。
+/// 诊断场景：内容滚动到 GlassTopBar 之下，验证毛玻璃是否真实生效。
 class _AppBarScrollUnderScene extends StatelessWidget {
   const _AppBarScrollUnderScene();
 
@@ -1078,7 +1078,7 @@ class _AppBarScrollUnderScene extends StatelessWidget {
       // 必须 extendBodyBehindAppBar：否则 body 从栏下开始，
       // 没有内容会滚到顶栏后面，模糊无从验证。
       extendBodyBehindAppBar: true,
-      appBar: AppAppBar(title: const Text('滚动毛玻璃诊断')),
+      appBar: GlassTopBar(title: const Text('滚动毛玻璃诊断')),
       body: ListView(
         controller: controller,
         children: [
@@ -1194,7 +1194,7 @@ class _SegmentedControlsScene extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(title: const Text('分段控件')),
+      appBar: GlassTopBar(title: const Text('分段控件')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [

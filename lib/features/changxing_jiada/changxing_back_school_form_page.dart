@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import 'changxing_form_support.dart';
@@ -6,7 +8,7 @@ import 'changxing_jiada_model.dart';
 import 'changxing_jiada_service.dart';
 import 'changxing_jiada_widgets.dart';
 import '../../core/theme/app_design_tokens.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/plain_list.dart';
 
@@ -266,9 +268,9 @@ class _ChangxingBackSchoolFormPageState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppAppBar(title: Text(_isEdit ? '编辑返校登记' : '返校登记')),
+      appBar: GlassTopBar(title: Text(_isEdit ? '编辑返校登记' : '返校登记')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CampusSpinner())
           : ListView(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
               children: [
@@ -302,13 +304,19 @@ class _ChangxingBackSchoolFormPageState
                   },
                 ),
                 if (_isNormalBack)
-                  CheckboxListTile(
-                    value: _promiseChecked,
-                    onChanged: (value) {
-                      setState(() => _promiseChecked = value ?? false);
-                    },
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('承诺：本人已熟悉开学报到要求'),
+                  CampusListTile(
+                    title: '承诺：本人已熟悉开学报到要求',
+                    showChevron: false,
+                    onTap: () =>
+                        setState(() => _promiseChecked = !_promiseChecked),
+                    leading: CampusPrismTheme(
+                      child: prism.Checkbox(
+                        value: _promiseChecked,
+                        onChanged: (value) {
+                          setState(() => _promiseChecked = value ?? false);
+                        },
+                      ),
+                    ),
                   ),
                 if (!_isNormalBack) ...[
                   const SizedBox(height: 8),
@@ -408,7 +416,7 @@ class _ChangxingBackSchoolFormPageState
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                FilledButton(
+                CampusButton(
                   onPressed: _submitting ? null : _submit,
                   child: Text(
                     _submitting ? '提交中...' : (_isEdit ? '确认修改' : '提交'),

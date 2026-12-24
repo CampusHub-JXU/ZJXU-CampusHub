@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +12,7 @@ import 'dorm_room_picker_sheet.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../core/notification/app_notification_service.dart';
 import '../../core/system_surface/system_settings_launcher.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -690,10 +692,9 @@ class _DormElectricitySettingsPageState
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final showForm = !_authGate && !_loadingBuildings && _error == null;
     return Scaffold(
-      appBar: AppAppBar(title: const Text('选择寝室')),
+      appBar: GlassTopBar(title: const Text('选择寝室')),
       // 保存固定在页面底部：表单内容多少都不影响它的位置。
       bottomNavigationBar: showForm
           ? SafeArea(
@@ -703,11 +704,8 @@ class _DormElectricitySettingsPageState
                 kPlainListGutter,
                 16,
               ),
-              child: FilledButton(
+              child: CampusButton(
                 key: const Key('dorm_save_button'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
                 onPressed:
                     (_selectedBuilding != null &&
                         _selectedRoom != null &&
@@ -715,13 +713,9 @@ class _DormElectricitySettingsPageState
                     ? _save
                     : null,
                 child: _saving
-                    ? SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.onPrimary,
-                        ),
+                    ? CampusSpinner(
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       )
                     : const Text('保存'),
               ),
@@ -737,7 +731,7 @@ class _DormElectricitySettingsPageState
             )
           : _loadingBuildings
           // 切换数据主体（目录 / 身份）时旧选择不应再显示，允许阻塞式加载。
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CampusSpinner())
           : _error != null
           ? AppErrorView(
               title: '加载失败',

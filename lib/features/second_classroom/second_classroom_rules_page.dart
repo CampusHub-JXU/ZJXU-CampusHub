@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +8,7 @@ import 'second_classroom_rapid_service.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_list_tile.dart';
@@ -115,7 +117,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
     return Theme(
       data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
       child: Scaffold(
-        appBar: const AppAppBar(title: Text('订阅管理')),
+        appBar: const GlassTopBar(title: Text('订阅管理')),
         body: ListView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(
@@ -129,7 +131,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
             if (rules == null)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: CampusSpinner()),
               )
             else if (rules.isEmpty)
               const AppEmptyView(
@@ -180,9 +182,7 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
                       if (mounted) setState(() => _autoEnroll = v);
                     } catch (_) {
                       if (!mounted) return;
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('设置保存失败，请重试')),
-                      );
+                      AppFeedback.toastOn(messenger, '设置保存失败，请重试');
                     }
                   },
                 ),
@@ -294,11 +294,8 @@ class _AddRuleRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm),
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
-          builder: (context, value, _) => FilledButton(
+          builder: (context, value, _) => CampusButton(
             onPressed: value.text.trim().isEmpty ? null : onAdd,
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-            ),
             child: const Text('添加'),
           ),
         ),

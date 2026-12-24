@@ -1,3 +1,6 @@
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/checkbox.dart' as prism;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -9,7 +12,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_surface_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/login_shell.dart';
@@ -188,7 +191,7 @@ class _AiExportPageState extends State<AiExportPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppAppBar(title: const Text('导出给 AI')),
+      appBar: GlassTopBar(title: const Text('导出给 AI')),
       body: Column(
         children: [
           Expanded(
@@ -313,11 +316,14 @@ class _AiExportPageState extends State<AiExportPage> {
       valueKey: Key('ai_export_status_${module.key}'),
       showChevron: false,
       titleColor: checked ? null : cs.onSurfaceVariant,
-      leading: Checkbox(
-        key: Key('ai_export_check_${module.key}'),
-        value: checked,
-        onChanged: toggleable ? (_) => _controller.toggleModule(module) : null,
-        visualDensity: VisualDensity.compact,
+      leading: CampusPrismTheme(
+        child: prism.Checkbox(
+          key: Key('ai_export_check_${module.key}'),
+          value: checked,
+          onChanged: toggleable
+              ? (_) => _controller.toggleModule(module)
+              : null,
+        ),
       ),
       onTap: toggleable ? () => _controller.toggleModule(module) : null,
       trailing: Row(
@@ -329,17 +335,13 @@ class _AiExportPageState extends State<AiExportPage> {
           ),
           if (kind == ExportRowKind.loading) ...[
             const SizedBox(width: AppSpacing.sm),
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            const SizedBox(width: 18, height: 18, child: CampusSpinner()),
           ] else if (label != null) ...[
             const SizedBox(width: AppSpacing.sm),
-            TextButton(
+            CampusButton(
               key: Key('ai_export_action_${module.key}'),
               onPressed: onPressed,
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              variant: CampusButtonVariant.ghost,
               child: Text(label),
             ),
           ],
@@ -430,18 +432,16 @@ class _AiExportPageState extends State<AiExportPage> {
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
-        Container(
+        SizedBox(
           key: const Key('ai_export_preview'),
           height: 280,
-          decoration: BoxDecoration(
-            color: sf.card,
-            borderRadius: AppRadius.cardBorder,
-            border: Border.all(color: cs.outlineVariant, width: 0.5),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: _ExportPlainText(
-            data: _content,
-            padding: const EdgeInsets.all(AppSpacing.md),
+          child: CampusCard(
+            padding: EdgeInsets.zero,
+            side: BorderSide(color: cs.outlineVariant, width: 0.5),
+            child: _ExportPlainText(
+              data: _content,
+              padding: const EdgeInsets.all(AppSpacing.md),
+            ),
           ),
         ),
       ],
@@ -469,7 +469,7 @@ class _AiExportPageState extends State<AiExportPage> {
           child: Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
+                child: CampusButton.icon(
                   onPressed: enabled ? _copy : null,
                   icon: const Icon(Icons.content_copy_rounded, size: 18),
                   label: const Text('复制'),
@@ -477,18 +477,20 @@ class _AiExportPageState extends State<AiExportPage> {
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: OutlinedButton.icon(
+                child: CampusButton.icon(
                   onPressed: enabled ? _save : null,
                   icon: const Icon(Icons.download_rounded, size: 18),
                   label: const Text('保存'),
+                  variant: CampusButtonVariant.secondary,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: OutlinedButton.icon(
+                child: CampusButton.icon(
                   onPressed: enabled ? _share : null,
                   icon: const Icon(Icons.ios_share_rounded, size: 18),
                   label: const Text('分享'),
+                  variant: CampusButtonVariant.secondary,
                 ),
               ),
             ],
@@ -610,7 +612,7 @@ class _ExportPlainTextFullscreenPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       key: const Key('ai_export_preview_fullscreen'),
-      appBar: AppAppBar(title: const Text('预览')),
+      appBar: GlassTopBar(title: const Text('预览')),
       body: SafeArea(
         top: false,
         child: _ExportPlainText(
