@@ -70,3 +70,35 @@ prism.LiquidGlassStyle prismLensGlassStyle(material.BuildContext context) =>
     prism.LiquidGlassStyle.lens(
       prismColorSchemeOf(material.Theme.of(context).colorScheme),
     );
+
+prism.LiquidGlassStyle prismDockGlassStyle(material.BuildContext context) {
+  final dark =
+      material.Theme.of(context).brightness == material.Brightness.dark;
+  return prism.LiquidGlassStyle(
+    tint: dark
+        ? const material.Color(0xAD19191E)
+        : const material.Color(0x85E3E5EB),
+    contrast: dark ? -0.55 : 0.5,
+    blur: 6,
+    haze: 0.45,
+    hazeBlur: 14,
+    refraction: 48,
+    bevel: 16,
+    rim: dark ? 0.38 : 0.65,
+    rimWidth: 1.1,
+    hairline: 0.32,
+  );
+}
+
+material.Color prismDockLensTint(material.BuildContext context) {
+  final cs = material.Theme.of(context).colorScheme;
+  final dark = cs.brightness == material.Brightness.dark;
+  return material.Color.lerp(
+    dark ? material.Colors.black : material.Colors.white,
+    cs.primary,
+    dark ? 0.18 : 0.12,
+  )!.withValues(alpha: dark ? 0.85 : 0.8);
+}
+
+prism.LiquidGlassStyle prismDockLensGlassStyle(material.BuildContext context) =>
+    prismLensGlassStyle(context);

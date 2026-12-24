@@ -1,15 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/motion.dart' as prism_motion;
 
 import '../../core/theme/app_design_tokens.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
-import 'glass_container.dart';
+import 'prism_liquid_glass.dart';
 
-/// 贴底通栏液态玻璃底栏（flush bottom bar）。
-///
-/// 贴边、贴底通栏铺满并将背景自然延伸至系统底部手势区；保留克制的
-/// 液态玻璃折射与上缘细分割线，选中态以顶部居中短指示线与字重/实体图标
-/// 表达，不再使用悬浮药丸或圆角底块。
-/// 页面转场期间底栏背景暂用实色。
+/// 悬浮 Dock。透镜和高亮均跟随外部传入的分区索引。
 class GlassNavBar extends StatelessWidget {
   const GlassNavBar({
     super.key,
@@ -22,46 +20,117 @@ class GlassNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onDestinationSelected;
 
-  static const double _barHeight = 58;
+  static const double _barHeight = 66;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return SizedBox(
-      height: _barHeight + bottomInset,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: PageTransitionActivity.instance.surfaceActive,
-              builder: (context, transitioning, _) => GlassContainer(
-                tier: GlassTier.nav,
-                borderRadius: BorderRadius.zero,
-                blurred: !transitioning,
-                child: const SizedBox.expand(),
+    final reduced = AppMotion.reduced(context);
+    final dark = cs.brightness == Brightness.dark;
+    final accent = dark && cs.primary.computeLuminance() < 0.3
+        ? Color.lerp(cs.primary, cs.onSurface, 0.55)!
+        : cs.primary;
+    final count = destinations.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, 0, 14, bottomInset + 8),
+      child: SizedBox(
+        height: _barHeight,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            IgnorePointer(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: PageTransitionActivity.instance.surfaceActive,
+                builder: (context, transitioning, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (transitioning)
+                      DecoratedBox(
+                        key: const Key('glass_nav_bar_solid'),
+                        decoration: ShapeDecoration(
+                          color: cs.surfaceContainerLow,
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: cs.outlineVariant,
+                              width: 0.75,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      prism.LiquidGlass(
+                        key: const Key('glass_nav_bar_surface'),
+                        style: prismDockGlassStyle(context),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    if (count > 0)
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          begin: currentIndex.toDouble(),
+                          end: currentIndex.toDouble(),
+                        ),
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 420),
+                        curve: reduced
+                            ? Curves.linear
+                            : prism_motion.SpringCurve(
+                                prism_motion.dropletSpring,
+                                seconds: 0.42,
+                              ),
+                        builder: (context, index, lens) => FractionallySizedBox(
+                          widthFactor: 1 / count,
+                          alignment: AlignmentDirectional(
+                            count == 1
+                                ? 0
+                                : (2 * index / (count - 1) - 1).clamp(
+                                    -1.0,
+                                    1.0,
+                                  ),
+                            0,
+                          ),
+                          child: lens,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: DecoratedBox(
+                            key: const Key('glass_nav_lens'),
+                            decoration: ShapeDecoration(
+                              color: prismDockLensTint(context),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: transitioning
+                                ? null
+                                : prism.LiquidGlass(
+                                    style: prismDockLensGlassStyle(context),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.only(bottom: bottomInset),
-            child: Row(
-              children: [
-                for (var i = 0; i < destinations.length; i++)
-                  Expanded(
-                    child: _NavDestination(
-                      destination: destinations[i],
-                      selected: i == currentIndex,
-                      accent: cs.primary,
-                      onTap: () => onDestinationSelected(i),
+            AppTextScaleGuard.chrome(
+              child: Row(
+                children: [
+                  for (var i = 0; i < destinations.length; i++)
+                    Expanded(
+                      child: _NavDestination(
+                        destination: destinations[i],
+                        selected: i == currentIndex,
+                        accent: accent,
+                        onTap: () => onDestinationSelected(i),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -119,61 +188,38 @@ class _NavDestinationState extends State<_NavDestination> {
       onTapUp: (_) => _setPressed(false),
       onTapCancel: () => _setPressed(false),
       onTap: widget.onTap,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: AnimatedContainer(
-                duration: reduceMotion ? Duration.zero : AppMotion.quick,
-                curve: AppMotion.standard,
-                width: 20,
-                height: 2,
-                decoration: BoxDecoration(
-                  color: selected ? accent : accent.withValues(alpha: 0),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(1),
-                  ),
+      child: Center(
+        child: AnimatedScale(
+          scale: (!reduceMotion && _pressed) ? 0.94 : 1.0,
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 90),
+          curve: AppMotion.standard,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected
+                    ? widget.destination.selectedIcon
+                    : widget.destination.icon,
+                size: 27,
+                color: color,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                widget.destination.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.1,
+                  letterSpacing: 0.1,
+                  fontWeight: FontWeight.w600,
+                  color: color,
                 ),
               ),
-            ),
+            ],
           ),
-          Center(
-            child: AnimatedScale(
-              scale: (!reduceMotion && _pressed) ? 0.94 : 1.0,
-              duration: reduceMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 90),
-              curve: AppMotion.standard,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    selected
-                        ? widget.destination.selectedIcon
-                        : widget.destination.icon,
-                    size: 22,
-                    color: color,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    widget.destination.label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.1,
-                      letterSpacing: 0.1,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

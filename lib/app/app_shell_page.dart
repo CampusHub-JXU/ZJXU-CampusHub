@@ -106,23 +106,23 @@ class _AppShellPageState extends State<AppShellPage> {
         onDestinationSelected: _onDestinationSelected,
         destinations: const [
           GlassNavBarDestination(
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home,
+            icon: Icons.home_rounded,
+            selectedIcon: Icons.home_rounded,
             label: '主页',
           ),
           GlassNavBarDestination(
-            icon: Icons.today_outlined,
-            selectedIcon: Icons.today,
+            icon: Icons.calendar_month_rounded,
+            selectedIcon: Icons.calendar_month_rounded,
             label: '今天',
           ),
           GlassNavBarDestination(
-            icon: Icons.widgets_outlined,
-            selectedIcon: Icons.widgets,
+            icon: Icons.grid_view_rounded,
+            selectedIcon: Icons.grid_view_rounded,
             label: '功能',
           ),
           GlassNavBarDestination(
-            icon: Icons.person_outline,
-            selectedIcon: Icons.person,
+            icon: Icons.person_rounded,
+            selectedIcon: Icons.person_rounded,
             label: '我的',
           ),
         ],

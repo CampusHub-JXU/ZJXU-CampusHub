@@ -5,11 +5,71 @@ import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_container.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_nav_bar.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
+
+const labels = ['主页', '今天', '功能', '我的'];
+const icons = [
+  Icons.home_rounded,
+  Icons.calendar_month_rounded,
+  Icons.grid_view_rounded,
+  Icons.person_rounded,
+];
+final lens = find.byKey(const Key('glass_nav_lens'));
+final dock = find.byType(GlassNavBar);
+final glass = find.descendant(
+  of: dock,
+  matching: find.byType(prism.LiquidGlass),
+);
+
+Future<void> pumpDock(
+  WidgetTester tester, {
+  double scale = 1,
+  bool reduced = false,
+  bool dark = false,
+  Widget? body,
+  ValueChanged<int>? onSelected,
+}) async {
+  var index = 0;
+  await tester.binding.setSurfaceSize(const Size(320, 640));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: dark ? ThemeData.dark() : ThemeData.light(),
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: const Size(320, 640),
+          padding: const EdgeInsets.only(bottom: 24),
+          textScaler: TextScaler.linear(scale),
+          disableAnimations: reduced,
+        ),
+        child: Scaffold(
+          body: body,
+          bottomNavigationBar: StatefulBuilder(
+            builder: (context, setState) => GlassNavBar(
+              currentIndex: index,
+              onDestinationSelected: (next) {
+                onSelected?.call(next);
+                setState(() => index = next);
+              },
+              destinations: [
+                for (var i = 0; i < 4; i++)
+                  GlassNavBarDestination(
+                    icon: icons[i],
+                    selectedIcon: icons[i],
+                    label: labels[i],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 void main() {
   final activity = PageTransitionActivity.instance;
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     activity.debugReset();
@@ -18,126 +78,144 @@ void main() {
   });
   tearDown(activity.debugReset);
 
-  testWidgets('GlassNavBar all 4 destinations align icon and label vertically', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(
-            size: Size(412, 915),
-            padding: EdgeInsets.only(bottom: 24),
-          ),
-          child: Scaffold(
-            bottomNavigationBar: GlassNavBar(
-              currentIndex: 0,
-              onDestinationSelected: (_) {},
-              destinations: const [
-                GlassNavBarDestination(
-                  icon: Icons.home_outlined,
-                  selectedIcon: Icons.home,
-                  label: '主页',
-                ),
-                GlassNavBarDestination(
-                  icon: Icons.today_outlined,
-                  selectedIcon: Icons.today,
-                  label: '今天',
-                ),
-                GlassNavBarDestination(
-                  icon: Icons.widgets_outlined,
-                  selectedIcon: Icons.widgets,
-                  label: '功能',
-                ),
-                GlassNavBarDestination(
-                  icon: Icons.person_outline,
-                  selectedIcon: Icons.person,
-                  label: '我的',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final icons = tester.widgetList<Icon>(find.byType(Icon)).toList();
-    final iconRects = <Rect>[];
-    for (var i = 0; i < icons.length; i++) {
-      iconRects.add(tester.getRect(find.byType(Icon).at(i)));
-    }
-    final labels = ['主页', '今天', '功能', '我的'];
-    final labelRects = labels.map((l) => tester.getRect(find.text(l))).toList();
-
-    for (var i = 0; i < 4; i++) {
+  testWidgets('四栏图标和文字分别在同一高度对齐', (tester) async {
+    await pumpDock(tester);
+    final iconTop = tester.getTopLeft(find.byIcon(icons.first)).dy;
+    final labelTop = tester.getTopLeft(find.text(labels.first)).dy;
+    for (var i = 1; i < labels.length; i++) {
       expect(
-        iconRects[i].top,
-        closeTo(iconRects[0].top, 0.5),
-        reason:
-            'icon[$i] (${labels[i]}) top=${iconRects[i]} vs icon[0]=${iconRects[0]}',
+        tester.getTopLeft(find.byIcon(icons[i])).dy,
+        closeTo(iconTop, 0.5),
       );
       expect(
-        labelRects[i].top,
-        closeTo(labelRects[0].top, 0.5),
-        reason:
-            'label[$i] (${labels[i]}) top=${labelRects[i]} vs label[0]=${labelRects[0]}',
+        tester.getTopLeft(find.text(labels[i])).dy,
+        closeTo(labelTop, 0.5),
       );
     }
   });
 
   testWidgets('转场期间仅 Dock 停止背景采样，保留控件位置和状态', (tester) async {
     int? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: const Center(
-            child: GlassContainer(width: 80, height: 80, child: Text('卡片')),
-          ),
-          bottomNavigationBar: GlassNavBar(
-            currentIndex: 0,
-            onDestinationSelected: (index) => selected = index,
-            destinations: const [
-              GlassNavBarDestination(
-                icon: Icons.home_outlined,
-                selectedIcon: Icons.home,
-                label: '主页',
-              ),
-            ],
-          ),
-        ),
+    await pumpDock(
+      tester,
+      body: const Center(
+        child: GlassContainer(width: 80, height: 80, child: Text('卡片')),
       ),
+      onSelected: (index) => selected = index,
     );
-    final dock = find.byType(GlassNavBar);
-    final dockFilter = find.descendant(
-      of: dock,
+    final cardFilter = find.descendant(
+      of: find.byType(GlassContainer),
       matching: find.byType(BackdropFilter),
     );
     final label = find.text('主页');
     final labelElement = tester.element(label);
     final labelRect = tester.getRect(label);
     final dockSize = tester.getSize(dock);
-    expect(dockFilter, findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNWidgets(2));
+    expect(glass, findsNWidgets(2));
+    expect(cardFilter, findsOneWidget);
 
     activity.acquire();
     await tester.pump();
-    expect(dockFilter, findsNothing);
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(glass, findsNothing);
+    expect(cardFilter, findsOneWidget);
     expect(tester.getSize(dock), dockSize);
     expect(tester.getRect(label), labelRect);
     expect(tester.element(label), same(labelElement));
-    final background = tester.widget<Container>(
-      find.descendant(of: dock, matching: find.byType(Container)).first,
+    final background = tester.widget<DecoratedBox>(
+      find.byKey(const Key('glass_nav_bar_solid')),
     );
-    final decoration = background.decoration! as ShapeDecoration;
+    final decoration = background.decoration as ShapeDecoration;
     expect(decoration.color!.a, 1.0);
-    expect((decoration.shape as Border).top.width, 0.75);
+    expect((decoration.shape as StadiumBorder).side.width, 0.75);
 
     await tester.tap(label);
     expect(selected, 0);
     activity.release();
     await tester.pumpAndSettle();
-    expect(dockFilter, findsOneWidget);
+    expect(glass, findsNWidgets(2));
     expect(tester.element(label), same(labelElement));
+  });
+
+  testWidgets('四栏等分，底部安全区上方悬浮 8dp，透镜内缩 3dp', (tester) async {
+    await pumpDock(tester);
+    expect(glass, findsNWidgets(2));
+    expect(
+      tester.getRect(find.byKey(const Key('glass_nav_bar_surface'))),
+      const Rect.fromLTWH(14, 542, 292, 66),
+    );
+    expect(tester.getRect(lens), const Rect.fromLTWH(17, 545, 67, 60));
+    for (var i = 0; i < 4; i++) {
+      final icon = find.byIcon(icons[i]);
+      final label = find.text(labels[i]);
+      expect(tester.getSize(icon), const Size.square(27));
+      expect(tester.getCenter(icon).dx, 50.5 + i * 73);
+      expect(tester.getCenter(label).dx, tester.getCenter(icon).dx);
+      expect(
+        tester.getTopLeft(label).dy,
+        greaterThan(tester.getBottomLeft(icon).dy),
+      );
+    }
+  });
+
+  testWidgets('点击切换时透镜经过中间位置并对齐各栏', (tester) async {
+    await pumpDock(tester, dark: true);
+    for (final label in labels.reversed) {
+      final start = tester.getCenter(lens).dx;
+      final target = tester.getCenter(find.text(label)).dx;
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        (tester.getCenter(lens).dx - start) / (target - start),
+        inExclusiveRange(0, 1),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lens).dx, closeTo(target, 0.01));
+    }
+  });
+
+  for (final scale in [1.5, 2.0]) {
+    testWidgets('窄屏 $scale 倍字体钳制到 1.1 倍且不溢出', (tester) async {
+      await pumpDock(tester, scale: scale);
+      for (final label in labels) {
+        final context = tester.element(find.text(label));
+        expect(
+          MediaQuery.textScalerOf(context).scale(11.5),
+          closeTo(12.65, 0.01),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('转场移除两层采样，实色期间仍可点击，结束恢复', (tester) async {
+    await pumpDock(tester);
+    final rect = tester.getRect(lens);
+    activity.acquire();
+    await tester.pump();
+    expect(glass, findsNothing);
+    final solid = tester.widget<DecoratedBox>(
+      find.byKey(const Key('glass_nav_bar_solid')),
+    );
+    expect((solid.decoration as ShapeDecoration).color!.a, 1);
+    expect(tester.getRect(lens), rect);
+    await tester.tap(find.text('功能'));
+    await tester.pumpAndSettle();
+    activity.release();
+    await tester.pump();
+    expect(glass, findsNWidgets(2));
+    expect(tester.getCenter(lens).dx, tester.getCenter(find.text('功能')).dx);
+  });
+
+  testWidgets('减弱动态效果时透镜立即就位，按压动画为零时长', (tester) async {
+    await pumpDock(tester, reduced: true);
+    await tester.tap(find.text('我的'));
+    await tester.pump();
+    expect(tester.getCenter(lens).dx, tester.getCenter(find.text('我的')).dx);
+    for (final scale in tester.widgetList<AnimatedScale>(
+      find.byType(AnimatedScale),
+    )) {
+      expect(scale.duration, Duration.zero);
+    }
   });
 }
