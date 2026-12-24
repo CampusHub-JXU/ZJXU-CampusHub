@@ -26,7 +26,7 @@ import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/my/my_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../helpers/in_memory_file_io.dart';
 import '../../helpers/mock_http_client_adapter.dart';
@@ -1323,12 +1323,19 @@ void main() {
       await tester.pumpAndSettle();
 
       // 确认框：平实中文，确认=退出登录，取消=返回。
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '退出登录'), findsOneWidget);
+      expect(find.byType(CampusDialog), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '退出登录'), findsOneWidget);
       expect(find.text('返回'), findsOneWidget);
 
       // Issue #46：短确认框必须 shrink-wrap，玻璃表面不能撑到接近整屏。
-      final surface = tester.getRect(find.byType(GlassOverlaySurface));
+      final surface = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(CampusDialog),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
       final viewportHeight =
           tester.view.physicalSize.height / tester.view.devicePixelRatio;
       expect(tester.takeException(), isNull);
@@ -1343,7 +1350,7 @@ void main() {
 
       // 取消 = 返回：不登出，会话保持。
       expect(find.text('返回'), findsNothing);
-      expect(find.byType(AlertDialog), findsNothing); // 对话框已关闭
+      expect(find.byType(CampusDialog), findsNothing); // 对话框已关闭
       expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
       expect(
         tester.widget<Text>(find.byKey(const Key('my_campus_status'))).data,
@@ -1386,7 +1393,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await tester.pump();
         await _settleLogout(
           tester,
@@ -1454,7 +1461,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(tester, until: () => academicRecordHeld);
 
         // 登出进行到一半（统一认证域已记账、教务域记账挂起）时页面被销毁。
@@ -1522,15 +1529,17 @@ void main() {
         await tester.pumpWidget(MaterialApp.router(routerConfig: router));
         await tester.pumpAndSettle();
 
-        // 重复点按（重建帧之前连点两次）：只弹一个确认框。
-        await tester.tap(find.byKey(const Key('my_logout')));
-        await tester.tap(find.byKey(const Key('my_logout')));
+        // 在同一位置连点两次；第一次打开弹层后，第二次可能命中遮罩。
+        final logout = find.byKey(const Key('my_logout'));
+        final position = tester.getCenter(logout);
+        await tester.tap(logout);
+        await tester.tapAt(position);
         await tester.pumpAndSettle();
         expect(find.text('返回'), findsOneWidget);
-        expect(find.byType(AlertDialog), findsOneWidget);
-        expect(find.widgetWithText(TextButton, '退出登录'), findsOneWidget);
+        expect(find.byType(CampusDialog), findsOneWidget);
+        expect(find.widgetWithText(CampusButton, '退出登录'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(tester, until: () => academicRecordHeld);
 
         // 登出进行中：再点登出按钮不弹二次确认、不跑第二遍登出。
@@ -1587,7 +1596,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(
           tester,
           until: () => find.textContaining('退出登录未完全完成').evaluate().isNotEmpty,
@@ -1647,7 +1656,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(tester, until: () => academicRecordHeld);
 
         // 登出等待期间落成一次「同账号新登录」：内存身份与 revision 不变，
@@ -1706,7 +1715,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(tester, until: () => casSessionHeld);
 
         // 统一认证撤销已经过「闸门之前」的复核、正卡在闸门里；此刻落成一次
@@ -1766,7 +1775,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('my_logout')));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '退出登录'));
+        await tester.tap(find.widgetWithText(CampusButton, '退出登录'));
         await _settleLogout(tester, until: () => casSessionHeld);
 
         // 已确认的持久撤销进行到会话撤销一半（正卡在统一认证撤销闸门）时销毁页面。

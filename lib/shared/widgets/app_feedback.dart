@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-
-import 'glass_dialog_route.dart';
+import 'package:prism_ui/campus.dart';
 
 /// 统一的轻提示 / 确认框 / 底部弹层入口（docs/ui-unification-plan.md §4.6）。
 ///
@@ -9,8 +8,7 @@ import 'glass_dialog_route.dart';
 /// * 轻提示外观由全局 `snackBarTheme` 决定，这里只统一行为——默认先收起
 ///   当前那条再弹（连点不排队）、可选 [dedupeKey] 合并短时间内的同类提示、
 ///   没有 [ScaffoldMessenger] 时静默跳过；
-/// * 确认框与底部弹层一律走亚克力弹层路由（[showGlassDialog] /
-///   [showGlassModalBottomSheet]），亚克力关闭时自动降级为实色。
+/// * 确认框与底部弹层统一使用 Campus 组件。
 ///
 /// 网络异常提示继续用 `NetworkErrorToast.show`（带错误分类与文案映射）；
 /// 复制提示继续用 `copyTextWithFeedback`。
@@ -76,7 +74,7 @@ abstract final class AppFeedback {
 
   /// 确认框：返回用户是否点了确认；点遮罩或返回键关闭视为取消。
   ///
-  /// [destructive] 为 true 时确认按钮文字用 `error` 色（退出登录、清缓存、
+  /// [destructive] 为 true 时确认按钮背景用 `error` 色（退出登录、清缓存、
   /// 关闭同步这类不可撤销的操作）。
   static Future<bool> confirm(
     BuildContext context, {
@@ -86,39 +84,19 @@ abstract final class AppFeedback {
     String cancelLabel = '取消',
     bool destructive = false,
   }) async {
-    final confirmed = await showGlassDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final cs = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          // 超长说明在封顶高度内滚动，操作按钮固定在底部。
-          scrollable: true,
-          title: Text(title),
-          content: message == null ? null : Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(cancelLabel),
-            ),
-            // 对话框按钮沿用文字按钮；不可撤销的动作用 error 色与「取消」拉开层级。
-            TextButton(
-              style: destructive
-                  ? TextButton.styleFrom(foregroundColor: cs.error)
-                  : null,
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(confirmLabel),
-            ),
-          ],
-        );
-      },
+    final confirmed = await showCampusDialog(
+      context,
+      title: title,
+      content: message,
+      confirm: confirmLabel,
+      cancel: cancelLabel,
+      destructive: destructive,
+      useRootNavigator: true,
     );
     return confirmed ?? false;
   }
 
-  /// 亚克力底部弹层。直接返回路由 future（不在内部 await），调用方需要
+  /// Campus 底部弹层。直接返回路由 future（不在内部 await），调用方需要
   /// 「弹层关闭」时机时可以自己挂回调。
   static Future<T?> sheet<T>(
     BuildContext context, {
@@ -128,13 +106,21 @@ abstract final class AppFeedback {
     bool useSafeArea = true,
     BoxConstraints? constraints,
   }) {
-    return showGlassModalBottomSheet<T>(
-      context: context,
+    final bounds = constraints ?? const BoxConstraints(maxWidth: 640);
+    return showCampusBottomSheet<T>(
+      context,
       builder: builder,
-      isScrollControlled: scrollControlled,
+      scrollable: false,
+      useRootNavigator: true,
       showDragHandle: dragHandle,
       useSafeArea: useSafeArea,
-      constraints: constraints,
+      constraints: scrollControlled
+          ? bounds
+          : bounds.enforce(
+              BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 9 / 16,
+              ),
+            ),
     );
   }
 

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
+import 'package:prism_ui/campus.dart';
 
 Widget _host(void Function(BuildContext context) onPressed) {
   return MaterialApp(
@@ -84,7 +84,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('confirm：确认返回 true，取消与点遮罩返回 false，走亚克力弹层', (tester) async {
+  testWidgets('confirm：确认返回 true，取消与点遮罩返回 false，走Campus 弹层', (tester) async {
     final results = <bool>[];
     await tester.pumpWidget(
       _host((context) async {
@@ -103,7 +103,7 @@ void main() {
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
     expect(find.text('退出登录？'), findsOneWidget);
-    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    expect(find.byType(CampusDialog), findsOneWidget);
     await tester.tap(find.text('退出'));
     await tester.pumpAndSettle();
 
@@ -120,7 +120,7 @@ void main() {
     expect(results, [true, false, false]);
   });
 
-  testWidgets('destructive 确认按钮文字使用 error 色', (tester) async {
+  testWidgets('destructive 确认按钮背景使用 error 色', (tester) async {
     await tester.pumpWidget(
       _host((context) {
         AppFeedback.confirm(context, title: '清除缓存？', destructive: true);
@@ -129,15 +129,15 @@ void main() {
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
 
-    final context = tester.element(find.text('确定'));
-    final button = tester.widget<TextButton>(
-      find.widgetWithText(TextButton, '确定'),
+    expect(
+      tester
+          .widget<CampusButton>(find.widgetWithText(CampusButton, '确定'))
+          .destructive,
+      isTrue,
     );
-    final fg = button.style?.foregroundColor?.resolve(<WidgetState>{});
-    expect(fg, Theme.of(context).colorScheme.error);
   });
 
-  testWidgets('sheet 走亚克力底部弹层并返回结果', (tester) async {
+  testWidgets('sheet 走Campus 底部弹层并返回结果', (tester) async {
     String? picked;
     await tester.pumpWidget(
       _host((context) async {
@@ -152,7 +152,7 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    expect(find.byType(CampusBottomSheet), findsOneWidget);
     await tester.tap(find.text('3 号楼'));
     await tester.pumpAndSettle();
     expect(picked, '3');

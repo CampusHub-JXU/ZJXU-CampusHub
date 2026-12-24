@@ -1,10 +1,45 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart';
 
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
 
 void main() {
   group('AppDropdown', () {
+    testWidgets('glass dropdown distinguishes dismissal from a null option', (
+      tester,
+    ) async {
+      final results = <int?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppDropdown<int?>(
+              value: 1,
+              items: const [
+                AppDropdownItem(value: 1, label: 'One'),
+                AppDropdownItem(value: null, label: 'All', icon: Icons.list),
+              ],
+              onChanged: results.add,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(CampusGlassPopoverMenu<AppDropdownItem<int?>>),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.list), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(results, isEmpty);
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(results, [null]);
+    });
     testWidgets('displays selected value label on the button', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

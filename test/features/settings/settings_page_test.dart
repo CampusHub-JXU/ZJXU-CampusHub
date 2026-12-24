@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/campus.dart' show CampusButton;
 
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
@@ -418,10 +419,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('将清除目录等临时缓存，不影响登录状态、课表缓存与个性化设置。'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '清除'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '取消'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '清除'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.tap(find.widgetWithText(CampusButton, '取消'));
     await tester.pumpAndSettle();
 
     expect(find.text('离线缓存已清除'), findsNothing);

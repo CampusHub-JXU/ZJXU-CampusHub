@@ -4,7 +4,7 @@ import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
 import 'package:jxu_campus_hub/shared/widgets/preferred_campus_scope.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_cell.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_dialog_route.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../helpers/test_setup.dart';
 
@@ -13,7 +13,7 @@ void main() {
     await resetTestEnvironment();
   });
 
-  testWidgets('课程详情弹层：拖拽把手在玻璃表面内，标题位于把手下方并留白', (tester) async {
+  testWidgets('课程详情弹层：拖拽把手在Campus 弹层内，标题位于把手下方并留白', (tester) async {
     const course = CourseEntry(
       courseName: '形势与政策3',
       teacherName: '张老师',
@@ -48,7 +48,7 @@ void main() {
     await tester.tap(find.byType(ScheduleCourseCell));
     await tester.pumpAndSettle();
 
-    final surface = find.byType(GlassOverlaySurface);
+    final surface = find.byType(CampusBottomSheet);
     expect(find.text('教室：博学楼101'), findsOneWidget);
     expect(surface, findsOneWidget);
     final handle = find.descendant(
@@ -56,7 +56,7 @@ void main() {
       matching: find.byWidgetPredicate(
         (w) =>
             w is Container &&
-            w.constraints?.minWidth == 32 &&
+            w.constraints?.minWidth == 40 &&
             w.constraints?.minHeight == 4,
       ),
     );

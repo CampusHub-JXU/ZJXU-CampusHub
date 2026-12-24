@@ -709,7 +709,7 @@ void main() {
       );
       await dismissLoginModal(tester);
 
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -730,7 +730,7 @@ void main() {
     await dismissLoginModal(tester);
 
     // 同一帧内连续触发两次：在途守卫必须让第二次调用 no-op，不叠加弹层。
-    final loginButton = find.widgetWithText(FilledButton, '登录教务系统');
+    final loginButton = find.widgetWithText(CampusButton, '登录教务系统');
     await tester.tap(loginButton, warnIfMissed: false);
     await tester.tap(loginButton, warnIfMissed: false);
     await tester.pump();
@@ -776,7 +776,7 @@ void main() {
       expect(adapter.requestLog, isEmpty);
 
       allowLogin = true;
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -820,7 +820,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       allowLogin = true;
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }

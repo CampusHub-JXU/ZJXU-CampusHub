@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -375,7 +377,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await tester.tap(find.widgetWithText(CampusButton, '删除'));
     await tester.pumpAndSettle();
 
     expect(controller.profiles, isEmpty);

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart';
 
 import 'package:jxu_campus_hub/core/theme/glass_style_controller.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
@@ -11,9 +12,9 @@ import '../../helpers/test_setup.dart';
 ///
 /// 真机截图显示：短内容确认框（退出登录 / 清除离线缓存）的玻璃表面被内层
 /// `AlertDialog` 自带的 `Dialog` + `Align` 撑到接近整屏。这里不看 `find.text`
-/// 是否命中，而是直接量 [GlassOverlaySurface] 的**真实渲染边界**：
+/// 是否命中，而是直接量弹层的真实渲染边界：
 /// * 短内容必须 shrink-wrap —— 高度贴近实际内容，显著小于可用视口；
-/// * 弹窗在屏幕内居中，宽度与 [showGlassDialog] 的 insetPadding 一致；
+/// * 弹窗在屏幕内居中，宽度受边距和最大宽度限制；
 /// * 内容变长 / 字号放大时按需增高，超出可用高度则封顶并可滚动，按钮仍可触达。
 void main() {
   setUp(() async {
@@ -34,8 +35,6 @@ void main() {
       '这是一段用于验证超长内容的说明文字，会反复出现以填满弹窗并触发滚动。'
       '这是一段用于验证超长内容的说明文字，会反复出现以填满弹窗并触发滚动。';
 
-  /// 默认 insetPadding 的水平 / 垂直边距（`showGlassDialog` 缺省值）。
-  const horizontalInset = 40.0;
   const verticalInset = 24.0;
 
   /// 弹一次确认框的真实入口：一个可点的宿主按钮 → `AppFeedback.confirm`。
@@ -57,30 +56,30 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: dark ? ThemeData.dark(useMaterial3: true) : null,
-        home: MediaQuery(
-          data: MediaQueryData(
-            size: size,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(textScale),
             viewInsets: EdgeInsets.only(bottom: keyboardBottom),
             disableAnimations: disableAnimations,
           ),
-          child: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: TextButton(
-                  onPressed: () async {
-                    final result = await AppFeedback.confirm(
-                      context,
-                      title: '退出登录',
-                      message: message,
-                      confirmLabel: '退出登录',
-                      cancelLabel: '返回',
-                      destructive: true,
-                    );
-                    confirmResultSink.value = result;
-                  },
-                  child: const Text('open-confirm'),
-                ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () async {
+                  final result = await AppFeedback.confirm(
+                    context,
+                    title: '退出登录',
+                    message: message,
+                    confirmLabel: '退出登录',
+                    cancelLabel: '返回',
+                    destructive: true,
+                  );
+                  confirmResultSink.value = result;
+                },
+                child: const Text('open-confirm'),
               ),
             ),
           ),
@@ -91,13 +90,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Rect surfaceRect(WidgetTester tester) =>
-      tester.getRect(find.byType(GlassOverlaySurface));
+  Rect surfaceRect(WidgetTester tester) => tester.getRect(
+    find.byType(CampusDialog).evaluate().isEmpty
+        ? find.byType(GlassOverlaySurface)
+        : find
+              .descendant(
+                of: find.byType(CampusDialog),
+                matching: find.byType(Material),
+              )
+              .first,
+  );
 
   Rect dialogRect(WidgetTester tester) =>
-      tester.getRect(find.byType(AlertDialog));
+      find.byType(CampusDialog).evaluate().isEmpty
+      ? tester.getRect(find.byType(AlertDialog))
+      : tester
+            .getRect(
+              find
+                  .descendant(
+                    of: find.byType(CampusDialog),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+            )
+            .inflate(20);
 
-  /// 玻璃表面不超出内容：表面高度应贴近内层 AlertDialog 的实际高度。
+  /// 表面应贴合内容及内边距。
   void expectGlassHugsContent(WidgetTester tester) {
     final surface = surfaceRect(tester);
     final dialog = dialogRect(tester);
@@ -138,8 +156,7 @@ void main() {
         (surface.center.dy - size.height / 2).abs(),
         lessThanOrEqualTo(1.5),
       );
-      // 宽度 = 屏宽 - 2×水平边距。
-      expect(surface.width, closeTo(size.width - 2 * horizontalInset, 0.5));
+      expect(surface.width, closeTo((size.width - 48).clamp(0, 340), 0.5));
     });
   }
 
@@ -218,7 +235,7 @@ void main() {
     await openConfirm(tester, size: const Size(390, 844));
     final shortHeight = surfaceRect(tester).height;
     // 关闭后重新打开长内容，避免复用同一个弹窗。
-    await tester.tap(find.widgetWithText(TextButton, '返回'));
+    await tester.tap(find.widgetWithText(CampusButton, '返回'));
     await tester.pumpAndSettle();
 
     await openConfirm(tester, size: const Size(390, 844), message: longMessage);
@@ -242,7 +259,7 @@ void main() {
     expect(surface.top, greaterThanOrEqualTo(verticalInset - 0.5));
 
     // 标题与按钮固定在玻璃表面内，不需要滚动即可见；只有正文滚动。
-    final confirm = find.widgetWithText(TextButton, '退出登录');
+    final confirm = find.widgetWithText(CampusButton, '退出登录');
     expect(confirm, findsOneWidget);
     final confirmRect = tester.getRect(confirm);
     expect(confirmRect.bottom, lessThanOrEqualTo(surface.bottom + 0.5));

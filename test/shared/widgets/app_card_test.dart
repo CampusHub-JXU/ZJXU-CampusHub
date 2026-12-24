@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_bento_tile.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_card.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_surface_style.dart';
 
@@ -22,6 +23,41 @@ void main() {
     );
     return container.decoration! as ShapeDecoration;
   }
+
+  testWidgets('双列竖卡等宽，图标在标题上方，点击只触发对应操作', (tester) async {
+    var taps = 0;
+    await pumpApp(
+      tester,
+      SizedBox(
+        width: 320,
+        child: Row(
+          children: [
+            Expanded(
+              child: AppBentoTile(
+                icon: Icons.person,
+                title: '账号',
+                subtitle: '已登录',
+                onTap: () => taps++,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: AppBentoTile(icon: Icons.settings, title: '设置'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final tiles = find.byType(AppBentoTile);
+    expect(tester.getSize(tiles.first).width, tester.getSize(tiles.last).width);
+    expect(
+      tester.getBottomLeft(find.byIcon(Icons.person)).dy,
+      lessThan(tester.getTopLeft(find.text('账号')).dy),
+    );
+    await tester.tap(find.text('已登录'));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
 
   testWidgets('渲染实色卡片且不创建玻璃层', (tester) async {
     await pumpApp(tester, const AppCard(child: Text('卡片')));

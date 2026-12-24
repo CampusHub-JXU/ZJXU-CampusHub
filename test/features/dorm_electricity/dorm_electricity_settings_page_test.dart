@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:prism_ui/campus.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart' show CampusButton, CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -347,7 +347,7 @@ void main() {
       expect(find.byType(LoginShell), findsNothing);
 
       // 闸门按钮手动重试 → 再次弹出登录弹窗。
-      await tester.tap(find.widgetWithText(FilledButton, '登录一卡通'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录一卡通'));
       await _pumpUntilFound(tester, find.byType(LoginShell));
       expect(find.byType(LoginShell), findsOneWidget);
 
