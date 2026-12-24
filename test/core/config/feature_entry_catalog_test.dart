@@ -27,6 +27,7 @@ void main() {
         20,
         25,
         30,
+        39,
         40,
         42,
         45,
@@ -55,6 +56,13 @@ void main() {
     );
     expect(physicalTest.title, '体测成绩');
     expect(physicalTest.primaryActionId, CampusActionIds.physicalTestOpen);
+    // 洗澡入口按服务商命名，避免与饮水/支付宝扫码打水或其他宿舍洗澡程序冲突。
+    final qzxyBath = entries.firstWhere((entry) => entry.id == 'qzxy-bath');
+    expect(qzxyBath.title, '洗澡');
+    expect(qzxyBath.primaryActionId, CampusActionIds.qzxyBathOpen);
+    expect(qzxyBath.sortOrder, 39);
+    expect(qzxyBath.keywords, contains('趣智校园'));
+    expect(qzxyBath.primaryActionId, isNot('campus-water.scan'));
     // 学业情况已并入成绩页，不再单独占一个功能入口；搜索仍能命中成绩。
     expect(entries.where((entry) => entry.id == 'academic-progress'), isEmpty);
     final grades = entries.firstWhere((entry) => entry.id == 'grades');

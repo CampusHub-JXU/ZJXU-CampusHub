@@ -41,6 +41,7 @@ void main() {
         CampusActionIds.campusCardResetPassword,
         CampusActionIds.electricityOpen,
         CampusActionIds.electricityRecharge,
+        CampusActionIds.qzxyBathOpen,
         CampusActionIds.libraryOpen,
         CampusActionIds.noticeInbox,
         CampusActionIds.serviceHallOpen,

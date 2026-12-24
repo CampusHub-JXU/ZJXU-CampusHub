@@ -126,6 +126,18 @@ class AppFeaturesConfig {
       category: FeatureEntryCategory.study,
       keywords: ['借书', '借阅', '馆藏'],
     ),
+    // 按服务商命名并单独占位，避免与支付宝扫码打水或其它宿舍洗澡程序冲突。
+    const FeatureEntryDefinition(
+      id: 'qzxy-bath',
+      title: '洗澡',
+      subtitle: '趣智校园蓝牙水控 · 仅部分宿舍',
+      icon: Icons.shower_outlined,
+      accentColor: Color(0xFF00897B),
+      primaryActionId: 'qzxy-bath.open',
+      sortOrder: 39,
+      category: FeatureEntryCategory.life,
+      keywords: ['洗澡', '沐浴', '浴室', '热水', '宿舍热水', '趣智校园', '蓝牙水控', '水卡'],
+    ),
     const FeatureEntryDefinition(
       id: 'campus-card',
       title: '一卡通',

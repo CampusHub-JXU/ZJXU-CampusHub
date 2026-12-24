@@ -127,6 +127,11 @@ class CampusActionRegistry {
       ),
     ),
     const CampusAction(
+      id: CampusActionIds.qzxyBathOpen,
+      title: '洗澡（趣智校园）',
+      target: RouteActionTarget('qzxy-bath'),
+    ),
+    const CampusAction(
       id: CampusActionIds.libraryOpen,
       title: '图书馆',
       target: RouteActionTarget('library'),
