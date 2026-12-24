@@ -8,10 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const labels = ['主页', '今天', '功能', '我的'];
+const labels = ['主页', '功能', '我的'];
 const icons = [
   Icons.home_rounded,
-  Icons.calendar_month_rounded,
   Icons.grid_view_rounded,
   Icons.person_rounded,
 ];
@@ -25,20 +24,21 @@ final glass = find.descendant(
 Future<void> pumpDock(
   WidgetTester tester, {
   double scale = 1,
+  double width = 320,
   bool reduced = false,
   bool dark = false,
   Widget? body,
   ValueChanged<int>? onSelected,
 }) async {
   var index = 0;
-  await tester.binding.setSurfaceSize(const Size(320, 640));
+  await tester.binding.setSurfaceSize(Size(width, 640));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: dark ? ThemeData.dark() : ThemeData.light(),
       home: MediaQuery(
         data: MediaQueryData(
-          size: const Size(320, 640),
+          size: Size(width, 640),
           padding: const EdgeInsets.only(bottom: 24),
           textScaler: TextScaler.linear(scale),
           disableAnimations: reduced,
@@ -53,7 +53,7 @@ Future<void> pumpDock(
                 setState(() => index = next);
               },
               destinations: [
-                for (var i = 0; i < 4; i++)
+                for (var i = 0; i < labels.length; i++)
                   GlassNavBarDestination(
                     icon: icons[i],
                     selectedIcon: icons[i],
@@ -78,7 +78,7 @@ void main() {
   });
   tearDown(activity.debugReset);
 
-  testWidgets('四栏图标和文字分别在同一高度对齐', (tester) async {
+  testWidgets('三栏图标和文字分别在同一高度对齐', (tester) async {
     await pumpDock(tester);
     final iconTop = tester.getTopLeft(find.byIcon(icons.first)).dy;
     final labelTop = tester.getTopLeft(find.text(labels.first)).dy;
@@ -136,19 +136,28 @@ void main() {
     expect(tester.element(label), same(labelElement));
   });
 
-  testWidgets('四栏等分，底部安全区上方悬浮 8dp，透镜内缩 3dp', (tester) async {
+  testWidgets('宽屏胶囊居中，最大宽度 300dp', (tester) async {
+    await pumpDock(tester, width: 412);
+    expect(
+      tester.getRect(find.byKey(const Key('glass_nav_bar_surface'))),
+      const Rect.fromLTWH(56, 542, 300, 66),
+    );
+    expect(tester.getSize(lens), const Size(94, 60));
+  });
+
+  testWidgets('三栏等分，底部安全区上方悬浮 8dp，透镜内缩 3dp', (tester) async {
     await pumpDock(tester);
     expect(glass, findsNWidgets(2));
     expect(
       tester.getRect(find.byKey(const Key('glass_nav_bar_surface'))),
-      const Rect.fromLTWH(14, 542, 292, 66),
+      const Rect.fromLTWH(34, 542, 252, 66),
     );
-    expect(tester.getRect(lens), const Rect.fromLTWH(17, 545, 67, 60));
-    for (var i = 0; i < 4; i++) {
+    expect(tester.getRect(lens), const Rect.fromLTWH(37, 545, 78, 60));
+    for (var i = 0; i < labels.length; i++) {
       final icon = find.byIcon(icons[i]);
       final label = find.text(labels[i]);
       expect(tester.getSize(icon), const Size.square(27));
-      expect(tester.getCenter(icon).dx, 50.5 + i * 73);
+      expect(tester.getCenter(icon).dx, 76 + i * 84);
       expect(tester.getCenter(label).dx, tester.getCenter(icon).dx);
       expect(
         tester.getTopLeft(label).dy,

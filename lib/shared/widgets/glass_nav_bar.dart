@@ -33,9 +33,11 @@ class GlassNavBar extends StatelessWidget {
         ? Color.lerp(cs.primary, cs.onSurface, 0.55)!
         : cs.primary;
     final count = destinations.length;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14, 0, 14, bottomInset + 8),
-      child: SizedBox(
+    return Center(
+      heightFactor: 1,
+      child: Container(
+        margin: EdgeInsets.fromLTRB(34, 0, 34, bottomInset + 8),
+        width: 300,
         height: _barHeight,
         child: Stack(
           fit: StackFit.expand,

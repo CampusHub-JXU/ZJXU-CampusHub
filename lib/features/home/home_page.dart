@@ -51,10 +51,10 @@ import 'widget/campus_widget_sync.dart';
 ///
 /// 第一屏只回答「今天什么状态」：环境行 → 无框 Hero（下一节课/当前
 /// 状态）→（可选）事件横幅 → 资产行（校园卡 + 电费）→（可选）「校园公告」
-/// 简化预览 →「今天」锚点段落（紧凑今天课程/考试列表或空态）→
+/// 简化预览 →「今天」段落（紧凑今天课程/考试列表或空态）→
 /// 「功能」锚点段落（全部入口的轻量小按钮工具条，含课表——原快捷
 /// 入口行已并入）。底部 dock 通过 [HomeZoneController] 做 ScrollSpy，
-/// 在 首页/今天/功能 之间自动切换高亮。数据获取与刷新行为与旧版一致，
+/// 在主页和功能之间自动切换高亮。数据获取与刷新行为与旧版一致，
 /// 展示层由 [resolveHomePresentation]（纯函数）从 [HomeSnapshot] 派生。
 /// 教务登录弹层的呈现函数：返回 true 表示弹层内登录成功。
 typedef HomeLoginPromptPresenter = Future<bool> Function(BuildContext context);
@@ -75,9 +75,6 @@ class _HomePageState extends State<HomePage> {
   final _bootstrapController = AppBootstrapController.instance;
   final _snapshotCoordinator = CampusSnapshotCoordinator.instance;
   final _scrollController = ScrollController();
-
-  /// 今天区锚点：dock「今天」点击的滚动定位与 ScrollSpy 判定都基于它。
-  final _todaySectionKey = GlobalKey();
 
   /// 功能区锚点：dock「功能」点击的滚动定位与 ScrollSpy 判定都基于它。
   final _functionSectionKey = GlobalKey();
@@ -186,7 +183,6 @@ class _HomePageState extends State<HomePage> {
     _scrollController.addListener(_onScrollChanged);
     HomeZoneController.instance
       ..scrollToTop = _scrollToTop
-      ..scrollToToday = _scrollToToday
       ..scrollToFunction = _scrollToFunction;
     _onBootstrapPhaseChanged();
   }
@@ -211,7 +207,6 @@ class _HomePageState extends State<HomePage> {
     _scrollController.removeListener(_onScrollChanged);
     HomeZoneController.instance
       ..scrollToTop = null
-      ..scrollToToday = null
       ..scrollToFunction = null;
     _scrollController.dispose();
     super.dispose();
@@ -630,12 +625,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _scrollToToday() => _scrollToSection(_todaySectionKey);
-
-  Future<void> _scrollToFunction() => _scrollToSection(_functionSectionKey);
-
-  Future<void> _scrollToSection(GlobalKey sectionKey) async {
-    final sectionContext = sectionKey.currentContext;
+  Future<void> _scrollToFunction() async {
+    final sectionContext = _functionSectionKey.currentContext;
     final viewportContext = _scrollViewportKey.currentContext;
     if (sectionContext == null || viewportContext == null) return;
     if (!_scrollController.hasClients) return;
@@ -662,8 +653,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// ScrollSpy：按自下而上优先级判定当前可视分区（0 = 主页，1 = 今天，
-  /// 2 = 功能）。
+  /// ScrollSpy：功能区越过判定线或页面滚到底时高亮功能，其余高亮主页。
   ///
   /// 锚点顶部坐标相对滚动视口（而非屏幕）计算，保证状态栏/SafeArea
   /// 差异不影响判定；`offset <= 0` 护栏确保空状态（首屏内容很矮、锚点
@@ -672,15 +662,11 @@ class _HomePageState extends State<HomePage> {
   void _onScrollChanged() {
     final viewportBox =
         _scrollViewportKey.currentContext?.findRenderObject() as RenderBox?;
-    final todayBox =
-        _todaySectionKey.currentContext?.findRenderObject() as RenderBox?;
     final functionBox =
         _functionSectionKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewportBox == null ||
-        todayBox == null ||
         functionBox == null ||
         !viewportBox.attached ||
-        !todayBox.attached ||
         !functionBox.attached ||
         !_scrollController.hasClients) {
       return;
@@ -693,14 +679,10 @@ class _HomePageState extends State<HomePage> {
     final functionTop = functionBox
         .localToGlobal(Offset.zero, ancestor: viewportBox)
         .dy;
-    if (functionTop <= trigger) {
-      HomeZoneController.instance.updateZone(2);
-      return;
-    }
-    final todayTop = todayBox
-        .localToGlobal(Offset.zero, ancestor: viewportBox)
-        .dy;
-    HomeZoneController.instance.updateZone(todayTop <= trigger ? 1 : 0);
+    final atBottom = _scrollController.position.extentAfter == 0;
+    HomeZoneController.instance.updateZone(
+      functionTop <= trigger || atBottom ? 1 : 0,
+    );
   }
 
   /// 校园卡余额展示状态（纯函数派生，见 [resolveHomeAssetState]）。
@@ -975,9 +957,7 @@ class _HomePageState extends State<HomePage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: 28),
-                      // 今天区锚点：始终留在树中，供 dock「今天」滚动定位与 ScrollSpy 判定。
-                      Container(
-                        key: _todaySectionKey,
+                      Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: _pageGutter,
                         ),

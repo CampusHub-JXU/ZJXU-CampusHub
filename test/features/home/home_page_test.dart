@@ -82,7 +82,6 @@ void main() {
     // 单例注入点在页面 dispose 时置空；这里兜底防止失败用例泄漏。
     HomeZoneController.instance
       ..scrollToTop = null
-      ..scrollToToday = null
       ..scrollToFunction = null;
   });
 
@@ -519,23 +518,17 @@ void main() {
 
     // 滚动动画的 Future 需要 pump 推进时钟才能完成，测试里不能直接
     // await（会死锁），fire-and-forget 后用 pumpAndSettle 等待落地。
-    unawaited(HomeZoneController.instance.requestToday());
-    await tester.pumpAndSettle();
-
-    // 今日锚点位于公告与功能区之间：滚出首屏，但仍在功能区上方。
-    final todayOffset = _scrollOffset(tester);
-    expect(todayOffset, greaterThan(0));
-
     unawaited(HomeZoneController.instance.requestFunction());
     await tester.pumpAndSettle();
 
-    final functionOffset = _scrollOffset(tester);
-    expect(functionOffset, greaterThan(todayOffset));
+    expect(_scrollOffset(tester), greaterThan(0));
+    expect(HomeZoneController.instance.zoneIndex, 1);
 
     unawaited(HomeZoneController.instance.requestHome());
     await tester.pumpAndSettle();
 
     expect(_scrollOffset(tester), 0);
+    expect(HomeZoneController.instance.zoneIndex, 0);
   });
 
   testWidgets('scroll spy highlights function zone while scrolled down', (
@@ -553,8 +546,7 @@ void main() {
       const Offset(0, -600),
     );
     await tester.pumpAndSettle();
-    // 滚到最底部：功能区（zone 2）越过判定线，今日区在它与首屏之间。
-    expect(HomeZoneController.instance.zoneIndex, 2);
+    expect(HomeZoneController.instance.zoneIndex, 1);
 
     await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 600));
     await tester.pumpAndSettle();

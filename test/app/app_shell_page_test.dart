@@ -5,29 +5,24 @@ import 'package:go_router/go_router.dart';
 import 'package:jxu_campus_hub/app/app_shell_page.dart';
 import 'package:jxu_campus_hub/core/maintenance_window.dart';
 import 'package:jxu_campus_hub/features/home/home_zone_controller.dart';
+import 'package:jxu_campus_hub/shared/widgets/glass_nav_bar.dart';
 
 /// AppShellPage dock 状态机测试（branch0=首页单滚动页 / branch1=我的）。
 ///
-/// dock 四项：主页(branch0, zone0) / 今天(branch0, zone1) / 功能(branch0, zone2) / 我的(branch1)。
 /// 高亮跟随 branch + HomeZoneController 的 ScrollSpy 分区。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   var homeScrollCalls = 0;
-  var todayScrollCalls = 0;
   var functionScrollCalls = 0;
 
   setUp(() {
     debugMaintenanceNowOverride = () => DateTime(2026, 12, 6, 14);
     homeScrollCalls = 0;
-    todayScrollCalls = 0;
     functionScrollCalls = 0;
     HomeZoneController.instance
       ..scrollToTop = () async {
         homeScrollCalls++;
-      }
-      ..scrollToToday = () async {
-        todayScrollCalls++;
       }
       ..scrollToFunction = () async {
         functionScrollCalls++;
@@ -39,7 +34,6 @@ void main() {
     debugMaintenanceNowOverride = null;
     HomeZoneController.instance
       ..scrollToTop = null
-      ..scrollToToday = null
       ..scrollToFunction = null
       ..updateZone(0);
   });
@@ -123,73 +117,45 @@ void main() {
     return router;
   }
 
-  /// 当前选中（显示 selectedIcon）的 dock 项对应的 icon 集合。
-  Set<String> selectedDockItems(WidgetTester tester) {
-    final selected = <String>{};
-    void check(String label, IconData selectedIcon) {
-      final icon = find.descendant(
-        of: find.ancestor(of: find.text(label), matching: find.byType(Column)),
-        matching: find.byIcon(selectedIcon),
-      );
-      if (icon.evaluate().isNotEmpty) selected.add(label);
-    }
-
-    check('主页', Icons.home);
-    check('今天', Icons.today);
-    check('功能', Icons.widgets);
-    check('我的', Icons.person);
-    return selected;
+  String selectedDockItem(WidgetTester tester) {
+    final dock = tester.widget<GlassNavBar>(find.byType(GlassNavBar));
+    return dock.destinations[dock.currentIndex].label;
   }
 
-  testWidgets('dock 显示四项：主页 / 今天 / 功能 / 我的', (tester) async {
+  testWidgets('dock 依次显示主页 / 功能 / 我的', (tester) async {
     await pumpShell(tester);
 
-    expect(find.text('主页'), findsOneWidget);
-    expect(find.text('今天'), findsOneWidget);
-    expect(find.text('功能'), findsOneWidget);
-    expect(find.text('我的'), findsOneWidget);
+    final dock = tester.widget<GlassNavBar>(find.byType(GlassNavBar));
+    expect(dock.destinations.map((item) => item.label), ['主页', '功能', '我的']);
+    expect(find.text('今天'), findsNothing);
   });
 
-  testWidgets('branch0 初始高亮主页，ScrollSpy 依次切到今天/功能区', (tester) async {
+  testWidgets('branch0 初始高亮主页，ScrollSpy 在主页和功能间切换', (tester) async {
     await pumpShell(tester);
 
-    expect(selectedDockItems(tester), {'主页'});
+    expect(selectedDockItem(tester), '主页');
 
-    // 模拟 HomePage 滚动监听上报：今天区段落越过判定线。
     HomeZoneController.instance.updateZone(1);
     await tester.pumpAndSettle();
-    expect(selectedDockItems(tester), {'今天'});
-
-    // 继续滚到功能区。
-    HomeZoneController.instance.updateZone(2);
-    await tester.pumpAndSettle();
-    expect(selectedDockItems(tester), {'功能'});
+    expect(selectedDockItem(tester), '功能');
 
     // 滚回首屏区恢复高亮主页。
     HomeZoneController.instance.updateZone(0);
     await tester.pumpAndSettle();
-    expect(selectedDockItems(tester), {'主页'});
+    expect(selectedDockItem(tester), '主页');
   });
 
-  testWidgets('branch0 内点今天/功能/主页直接触发对应滚动', (tester) async {
+  testWidgets('branch0 内点功能/主页直接触发对应滚动', (tester) async {
     await pumpShell(tester);
-
-    await tester.tap(find.text('今天'));
-    await tester.pumpAndSettle();
-    expect(todayScrollCalls, 1);
-    expect(functionScrollCalls, 0);
-    expect(homeScrollCalls, 0);
 
     await tester.tap(find.text('功能'));
     await tester.pumpAndSettle();
     expect(functionScrollCalls, 1);
-    expect(todayScrollCalls, 1);
     expect(homeScrollCalls, 0);
 
     await tester.tap(find.text('主页'));
     await tester.pumpAndSettle();
     expect(homeScrollCalls, 1);
-    expect(todayScrollCalls, 1);
     expect(functionScrollCalls, 1);
   });
 
@@ -200,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('我的页面'), findsOneWidget);
-    expect(selectedDockItems(tester), {'我的'});
+    expect(selectedDockItem(tester), '我的');
   });
 
   testWidgets('在 branch1 点功能：先回 branch0 再触发功能区滚动', (tester) async {
@@ -217,23 +183,20 @@ void main() {
     expect(find.text('首页页面'), findsOneWidget);
     expect(functionScrollCalls, 1);
     expect(homeScrollCalls, 0);
-    expect(todayScrollCalls, 0);
   });
 
-  testWidgets('在 branch1 点今天：先回 branch0 再触发今天区滚动', (tester) async {
+  testWidgets('在 branch1 点主页：先回 branch0 再滚到顶部', (tester) async {
     await pumpShell(tester);
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     expect(find.text('我的页面'), findsOneWidget);
 
-    await tester.tap(find.text('今天'));
+    await tester.tap(find.text('主页'));
     await tester.pumpAndSettle();
 
-    // 回到 branch0 并调用了今天区滚动实现。
     expect(find.text('首页页面'), findsOneWidget);
-    expect(todayScrollCalls, 1);
-    expect(homeScrollCalls, 0);
+    expect(homeScrollCalls, 1);
     expect(functionScrollCalls, 0);
   });
 
@@ -247,7 +210,7 @@ void main() {
     expect(find.text('首页页面'), findsNothing);
     expect(find.text('我的页面'), findsOneWidget);
     expect(tester.element(mountedHome), same(homeElement));
-    expect(selectedDockItems(tester), {'我的'});
+    expect(selectedDockItem(tester), '我的');
 
     List<Offstage> branchSlots() => tester
         .widget<Stack>(
@@ -333,7 +296,7 @@ void main() {
 
     expect(find.text('首页页面'), findsNothing);
     expect(find.text('我的页面'), findsOneWidget);
-    expect(selectedDockItems(tester), {'我的'});
+    expect(selectedDockItem(tester), '我的');
   });
 }
 
