@@ -174,7 +174,7 @@ void main() {
     // 搜索框 autofocus 后光标会持续闪烁，pumpAndSettle 永不收敛，用有界 pump。
     await tester.tap(find.byIcon(Icons.search_rounded));
     await _pumpFocused(tester);
-    await tester.enterText(find.byType(TextField), '实践通知 1517');
+    await tester.enterText(find.byType(EditableText), '实践通知 1517');
     await tester.pump();
 
     // 搜索覆盖全部 1518 条，而不是只看当前窗口。
@@ -204,11 +204,11 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.search_rounded));
     await _pumpFocused(tester);
-    await tester.enterText(find.byType(TextField), '实践通知 1517');
+    await tester.enterText(find.byType(EditableText), '实践通知 1517');
     await tester.pump();
     expect(find.text('1 条'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '');
+    await tester.enterText(find.byType(EditableText), '');
     await tester.pump();
     expect(find.text('1518 条'), findsOneWidget);
   });
@@ -264,7 +264,7 @@ void main() {
     await openPracticeTab(tester);
     await tester.tap(find.byIcon(Icons.search_rounded));
     await _pumpFocused(tester);
-    await tester.enterText(find.byType(TextField), '不存在的关键词');
+    await tester.enterText(find.byType(EditableText), '不存在的关键词');
     await tester.pump();
     expect(find.text('没有匹配的通知'), findsOneWidget);
   });

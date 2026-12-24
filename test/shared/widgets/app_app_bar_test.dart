@@ -65,34 +65,17 @@ void main() {
     }
   });
 
-  // 颗粒噪点已移除：任何 CustomPaint 都不应出现在材质层里。
-  Finder noisePainterFinder() => find.descendant(
-    of: find.byType(BackdropFilter),
-    matching: find.byType(CustomPaint),
-  );
-
-  BoxDecoration appBarFill(WidgetTester tester) {
-    final fill = tester.widget<DecoratedBox>(
-      find.descendant(
-        of: find.byType(GlassAppBarSpace),
-        matching: find.byType(DecoratedBox),
-      ),
-    );
-    return fill.decoration as BoxDecoration;
-  }
-
-  testWidgets('亚克力开启时渲染模糊层与标题', (tester) async {
+  testWidgets('顶栏使用透明画布，不绘制独立底色、模糊或阴影', (tester) async {
     await pumpBar(tester);
-
-    expect(find.text('标题'), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsOneWidget);
-    final filterConfig = tester
-        .widget<BackdropFilter>(find.byType(BackdropFilter))
-        .filterConfig;
-    expect(filterConfig, isA<ImageFilterConfig>());
+    final bar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(bar.flexibleSpace, isNull);
+    expect(bar.backgroundColor, Colors.transparent);
+    expect(bar.surfaceTintColor, Colors.transparent);
+    expect(bar.elevation, 0);
+    expect(bar.scrolledUnderElevation, 0);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
-
-  testWidgets('亚克力关闭时回退实色且不创建 BackdropFilter', (tester) async {
+  testWidgets('关闭亚克力时顶栏保持透明', (tester) async {
     await GlassStyleController.instance.setEnabled(false);
     await pumpBar(tester);
 
@@ -100,7 +83,7 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
-  testWidgets('转场期间仅顶栏背景切实色，最后一次释放后恢复模糊', (tester) async {
+  testWidgets('转场期间顶栏保持透明且操作按钮位置稳定', (tester) async {
     var taps = 0;
     await pumpBar(
       tester,
@@ -114,15 +97,12 @@ void main() {
     final appBar = tester.widget<AppBar>(find.byType(AppBar));
     final action = find.byIcon(Icons.add);
     final actionRect = tester.getRect(action);
-    final border = appBarFill(tester).border;
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(appBar.flexibleSpace, isNull);
 
     activity.acquire();
     activity.acquire();
     await tester.pump();
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(appBarFill(tester).color!.a, 1.0);
-    expect(appBarFill(tester).border, border);
     expect(tester.widget<AppBar>(find.byType(AppBar)), same(appBar));
     expect(tester.getRect(action), actionRect);
     await tester.tap(action);
@@ -134,51 +114,7 @@ void main() {
 
     activity.release();
     await tester.pump();
-    expect(find.byType(BackdropFilter), findsOneWidget);
-  });
-
-  testWidgets('构建期间登记转场时，顶栏在下一帧安全切换材质', (tester) async {
-    final beginTransition = ValueNotifier<bool>(false);
-    addTearDown(beginTransition.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          appBar: const AppAppBar(title: Text('标题')),
-          body: ValueListenableBuilder<bool>(
-            valueListenable: beginTransition,
-            builder: (context, begin, _) {
-              if (begin) activity.acquire();
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      ),
-    );
-    expect(find.byType(BackdropFilter), findsOneWidget);
-
-    beginTransition.value = true;
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    await tester.pump();
     expect(find.byType(BackdropFilter), findsNothing);
-
-    activity.release();
-    await tester.pump();
-    expect(find.byType(BackdropFilter), findsOneWidget);
-  });
-
-  testWidgets('亚克力材质保留有界模糊、半透明填充，不再叠加颗粒', (tester) async {
-    await pumpBar(tester);
-
-    expect(find.text('标题'), findsOneWidget);
-    final backdrop = find.byType(BackdropFilter);
-    expect(backdrop, findsOneWidget);
-    expect(
-      tester.widget<BackdropFilter>(backdrop).filterConfig.toString(),
-      contains('bounded'),
-    );
-    expect(noisePainterFinder(), findsNothing);
-    expect(appBarFill(tester).color!.a, lessThan(1.0));
   });
 
   testWidgets('显式 backgroundColor 跳过玻璃层', (tester) async {

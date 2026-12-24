@@ -181,10 +181,10 @@ void main() {
     );
 
     // 搜索默认收起，点 AppBar 搜索图标才展开。
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(EditableText), findsNothing);
     await tester.tap(find.byTooltip('搜索'));
     await tester.pump();
-    await tester.enterText(find.byType(TextField), '高等');
+    await tester.enterText(find.byType(EditableText), '高等');
     await tester.pump();
 
     expect(find.text('高等数学A'), findsOneWidget);
@@ -466,7 +466,7 @@ void main() {
 
     await tester.tap(find.byTooltip('搜索'));
     await tester.pump();
-    await tester.enterText(find.byType(TextField), 'A的课程');
+    await tester.enterText(find.byType(EditableText), 'A的课程');
     await tester.pump();
     expect(find.widgetWithText(GradesCourseRow, 'A的课程'), findsOneWidget);
 
@@ -485,7 +485,7 @@ void main() {
     expect(find.text('B的课程'), findsOneWidget);
     expect(find.text('A的课程'), findsNothing);
     // 搜索框随身份切换收起并清空关键字。
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(EditableText), findsNothing);
     // B 账号按自己的最新学期重新默认选择，不沿用 A 的学期 key。
     expect(selectedTermLabel(tester), '2026–27 秋');
   });

@@ -1,3 +1,4 @@
+import 'package:prism_ui/icons/icons.dart' show GlyphIcon;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -461,7 +462,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.enterText(find.byType(TextField), '校园卡');
+    await tester.enterText(find.byType(EditableText), '校园卡');
     await tester.pump();
 
     expect(find.text('常用'), findsNothing);
@@ -472,12 +473,12 @@ void main() {
     expect(find.byType(AppTileSurface), findsNWidgets(2));
     expect(find.byKey(const Key('function_search_glass')), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'gpa');
+    await tester.enterText(find.byType(EditableText), 'gpa');
     await tester.pump();
     expect(find.text('成绩'), findsOneWidget);
     expect(find.byType(AppTileSurface), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '不存在的功能');
+    await tester.enterText(find.byType(EditableText), '不存在的功能');
     await tester.pump();
     expect(find.text('没有找到相关功能'), findsOneWidget);
     expect(find.byType(AppTileSurface), findsNothing);
@@ -505,7 +506,7 @@ void main() {
       expect(_ringVisible(_searchRing(tester)), isFalse);
 
       // Empty + focused (tap to edit).
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -517,7 +518,7 @@ void main() {
       expect(_ringVisible(_searchRing(tester)), isFalse);
 
       // Non-empty + focused.
-      await tester.enterText(find.byType(TextField), '成绩');
+      await tester.enterText(find.byType(EditableText), '成绩');
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -532,7 +533,7 @@ void main() {
     testWidgets('hiding the keyboard while the input stays focused keeps the '
         'ring (keyboard-hidden != focus-lost)', (tester) async {
       await _pumpSection(tester);
-      await tester.enterText(find.byType(TextField), '成绩');
+      await tester.enterText(find.byType(EditableText), '成绩');
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -552,7 +553,7 @@ void main() {
     testWidgets('focus moving off the input (onto the clear button) clears the '
         'ring even though the field stays inside the card', (tester) async {
       await _pumpSection(tester);
-      await tester.enterText(find.byType(TextField), 'a');
+      await tester.enterText(find.byType(EditableText), 'a');
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -568,7 +569,7 @@ void main() {
     testWidgets('clearing text keeps the input focused, resets results, and '
         'keeps the ring in sync', (tester) async {
       await _pumpSection(tester);
-      await tester.enterText(find.byType(TextField), '校园卡');
+      await tester.enterText(find.byType(EditableText), '校园卡');
       await tester.pumpAndSettle();
       expect(find.text('搜索结果 · 2'), findsOneWidget);
       expect(_inputFocused(tester), isTrue);
@@ -594,7 +595,7 @@ void main() {
     ) async {
       await _pumpSection(tester);
       for (var i = 0; i < 3; i++) {
-        await tester.tap(find.byType(TextField));
+        await tester.tap(find.byType(EditableText));
         await tester.pumpAndSettle();
         expect(_inputFocused(tester), isTrue, reason: 'cycle $i gain');
         expect(
@@ -637,7 +638,7 @@ void main() {
         await tester.pumpWidget(MaterialApp.router(routerConfig: router));
         await tester.pump();
 
-        await tester.tap(find.byType(TextField));
+        await tester.tap(find.byType(EditableText));
         await tester.pumpAndSettle();
         expect(_ringVisible(_searchRing(tester)), isTrue);
 
@@ -656,7 +657,7 @@ void main() {
     testWidgets('disposing the section releases the owned focus node cleanly '
         'and a fresh mount still tracks focus', (tester) async {
       await _pumpSection(tester);
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_ringVisible(_searchRing(tester)), isTrue);
 
@@ -671,7 +672,7 @@ void main() {
       // Re-mount: a fresh node starts unfocused and still tracks focus.
       await _pumpSection(tester);
       expect(_ringVisible(_searchRing(tester)), isFalse);
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_ringVisible(_searchRing(tester)), isTrue);
       expect(tester.takeException(), isNull);
@@ -680,7 +681,7 @@ void main() {
     testWidgets('a real touch (tapAt) on blank outside the card unfocuses the '
         'input and clears the ring', (tester) async {
       await _pumpSection(tester);
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -704,7 +705,7 @@ void main() {
       expect(tester.getSize(search).height, 48);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
@@ -713,7 +714,7 @@ void main() {
       // text; the card-local TapRegion treats the whole card as "inside".
       await tester.tapAt(
         tester.getCenter(
-          find.descendant(of: search, matching: find.byIcon(Icons.search)),
+          find.descendant(of: search, matching: find.byType(GlyphIcon)).first,
         ),
       );
       await tester.pumpAndSettle();
@@ -725,7 +726,7 @@ void main() {
     testWidgets('dragging / scrolling from blank is not treated as an outside '
         'tap: it still scrolls and keeps focus', (tester) async {
       await _pumpSection(tester);
-      await tester.tap(find.byType(TextField));
+      await tester.tap(find.byType(EditableText));
       await tester.pumpAndSettle();
       expect(_inputFocused(tester), isTrue);
 
@@ -744,7 +745,7 @@ void main() {
         'sync', (tester) async {
       await _pumpSection(tester);
       for (var i = 0; i < 3; i++) {
-        await tester.tap(find.byType(TextField));
+        await tester.tap(find.byType(EditableText));
         await tester.pumpAndSettle();
         expect(_inputFocused(tester), isTrue, reason: 'cycle $i gain');
         expect(

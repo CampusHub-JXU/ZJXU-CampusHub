@@ -278,7 +278,7 @@ void main() {
   testWidgets('设置搜索可命中课前提醒与提前提醒', (tester) async {
     await pumpSettingsPage(tester);
 
-    await tester.enterText(find.byType(TextField), '课前提醒');
+    await tester.enterText(find.byType(EditableText), '课前提醒');
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('course_reminder_switch')), findsOneWidget);

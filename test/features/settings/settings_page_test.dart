@@ -53,7 +53,7 @@ void main() {
 
   testWidgets('可搜索所在校区、更换并清除保存的选择', (tester) async {
     await pumpPage(tester, const SettingsPage());
-    await tester.enterText(find.byType(TextField), '校区');
+    await tester.enterText(find.byType(EditableText), '校区');
     await tester.pumpAndSettle();
     expect(find.text('所在校区'), findsOneWidget);
     for (final campus in [
@@ -97,7 +97,7 @@ void main() {
 
     // 无小节标题：保留顶部搜索框与干净分组间距。
     expect(find.byType(PlainSectionHeader), findsNothing);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(EditableText), findsOneWidget);
     expect(find.text('主题与材质'), findsOneWidget);
     expect(find.text('首页个性化'), findsOneWidget);
 
@@ -123,13 +123,13 @@ void main() {
   testWidgets('顶部搜索框支持过滤设置项并可清空恢复', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
-    await tester.enterText(find.byType(TextField), '缓存');
+    await tester.enterText(find.byType(EditableText), '缓存');
     await tester.pumpAndSettle();
 
     expect(find.text('清除离线缓存'), findsOneWidget);
     expect(find.text('主题与材质'), findsNothing);
 
-    await tester.enterText(find.byType(TextField), '');
+    await tester.enterText(find.byType(EditableText), '');
     await tester.pumpAndSettle();
 
     expect(find.text('主题与材质'), findsOneWidget);
@@ -139,19 +139,19 @@ void main() {
     await pumpPage(tester, const SettingsPage());
 
     // 「主题与材质 › 显示与排版」下的纯黑模式。
-    await tester.enterText(find.byType(TextField), '纯黑模式');
+    await tester.enterText(find.byType(EditableText), '纯黑模式');
     await tester.pumpAndSettle();
     expect(find.text('纯黑模式'), findsWidgets);
     expect(find.text('主题与材质 › 显示与排版'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '图标');
+    await tester.enterText(find.byType(EditableText), '图标');
     await tester.pumpAndSettle();
     expect(find.text('应用图标'), findsOneWidget);
     expect(find.text('主题与材质 › 应用图标'), findsOneWidget);
     expect(find.text('首页个性化'), findsNothing);
 
     // 「首页个性化 › 首页内容」下的校徽水印。
-    await tester.enterText(find.byType(TextField), '校徽水印');
+    await tester.enterText(find.byType(EditableText), '校徽水印');
     await tester.pumpAndSettle();
     expect(find.text('校徽水印'), findsWidgets);
     expect(find.text('首页个性化 › 首页内容'), findsOneWidget);
@@ -161,12 +161,12 @@ void main() {
     await pumpPage(tester, const SettingsPage());
 
     // 空格分词：两个词命中同一子项。
-    await tester.enterText(find.byType(TextField), '壁纸 缩放');
+    await tester.enterText(find.byType(EditableText), '壁纸 缩放');
     await tester.pumpAndSettle();
     expect(find.text('壁纸'), findsOneWidget);
     expect(find.text('首页个性化 › 壁纸'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '不存在的设置项');
+    await tester.enterText(find.byType(EditableText), '不存在的设置项');
     await tester.pumpAndSettle();
     expect(find.text('未找到相关设置'), findsOneWidget);
   });
@@ -496,7 +496,7 @@ void main() {
   testWidgets('设置页向下滚动时顶部搜索栏丝滑收起并常驻顶栏', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
-    final searchField = find.byType(TextField);
+    final searchField = find.byType(EditableText);
     expect(searchField, findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     final beforeTopLeft = tester.getTopLeft(searchField);

@@ -30,7 +30,7 @@ void main() {
     await tester.pump();
 
     expect(
-      tester.widget<TextField>(find.byType(TextField)).focusNode,
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode,
       focusNode,
     );
     expect(focusNode.hasFocus, isFalse);
@@ -76,7 +76,7 @@ void main() {
     await tester.pump();
 
     expect(
-      tester.widget<TextField>(find.byType(TextField)).focusNode,
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode,
       focusNode,
     );
     focusNode.requestFocus();
@@ -105,14 +105,14 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byType(TextField));
+    await tester.tap(find.byType(EditableText));
     await tester.pump();
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
       isTrue,
     );
 
-    await tester.enterText(find.byType(TextField), 'abc');
+    await tester.enterText(find.byType(EditableText), 'abc');
     await tester.pump();
     expect(changes, contains('abc'));
     expect(find.byTooltip('清除搜索'), findsOneWidget);

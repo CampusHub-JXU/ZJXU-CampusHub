@@ -26,7 +26,7 @@ class ScheduleDayHeaders extends StatelessWidget {
     final s = context.appSurfaces;
     final today = DateTime.now().weekday;
     return Material(
-      color: s.card,
+      type: MaterialType.transparency,
       child: Row(
         children: [
           SizedBox(width: slotColumnWidth),

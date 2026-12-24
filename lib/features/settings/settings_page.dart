@@ -32,7 +32,6 @@ import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_checker.dart';
 import '../../core/update/update_model.dart';
 import '../../core/update/update_progress_text.dart';
-import '../../shared/widgets/app_app_bar.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
@@ -1549,7 +1548,6 @@ class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              const Positioned.fill(child: GlassAppBarSpace()),
               if (hasBackButton)
                 Positioned(
                   left: 12,

@@ -589,71 +589,62 @@ class _SchedulePageState extends State<SchedulePage>
     );
   }
 
-  /// 编辑模式提示条：说明交互方式 +「完成」退出。采用与表头一致的中性底面
-  /// 与细分隔线，避免彩色边框卡片在课表顶部显得突兀。
+  /// 编辑模式提示与完成操作。
   Widget _buildEditModeBar() {
     final surfaces = context.appSurfaces;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        border: Border(
-          bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.pageMargin,
+        4,
+        AppSpacing.xs,
+        4,
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.pageMargin,
-          4,
-          AppSpacing.xs,
-          4,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: surfaces.brand,
-                shape: BoxShape.circle,
-              ),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: surfaces.brand,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  '按住拖动课程块调整时间，轻触编辑地点与老师',
-                  style: context.appText.meta.copyWith(
-                    color: surfaces.ink2,
-                    height: 1.35,
-                  ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                '按住拖动课程块调整时间，轻触编辑地点与老师',
+                style: context.appText.meta.copyWith(
+                  color: surfaces.ink2,
+                  height: 1.35,
                 ),
               ),
             ),
-            const SizedBox(width: AppSpacing.xs),
-            TextButton(
-              key: const ValueKey('schedule-edit-done'),
-              onPressed: _exitEditMode,
-              style: TextButton.styleFrom(
-                foregroundColor: surfaces.brand,
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                minimumSize: const Size(48, 36),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: 6,
-                ),
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.tag),
-                ),
-                textStyle: context.appText.meta.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          TextButton(
+            key: const ValueKey('schedule-edit-done'),
+            onPressed: _exitEditMode,
+            style: TextButton.styleFrom(
+              foregroundColor: surfaces.brand,
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(48, 36),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: 6,
               ),
-              child: const Text('完成'),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(AppRadius.tag),
+              ),
+              textStyle: context.appText.meta.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ],
-        ),
+            child: const Text('完成'),
+          ),
+        ],
       ),
     );
   }

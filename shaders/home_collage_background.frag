@@ -98,22 +98,6 @@ void main() {
   float fold2 = 0.5 + 0.5 * sin(phase2);
 
   vec3 theme = vec3(u_theme_r, u_theme_g, u_theme_b);
-  if (light_mode > 0.5) {
-    // Keep the ribbon crests luminous even with a dark seed color.
-    vec3 brand = theme / max(0.01, max(theme.r, max(theme.g, theme.b)));
-    vec3 pearl = vec3(0.99, 0.99, 1.0);
-    vec3 warm = mix(vec3(1.0, 0.72, 0.50), brand, 0.56);
-    float arc = sin(uv.y * 8.0 + uv.x * 2.8 + q.x * 0.36 + time * 0.19);
-    float crest = smoothstep(0.16, 0.98, arc);
-    float sky = smoothstep(0.05, 0.98, -arc);
-    float strength = mix(0.48, 0.93, intensity);
-    vec3 silk = mix(pearl, warm, strength * (0.10 + 0.37 * crest) * (0.62 + 0.38 * fold));
-    silk = mix(silk, vec3(0.45, 0.82, 1.0), strength * sky * (0.30 + 0.30 * fold2));
-    float glint = 1.0 - smoothstep(0.0, 0.20, abs(arc - 0.72 + n * 0.28));
-    silk = mix(silk, vec3(1.0), glint * 0.66);
-    frag_color = vec4(silk, texture(u_texture, uv).a * u_opacity);
-    return;
-  }
   vec3 light_tint = mix(vec3(0.78, 0.88, 1.0), theme, 0.34);
   vec3 c0 = mix(vec3(u_monet_0_r, u_monet_0_g, u_monet_0_b), light_tint, 0.08 * light_mode);
   vec3 c1 = mix(vec3(u_monet_1_r, u_monet_1_g, u_monet_1_b), light_tint, 0.08 * light_mode);
@@ -156,6 +140,8 @@ void main() {
     light_mode
   );
 
+  // Lift the light palette toward paper white, retaining the noise folds.
+  color = mix(color, mix(vec3(1.0), color, 0.42) + 0.045, light_mode);
   float alpha = texture(u_texture, uv).a * u_opacity;
   frag_color = vec4(clamp(color, 0.0, 1.0), alpha);
 }

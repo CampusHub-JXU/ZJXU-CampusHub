@@ -2,20 +2,7 @@ import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/theme/glass_style_controller.dart';
-import '../../core/theme/page_transition_activity.dart';
-import '../../core/theme/surface_material.dart';
-import 'app_surface_style.dart';
-import 'frost_grain.dart';
-
-/// 全局亚克力质感 AppBar。
-///
-/// 毛玻璃层放在 flexibleSpace 内，材质细节见 [GlassAppBarSpace]。
-///
-/// * 亚克力开启：模糊 + 半透明平色 tint + 底部发丝线，悬浮于滚动内容之上；
-/// * 亚克力关闭（[GlassStyleController.enabled]）或显式传入
-///   [backgroundColor]：回退为实色表面，不创建 BackdropFilter，
-///   保证低端机流畅。
+/// 顶栏沿用页面画布，仅操作控件绘制玻璃。
 class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
   const AppAppBar({
     super.key,
@@ -138,117 +125,6 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      flexibleSpace: GlassAppBarSpace(fallbackColor: backgroundColor),
-    );
-  }
-}
-
-/// 亚克力 AppBar 的填充层，可单独用于 [SliverAppBar.flexibleSpace]。
-///
-/// 材质由统一 [MaterialRecipe] 驱动（与 [GlassContainer] 同一套配方），不再
-/// 自持 BackdropFilter / tint / border 常量：
-/// * 亚克力 —— 裁剪后 bounded 背景模糊 + 半透明 tint + 底部发丝线；
-/// * 实色、显式 [fallbackColor] 或页面转场期间使用实色填充。
-///
-/// 注意：裁剪必须放在 BackdropFilter 的祖先位置。BackdropFilter 作用于
-/// 整个父层 backdrop 而非自身 bounds，不先裁剪会把整屏内容糊掉；模糊经
-/// [ImageFilterConfig.blur]（bounded）限制采样范围，杜绝边缘溢色。
-class GlassAppBarSpace extends StatelessWidget {
-  const GlassAppBarSpace({super.key, this.fallbackColor});
-
-  /// 亚克力关闭时的实色回退；null 时按深浅主题取 surfaceContainer 系颜色。
-  final Color? fallbackColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final style = GlassStyleController.instance;
-
-    return ListenableBuilder(
-      listenable: style.surfaceChanged,
-      builder: (context, _) {
-        final recipe = MaterialRecipe.resolve(style.materialStyle);
-        final baseTint = isDark
-            ? cs.surfaceContainerLow
-            : cs.surfaceContainerLowest;
-        final tintColor = fallbackColor ?? baseTint;
-        final allowsGlass = fallbackColor == null && recipe.usesBackdropBlur;
-        final borderColor = allowsGlass
-            ? (isDark
-                  ? Colors.white.withValues(
-                      alpha: (recipe.borderOpacity * 0.15).clamp(0.0, 1.0),
-                    )
-                  : cs.outlineVariant.withValues(
-                      alpha: (recipe.borderOpacity * 0.64).clamp(0.0, 1.0),
-                    ))
-            : Colors.transparent;
-        final solidFill = _AppBarFill(
-          tintColor: tintColor,
-          tintAlpha: 1.0,
-          borderColor: borderColor,
-          grain: false,
-        );
-        if (!allowsGlass) return ClipRect(child: solidFill);
-
-        return ValueListenableBuilder<bool>(
-          valueListenable: PageTransitionActivity.instance.surfaceActive,
-          child: solidFill,
-          builder: (context, transitioning, solidFill) => ClipRect(
-            child: transitioning
-                ? solidFill
-                : BackdropFilter(
-                    filterConfig: acrylicBackdropFilter(
-                      recipe,
-                      sigma: (recipe.blurSigma * 1.2).clamp(0.0, 44.0),
-                      bounded: true,
-                    ),
-                    child: _AppBarFill(
-                      tintColor: frostedFillColor(
-                        base: tintColor,
-                        isDark: isDark,
-                        alpha: 1.0,
-                      ),
-                      tintAlpha: isDark ? 0.42 : 0.76,
-                      borderColor: borderColor,
-                      grain: style.frostGrainEnabled.value,
-                    ),
-                  ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 平色 tint 填充 + 底部发丝线（无受光渐变，深色模式不出现顶缘亮带）。
-class _AppBarFill extends StatelessWidget {
-  const _AppBarFill({
-    required this.tintColor,
-    required this.tintAlpha,
-    required this.borderColor,
-    required this.grain,
-  });
-
-  final bool grain;
-  final Color tintColor;
-  final double tintAlpha;
-  final Color borderColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tintColor.withValues(alpha: tintAlpha),
-        image: grain
-            ? frostGrainImage(
-                isDark: Theme.of(context).brightness == Brightness.dark,
-              )
-            : null,
-        border: Border(bottom: BorderSide(color: borderColor, width: 0.8)),
-      ),
-      child: const SizedBox.expand(),
     );
   }
 }

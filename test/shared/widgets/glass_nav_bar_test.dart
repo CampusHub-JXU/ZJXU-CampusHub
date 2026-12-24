@@ -90,14 +90,12 @@ void main() {
   });
   tearDown(activity.debugReset);
 
-  testWidgets('默认使用低雾度玻璃和凸透镜，按住透镜放大、松开复位', (tester) async {
+  testWidgets('默认使用原生胶囊玻璃和凸透镜，按住透镜放大、松开复位', (tester) async {
     await pumpDock(tester);
     final panes = tester.widgetList<prism.LiquidGlass>(glass);
-    expect(panes.first.style.tint.a, lessThan(0.2));
-    expect(panes.first.style.haze, 0);
-    expect(panes.first.style.blur, 10);
-    expect(panes.last.style.blur, panes.first.style.blur);
-    expect(panes.first.style.refraction, greaterThan(60));
+    expect(panes.first.style.haze, .72);
+    expect(panes.first.style.hazeBlur, 15.6);
+    expect(panes.first.style.refraction, 60);
     expect(panes.last.style.refraction, lessThan(0));
     final icon = find.byIcon(icons.first);
     final width = tester.getRect(lens).width;

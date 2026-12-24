@@ -187,6 +187,7 @@ void main() {
   testWidgets('历史强制文字色偏好下铃铛按主题表面色保持可读对比', (tester) async {
     Future<Color> notificationIconColor(ThemeData theme) async {
       await pumpHero(tester, theme: theme, unreadNoticeCount: 3);
+      await tester.pumpAndSettle();
       return IconTheme.of(
         tester.element(find.byIcon(Icons.notifications_outlined)),
       ).color!;

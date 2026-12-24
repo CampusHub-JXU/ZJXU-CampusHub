@@ -111,79 +111,72 @@ class HomePrimaryStatusHero extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildEnvRow(context, primaryTextColor, secondaryTextColor),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: showKicker
-                  ? Text(
-                      kickerText,
-                      style: textTheme.labelLarge!.copyWith(
-                        letterSpacing: 0.5,
-                        color: kickerColor,
+        _buildEnvRow(context, primaryTextColor),
+        const SizedBox(height: 26),
+        ValueListenableBuilder<bool>(
+          valueListenable:
+              PersonalizationController.instance.emblemWatermarkEnabled,
+          builder: (context, enabled, child) => Row(
+            children: [
+              Expanded(child: child!),
+              if (enabled) ...[
+                const SizedBox(width: 8),
+                IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: Image.asset(
+                      _emblemAsset,
+                      width: (MediaQuery.sizeOf(context).width * .38).clamp(
+                        0.0,
+                        156.0,
                       ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            _buildEmblemWatermarkSlot(accentColor),
-          ],
-        ),
-        const SizedBox(height: 6),
-        if (_isCourseKind)
-          _buildCourseHero(
-            context,
-            primaryTextColor: primaryTextColor,
-            secondaryTextColor: secondaryTextColor,
-          )
-        else
-          _buildStatusHero(
-            context,
-            accentColor: accentColor,
-            primaryTextColor: primaryTextColor,
-            secondaryTextColor: secondaryTextColor,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
+                      color: accentColor.withValues(alpha: .105),
+                      colorBlendMode: BlendMode.srcIn,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-      ],
-    );
-  }
-
-  /// 校徽水印插槽：按首页个性化开关启停（关闭时整块不渲染）。
-  Widget _buildEmblemWatermarkSlot(Color tintColor) {
-    return ValueListenableBuilder<bool>(
-      valueListenable:
-          PersonalizationController.instance.emblemWatermarkEnabled,
-      builder: (context, enabled, _) {
-        if (!enabled) return const SizedBox.shrink();
-        return _buildEmblemWatermark(tintColor);
-      },
-    );
-  }
-
-  Widget _buildEmblemWatermark(Color tintColor) {
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: Image.asset(
-          _emblemAsset,
-          width: 32,
-          height: 32,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.medium,
-          color: tintColor.withValues(alpha: .10),
-          colorBlendMode: BlendMode.srcIn,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (showKicker) ...[
+                Text(
+                  kickerText,
+                  style: textTheme.labelLarge!.copyWith(
+                    letterSpacing: .5,
+                    color: kickerColor,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_isCourseKind)
+                _buildCourseHero(
+                  context,
+                  primaryTextColor: primaryTextColor,
+                  secondaryTextColor: secondaryTextColor,
+                )
+              else
+                _buildStatusHero(
+                  context,
+                  accentColor: accentColor,
+                  primaryTextColor: primaryTextColor,
+                  secondaryTextColor: secondaryTextColor,
+                ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
   /// 顶部环境行：左「周次 · 日期」（如「第 5 周 · 10月2日 周五」），右更新入口 + 通知铃。
   /// 周次状态为空（未开学，语义由 Hero 倒计时承担）时省略该段。
-  Widget _buildEnvRow(
-    BuildContext context,
-    Color primaryTextColor,
-    Color secondaryTextColor,
-  ) {
+  Widget _buildEnvRow(BuildContext context, Color primaryTextColor) {
     final cs = Theme.of(context).colorScheme;
-    final envStyle = context.appText.rowTitle;
+    final envStyle = context.appText.rowTitle.copyWith(color: primaryTextColor);
     final hasStatus = envStatusText.isNotEmpty;
     final showUpdateAction = canShowUpdateAction && onUpdateTap != null;
     final actionButtonStyle = IconButton.styleFrom(
@@ -201,24 +194,17 @@ class HomePrimaryStatusHero extends StatelessWidget {
                 if (hasStatus) ...[
                   TextSpan(
                     text: envStatusText,
-                    style: envStyle.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: secondaryTextColor,
-                    ),
+                    style: envStyle.copyWith(fontWeight: FontWeight.w600),
                   ),
                   TextSpan(
                     text: ' · ',
-                    style: envStyle.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: secondaryTextColor,
-                    ),
+                    style: envStyle.copyWith(fontWeight: FontWeight.w500),
                   ),
                 ],
                 TextSpan(
                   text: envDateText,
                   style: envStyle.copyWith(
                     fontWeight: hasStatus ? FontWeight.w500 : FontWeight.w600,
-                    color: secondaryTextColor,
                   ),
                 ),
               ],
@@ -365,7 +351,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
               height: 1.5,
               color: color,
             ),
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ),

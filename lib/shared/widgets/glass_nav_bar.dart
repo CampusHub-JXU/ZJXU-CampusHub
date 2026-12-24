@@ -1,4 +1,5 @@
 import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/navigation_bar.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -52,13 +53,12 @@ class GlassNavBar extends StatelessWidget {
           ),
           child: AppTextScaleGuard.chrome(
             child: CampusGlassDock(
-              lowHaze: true,
               key: const Key('glass_nav_bar_surface'),
               index: currentIndex,
               onChanged: onDestinationSelected,
               destinations: [
                 for (final d in destinations)
-                  NavigationDestination(
+                  prism.NavigationDestination(
                     label: d.label,
                     icon: Padding(
                       padding: const EdgeInsets.only(bottom: 2),
