@@ -34,7 +34,7 @@ void main() {
       expect(LiquidGlass.filterConfig(radius: 22, devicePixelRatio: 3), isNull);
     });
 
-    test('ready 是 ValueNotifier：翻转会通知监听者（GlassContainer 靠它重建）', () {
+    test('ready 是 ValueNotifier：翻转会通知监听者', () {
       var notifications = 0;
       void listener() => notifications++;
       LiquidGlass.ready.addListener(listener);

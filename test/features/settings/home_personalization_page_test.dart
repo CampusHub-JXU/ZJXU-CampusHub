@@ -76,8 +76,7 @@ void main() {
     expect(find.byKey(const Key('personalization_acrylic')), findsNothing);
     expect(find.byKey(const Key('personalization_header_glass')), findsNothing);
 
-    // 磨砂闪粉：用户开关已下线，材质总控恒为关闭。
-    expect(glass.frostGrainEnabled.value, isFalse);
+    // 磨砂闪粉：用户开关已下线。
     expect(find.byKey(const Key('personalization_frost_grain')), findsNothing);
 
     expect(personalization.emblemWatermarkEnabled.value, isTrue);

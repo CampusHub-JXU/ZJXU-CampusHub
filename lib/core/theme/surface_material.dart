@@ -28,7 +28,6 @@ const double kSurfaceBlurBase = 14;
 /// * [blurSigma] 背景模糊强度，0 表示不创建 BackdropFilter；
 /// * [surfaceOpacity] 表面平色填充不透明度；
 /// * [borderOpacity] 边缘描边不透明度；
-/// * [shadowOpacity] 投影不透明度；
 /// * [saturation] 背景饱和倍数；1 表示不做颜色矩阵（只模糊）。
 ///
 /// 视觉减负：曾叠加的程序化颗粒（每次重绘生成上千随机点）与 1.12 倍提饱和
@@ -40,7 +39,6 @@ class MaterialRecipe {
     required this.blurSigma,
     required this.surfaceOpacity,
     required this.borderOpacity,
-    required this.shadowOpacity,
     required this.saturation,
   });
 
@@ -48,7 +46,6 @@ class MaterialRecipe {
   final double blurSigma;
   final double surfaceOpacity;
   final double borderOpacity;
-  final double shadowOpacity;
   final double saturation;
 
   bool get usesBackdropBlur => blurSigma > 0.5;
@@ -59,7 +56,6 @@ class MaterialRecipe {
     blurSigma: 0,
     surfaceOpacity: 1,
     borderOpacity: 0.5,
-    shadowOpacity: 0,
     saturation: 1,
   );
 
@@ -72,7 +68,6 @@ class MaterialRecipe {
     // 接近不透明会把模糊完全盖住，视觉上退化成实色。
     surfaceOpacity: kSurfaceTintOpacity * 0.50,
     borderOpacity: 0.30,
-    shadowOpacity: 0.14,
     saturation: 1.2,
   );
 

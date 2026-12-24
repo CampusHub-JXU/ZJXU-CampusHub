@@ -41,7 +41,6 @@ void main() {
           recipe.blurSigma,
           recipe.surfaceOpacity,
           recipe.borderOpacity,
-          recipe.shadowOpacity,
           recipe.saturation,
         ]) {
           expect(value.isFinite, isTrue, reason: '$style 参数必须有限');

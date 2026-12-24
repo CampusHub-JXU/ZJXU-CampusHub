@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../logging/app_logger.dart';
 
-/// Dock 用的「液态玻璃」折射滤镜。
+/// 液态玻璃折射滤镜。
 ///
 /// 普通磨砂只是把背景模糊一层，直线穿过玻璃仍然是直的，一眼就能看出是
 /// 半透明塑料；真实玻璃的边缘会把背景像素沿曲面法线掰弯，并在最外圈产生
@@ -44,7 +44,7 @@ class LiquidGlass {
   ///
   /// [preload] 是异步的：冷启动首帧构建 Dock 时 shader 还没加载完，
   /// [filterConfig] 只能返回 `null`（退化普通磨砂）。这里在加载完成后翻成
-  /// `true`，监听它的 `GlassContainer`（nav 档）因此能重建出真正的折射，
+  /// `true`，监听它的调用方因此能重建出真正的折射，
   /// 而不是把整个进程生命周期都停在「磨砂」上。
   static final ValueNotifier<bool> ready = ValueNotifier<bool>(false);
 

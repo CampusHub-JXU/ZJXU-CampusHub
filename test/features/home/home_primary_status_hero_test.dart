@@ -8,7 +8,6 @@ import 'package:jxu_campus_hub/core/theme/app_theme_builder.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_controller.dart';
 import 'package:jxu_campus_hub/features/home/models/home_presentation.dart';
 import 'package:jxu_campus_hub/features/home/widgets/home_primary_status_hero.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_container.dart';
 
 void main() {
   setUp(AppThemeController.instance.debugReset);
@@ -68,7 +67,6 @@ void main() {
       onNotificationTap: () => notificationTapped++,
     );
 
-    expect(find.byType(GlassContainer), findsNothing);
     // 整个 Hero 仅通知按钮允许使用液态玻璃。
     expect(find.byType(prism.LiquidGlass), findsOneWidget);
     expect(find.textContaining('第 3 周'), findsOneWidget);
@@ -100,8 +98,6 @@ void main() {
       onUpdateTap: () => updateTapped++,
       onNotificationTap: () => notificationTapped++,
     );
-
-    expect(find.byType(GlassContainer), findsNothing);
 
     final buttons = find.byWidgetPredicate(
       (w) => w is IconButton || w is CampusGlassIconButton,

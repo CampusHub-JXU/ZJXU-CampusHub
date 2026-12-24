@@ -14,7 +14,7 @@ import 'page_transition_activity.dart';
 /// overriding dark surfaces for pure-black (AMOLED) mode.
 ///
 /// 形状语言采用连续曲率圆角（squircle，[RoundedSuperellipseBorder]），
-/// 与玻璃材质组件（GlassContainer）共用 [AppRadius] 阶梯。
+/// 与亚克力表面组件共用 [AppRadius] 阶梯。
 class AppThemeBuilder {
   AppThemeBuilder._();
 

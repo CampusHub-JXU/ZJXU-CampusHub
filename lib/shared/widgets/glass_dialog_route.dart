@@ -8,7 +8,7 @@ import '../../core/theme/app_design_tokens.dart';
 /// 统一提供连续曲率圆角（squircle）与实色高对比表面：大面积弹层下方通常
 /// 叠有半透明黑色 barrier 遮罩，若继续走低透明度毛玻璃会把底层灰暗遮罩透上来
 /// 导致整块弹层灰扑扑；因此弹层统一使用实色卡片，液态玻璃材质仅保留给底部
-/// 悬浮 Dock（[GlassTier.nav]）。
+/// 悬浮 Dock。
 class GlassOverlaySurface extends StatelessWidget {
   const GlassOverlaySurface({
     super.key,

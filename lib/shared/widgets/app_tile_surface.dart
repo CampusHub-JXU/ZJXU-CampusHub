@@ -4,7 +4,6 @@ import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/glass_style_controller.dart';
 import '../../core/theme/surface_material.dart';
 import 'app_surface_style.dart';
-import 'frost_grain.dart';
 
 /// 可点卡面的统一质感容器。
 ///
@@ -45,7 +44,7 @@ class AppTileSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = GlassStyleController.instance;
     return ListenableBuilder(
-      listenable: style.surfaceChanged,
+      listenable: style.enabled,
       builder: (context, _) => _buildSurface(context, style),
     );
   }
@@ -73,9 +72,6 @@ class AppTileSurface extends StatelessWidget {
               isDark: isDark,
               alpha: recipe.surfaceOpacity,
             ),
-            image: style.frostGrainEnabled.value
-                ? frostGrainImage(isDark: isDark)
-                : null,
             shape: RoundedSuperellipseBorder(
               borderRadius: radius,
               side: BorderSide(

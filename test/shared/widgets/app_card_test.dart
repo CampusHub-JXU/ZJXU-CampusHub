@@ -48,7 +48,10 @@ void main() {
           .last,
     );
     final decoration = decorBox.decoration as ShapeDecoration;
-    expect(decoration.shape, AppShape.card());
+    expect(
+      (decoration.shape as RoundedSuperellipseBorder).borderRadius,
+      AppRadius.cardBorder,
+    );
     expect(decoration.shadows, appSurfaceShadows(isDark: false));
     expect(decoration.shadows!.single.color.a, inExclusiveRange(0, .1));
   });

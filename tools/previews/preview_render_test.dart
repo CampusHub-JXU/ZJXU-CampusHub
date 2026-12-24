@@ -41,7 +41,6 @@ import 'package:jxu_campus_hub/shared/widgets/app_icon_badge.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_search_field.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 import 'package:jxu_campus_hub/shared/widgets/auth_required_view.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_container.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_nav_bar.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_cache_snapshot.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
@@ -111,11 +110,6 @@ void main() {
       logicalSize: const Size(412, 3140),
     );
     await expectPreviewGolden(tester, 'gallery_dark');
-  });
-
-  previewTest('glass_tiers_backdrop_light', (tester) async {
-    await pumpPreviewScene(tester, (_) => _GlassTiersBackdropScene());
-    await expectPreviewGolden(tester, 'glass_tiers_backdrop_light');
   });
 
   previewTest('appbar_scroll_under_light', (tester) async {
@@ -978,25 +972,6 @@ class _ComponentGallery extends StatelessWidget {
               ),
             ],
           ),
-          _sectionLabel('GlassContainer · 三级材质'),
-          GlassContainer(
-            tier: GlassTier.card,
-            blurred: true,
-            padding: const EdgeInsets.all(16),
-            child: const Text('card tier · 真实模糊（跟随全局模糊强度）'),
-          ),
-          const SizedBox(height: 12),
-          GlassContainer(
-            tier: GlassTier.nav,
-            padding: const EdgeInsets.all(16),
-            child: const Text('nav tier · sigma 24（每屏至多 1）'),
-          ),
-          const SizedBox(height: 12),
-          GlassContainer(
-            tier: GlassTier.overlay,
-            padding: const EdgeInsets.all(16),
-            child: const Text('overlay tier · sigma 30（弹层）'),
-          ),
           _sectionLabel('AppIconBadge · 三档尺寸'),
           const Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -1086,111 +1061,6 @@ class _ComponentGallery extends StatelessWidget {
             currentIndex: 0,
             onDestinationSelected: (_) {},
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 三级玻璃材质悬浮在彩色富背景之上，直观对比真实模糊差异。
-///
-/// 背景文字行按固定间距落位，保证每张玻璃卡后面都有文字行可被磨砂，
-/// 不依赖滚动位置的巧合重叠。
-class _GlassTiersBackdropScene extends StatelessWidget {
-  const _GlassTiersBackdropScene();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          const Positioned.fill(child: _ColorfulBackdrop()),
-          Positioned(
-            top: 150,
-            left: 16,
-            right: 16,
-            child: Column(
-              children: [
-                GlassContainer(
-                  tier: GlassTier.card,
-                  blurred: true,
-                  padding: const EdgeInsets.all(16),
-                  child: const Text('card tier · blurred: true'),
-                ),
-                const SizedBox(height: 20),
-                GlassContainer(
-                  tier: GlassTier.card,
-                  blurred: false,
-                  padding: const EdgeInsets.all(16),
-                  child: const Text('card tier · blurred: false（纯 tint）'),
-                ),
-                const SizedBox(height: 20),
-                GlassContainer(
-                  tier: GlassTier.nav,
-                  padding: const EdgeInsets.all(16),
-                  child: const Text('nav tier · sigma 24（每屏至多 1）'),
-                ),
-                const SizedBox(height: 20),
-                GlassContainer(
-                  tier: GlassTier.overlay,
-                  padding: const EdgeInsets.all(16),
-                  child: const Text('overlay tier · sigma 30（弹层）'),
-                ),
-              ],
-            ),
-          ),
-          const Positioned(
-            top: 24,
-            left: 16,
-            child: Text(
-              '玻璃材质层级对比',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 高饱和渐变 + 固定间距文本行背景，行位与玻璃卡带（y≈150-500）对齐，
-/// 让模糊效果一目了然；卡带下方保留锐利参照行。
-class _ColorfulBackdrop extends StatelessWidget {
-  const _ColorfulBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF8B1A2D),
-            Color(0xFFD4AF37),
-            Color(0xFF1565C0),
-            Color(0xFF2EA567),
-          ],
-        ),
-      ),
-      child: Column(
-        children: [
-          const SizedBox(height: 176),
-          for (var i = 0; i < 8; i++) ...[
-            Text(
-              '背景内容 $i · 背景内容 · 背景',
-              style: TextStyle(
-                fontSize: i.isEven ? 20 : 15,
-                fontWeight: FontWeight.w700,
-                color: Colors.white.withValues(alpha: 0.9),
-              ),
-            ),
-            const SizedBox(height: 42),
-          ],
         ],
       ),
     );

@@ -12,8 +12,8 @@ import 'app_surface_style.dart';
 /// 填充 + 落底投影，浅/深双模式独立调参（见 app_surface_style.dart）。
 ///
 /// 卡片是内容面，**永不创建 BackdropFilter**（内容背后没有富媒体，模糊只会
-/// 白耗 GPU），也不跟随全局亚克力开关；需要真实模糊的悬浮卡片请改用
-/// GlassContainer。
+/// 白耗 GPU），也不跟随全局亚克力开关；需要真实模糊的表面请改用
+/// AppTileSurface。
 ///
 /// 严禁用于底部导航、输入表单主区域、长列表承载层（遵循 design-guidelines 红线）。
 class AppCard extends StatelessWidget {

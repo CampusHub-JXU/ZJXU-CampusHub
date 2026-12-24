@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/theme/glass_refraction.dart';
 import 'package:jxu_campus_hub/core/theme/glass_style_controller.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
-import 'package:jxu_campus_hub/shared/widgets/glass_container.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_tile_surface.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_nav_bar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
@@ -148,12 +148,16 @@ void main() {
     await pumpDock(
       tester,
       body: const Center(
-        child: GlassContainer(width: 80, height: 80, child: Text('卡片')),
+        child: SizedBox(
+          width: 80,
+          height: 80,
+          child: AppTileSurface(child: Text('卡片')),
+        ),
       ),
       onSelected: (index) => selected = index,
     );
     final cardFilter = find.descendant(
-      of: find.byType(GlassContainer),
+      of: find.byType(AppTileSurface),
       matching: find.byType(BackdropFilter),
     );
     final label = find.text('主页');
