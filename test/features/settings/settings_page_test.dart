@@ -16,6 +16,7 @@ import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_app_bar.dart';
 import 'package:jxu_campus_hub/shared/widgets/plain_list.dart';
 
 import '../../helpers/pump_app.dart';
@@ -29,14 +30,17 @@ void main() {
     await resetTestEnvironment();
   });
 
-  /// 顶部搜索框的 TextField 内部带横向 Scrollable，裸 scrollUntilVisible
-  /// 会因匹配多个滚动容器而失败；这里显式锁定页面主 ListView（树序第一个
-  /// Scrollable，TextField 的 Scrollable 是其子孙，遍历在其后）。
+  /// 只滚动正文，避开常驻搜索框的横向滚动容器。
   Future<void> scrollSettingsTo(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(
       finder,
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
   }
 
@@ -93,11 +97,15 @@ void main() {
     expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.edgeone);
   });
 
-  testWidgets('无小节标题分隔，关键入口齐备', (tester) async {
+  testWidgets('外观、学期与日历、应用与维护依次分组，关键入口齐备', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
-    // 无小节标题：保留顶部搜索框与干净分组间距。
-    expect(find.byType(PlainSectionHeader), findsNothing);
+    Finder header(String title) =>
+        find.widgetWithText(PlainSectionHeader, title);
+    expect(
+      tester.getTopLeft(header('外观')).dy,
+      lessThan(tester.getTopLeft(header('学期与日历')).dy),
+    );
     expect(find.byType(EditableText), findsOneWidget);
     expect(find.text('主题与材质'), findsOneWidget);
     expect(find.text('首页个性化'), findsOneWidget);
@@ -105,6 +113,11 @@ void main() {
     await scrollSettingsTo(tester, find.text('写入系统日历'));
     expect(find.text('开学日'), findsOneWidget);
     expect(find.text('写入系统日历'), findsOneWidget);
+    await scrollSettingsTo(tester, header('应用与维护'));
+    expect(
+      tester.getTopLeft(header('应用与维护')).dy,
+      lessThan(tester.getTopLeft(find.text('桌面组件')).dy),
+    );
     expect(find.text('桌面组件'), findsOneWidget);
     expect(find.text('权限与后台'), findsOneWidget);
 
@@ -494,7 +507,7 @@ void main() {
     expect(find.byType(WelcomePage), findsNothing);
   });
 
-  testWidgets('设置页向下滚动时顶部搜索栏丝滑收起并常驻顶栏', (tester) async {
+  testWidgets('滚动正文时标题和搜索栏保持常驻', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
     final searchField = find.byType(EditableText);
@@ -503,14 +516,17 @@ void main() {
     final beforeTopLeft = tester.getTopLeft(searchField);
     expect(beforeTopLeft.dy, greaterThanOrEqualTo(kToolbarHeight));
 
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+    expect(
+      find.ancestor(of: searchField, matching: find.byType(AppAppBar)),
+      findsOneWidget,
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
 
     expect(searchField, findsOneWidget);
     final afterTopLeft = tester.getTopLeft(searchField);
-    expect(afterTopLeft.dy, lessThan(beforeTopLeft.dy));
-    expect(afterTopLeft.dy, greaterThanOrEqualTo(0));
-    expect(afterTopLeft.dy, lessThan(kToolbarHeight));
+    expect(afterTopLeft, beforeTopLeft);
+    expect(find.text('设置'), findsOneWidget);
 
     await tester.enterText(searchField, '关于');
     await tester.pumpAndSettle();

@@ -306,8 +306,14 @@ void main() {
         expect(tester.getTopLeft(id).dx, title.dx);
         expect(tester.getTopLeft(id).dy, greaterThan(title.dy));
         expect(
-          tester.getBottomLeft(id).dy,
-          lessThan(tester.getTopLeft(find.text('教务系统')).dy),
+          tester
+              .getRect(find.byKey(const Key('my_campus_card')))
+              .contains(tester.getCenter(id)),
+          isTrue,
+        );
+        expect(
+          find.bySemanticsLabel('一卡通，已登录，学号 2025001，2025 级'),
+          findsOneWidget,
         );
         expect(find.textContaining('2025 级'), findsOneWidget);
       },
@@ -421,7 +427,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('账号入口与两个账号状态右对齐', (tester) async {
+  testWidgets('账号卡等高并排，状态在各自卡内右对齐', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MyPage()));
     await tester.pumpAndSettle();
 
@@ -432,16 +438,30 @@ void main() {
 
     final primaryTop = tester.getTopLeft(find.text('一卡通')).dy;
     final secondaryTop = tester.getTopLeft(find.text('教务系统')).dy;
-    expect(primaryTop, lessThan(secondaryTop));
-
-    final left = tester.getTopLeft(find.text('一卡通')).dx;
-    for (final title in ['教务系统', '设置', '意见反馈', '关于', '支持作者']) {
+    expect(primaryTop, secondaryTop);
+    final campus = tester.getRect(find.byKey(const Key('my_campus_card')));
+    final academic = tester.getRect(find.byKey(const Key('my_academic_card')));
+    expect(campus.size, academic.size);
+    expect(campus.top, academic.top);
+    expect(academic.left - campus.right, 8);
+    final left = tester.getTopLeft(find.text('设置')).dx;
+    for (final title in ['意见反馈', '关于', '支持作者']) {
       expect(tester.getTopLeft(find.text(title)).dx, left, reason: title);
     }
-    expect(
-      tester.getTopRight(find.byKey(const Key('my_campus_status'))).dx,
-      tester.getTopRight(find.byKey(const Key('my_academic_status'))).dx,
-    );
+    for (final (id, rect, title) in [
+      ('campus', campus, '一卡通'),
+      ('academic', academic, '教务系统'),
+    ]) {
+      expect(
+        rect.right - tester.getTopRight(find.byKey(Key('my_${id}_status'))).dx,
+        tester.getTopLeft(find.text(title)).dx - rect.left,
+      );
+      final semantics = tester
+          .widget<Semantics>(find.byKey(Key('my_${id}_card')))
+          .properties;
+      expect(semantics.onTap, isNotNull);
+      expect(semantics.onLongPress, id == 'campus' ? isNull : isNotNull);
+    }
     expect(tester.takeException(), isNull);
   });
 

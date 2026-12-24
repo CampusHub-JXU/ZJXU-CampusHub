@@ -6,6 +6,7 @@ import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_builder.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_controller.dart';
+import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/home/models/home_presentation.dart';
 import 'package:jxu_campus_hub/features/home/widgets/home_primary_status_hero.dart';
 
@@ -22,6 +23,7 @@ void main() {
   Future<void> pumpHero(
     WidgetTester tester, {
     ThemeData? theme,
+    HomeHeroPresentation hero = sampleHero,
     String envDateText = '9月11日 周五',
     String envStatusText = '第 3 周',
     bool canShowUpdateAction = false,
@@ -42,7 +44,7 @@ void main() {
             body: Padding(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
               child: HomePrimaryStatusHero(
-                hero: sampleHero,
+                hero: hero,
                 envDateText: envDateText,
                 envStatusText: envStatusText,
                 canShowUpdateAction: canShowUpdateAction,
@@ -57,6 +59,93 @@ void main() {
       ),
     );
   }
+
+  testWidgets('校徽按 Hero 可用宽度与状态分档，宽屏限制最大尺寸', (tester) async {
+    const course = HomeHeroPresentation(
+      kind: HomeHeroKind.currentCourse,
+      headline: '正在上课',
+      courseName: '大学英语',
+      timeText: '08:00',
+    );
+    const holiday = HomeHeroPresentation(
+      kind: HomeHeroKind.holiday,
+      headline: '放假啦',
+      timeText: '',
+    );
+    final emblem = find.image(const AssetImage('assets/brand/jxu_emblem.png'));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final (hero, env, fraction, limit, alpha) in const [
+      (holiday, '第 3 周', .30, 118.0, .075),
+      (sampleHero, '第 3 周', .32, 124.0, .085),
+      (course, '第 3 周', .26, 100.0, .065),
+      (course, '正在上课', .30, 116.0, .08),
+    ]) {
+      await pumpHero(tester, hero: hero, envStatusText: env);
+      final image = tester.widget<Image>(emblem);
+      expect(image.width, limit);
+      expect(image.color!.a, closeTo(alpha, .001));
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      await tester.pump();
+      expect(
+        tester.widget<Image>(emblem).width,
+        (360 - 2 * AppSpacing.pageMargin) * fraction,
+      );
+      await tester.binding.setSurfaceSize(null);
+    }
+  });
+
+  testWidgets('窄屏大字号假期和长课名下，背景校徽开关不改变正文或铃铛布局', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final enabled = PersonalizationController.instance.emblemWatermarkEnabled;
+    final original = enabled.value;
+    addTearDown(() => enabled.value = original);
+    final emblem = find.image(const AssetImage('assets/brand/jxu_emblem.png'));
+    final bell = find.byKey(const Key('home_notification_glass'));
+    for (final hero in const [
+      HomeHeroPresentation(
+        kind: HomeHeroKind.holiday,
+        headline: '放假啦，好好休息',
+        timeText: '',
+      ),
+      HomeHeroPresentation(
+        kind: HomeHeroKind.currentCourse,
+        headline: '正在上课',
+        courseName: '计算机网络原理与应用综合实践课程',
+        timeText: '08:00',
+      ),
+    ]) {
+      enabled.value = true;
+      await pumpHero(
+        tester,
+        hero: hero,
+        mediaQueryData: MediaQueryData.fromView(tester.view)
+            .copyWith(textScaler: const TextScaler.linear(1.5)),
+      );
+      expect(emblem, findsOneWidget);
+      for (final type in [IgnorePointer, ExcludeSemantics, Positioned]) {
+        expect(
+          find.ancestor(of: emblem, matching: find.byType(type)),
+          findsWidgets,
+        );
+      }
+      expect(
+        find.ancestor(of: emblem, matching: find.byType(Row)),
+        findsNothing,
+      );
+      final title = find.text(hero.courseName ?? '放假啦，\n好好休息');
+      final rect = tester.getRect(title);
+      final bellRect = tester.getRect(bell);
+      enabled.value = false;
+      await tester.pump();
+      expect(emblem, findsNothing);
+      expect(tester.getRect(title), rect);
+      expect(tester.getRect(bell), bellRect);
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets('无更新时环境行与 Hero 主体均为无框排版，保留未读数字角标与 48dp 点击范围', (tester) async {
     var notificationTapped = 0;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:prism_ui/campus.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart'
+    show CampusSwitch, CampusBottomSheet, CampusButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,9 +116,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// 滚动到「写入系统日历」磁贴：小节标题已移除，直接以磁贴文本为锚点。
-  /// 顶部搜索框的 TextField 带横向 Scrollable，显式锁定页面主 ListView
-  /// （树序第一个 Scrollable，TextField 的 Scrollable 是其子孙）。
+  /// 用磁贴文本定位「写入系统日历」，避开顶栏搜索框。
   Future<void> revealSyncRow(WidgetTester tester) async {
     await tester.scrollUntilVisible(
       find.text('写入系统日历'),
@@ -296,12 +295,15 @@ void main() {
 
     await tester.tap(find.text('写入系统日历'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('选择其他日历'));
+    expect(find.byType(CampusBottomSheet), findsOneWidget);
+    await tester.tap(find.widgetWithText(CampusButton, '选择其他日历'));
     await tester.pumpAndSettle();
 
     expect(native.requestCalls, 1);
     expect(native.listCalls, 1);
     expect(find.text('工作日程'), findsOneWidget);
+    expect(find.byType(CampusBottomSheet), findsOneWidget);
+    expect(find.text('test@example.com'), findsOneWidget);
 
     await tester.tap(find.text('工作日程'));
     await tester.pumpAndSettle();
@@ -667,6 +669,11 @@ void main() {
     expect(find.text('课程开始时提醒'), findsWidgets);
     expect(find.text('不提醒'), findsNothing);
     // 写入系统日历磁贴展示「已开启」，不冒充「课程开始时提醒」。
+    await tester.scrollUntilVisible(
+      find.text('写入系统日历'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('已开启'), findsOneWidget);
   }, timeout: perTestTimeout);
 

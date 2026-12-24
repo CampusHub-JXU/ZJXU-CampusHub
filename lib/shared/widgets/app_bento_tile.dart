@@ -9,6 +9,9 @@ class AppBentoTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
+    this.leading,
+    this.titleBadge,
+    this.onLongPress,
     this.onTap,
     this.color,
   });
@@ -17,13 +20,16 @@ class AppBentoTile extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? trailing;
+  final Widget? leading;
+  final Widget? titleBadge;
+  final VoidCallback? onLongPress;
   final VoidCallback? onTap;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return CampusCard(
+    final card = CampusCard(
       onTap: onTap,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -32,19 +38,29 @@ class AppBentoTile extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(icon, color: color ?? colors.primary),
-              ?trailing,
+              leading ?? Icon(icon, color: color ?? colors.primary),
+              if (trailing != null) Flexible(child: trailing!),
             ],
           ),
           const SizedBox(height: CampusSpace.lg),
-          Text(
-            title,
-            style: CampusTokens.body.copyWith(fontWeight: FontWeight.w600),
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                title,
+                style: CampusTokens.body.copyWith(fontWeight: FontWeight.w600),
+              ),
+              ?titleBadge,
+            ],
           ),
           if (subtitle != null) ...[
             const SizedBox(height: CampusSpace.xs),
             Text(
               subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: CampusTokens.caption.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -53,5 +69,7 @@ class AppBentoTile extends StatelessWidget {
         ],
       ),
     );
+    if (onLongPress == null) return card;
+    return GestureDetector(onLongPress: onLongPress, child: card);
   }
 }

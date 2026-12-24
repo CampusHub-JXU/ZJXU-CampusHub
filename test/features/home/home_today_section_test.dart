@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
+import 'package:jxu_campus_hub/core/theme/app_theme_builder.dart';
 import 'package:jxu_campus_hub/shared/widgets/preferred_campus_scope.dart';
 
 import 'package:jxu_campus_hub/features/home/models/home_presentation.dart';
@@ -22,12 +25,17 @@ void main() {
     VoidCallback? onOpenSchedule,
     double textScale = 1.0,
     double width = 390,
+    bool reduced = false,
+    ThemeData? theme,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
+        themeAnimationDuration: Duration.zero,
         home: MediaQuery(
           data: MediaQueryData(
             size: Size(width, 844),
+            disableAnimations: reduced,
             textScaler: TextScaler.linear(textScale),
           ),
           child: Scaffold(
@@ -43,6 +51,54 @@ void main() {
       ),
     );
   }
+
+  testWidgets('浅色、深色与纯黑主题均以表面前景色显示课程名', (tester) async {
+    for (final theme in [
+      AppThemeBuilder.light(Colors.blue),
+      AppThemeBuilder.dark(Colors.blue),
+      AppThemeBuilder.dark(Colors.blue, pureBlack: true),
+    ]) {
+      await pumpSection(
+        tester,
+        theme: theme,
+        today: HomeTodayPresentation(courses: [row('大学英语')], exams: const []),
+      );
+      expect(
+        tester.widget<Text>(find.text('大学英语')).style?.color,
+        theme.colorScheme.onSurface,
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('时间轴玻璃退化后仍保留色条和课表入口', (tester) async {
+    var taps = 0;
+    for (final reduced in [false, true]) {
+      await pumpSection(
+        tester,
+        today: HomeTodayPresentation(courses: [row('大学英语')], exams: const []),
+        reduced: reduced,
+        onOpenSchedule: () => taps++,
+      );
+      expect(find.byType(CampusGlassCard), findsOneWidget);
+      expect(
+        find.byType(prism.LiquidGlass),
+        reduced ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Positioned &&
+              w.width == CampusTokens.accentWidth &&
+              w.left == 0,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('大学英语'));
+      await tester.pumpAndSettle();
+    }
+    expect(taps, 2);
+  });
 
   testWidgets('切换校区后同一条课程即时更新地点', (tester) async {
     final screen = MaterialApp(

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -96,6 +98,30 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
+
+  testWidgets('今天空态使用玻璃卡，关闭动画后保留内容', (tester) async {
+    usePhoneSurface(tester);
+    for (final reduced in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(disableAnimations: reduced),
+            child: const HomePage(),
+          ),
+        ),
+      );
+      final card = find.ancestor(
+        of: find.text('今天暂无课程与考试安排'),
+        matching: find.byType(CampusGlassCard),
+      );
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.byType(prism.LiquidGlass)),
+        reduced ? findsNothing : findsOneWidget,
+      );
+    }
+  });
 
   testWidgets('renders startup placeholders before bootstrap completes', (
     tester,

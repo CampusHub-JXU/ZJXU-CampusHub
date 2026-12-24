@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
@@ -23,8 +24,6 @@ import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_checker.dart';
 import '../../core/update/update_progress_text.dart';
 import '../../shared/widgets/app_icon_badge.dart';
-import '../../shared/widgets/app_surface_style.dart';
-import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/network_error_toast.dart';
 import '../../shared/widgets/update_dialog.dart';
@@ -1130,37 +1129,36 @@ class _TodayEmptyState extends StatelessWidget {
     return Semantics(
       button: true,
       label: '今天暂无课程与考试安排',
-      child: AppHardTileShell(
+      child: CampusGlassCard(
         radius: AppRadius.tile,
-        child: AppTileSurface(
-          borderRadius: AppRadius.tileBorder,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          blurred: false,
-          onTap: onOpenSchedule,
-          child: Row(
-            children: [
-              AppIconBadge(
-                icon: Icons.calendar_today_outlined,
-                accentColor: cs.primary,
-                size: AppIconBadgeSize.medium,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '今天暂无课程与考试安排',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appText.rowTitle.copyWith(height: 1.25),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        onTap: onOpenSchedule,
+        child: Row(
+          children: [
+            AppIconBadge(
+              icon: Icons.calendar_today_outlined,
+              accentColor: cs.primary,
+              size: AppIconBadgeSize.medium,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '今天暂无课程与考试安排',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.appText.rowTitle.copyWith(
+                  height: 1.25,
+                  color: cs.onSurface,
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: cs.onSurfaceVariant.withValues(alpha: .55),
+            ),
+          ],
         ),
       ),
     );

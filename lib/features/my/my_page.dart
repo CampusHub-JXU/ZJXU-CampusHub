@@ -15,6 +15,7 @@ import '../../core/profile/user_profile_controller.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
+import '../../shared/widgets/app_bento_tile.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/login_shell.dart';
@@ -578,6 +579,7 @@ class _MyPageState extends State<MyPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final loggedIn = _campusLoggedIn || _academicLoggedIn;
     final campusId = UnifiedAuthService.instance.verifiedAccount;
     final studentId = campusId ?? ZhengfangAuth.instance.verifiedStudentId;
@@ -586,8 +588,51 @@ class _MyPageState extends State<MyPage> {
     Widget icon(IconData data) => AppIconBadge(
       icon: data,
       size: AppIconBadgeSize.small,
-      accentColor: Theme.of(context).colorScheme.primary,
+      accentColor: cs.primary,
     );
+    Widget accountCard({
+      required String id,
+      required String title,
+      required IconData symbol,
+      required bool signedIn,
+      required String? titleBadge,
+      required String? subtitle,
+      required VoidCallback onTap,
+      required VoidCallback? onLongPress,
+    }) {
+      final status = _statusLabel(signedIn);
+      return Expanded(
+        child: Semantics(
+          key: Key('my_${id}_card'),
+          button: true,
+          container: true,
+          excludeSemantics: true,
+          label: [title, status, ?subtitle, ?titleBadge].join('，'),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: AppBentoTile(
+            icon: symbol,
+            leading: icon(symbol),
+            title: title,
+            titleBadge: titleBadge == null ? null : PlainTag(titleBadge),
+            subtitle: subtitle,
+            trailing: Text(
+              status,
+              key: Key('my_${id}_status'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.appText.meta.copyWith(
+                color: signedIn ? cs.onSurfaceVariant : cs.primary,
+                fontWeight: signedIn ? FontWeight.w400 : FontWeight.w600,
+              ),
+            ),
+            onTap: onTap,
+            onLongPress: onLongPress,
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -605,39 +650,37 @@ class _MyPageState extends State<MyPage> {
                 onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
               ),
               const SizedBox(height: AppSpacing.xl),
-              PlainListGroup(
-                children: [
-                  GestureDetector(
-                    onLongPress: _campusLoggedIn
-                        ? () => unawaited(_openCampusCardSheet())
-                        : null,
-                    child: PlainListRow(
-                      leading: icon(Icons.badge_outlined),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    accountCard(
+                      id: 'campus',
+                      symbol: Icons.badge_outlined,
+                      signedIn: _campusLoggedIn,
+                      onLongPress: _campusLoggedIn
+                          ? () => unawaited(_openCampusCardSheet())
+                          : null,
                       title: '一卡通',
                       titleBadge: campusId == null ? null : badge,
                       subtitle: campusId == null ? null : '学号 $campusId',
-                      value: _statusLabel(_campusLoggedIn),
-                      valueKey: const Key('my_campus_status'),
-                      emphasizeValue: !_campusLoggedIn,
                       onTap: () => unawaited(_openCampusCardAction()),
                     ),
-                  ),
-                  GestureDetector(
-                    onLongPress: () => unawaited(_openAcademicSheet()),
-                    child: PlainListRow(
-                      leading: icon(Icons.school_outlined),
+                    const SizedBox(width: AppSpacing.sm),
+                    accountCard(
+                      id: 'academic',
+                      symbol: Icons.school_outlined,
+                      signedIn: _academicLoggedIn,
+                      onLongPress: () => unawaited(_openAcademicSheet()),
                       title: '教务系统',
                       titleBadge: campusId == null ? badge : null,
                       subtitle: campusId == null && studentId != null
                           ? '学号 $studentId'
                           : null,
-                      value: _statusLabel(_academicLoggedIn),
-                      valueKey: const Key('my_academic_status'),
-                      emphasizeValue: !_academicLoggedIn,
                       onTap: () => unawaited(_openAcademicAction()),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (loggedIn) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -963,7 +1006,8 @@ class _DiagnoseSectionState extends State<_DiagnoseSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OutlinedButton(
+        CampusButton(
+          variant: CampusButtonVariant.secondary,
           key: widget.buttonKey,
           onPressed: result == _DiagnoseResult.running ? null : _run,
           child: Text(result == _DiagnoseResult.running ? '正在检测…' : '检测会话状态'),
@@ -1059,13 +1103,13 @@ class _CampusSheetState extends State<_CampusSheet> {
       ],
       actions: [
         if (loggedIn) ...[
-          FilledButton(
+          CampusButton(
             key: const Key('my_sheet_cas_open'),
             onPressed: widget.onOpenCampusCard,
             child: const Text('打开一卡通'),
           ),
         ] else ...[
-          FilledButton(
+          CampusButton(
             key: const Key('my_sheet_cas_relogin'),
             onPressed: widget.onRelogin,
             child: const Text('重新登录'),
@@ -1149,7 +1193,7 @@ class _AcademicSheetState extends State<_AcademicSheet> {
       ],
       actions: [
         if (loggedIn) ...[
-          FilledButton(
+          CampusButton(
             key: const Key('my_sheet_academic_open'),
             onPressed: widget.onOpenPortal,
             child: const Text('打开教务系统'),
@@ -1157,7 +1201,7 @@ class _AcademicSheetState extends State<_AcademicSheet> {
           const SizedBox(height: 8),
         ],
         if (!loggedIn) ...[
-          FilledButton(
+          CampusButton(
             key: const Key('my_sheet_academic_relogin'),
             onPressed: widget.onRelogin,
             child: const Text('重新登录'),
@@ -1165,11 +1209,18 @@ class _AcademicSheetState extends State<_AcademicSheet> {
           const SizedBox(height: 8),
         ],
         if (canSync) ...[
-          OutlinedButton.icon(
+          CampusButton(
+            variant: CampusButtonVariant.secondary,
             key: const Key('my_sync_academic_via_cas'),
             onPressed: syncBusy ? null : widget.onSyncViaCas,
-            icon: const Icon(Icons.sync_rounded, size: 18),
-            label: Text(syncBusy ? '正在同步教务会话…' : '从一卡通同步教务会话'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.sync_rounded, size: 18),
+                const SizedBox(width: 8),
+                Flexible(child: Text(syncBusy ? '正在同步教务会话…' : '从一卡通同步教务会话')),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
         ],

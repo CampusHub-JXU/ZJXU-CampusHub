@@ -1,13 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/theme/app_theme_controller.dart';
-import '../../../core/theme/app_typography.dart';
-
 import 'package:prism_ui/campus.dart';
 
+import '../../../core/theme/app_design_tokens.dart';
+import '../../../core/theme/app_typography.dart';
+
 import '../../../shared/widgets/preferred_campus_scope.dart';
-import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_presentation.dart';
 
 /// 精简节次文本：去掉「第」字与多余空格（例如 `第 3-5 节` → `3-5节`）。
@@ -59,12 +56,8 @@ class HomeTodaySection extends StatelessWidget {
     if (today.isEmpty) return const SizedBox.shrink();
 
     final cs = Theme.of(context).colorScheme;
-    final primaryTextColor = AppThemeController.instance.resolveHomeTextColor(
-      context,
-      cs.onSurface,
-    );
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
+    final primaryTextColor = cs.onSurface;
+    final secondaryTextColor = cs.onSurfaceVariant;
 
     final Widget section;
     if (today.isCollapsed) {
@@ -80,17 +73,35 @@ class HomeTodaySection extends StatelessWidget {
       );
     }
 
-    final card = CampusCard(
-      padding: EdgeInsets.zero,
-      accentBarColor: today.isCollapsed ? null : cs.primary,
-      child: AppTileSurface(
-        blurred: false,
+    final card = CampusGlassCard(
+      radius: AppRadius.card,
+      onTap: onOpenSchedule,
+      child: ClipRSuperellipse(
         borderRadius: AppRadius.cardBorder,
-        padding: today.isCollapsed
-            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
-            : EdgeInsets.fromLTRB(14, today.title != '今天' ? 10 : 6, 14, 6),
-        onTap: onOpenSchedule,
-        child: section,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Padding(
+              padding: today.isCollapsed
+                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+                  : EdgeInsets.fromLTRB(
+                      14,
+                      today.title != '今天' ? 10 : 6,
+                      14,
+                      6,
+                    ),
+              child: section,
+            ),
+            if (!today.isCollapsed)
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: CampusTokens.accentWidth,
+                child: ColoredBox(color: cs.primary),
+              ),
+          ],
+        ),
       ),
     );
 

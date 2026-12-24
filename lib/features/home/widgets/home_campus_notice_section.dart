@@ -1,20 +1,17 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../../core/notice/notice_model.dart';
 import '../../../core/notice/notice_relevance.dart';
 import '../../../core/notice/notice_sync_store.dart';
 import '../../../core/profile/user_profile_controller.dart';
 import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_surface_style.dart';
-import '../../../shared/widgets/app_tile_surface.dart';
 import '../../../shared/widgets/copy_text_feedback.dart';
 
 /// 首页「今日公告」卡片：并入「今天」区块下方，仅展示当日新增公告。
 ///
-/// 视觉对齐 [HomeTodayAgendaCards]：外框采用 `AppHardTileShell(radius: AppRadius.card)`
-/// 配合 `AppTileSurface(blurred: false)`；仅保留发布日期与 [now] 同日（年月日一致）
+/// 与日程卡使用相同玻璃表面，仅保留发布日期与 [now] 同日（年月日一致）
 /// 的公告，无今日新增条目时整块收起不占位。
 class HomeCampusNoticeSection extends StatelessWidget {
   const HomeCampusNoticeSection({
@@ -52,115 +49,105 @@ class HomeCampusNoticeSection extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final primaryTextColor = AppThemeController.instance.resolveHomeTextColor(
-      context,
-      cs.onSurface,
-    );
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
+    final primaryTextColor = cs.onSurface;
+    final secondaryTextColor = cs.onSurfaceVariant;
 
-    return AppHardTileShell(
+    return CampusGlassCard(
       radius: AppRadius.card,
-      child: AppTileSurface(
-        blurred: false,
-        borderRadius: AppRadius.cardBorder,
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              button: true,
-              label: '查看全部今日公告',
-              excludeSemantics: true,
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            label: '查看全部今日公告',
+            excludeSemantics: true,
+            onTap: onTapAll,
+            child: InkWell(
               onTap: onTapAll,
-              child: InkWell(
-                onTap: onTapAll,
-                excludeFromSemantics: true,
-                borderRadius: BorderRadius.circular(AppRadius.control),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      Text(
-                        '今日公告',
-                        style: context.appText.group.copyWith(
-                          color: secondaryTextColor,
-                        ),
+              excludeFromSemantics: true,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Text(
+                      '今日公告',
+                      style: context.appText.group.copyWith(
+                        color: secondaryTextColor,
                       ),
-                      if (head.unreadCount > 0) ...[
-                        const SizedBox(width: 6),
-                        DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: cs.primary.withValues(
-                              alpha: isDark ? 0.18 : 0.10,
-                            ),
-                            shape: RoundedSuperellipseBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.tag,
-                              ),
-                            ),
+                    ),
+                    if (head.unreadCount > 0) ...[
+                      const SizedBox(width: 6),
+                      DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: cs.primary.withValues(
+                            alpha: isDark ? 0.18 : 0.10,
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              '${head.unreadCount} 条未读',
-                              style: context.appText.tag.copyWith(
-                                color: cs.primary,
-                                letterSpacing: 0,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.tag),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            '${head.unreadCount} 条未读',
+                            style: context.appText.tag.copyWith(
+                              color: cs.primary,
+                              letterSpacing: 0,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ),
-                      ],
-                      const Spacer(),
-                      Text(
-                        '查看全部',
-                        style: context.appText.meta.copyWith(
-                          color: cs.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: cs.primary,
                       ),
                     ],
-                  ),
+                    const Spacer(),
+                    Text(
+                      '查看全部',
+                      style: context.appText.meta.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: cs.primary,
+                    ),
+                  ],
                 ),
               ),
             ),
-            Divider(
-              height: 0.5,
-              thickness: 0.5,
-              color: cs.outlineVariant.withValues(alpha: 0.35),
-            ),
-            for (final (index, notice) in notices.indexed) ...[
-              if (index > 0)
-                Divider(
-                  height: 0.5,
-                  thickness: 0.5,
-                  color: cs.outlineVariant.withValues(alpha: 0.35),
-                ),
-              _NoticeRow(
-                notice: notice,
-                unread: head.unreadIds.contains(notice.id),
-                primaryTextColor: primaryTextColor,
-                secondaryTextColor: secondaryTextColor,
-                isLast: index == notices.length - 1,
-                onTap: () => onTapNotice(notice),
+          ),
+          Divider(
+            height: 0.5,
+            thickness: 0.5,
+            color: cs.outlineVariant.withValues(alpha: 0.35),
+          ),
+          for (final (index, notice) in notices.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 0.5,
+                thickness: 0.5,
+                color: cs.outlineVariant.withValues(alpha: 0.35),
               ),
-            ],
+            _NoticeRow(
+              notice: notice,
+              unread: head.unreadIds.contains(notice.id),
+              primaryTextColor: primaryTextColor,
+              secondaryTextColor: secondaryTextColor,
+              isLast: index == notices.length - 1,
+              onTap: () => onTapNotice(notice),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

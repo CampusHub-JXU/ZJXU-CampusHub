@@ -109,36 +109,55 @@ class HomePrimaryStatusHero extends StatelessWidget {
         kickerText != envStatusText && hero.kind != HomeHeroKind.beforeSemester;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildEnvRow(context, primaryTextColor),
         const SizedBox(height: 26),
         ValueListenableBuilder<bool>(
           valueListenable:
               PersonalizationController.instance.emblemWatermarkEnabled,
-          builder: (context, enabled, child) => Row(
-            children: [
-              Expanded(child: child!),
-              if (enabled) ...[
-                const SizedBox(width: 8),
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: Image.asset(
-                      _emblemAsset,
-                      width: (MediaQuery.sizeOf(context).width * .38).clamp(
-                        0.0,
-                        156.0,
+          builder: (context, enabled, child) {
+            if (!enabled) return child!;
+            final (fraction, limit, alpha) = switch (hero.kind) {
+              HomeHeroKind.holiday => (.30, 118.0, .075),
+              _ when !_isCourseKind => (.32, 124.0, .085),
+              _
+                  when showKicker ||
+                      AppHeroType.forTitle(hero.courseName ?? hero.headline) ==
+                          AppHeroType.long =>
+                (.26, 100.0, .065),
+              _ => (.30, 116.0, .08),
+            };
+            return Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Align(
+                          alignment: Alignment.bottomRight,
+                          child: Image.asset(
+                            _emblemAsset,
+                            width: (constraints.maxWidth * fraction).clamp(
+                              0.0,
+                              limit,
+                            ),
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                            filterQuality: FilterQuality.high,
+                            color: accentColor.withValues(alpha: alpha),
+                            colorBlendMode: BlendMode.srcIn,
+                          ),
+                        ),
                       ),
-                      fit: BoxFit.contain,
-                      filterQuality: FilterQuality.high,
-                      color: accentColor.withValues(alpha: .105),
-                      colorBlendMode: BlendMode.srcIn,
                     ),
                   ),
                 ),
+                child!,
               ],
-            ],
-          ),
+            );
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -375,7 +394,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          // 假期文案在第一个逗号后换行，两行短句不压右侧校徽。
+          // 假期文案在第一个逗号后换行，保留两行短句的节奏。
           hero.kind == HomeHeroKind.holiday
               ? hero.headline.replaceFirst('，', '，\n')
               : hero.headline,

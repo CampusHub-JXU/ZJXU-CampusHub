@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/campus.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart' show CampusButton, CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:jxu_campus_hub/app/course_reminder_coordinator.dart';
@@ -102,12 +102,12 @@ void main() {
 
   testWidgets('Android 默认关闭并与写入系统日历独立展示；iOS 隐藏课前提醒但展示写入系统日历', (tester) async {
     await pumpSettingsPage(tester);
+    expect(find.text('写入系统日历'), findsOneWidget);
     await revealCourseReminder(tester);
 
     expect(find.text('课前提醒'), findsOneWidget);
     expect(reminderSwitchValue(tester), isFalse);
-    expect(find.text('写入系统日历'), findsOneWidget);
-
+    await tester.pumpWidget(const SizedBox.shrink());
     await pumpSettingsPage(tester, platform: TargetPlatform.iOS);
     await tester.scrollUntilVisible(
       find.text('写入系统日历'),
@@ -117,6 +117,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('课前提醒'), findsNothing);
     expect(find.text('写入系统日历'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '日历 导出');
+    await tester.pumpAndSettle();
+    expect(find.text('写入系统日历'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '课前 原生');
+    await tester.pumpAndSettle();
+    expect(find.text('未找到相关设置'), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('切换课前提醒开关调用调度控制并可开启与关闭', (tester) async {
@@ -172,9 +178,9 @@ void main() {
     expect(reminderNative.setEnabledCalls, isEmpty);
     expect(reminderSwitchValue(tester), isFalse);
     expect(find.text('无法关闭旧日历提醒'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '扫描遗留日程'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '扫描遗留日程'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, '扫描遗留日程'));
+    await tester.tap(find.widgetWithText(CampusButton, '扫描遗留日程'));
     await tester.pumpAndSettle();
 
     // 已直接进入既有遗留日程扫描预览入口。
@@ -326,7 +332,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('无法关闭旧日历提醒'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, '扫描遗留日程'));
+    await tester.tap(find.widgetWithText(CampusButton, '扫描遗留日程'));
     await tester.pumpAndSettle();
 
     expect(find.text('关闭课表日历同步'), findsOneWidget);

@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:prism_ui/campus.dart';
-import 'package:flutter/services.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -38,12 +37,13 @@ import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/app_surface_style.dart';
 import '../../shared/widgets/app_tile_surface.dart';
-import '../../shared/widgets/glass_dialog_route.dart';
+import '../../shared/widgets/app_app_bar.dart';
+import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/preferred_campus_row.dart';
 import '../../shared/widgets/update_dialog.dart';
 import 'calendar_legacy_cleanup_dialog.dart';
-import 'settings_search_index.dart';
+import 'settings_catalog.dart';
 import 'widgets/semester_start_picker_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -52,10 +52,7 @@ class SettingsPage extends StatefulWidget {
   /// 宽屏（平板 / 折叠屏展开）下内容列限宽居中；手机宽度不受影响。
   static const double _contentMaxWidth = 640;
 
-  /// Bento 磁贴之间的间距，与「我的」页双列磁贴一致。
-  static const double _bentoGap = AppSpacing.sm;
-
-  /// 无小标题分组之间的垂直间距。
+  /// 同一节内列表之间的间距。
   static const double _groupGap = 14;
 
   /// 缓存平台包信息 Future，避免 build 重建时重复经 MethodChannel 查询。
@@ -275,21 +272,21 @@ class _SettingsPageState extends State<SettingsPage>
     setState(() => _searchQuery = '');
   }
 
-  Widget _buildDauTelemetryRow(BuildContext context) {
+  Widget _buildDauTelemetryRow(String title) {
     final telemetry = DauTelemetryService.instance;
     return ListenableBuilder(
       listenable: telemetry,
       builder: (context, _) => PlainSwitchRow(
         key: const Key('dau_telemetry_switch_row'),
         switchKey: const Key('dau_telemetry_switch'),
-        title: '匿名活跃统计',
+        title: title,
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
     );
   }
 
-  Widget _buildCheckUpdateRow(BuildContext context) {
+  Widget _buildCheckUpdateRow(BuildContext context, String title) {
     return ValueListenableBuilder<AppRelease?>(
       valueListenable: UpdateChecker.instance.availableRelease,
       builder: (context, release, _) {
@@ -311,7 +308,7 @@ class _SettingsPageState extends State<SettingsPage>
                       value = null;
                     }
                     return PlainListRow(
-                      title: '检查更新',
+                      title: title,
                       // 后台下载 / 就绪的非阻塞状态提示：下载中给紧凑进度，
                       // 就绪提示「已下载完成，点击安装」；行点击仍可重开弹窗
                       // 查看详情 / 取消 / 安装。
@@ -338,13 +335,13 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  Widget _buildCourseReminderSwitchRow(BuildContext context) {
+  Widget _buildCourseReminderSwitchRow(String title) {
     final reminderStatus = _courseReminder.status;
     final reminderEnabled = reminderStatus.enabled;
     return PlainSwitchRow(
       key: const Key('course_reminder_row'),
       switchKey: const Key('course_reminder_switch'),
-      title: '课前提醒',
+      title: title,
       value: reminderEnabled,
       enabled: !_reminderBusy && !_busy,
       onChanged: (nextValue) {
@@ -354,10 +351,10 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  Widget _buildReminderRow() {
+  Widget _buildReminderRow(String title) {
     final enabled = _courseReminder.enabled;
     return PlainListRow(
-      title: '提前提醒',
+      title: title,
       // 未开启课前提醒时提前量不生效：禁用下拉并说明原因。
       subtitle: enabled ? null : '开启课前提醒后生效',
       trailing: AppDropdown<int>(
@@ -388,473 +385,271 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  List<Widget> _buildSearchResults(
-    BuildContext context,
-    String query,
-    bool isAndroid,
-  ) {
-    final tokens = query
+  Widget? _buildItem(SettingsItem item, {required bool searching}) {
+    final title = item.title;
+    final cs = Theme.of(context).colorScheme;
+    final reminder = _courseReminder.status;
+    final channelEnabled = reminder.enabled && reminder.notificationsAllowed;
+    void navigate() => context.pushNamed(item.routeName!);
+    switch (item.action) {
+      case null:
+        return PlainListRow(
+          title: title,
+          subtitle: item.breadcrumb,
+          onTap: navigate,
+        );
+      case SettingsAction.theme:
+      case SettingsAction.personalization:
+        return _AppearanceTile(
+          item: item,
+          searching: searching,
+          onTap: navigate,
+        );
+      case SettingsAction.semester:
+        return _buildSemesterBentoTile(context, title, searching);
+      case SettingsAction.calendar:
+        return _buildCalendarBentoTile(context, title, searching);
+      case SettingsAction.status:
+        final notice = _calendarDetailNotice;
+        return notice == null
+            ? null
+            : PlainListRow(
+                title: title,
+                subtitle: notice,
+                titleColor:
+                    _control.state == CalendarSyncControlState.cleanupPending
+                    ? cs.error
+                    : null,
+              );
+      case SettingsAction.scan:
+        if (_progress case final String progress) {
+          return RefreshStatusLine(refreshing: true, loadingLabel: progress);
+        }
+        return _showScanEntry
+            ? PlainListRow(title: title, onTap: () => unawaited(_startScan()))
+            : null;
+      case SettingsAction.cleanup:
+        return _control.state == CalendarSyncControlState.cleanupPending &&
+                _cleanupNote != null
+            ? PlainListRow(title: title, subtitle: _cleanupNote)
+            : null;
+      case SettingsAction.reminder:
+        return _buildCourseReminderSwitchRow(title);
+      case SettingsAction.advance:
+        return _buildReminderRow(title);
+      case SettingsAction.notifications:
+        if (!reminder.enabled || reminder.notificationsAllowed) return null;
+        return PlainListRow(
+          key: const Key('course_reminder_notification_warning'),
+          title: title,
+          value: '去设置',
+          emphasizeValue: true,
+          titleColor: cs.error,
+          onTap: () =>
+              unawaited(_openSystemSetting(SystemSettingsTarget.notifications)),
+        );
+      case SettingsAction.channel:
+        if (!channelEnabled) return null;
+        return PlainListRow(
+          key: const Key('course_reminder_channel_settings'),
+          title: title,
+          subtitle: '系统频道：课前提醒',
+          onTap: () => unawaited(
+            _openSystemSetting(SystemSettingsTarget.notificationChannel),
+          ),
+        );
+      case SettingsAction.promoted:
+        if (!channelEnabled ||
+            !reminder.promotedNotificationsSupported ||
+            reminder.promotedNotificationsAllowed) {
+          return null;
+        }
+        return PlainListRow(
+          key: const Key('course_reminder_live_update_warning'),
+          title: title,
+          subtitle: '支持的设备可显示课前倒计时',
+          value: '去设置',
+          emphasizeValue: true,
+          onTap: () => unawaited(
+            _openSystemSetting(SystemSettingsTarget.promotedNotifications),
+          ),
+        );
+      case SettingsAction.alarm:
+        if (!channelEnabled || reminder.exactAlarmsAllowed) return null;
+        return PlainListRow(
+          key: const Key('course_reminder_exact_alarm_warning'),
+          title: title,
+          subtitle: '提醒可能存在延迟',
+          value: '去授权',
+          emphasizeValue: true,
+          onTap: () =>
+              unawaited(_openSystemSetting(SystemSettingsTarget.exactAlarms)),
+        );
+      case SettingsAction.campus:
+        return const PreferredCampusRow();
+      case SettingsAction.update:
+        return _buildCheckUpdateRow(context, title);
+      case SettingsAction.route:
+        return _UpdateRouteRow(title);
+      case SettingsAction.telemetry:
+        return _buildDauTelemetryRow(title);
+      case SettingsAction.cache:
+        return PlainListRow(
+          title: title,
+          onTap: () => _clearOfflineCache(context),
+        );
+      case SettingsAction.welcome:
+        return PlainListRow(title: title, onTap: () => _replayWelcome(context));
+    }
+  }
+
+  List<Widget> _settingsContent(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    final android = platform == TargetPlatform.android;
+    final tokens = _searchQuery
+        .trim()
         .toLowerCase()
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
         .toList();
-    final entries = <_SettingsSearchEntry>[
-      _SettingsSearchEntry(
-        keywords: '所在校区 梁林 平湖',
-        builder: (_) => const PreferredCampusRow(),
-      ),
-      _SettingsSearchEntry(
-        keywords: '主题与材质 主题 材质 模式 浅色 深色 跟随系统 色彩 配色 颜色 字体 排版',
-        builder: (context) => ListenableBuilder(
-          listenable: AppPreferencesController.instance,
-          builder: (context, _) => PlainListRow(
-            title: '主题与材质',
-            value: _ThemeBentoTile._themeModeLabel(
-              AppPreferencesController.instance.state.themeMode,
-            ),
-            onTap: () => context.pushNamed('appearance-theme'),
+    final searching = tokens.isNotEmpty;
+    final results = <Widget>[];
+    final blocks = <SettingsBlock, List<Widget>>{};
+    for (final item in settingsCatalog) {
+      if (item.androidOnly && !android) continue;
+      if ((item.action == SettingsAction.calendar ||
+              item.block == SettingsBlock.calendar) &&
+          !android &&
+          platform != TargetPlatform.iOS) {
+        continue;
+      }
+      if (searching
+          ? !tokens.every(item.searchText.contains)
+          : item.block == null) {
+        continue;
+      }
+      final row = _buildItem(item, searching: searching);
+      if (row == null) continue;
+      if (searching) {
+        results.add(row);
+      } else {
+        (blocks[item.block!] ??= []).add(row);
+      }
+    }
+    if (searching) {
+      return [
+        if (results.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(child: Text('未找到相关设置', style: context.appText.meta)),
+          )
+        else
+          PlainListGroup(children: results),
+      ];
+    }
+    SettingsGroup? previous;
+    for (final MapEntry(key: block, value: rows) in blocks.entries) {
+      if (previous != block.group) {
+        if (previous != null) {
+          results.add(const SizedBox(height: kPlainListGroupGap));
+        }
+        results.add(PlainSectionHeader(block.group.title));
+        previous = block.group;
+      } else {
+        results.add(
+          SizedBox(
+            height: block == SettingsBlock.calendar
+                ? AppSpacing.sm
+                : SettingsPage._groupGap,
           ),
-        ),
-      ),
-      _SettingsSearchEntry(
-        keywords: '首页个性化 首页 个性化 壁纸 流体 背景 视效',
-        builder: (context) {
-          final personalization = PersonalizationController.instance;
-          return ListenableBuilder(
-            listenable: Listenable.merge([
-              personalization.shaderEnabled,
-              personalization.backgroundImagePath,
-            ]),
-            builder: (context, _) {
-              final hasWallpaper =
-                  personalization.backgroundImagePath.value?.isNotEmpty ??
-                  false;
-              final statusText = personalization.shaderEnabled.value
-                  ? '流体背景'
-                  : (hasWallpaper ? '自定义壁纸' : '默认背景');
-              return PlainListRow(
-                title: '首页个性化',
-                value: statusText,
-                onTap: () => context.pushNamed('appearance-personalization'),
-              );
-            },
-          );
-        },
-      ),
-      _SettingsSearchEntry(
-        keywords: '开学日 开学 学期 日期 校历 恢复默认',
-        builder: (context) {
-          final term = _resolved ?? ScheduleTermContext.current();
-          return ValueListenableBuilder<DateTime>(
-            valueListenable: SemesterCalendar.instance.semesterStartDate,
-            builder: (context, date, _) => PlainListRow(
-              title: '开学日',
-              value: '${_formatDotDate(date)} · ${_compactTermLabel(term)}',
-              onTap: () => _pickSemesterStartDate(context, date),
-            ),
-          );
-        },
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '写入系统日历 写入 系统 日历 同步 课表 导出',
-        builder: (context) {
-          final state = _control.state;
-          final isEnabled = state == CalendarSyncControlState.enabled;
-          final statusText = switch (state) {
-            CalendarSyncControlState.enabled =>
-              _control.isWaitingForIdentity ? '需重新登录' : '已开启',
-            CalendarSyncControlState.off => null,
-            CalendarSyncControlState.paused =>
-              ZhengfangAuth.instance.verifiedStudentId == null
-                  ? '已暂停 · 待登录'
-                  : '已暂停 · 账号不符',
-            CalendarSyncControlState.cleanupPending => '待清理遗留日程',
-          };
-          return PlainSwitchRow(
-            title: '写入系统日历',
-            subtitle: statusText,
-            value: isEnabled,
-            enabled: !_busy,
-            onChanged: (nextValue) {
-              if (_busy) return;
-              unawaited(nextValue ? _requestEnable() : _startScan());
-            },
-          );
-        },
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '课前提醒 课前 提醒 通知 原生 闹钟',
-        builder: _buildCourseReminderSwitchRow,
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '提前提醒 课前提醒 提醒 时间 提前 分钟',
-        builder: (_) => _buildReminderRow(),
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        visible: _progress != null || _showScanEntry,
-        keywords: '扫描遗留日程 扫描 遗留 日程 清理 日历',
-        builder: (_) => _progress != null
-            ? _busyRow(_progress!)
-            : PlainListRow(
-                title: '扫描遗留日程',
-                onTap: () => unawaited(_startScan()),
-              ),
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '桌面组件 桌面 组件 小组件 快捷方式 课表 widget',
-        builder: (context) => PlainListRow(
-          title: '桌面组件',
-          onTap: () => context.pushNamed('desktop-background'),
-        ),
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '权限与后台 权限 后台 保活 通知 日历 闹钟 电池 自启动 快捷方式',
-        builder: (context) => PlainListRow(
-          title: '权限与后台',
-          onTap: () => context.pushNamed('permissions'),
-        ),
-      ),
-      _SettingsSearchEntry(
-        keywords: 'ai 模型与接口 模型 接口 大模型 api 密钥 key',
-        builder: (context) => PlainListRow(
-          title: 'AI 模型与接口',
-          onTap: () => context.pushNamed('ai-settings'),
-        ),
-      ),
-      _SettingsSearchEntry(
-        keywords: '检查更新 检查 更新 版本 升级 新版本',
-        builder: _buildCheckUpdateRow,
-      ),
-      _SettingsSearchEntry(
-        androidOnly: true,
-        keywords: '更新下载线路 更新 下载 线路 节点 自动 r2 cloudflare edgeone',
-        builder: (_) => const _UpdateRouteRow(),
-      ),
-      _SettingsSearchEntry(
-        keywords: '匿名活跃统计 遥测 统计 隐私 活跃 dau telemetry',
-        builder: _buildDauTelemetryRow,
-      ),
-      _SettingsSearchEntry(
-        keywords: '清除离线缓存 清除 离线 缓存 清理',
-        builder: (context) => PlainListRow(
-          title: '清除离线缓存',
-          onTap: () => _clearOfflineCache(context),
-        ),
-      ),
-      _SettingsSearchEntry(
-        keywords: '重放新手引导 重放 新手 引导 欢迎 向导',
-        builder: (context) =>
-            PlainListRow(title: '重放新手引导', onTap: () => _replayWelcome(context)),
-      ),
-    ];
-
-    return [
-      for (final entry in entries)
-        if ((!entry.androidOnly || isAndroid) &&
-            entry.visible &&
-            tokens.every(entry.keywords.contains))
-          entry.builder(context),
-      // 子页面具体设置项（索引树见 settings_search_index.dart）：命中后
-      // 以「标题 + 路径」行展示，点击直达对应子页面。
-      for (final item in kSettingsSearchIndex)
-        if ((!item.androidOnly || isAndroid) &&
-            item.visible &&
-            tokens.every(item.searchText.contains))
-          PlainListRow(
-            title: item.title,
-            subtitle: item.breadcrumb,
-            onTap: () => context.pushNamed(item.routeName),
-          ),
-    ];
-  }
-
-  Widget _constrainedContent(Widget child) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: SettingsPage._contentMaxWidth - 2 * AppSpacing.lg,
-        ),
-        child: child,
-      ),
-    );
+        );
+      }
+      results.add(
+        block.bento
+            ? IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, tile) in rows.indexed) ...[
+                      if (i > 0) const SizedBox(width: AppSpacing.sm),
+                      Expanded(child: tile),
+                    ],
+                  ],
+                ),
+              )
+            : PlainListGroup(children: rows),
+      );
+    }
+    return results;
   }
 
   @override
   Widget build(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    final isAndroid = platform == TargetPlatform.android;
-    final calendarAvailable = isAndroid || platform == TargetPlatform.iOS;
-    final trimmedQuery = _searchQuery.trim();
-    final searchResults = trimmedQuery.isEmpty
-        ? const <Widget>[]
-        : _buildSearchResults(context, trimmedQuery, isAndroid);
-    final topPadding = MediaQuery.paddingOf(context).top;
-    final textScaler = MediaQuery.textScalerOf(context);
-    final searchBarHeight = math.max(46.0, textScaler.scale(16.0) * 1.5 + 24.0);
-    final collapsedToolbarHeight = math.max(
-      kToolbarHeight,
-      searchBarHeight + 10.0,
+    final searchHeight = math.max(
+      46.0,
+      MediaQuery.textScalerOf(context).scale(16) * 1.5 + 24,
     );
-    final expandedToolbarHeight = math.max(
-      kToolbarHeight,
-      textScaler.scale(20.0) * 1.5 + 20.0,
-    );
-    final hasBackButton =
-        ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
-
     return Scaffold(
+      appBar: AppAppBar(
+        title: const Text('设置'),
+        bottom: PreferredSize(
+          preferredSize: Size.fromHeight(searchHeight + 8),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: SettingsPage._contentMaxWidth,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  8,
+                ),
+                child: SizedBox(
+                  height: searchHeight,
+                  child: _SettingsSearchField(
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    onClear: _clearSearch,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       body: SafeArea(
         top: false,
-        child: CustomScrollView(
-          slivers: [
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _CollapsingSettingsHeaderDelegate(
-                topPadding: topPadding,
-                expandedToolbarHeight: expandedToolbarHeight,
-                collapsedToolbarHeight: collapsedToolbarHeight,
-                searchBarHeight: searchBarHeight,
-                hasBackButton: hasBackButton,
-                controller: _searchController,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                onClear: _clearSearch,
-              ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: SettingsPage._contentMaxWidth,
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                32,
-              ),
-              sliver: SliverList.list(
-                children: [
-                  if (trimmedQuery.isNotEmpty) ...[
-                    if (searchResults.isEmpty)
-                      _constrainedContent(
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 48),
-                          child: Center(
-                            child: Text('未找到相关设置', style: context.appText.meta),
-                          ),
-                        ),
-                      )
-                    else
-                      _constrainedContent(
-                        PlainListGroup(children: searchResults),
-                      ),
-                  ] else ...[
-                    _constrainedContent(
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _ThemeBentoTile(
-                                onTap: () =>
-                                    context.pushNamed('appearance-theme'),
-                              ),
-                            ),
-                            const SizedBox(width: SettingsPage._bentoGap),
-                            Expanded(
-                              child: _PersonalizationBentoTile(
-                                onTap: () => context.pushNamed(
-                                  'appearance-personalization',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: SettingsPage._groupGap),
-                    _constrainedContent(
-                      _buildSemesterAndCalendarSection(
-                        context,
-                        calendarAvailable: calendarAvailable,
-                        isAndroid: isAndroid,
-                      ),
-                    ),
-                    const SizedBox(height: SettingsPage._groupGap),
-                    _constrainedContent(
-                      PlainListGroup(
-                        children: [
-                          const PreferredCampusRow(),
-                          if (isAndroid) ...[
-                            PlainListRow(
-                              title: '桌面组件',
-                              onTap: () =>
-                                  context.pushNamed('desktop-background'),
-                            ),
-                            PlainListRow(
-                              title: '权限与后台',
-                              onTap: () => context.pushNamed('permissions'),
-                            ),
-                          ],
-                          PlainListRow(
-                            title: 'AI 模型与接口',
-                            onTap: () => context.pushNamed('ai-settings'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: SettingsPage._groupGap),
-                    _constrainedContent(
-                      PlainListGroup(
-                        children: [
-                          _buildCheckUpdateRow(context),
-                          if (isAndroid) const _UpdateRouteRow(),
-                          _buildDauTelemetryRow(context),
-                          PlainListRow(
-                            title: '清除离线缓存',
-                            onTap: () => _clearOfflineCache(context),
-                          ),
-                          PlainListRow(
-                            title: '重放新手引导',
-                            onTap: () => _replayWelcome(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    32,
+                  ),
+                  sliver: SliverList.list(children: _settingsContent(context)),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSemesterAndCalendarSection(
-    BuildContext context, {
-    required bool calendarAvailable,
-    required bool isAndroid,
-  }) {
-    final state = _control.state;
-    final progress = _progress;
-    final detailNotice = _calendarDetailNotice;
-    final hasCalendarRows =
-        detailNotice != null ||
-        progress != null ||
-        _showScanEntry ||
-        (state == CalendarSyncControlState.cleanupPending &&
-            _cleanupNote != null);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _buildSemesterBentoTile(context)),
-              if (calendarAvailable) ...[
-                const SizedBox(width: SettingsPage._bentoGap),
-                Expanded(child: _buildCalendarBentoTile(context)),
-              ],
-            ],
-          ),
-        ),
-        if (calendarAvailable && hasCalendarRows) ...[
-          const SizedBox(height: SettingsPage._bentoGap),
-          PlainListGroup(
-            children: [
-              if (detailNotice != null)
-                PlainListRow(
-                  title: '同步状态',
-                  subtitle: detailNotice,
-                  titleColor: state == CalendarSyncControlState.cleanupPending
-                      ? Theme.of(context).colorScheme.error
-                      : null,
-                ),
-              if (progress != null)
-                _busyRow(progress)
-              else if (_showScanEntry)
-                PlainListRow(
-                  title: '扫描遗留日程',
-                  onTap: () => unawaited(_startScan()),
-                ),
-              if (state == CalendarSyncControlState.cleanupPending &&
-                  _cleanupNote != null)
-                PlainListRow(title: '上次清理结果', subtitle: _cleanupNote),
-            ],
-          ),
-        ],
-        if (isAndroid) ...[
-          const SizedBox(height: SettingsPage._groupGap),
-          _buildCourseReminderGroup(context),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildCourseReminderGroup(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final reminderStatus = _courseReminder.status;
-    final reminderEnabled = reminderStatus.enabled;
-    final missingNotifications =
-        reminderEnabled && !reminderStatus.notificationsAllowed;
-    final showChannelGuidance =
-        reminderEnabled && reminderStatus.notificationsAllowed;
-    final missingPromotedNotifications =
-        showChannelGuidance &&
-        reminderStatus.promotedNotificationsSupported &&
-        !reminderStatus.promotedNotificationsAllowed;
-    final degradedExactAlarms =
-        reminderEnabled &&
-        reminderStatus.notificationsAllowed &&
-        !reminderStatus.exactAlarmsAllowed;
-
-    return PlainListGroup(
-      children: [
-        _buildCourseReminderSwitchRow(context),
-        _buildReminderRow(),
-        if (missingNotifications)
-          PlainListRow(
-            key: const Key('course_reminder_notification_warning'),
-            title: '课前通知暂不可用',
-            value: '去设置',
-            emphasizeValue: true,
-            titleColor: cs.error,
-            onTap: () => unawaited(_openNotificationSettings(context)),
-          ),
-        if (showChannelGuidance)
-          PlainListRow(
-            key: const Key('course_reminder_channel_settings'),
-            title: '通知横幅与悬浮设置',
-            subtitle: '系统频道：课前提醒',
-            onTap: () => unawaited(_openCourseReminderChannelSettings(context)),
-          ),
-        if (missingPromotedNotifications)
-          PlainListRow(
-            key: const Key('course_reminder_live_update_warning'),
-            title: '课前实时通知',
-            subtitle: '支持的设备可显示课前倒计时',
-            value: '去设置',
-            emphasizeValue: true,
-            onTap: () => unawaited(_openPromotedNotificationSettings(context)),
-          ),
-        if (degradedExactAlarms)
-          PlainListRow(
-            key: const Key('course_reminder_exact_alarm_warning'),
-            title: '精确闹钟设置',
-            subtitle: '提醒可能存在延迟',
-            value: '去授权',
-            emphasizeValue: true,
-            onTap: () => unawaited(_openExactAlarmSettings(context)),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildSemesterBentoTile(BuildContext context) {
+  Widget _buildSemesterBentoTile(
+    BuildContext context,
+    String title,
+    bool searching,
+  ) {
     final cs = Theme.of(context).colorScheme;
     final term = _resolved ?? ScheduleTermContext.current();
     final termText = _compactTermLabel(term);
@@ -862,6 +657,13 @@ class _SettingsPageState extends State<SettingsPage>
     return ValueListenableBuilder<DateTime>(
       valueListenable: SemesterCalendar.instance.semesterStartDate,
       builder: (context, semesterStartDate, _) {
+        if (searching) {
+          return PlainListRow(
+            title: title,
+            value: '${_formatDotDate(semesterStartDate)} · $termText',
+            onTap: () => _pickSemesterStartDate(context, semesterStartDate),
+          );
+        }
         final defaultStart = SemesterCalendar.defaultSemesterStartFor(
           DateTime.now(),
         );
@@ -871,7 +673,8 @@ class _SettingsPageState extends State<SettingsPage>
         );
         return _SettingsBentoTile(
           semanticsLabel:
-              '开学日 ${semesterStartDate.month}月${semesterStartDate.day}日，$termText',
+              '$title ${semesterStartDate.month}月${semesterStartDate.day}日，$termText',
+
           onTap: () => _pickSemesterStartDate(context, semesterStartDate),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -885,7 +688,8 @@ class _SettingsPageState extends State<SettingsPage>
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('开学日', style: context.appText.group),
+                    Text(title, style: context.appText.group),
+
                     if (isModified)
                       InkWell(
                         onTap: () => unawaited(
@@ -950,7 +754,11 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  Widget _buildCalendarBentoTile(BuildContext context) {
+  Widget _buildCalendarBentoTile(
+    BuildContext context,
+    String title,
+    bool searching,
+  ) {
     final cs = Theme.of(context).colorScheme;
     final state = _control.state;
     final isEnabled = state == CalendarSyncControlState.enabled;
@@ -975,8 +783,17 @@ class _SettingsPageState extends State<SettingsPage>
       unawaited(nextValue ? _requestEnable() : _startScan());
     }
 
+    if (searching) {
+      return PlainSwitchRow(
+        title: title,
+        subtitle: state == CalendarSyncControlState.off ? null : statusText,
+        value: isEnabled,
+        enabled: !_busy,
+        onChanged: handleToggle,
+      );
+    }
     return _SettingsBentoTile(
-      semanticsLabel: '写入系统日历',
+      semanticsLabel: title,
       semanticsToggled: isEnabled,
       onTap: _busy ? null : () => handleToggle(!isEnabled),
       child: Column(
@@ -1001,7 +818,7 @@ class _SettingsPageState extends State<SettingsPage>
           const SizedBox(height: 14),
           const Spacer(),
           Text(
-            '写入系统日历',
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: context.appText.rowTitleStrong.copyWith(height: 1.2),
@@ -1018,27 +835,6 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  /// 在途提示行：真实 Future 进行中才构建，空闲时不占位、不显示动画。
-  Widget _busyRow(String label) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      kPlainListRowInset,
-      8,
-      kPlainListRowInset,
-      8,
-    ),
-    child: Row(
-      children: [
-        const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Text(label, style: context.appText.secondary)),
-      ],
-    ),
-  );
-
   Future<void> _toggleCourseReminder(bool nextValue) async {
     if (_reminderBusy || _busy) return;
     setState(() => _reminderBusy = true);
@@ -1053,7 +849,7 @@ class _SettingsPageState extends State<SettingsPage>
     switch (result) {
       case CourseReminderToggleResult.updated:
         if (!nextValue) {
-          _showSnack('课前提醒已关闭');
+          AppFeedback.toast(context, '课前提醒已关闭');
           return;
         }
         final status = _courseReminder.status;
@@ -1062,7 +858,9 @@ class _SettingsPageState extends State<SettingsPage>
             context,
             '未开启通知权限，课前提醒暂无法弹出',
             actionLabel: '去设置',
-            onAction: () => unawaited(_openNotificationSettings(context)),
+            onAction: () => unawaited(
+              _openSystemSetting(SystemSettingsTarget.notifications),
+            ),
           );
           return;
         }
@@ -1071,11 +869,12 @@ class _SettingsPageState extends State<SettingsPage>
             context,
             '课前提醒已开启；精确闹钟未授予，提醒可能存在延迟',
             actionLabel: '去授权',
-            onAction: () => unawaited(_openExactAlarmSettings(context)),
+            onAction: () =>
+                unawaited(_openSystemSetting(SystemSettingsTarget.exactAlarms)),
           );
           return;
         }
-        _showSnack('课前提醒已开启');
+        AppFeedback.toast(context, '课前提醒已开启');
       case CourseReminderToggleResult.notificationsBlocked:
         final status = await AppNotificationService.instance
             .deliveryAvailability(CourseReminderChannel.notificationChannelId);
@@ -1086,8 +885,8 @@ class _SettingsPageState extends State<SettingsPage>
           actionLabel: '去设置',
           onAction: () => unawaited(
             status == AppNotificationAvailability.channelDisabled
-                ? _openCourseReminderChannelSettings(context)
-                : _openNotificationSettings(context),
+                ? _openSystemSetting(SystemSettingsTarget.notificationChannel)
+                : _openSystemSetting(SystemSettingsTarget.notifications),
           ),
         );
       case CourseReminderToggleResult.legacyCalendarBlocked:
@@ -1102,65 +901,37 @@ class _SettingsPageState extends State<SettingsPage>
         if (!mounted || !shouldScan) return;
         await _startScan();
       case CourseReminderToggleResult.failed:
-        _showSnack('课前提醒设置失败，请稍后重试');
+        AppFeedback.toast(context, '课前提醒设置失败，请稍后重试');
     }
   }
 
-  Future<void> _openNotificationSettings(BuildContext context) async {
+  Future<void> _openSystemSetting(SystemSettingsTarget target) async {
     final result = await SystemSettingsLauncher.instance.open(
-      SystemSettingsTarget.notifications,
+      target,
+      channelId: target == SystemSettingsTarget.notificationChannel
+          ? CourseReminderChannel.notificationChannelId
+          : null,
     );
-    if (!context.mounted) return;
-    final message = switch (result) {
-      SystemSettingsOpenResult.target => null,
-      SystemSettingsOpenResult.appDetails => '未能直达通知设置，已打开应用详情页，请在「通知」中手动开启',
-      SystemSettingsOpenResult.settings => '未能直达通知设置，已打开系统设置首页，请在「通知管理」中手动开启',
-      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    if (!mounted || result == SystemSettingsOpenResult.target) return;
+    final (name, details, settings) = switch (target) {
+      SystemSettingsTarget.notificationChannel => (
+        '该通知渠道',
+        '请在「通知」中手动查找',
+        '请手动查找',
+      ),
+      SystemSettingsTarget.promotedNotifications => (
+        '实时通知设置',
+        '请在「通知」中手动开启',
+        '请手动查找',
+      ),
+      SystemSettingsTarget.exactAlarms => ('精确闹钟设置', '请手动授予', '请手动查找'),
+      _ => ('通知设置', '请在「通知」中手动开启', '请在「通知管理」中手动开启'),
     };
-    if (message != null) _showSnack(message);
-  }
-
-  Future<void> _openCourseReminderChannelSettings(BuildContext context) async {
-    final result = await SystemSettingsLauncher.instance.open(
-      SystemSettingsTarget.notificationChannel,
-      channelId: CourseReminderChannel.notificationChannelId,
-    );
-    if (!context.mounted) return;
-    final message = switch (result) {
-      SystemSettingsOpenResult.target => null,
-      SystemSettingsOpenResult.appDetails => '未能直达该通知渠道，已打开应用详情页，请在「通知」中手动查找',
-      SystemSettingsOpenResult.settings => '未能直达该通知渠道，已打开系统设置首页，请手动查找',
-      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
-    };
-    if (message != null) _showSnack(message);
-  }
-
-  Future<void> _openPromotedNotificationSettings(BuildContext context) async {
-    final result = await SystemSettingsLauncher.instance.open(
-      SystemSettingsTarget.promotedNotifications,
-    );
-    if (!context.mounted) return;
-    final message = switch (result) {
-      SystemSettingsOpenResult.target => null,
-      SystemSettingsOpenResult.appDetails => '未能直达实时通知设置，已打开应用详情页，请在「通知」中手动开启',
-      SystemSettingsOpenResult.settings => '未能直达实时通知设置，已打开系统设置首页，请手动查找',
-      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
-    };
-    if (message != null) _showSnack(message);
-  }
-
-  Future<void> _openExactAlarmSettings(BuildContext context) async {
-    final result = await SystemSettingsLauncher.instance.open(
-      SystemSettingsTarget.exactAlarms,
-    );
-    if (!context.mounted) return;
-    final message = switch (result) {
-      SystemSettingsOpenResult.target => null,
-      SystemSettingsOpenResult.appDetails => '未能直达精确闹钟设置，已打开应用详情页，请手动授予',
-      SystemSettingsOpenResult.settings => '未能直达精确闹钟设置，已打开系统设置首页，请手动查找',
-      SystemSettingsOpenResult.unavailable => '未能打开系统设置，请手动前往系统「应用管理」调整',
-    };
-    if (message != null) _showSnack(message);
+    AppFeedback.toast(context, switch (result) {
+      SystemSettingsOpenResult.appDetails => '未能直达$name，已打开应用详情页，$details',
+      SystemSettingsOpenResult.settings => '未能直达$name，已打开系统设置首页，$settings',
+      _ => '未能打开系统设置，请手动前往系统「应用管理」调整',
+    });
   }
 
   /// 开关打开：先用**当前**已验证身份校验，再让用户选择目标日历。
@@ -1168,11 +939,11 @@ class _SettingsPageState extends State<SettingsPage>
     final auth = ZhengfangAuth.instance;
     final studentId = auth.currentStudentId?.trim() ?? '';
     if (!auth.isLoggedIn || studentId.isEmpty) {
-      _showSnack('请先登录教务系统，再开启课表日历同步');
+      AppFeedback.toast(context, '请先登录教务系统，再开启课表日历同步');
       return;
     }
     if (_control.state == CalendarSyncControlState.cleanupPending) {
-      _showSnack('存在未完成的清理，请先点击「扫描遗留日程」');
+      AppFeedback.toast(context, '存在未完成的清理，请先点击「扫描遗留日程」');
       return;
     }
 
@@ -1233,7 +1004,7 @@ class _SettingsPageState extends State<SettingsPage>
     setState(() => _progress = null);
     if (scan == null) {
       setState(() => _busy = false);
-      _showSnack('扫描遗留日程失败，请稍后重试');
+      AppFeedback.toast(context, '扫描遗留日程失败，请稍后重试');
       return;
     }
     await _presentPreview(scan);
@@ -1246,7 +1017,7 @@ class _SettingsPageState extends State<SettingsPage>
     //（不伪造「系统日历干净」）；仅在可 dismiss 时才回到关闭态。
     if (scan.dismissible) {
       await _control.dismissLegacyCleanupPreview(scan);
-      if (mounted) _showSnack('未发现带当前应用标记的遗留日程');
+      if (mounted) AppFeedback.toast(context, '未发现带当前应用标记的遗留日程');
       return;
     }
 
@@ -1290,7 +1061,7 @@ class _SettingsPageState extends State<SettingsPage>
     }
     if (!mounted) return;
     if (!granted) {
-      _showSnack('未获得日历读写权限，无法扫描遗留日程');
+      AppFeedback.toast(context, '未获得日历读写权限，无法扫描遗留日程');
       return;
     }
     await _runScan();
@@ -1315,7 +1086,7 @@ class _SettingsPageState extends State<SettingsPage>
       _progress = null;
       _cleanupNote = message;
     });
-    _showSnack(message);
+    AppFeedback.toast(context, message);
   }
 
   String _cleanupResultMessage(CalendarLegacyCleanupResult result) {
@@ -1354,34 +1125,41 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<_CalendarSyncTarget?> _askCalendarTarget() {
-    return showGlassDialog<_CalendarSyncTarget>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('开启课表日历同步'),
-        content: const Text(
-          '将把课表写入系统日历，仅在应用前台同步，用于系统日历查看（不含提醒，课前提醒请使用「课前提醒」）。\n\n'
-          '推荐使用本应用的专属本地日历；部分系统日历应用可能不显示它，也可以改选其他可写日历。\n\n'
-          '手动编辑已写入的事件后，下一次课表同步会覆盖这些修改。',
+    return showCampusBottomSheet<_CalendarSyncTarget>(
+      context,
+      builder: (dialogContext) => Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('开启课表日历同步', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              '将把课表写入系统日历，仅在应用前台同步，用于系统日历查看（不含提醒，课前提醒请使用「课前提醒」）。\n\n'
+              '推荐使用本应用的专属本地日历；部分系统日历应用可能不显示它，也可以改选其他可写日历。\n\n'
+              '手动编辑已写入的事件后，下一次课表同步会覆盖这些修改。',
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            CampusButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_CalendarSyncTarget.local),
+              child: const Text('使用专属本地日历'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            CampusButton(
+              variant: CampusButtonVariant.secondary,
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_CalendarSyncTarget.existing),
+              child: const Text('选择其他日历'),
+            ),
+            CampusButton(
+              variant: CampusButtonVariant.ghost,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(_CalendarSyncTarget.existing),
-            child: const Text('选择其他日历'),
-          ),
-          TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(_CalendarSyncTarget.local),
-            child: const Text('使用专属本地日历'),
-          ),
-        ],
       ),
     );
   }
@@ -1394,7 +1172,7 @@ class _SettingsPageState extends State<SettingsPage>
         await channel.checkPermissions() || await channel.requestPermissions();
     if (!mounted) return;
     if (!granted) {
-      _showSnack('未获得日历读写权限，已取消');
+      AppFeedback.toast(context, '未获得日历读写权限，已取消');
       return;
     }
 
@@ -1403,12 +1181,12 @@ class _SettingsPageState extends State<SettingsPage>
       calendars = await channel.listWritableCalendars();
     } on CalendarSyncException {
       if (!mounted) return;
-      _showSnack('读取系统日历失败，请稍后重试');
+      AppFeedback.toast(context, '读取系统日历失败，请稍后重试');
       return;
     }
     if (!mounted) return;
     if (calendars.isEmpty) {
-      _showSnack('没有可写入的系统日历');
+      AppFeedback.toast(context, '没有可写入的系统日历');
       return;
     }
 
@@ -1420,35 +1198,29 @@ class _SettingsPageState extends State<SettingsPage>
   Future<CalendarSyncWritableCalendar?> _askCalendar(
     List<CalendarSyncWritableCalendar> calendars,
   ) {
-    return showGlassDialog<CalendarSyncWritableCalendar>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('选择目标日历'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final calendar in calendars)
-                ListTile(
-                  title: Text(calendar.displayName),
-                  subtitle: calendar.accountName == null
-                      ? null
-                      : Text(calendar.accountName!),
-                  onTap: () => Navigator.of(dialogContext).pop(calendar),
-                ),
-            ],
-          ),
+    return showCampusBottomSheet<CalendarSyncWritableCalendar>(
+      context,
+      builder: (dialogContext) => Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('选择目标日历', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.md),
+            for (final calendar in calendars)
+              PlainListRow(
+                title: calendar.displayName,
+                subtitle: calendar.accountName,
+                onTap: () => Navigator.of(dialogContext).pop(calendar),
+              ),
+            CampusButton(
+              variant: CampusButtonVariant.ghost,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-        ],
       ),
     );
   }
@@ -1464,157 +1236,20 @@ class _SettingsPageState extends State<SettingsPage>
     );
     if (!mounted) return;
     if (result.enabled) {
-      _showSnack('课表日历同步已开启，前台校验课表后同步');
+      AppFeedback.toast(context, '课表日历同步已开启，前台校验课表后同步');
       return;
     }
     if (result.blockedByCleanup) {
-      _showSnack('存在未完成的清理，请先点击「扫描遗留日程」');
+      AppFeedback.toast(context, '存在未完成的清理，请先点击「扫描遗留日程」');
       return;
     }
-    _showSnack(
+    AppFeedback.toast(
+      context,
       result.failure?.kind == CalendarSyncFailureKind.permissionDenied
           ? '未获得日历读写权限，同步未开启'
           : '开启失败，请稍后重试',
     );
   }
-
-  void _showSnack(String message) => AppFeedback.toast(context, message);
-}
-
-class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
-  _CollapsingSettingsHeaderDelegate({
-    required this.topPadding,
-    required this.expandedToolbarHeight,
-    required this.collapsedToolbarHeight,
-    required this.searchBarHeight,
-    required this.hasBackButton,
-    required this.controller,
-    required this.onChanged,
-    required this.onClear,
-  });
-
-  final double topPadding;
-  final double expandedToolbarHeight;
-  final double collapsedToolbarHeight;
-  final double searchBarHeight;
-  final bool hasBackButton;
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClear;
-
-  @override
-  double get minExtent => topPadding + collapsedToolbarHeight;
-
-  @override
-  double get maxExtent =>
-      topPadding + expandedToolbarHeight + searchBarHeight + AppSpacing.sm;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final range = math.max(1.0, maxExtent - minExtent);
-    final t = (shrinkOffset / range).clamp(0.0, 1.0);
-    final titleOpacity = (1.0 - t * 2.2).clamp(0.0, 1.0);
-    final expandedSearchTop = topPadding + expandedToolbarHeight + 2.0;
-    final collapsedSearchTop =
-        topPadding + (collapsedToolbarHeight - searchBarHeight) / 2.0;
-    final searchTop = lerpDouble(expandedSearchTop, collapsedSearchTop, t)!;
-    final titleStyle =
-        theme.appBarTheme.titleTextStyle ??
-        theme.textTheme.titleLarge ??
-        const TextStyle(fontSize: 20, fontWeight: FontWeight.w600);
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-          .copyWith(statusBarColor: Colors.transparent),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final sideInset = math.max(
-            0.0,
-            (constraints.maxWidth - SettingsPage._contentMaxWidth) / 2.0,
-          );
-          final expandedLeft = sideInset + AppSpacing.lg;
-          final collapsedLeft = hasBackButton
-              ? math.max(expandedLeft, 68.0)
-              : expandedLeft;
-          final searchLeft = lerpDouble(expandedLeft, collapsedLeft, t)!;
-          final searchRight = expandedLeft;
-
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (hasBackButton)
-                Positioned(
-                  left: 12,
-                  top: topPadding + (collapsedToolbarHeight - 48.0) / 2.0,
-                  child: CampusGlassIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    label: MaterialLocalizations.of(context).backButtonTooltip,
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
-                ),
-              Positioned(
-                left: 56,
-                right: 56,
-                top: topPadding,
-                height: expandedToolbarHeight,
-                child: IgnorePointer(
-                  ignoring: titleOpacity < 0.05,
-                  child: Opacity(
-                    opacity: titleOpacity,
-                    child: Transform.translate(
-                      offset: Offset(0, -10.0 * t),
-                      child: Center(child: Text('设置', style: titleStyle)),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: searchLeft,
-                right: searchRight,
-                top: searchTop,
-                height: searchBarHeight,
-                child: _SettingsSearchField(
-                  controller: controller,
-                  onChanged: onChanged,
-                  onClear: onClear,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  @override
-  bool shouldRebuild(covariant _CollapsingSettingsHeaderDelegate oldDelegate) {
-    return oldDelegate.topPadding != topPadding ||
-        oldDelegate.expandedToolbarHeight != expandedToolbarHeight ||
-        oldDelegate.collapsedToolbarHeight != collapsedToolbarHeight ||
-        oldDelegate.searchBarHeight != searchBarHeight ||
-        oldDelegate.hasBackButton != hasBackButton ||
-        oldDelegate.controller != controller;
-  }
-}
-
-class _SettingsSearchEntry {
-  const _SettingsSearchEntry({
-    required this.keywords,
-    required this.builder,
-    this.androidOnly = false,
-    this.visible = true,
-  });
-
-  final String keywords;
-  final Widget Function(BuildContext context) builder;
-  final bool androidOnly;
-  final bool visible;
 }
 
 class _SettingsSearchField extends StatefulWidget {
@@ -1669,8 +1304,7 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
   }
 }
 
-/// 统一 Bento 磁贴外壳：与「我的」页双列磁贴同一配方（[AppHardTileShell] +
-/// [AppTileSurface] 实底无模糊 + `AppRadius.card` 20dp 圆角）。
+/// 设置页磁贴共用的实底外框。
 class _SettingsBentoTile extends StatelessWidget {
   const _SettingsBentoTile({
     required this.semanticsLabel,
@@ -1704,93 +1338,50 @@ class _SettingsBentoTile extends StatelessWidget {
   }
 }
 
-/// 左外观磁贴：主题与材质（图标 + 标题 + 当前主题模式）。
-class _ThemeBentoTile extends StatelessWidget {
-  const _ThemeBentoTile({required this.onTap});
-
+class _AppearanceTile extends StatelessWidget {
+  const _AppearanceTile({
+    required this.item,
+    required this.searching,
+    required this.onTap,
+  });
+  final SettingsItem item;
+  final bool searching;
   final VoidCallback onTap;
-
   static String _themeModeLabel(AppThemePreference mode) => switch (mode) {
     AppThemePreference.system => '跟随系统',
     AppThemePreference.light => '浅色',
     AppThemePreference.dark => '深色',
   };
 
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: AppPreferencesController.instance,
-      builder: (context, _) {
-        final prefs = AppPreferencesController.instance.state;
-        return _SettingsBentoTile(
-          semanticsLabel: '主题与材质',
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  AppIconBadge(
-                    icon: Icons.palette_outlined,
-                    accentColor: cs.primary,
-                    size: AppIconBadgeSize.small,
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Spacer(),
-              Text(
-                '主题与材质',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.rowTitleStrong.copyWith(height: 1.2),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                _themeModeLabel(prefs.themeMode),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.meta,
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  String _backgroundLabel(PersonalizationController personalization) {
+    final hasWallpaper =
+        personalization.backgroundImagePath.value?.isNotEmpty ?? false;
+    return personalization.shaderEnabled.value
+        ? '流体背景'
+        : (hasWallpaper ? '自定义壁纸' : '默认背景');
   }
-}
-
-/// 右外观磁贴：首页个性化（图标 + 标题 + 当前背景形态）。
-class _PersonalizationBentoTile extends StatelessWidget {
-  const _PersonalizationBentoTile({required this.onTap});
-
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final theme = item.action == SettingsAction.theme;
     final personalization = PersonalizationController.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        personalization.shaderEnabled,
-        personalization.backgroundImagePath,
-      ]),
+      listenable: theme
+          ? AppPreferencesController.instance
+          : Listenable.merge([
+              personalization.shaderEnabled,
+              personalization.backgroundImagePath,
+            ]),
       builder: (context, _) {
-        final hasWallpaper =
-            personalization.backgroundImagePath.value?.isNotEmpty ?? false;
-        final statusText = personalization.shaderEnabled.value
-            ? '流体背景'
-            : (hasWallpaper ? '自定义壁纸' : '默认背景');
+        final value = theme
+            ? _themeModeLabel(AppPreferencesController.instance.state.themeMode)
+            : _backgroundLabel(personalization);
+        if (searching) {
+          return PlainListRow(title: item.title, value: value, onTap: onTap);
+        }
         return _SettingsBentoTile(
-          semanticsLabel: '首页个性化',
+          semanticsLabel: item.title,
           onTap: onTap,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1799,7 +1390,9 @@ class _PersonalizationBentoTile extends StatelessWidget {
               Row(
                 children: [
                   AppIconBadge(
-                    icon: Icons.wallpaper_outlined,
+                    icon: theme
+                        ? Icons.palette_outlined
+                        : Icons.wallpaper_outlined,
                     accentColor: cs.primary,
                     size: AppIconBadgeSize.small,
                   ),
@@ -1814,14 +1407,14 @@ class _PersonalizationBentoTile extends StatelessWidget {
               const SizedBox(height: 14),
               const Spacer(),
               Text(
-                '首页个性化',
+                item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.appText.rowTitleStrong.copyWith(height: 1.2),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                statusText,
+                value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.appText.meta,
@@ -1838,7 +1431,8 @@ class _PersonalizationBentoTile extends StatelessWidget {
 /// Cloudflare R2 / EdgeOne。只读写 [ApkDownloadRoutePreference] 的单个枚举名，
 /// 更新弹窗在点「更新」时读取，自身不再展示选线。
 class _UpdateRouteRow extends StatefulWidget {
-  const _UpdateRouteRow();
+  const _UpdateRouteRow(this.title);
+  final String title;
 
   @override
   State<_UpdateRouteRow> createState() => _UpdateRouteRowState();
@@ -1868,7 +1462,7 @@ class _UpdateRouteRowState extends State<_UpdateRouteRow> {
   @override
   Widget build(BuildContext context) {
     return PlainListRow(
-      title: '更新下载线路',
+      title: widget.title,
       trailing: AppDropdown<ApkDownloadRoute>(
         key: const Key('update_route_dropdown'),
         inline: true,

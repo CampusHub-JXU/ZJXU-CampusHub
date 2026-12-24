@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_surface_style.dart';
 import '../../../shared/widgets/preferred_campus_scope.dart';
-import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_today_agenda.dart';
 
 /// 首页「今天」板块下方的扩展聚合区（方案 C · Bento 紧凑双卡）：
@@ -13,7 +11,7 @@ import '../models/home_today_agenda.dart';
 ///
 /// * **双卡并排模式**（考试与二课均非空）：`IntrinsicHeight + Row + Expanded` 等宽双卡；
 /// * **单卡铺满模式**（仅考试或仅二课）：铺满整行展示清晰条目列表；
-/// * 外框统一为 `AppRadius.card`（20dp）与 `AppTileSurface(blurred: false)`，
+/// * 外框统一为 `AppRadius.card`（20dp）的玻璃卡片，
 ///   状态与倒计时标签统一为 `AppRadius.tag`（12dp），零胶囊、零 `BackdropFilter`。
 class HomeTodayAgendaCards extends StatelessWidget {
   const HomeTodayAgendaCards({
@@ -202,118 +200,110 @@ class _AgendaBentoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final primaryTextColor = AppThemeController.instance.resolveHomeTextColor(
-      context,
-      cs.onSurface,
-    );
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
+    final primaryTextColor = cs.onSurface;
+    final secondaryTextColor = cs.onSurfaceVariant;
 
     return Semantics(
       button: true,
       label: semanticsLabel,
       excludeSemantics: true,
       onTap: onTap,
-      child: AppHardTileShell(
+      child: CampusGlassCard(
         radius: AppRadius.card,
-        child: AppTileSurface(
-          blurred: false,
-          borderRadius: AppRadius.cardBorder,
-          onTap: onTap,
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.max,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.group.copyWith(
-                        color: secondaryTextColor,
-                      ),
-                    ),
-                  ),
-                  if (count > 1) ...[
-                    const SizedBox(width: 4),
-                    Text(
-                      '$count项',
-                      style: context.appText.tag.copyWith(
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0,
-                        color: secondaryTextColor.withValues(alpha: 0.8),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: secondaryTextColor.withValues(alpha: 0.55),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 5,
-                runSpacing: 3,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _AgendaTag(
-                    label: tagLabel,
-                    backgroundColor: tagBackground,
-                    foregroundColor: tagForeground,
-                    tabular: tagTabular,
-                    minWidth: 0,
-                  ),
-                  Text(
-                    timeText,
+        onTap: onTap,
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.max,
+          children: [
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: context.appText.meta.copyWith(
-                      fontSize: 12,
+                    style: context.appText.group.copyWith(
                       color: secondaryTextColor,
-                      fontFeatures: timeTabular
-                          ? const [FontFeature.tabularFigures()]
-                          : null,
+                    ),
+                  ),
+                ),
+                if (count > 1) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    '$count项',
+                    style: context.appText.tag.copyWith(
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0,
+                      color: secondaryTextColor.withValues(alpha: 0.8),
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                itemTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.body.copyWith(
-                  fontWeight: FontWeight.w600,
-                  height: 1.3,
-                  color: primaryTextColor,
-                ),
-              ),
-              if (footerSummary != null) ...[
                 const Spacer(),
-                const SizedBox(height: 6),
-                const _AgendaHairlineDivider(indent: 0),
-                const SizedBox(height: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: secondaryTextColor.withValues(alpha: 0.55),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 5,
+              runSpacing: 3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _AgendaTag(
+                  label: tagLabel,
+                  backgroundColor: tagBackground,
+                  foregroundColor: tagForeground,
+                  tabular: tagTabular,
+                  minWidth: 0,
+                ),
                 Text(
-                  footerSummary!,
+                  timeText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.appText.tag.copyWith(
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0,
+                  style: context.appText.meta.copyWith(
+                    fontSize: 12,
                     color: secondaryTextColor,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: timeTabular
+                        ? const [FontFeature.tabularFigures()]
+                        : null,
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              itemTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: context.appText.body.copyWith(
+                fontWeight: FontWeight.w600,
+                height: 1.3,
+                color: primaryTextColor,
+              ),
+            ),
+            if (footerSummary != null) ...[
+              const Spacer(),
+              const SizedBox(height: 6),
+              const _AgendaHairlineDivider(indent: 0),
+              const SizedBox(height: 4),
+              Text(
+                footerSummary!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.appText.tag.copyWith(
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 0,
+                  color: secondaryTextColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -341,76 +331,71 @@ class _SingleAgendaCard<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
+    final secondaryTextColor = cs.onSurfaceVariant;
 
-    return AppHardTileShell(
+    return CampusGlassCard(
       radius: AppRadius.card,
-      child: AppTileSurface(
-        blurred: false,
-        borderRadius: AppRadius.cardBorder,
-        padding: const EdgeInsets.all(2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              button: true,
-              label: actionSemanticsLabel,
-              excludeSemantics: true,
+      padding: const EdgeInsets.all(2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            label: actionSemanticsLabel,
+            excludeSemantics: true,
+            onTap: onActionTap,
+            child: InkWell(
               onTap: onActionTap,
-              child: InkWell(
-                onTap: onActionTap,
-                excludeFromSemantics: true,
-                borderRadius: BorderRadius.circular(AppRadius.control),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
-                  child: Row(
-                    children: [
-                      Text(
-                        title,
-                        style: context.appText.group.copyWith(
-                          color: secondaryTextColor,
-                        ),
+              excludeFromSemantics: true,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
+                child: Row(
+                  children: [
+                    Text(
+                      title,
+                      style: context.appText.group.copyWith(
+                        color: secondaryTextColor,
                       ),
-                      if (items.length > 1) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          '${items.length}项',
-                          style: context.appText.tag.copyWith(
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 0,
-                            color: secondaryTextColor.withValues(alpha: 0.8),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
+                    ),
+                    if (items.length > 1) ...[
+                      const SizedBox(width: 6),
                       Text(
-                        actionLabel,
-                        style: context.appText.meta.copyWith(
-                          color: cs.primary,
+                        '${items.length}项',
+                        style: context.appText.tag.copyWith(
                           fontWeight: FontWeight.w500,
+                          letterSpacing: 0,
+                          color: secondaryTextColor.withValues(alpha: 0.8),
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: cs.primary,
                       ),
                     ],
-                  ),
+                    const Spacer(),
+                    Text(
+                      actionLabel,
+                      style: context.appText.meta.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: cs.primary,
+                    ),
+                  ],
                 ),
               ),
             ),
-            const _AgendaHairlineDivider(indent: 8),
-            for (final (index, item) in items.indexed) ...[
-              if (index > 0) const _AgendaHairlineDivider(indent: 8),
-              itemBuilder(item),
-            ],
+          ),
+          const _AgendaHairlineDivider(indent: 8),
+          for (final (index, item) in items.indexed) ...[
+            if (index > 0) const _AgendaHairlineDivider(indent: 8),
+            itemBuilder(item),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -522,12 +507,8 @@ class _AgendaRowShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final primaryTextColor = AppThemeController.instance.resolveHomeTextColor(
-      context,
-      cs.onSurface,
-    );
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
+    final primaryTextColor = cs.onSurface;
+    final secondaryTextColor = cs.onSurfaceVariant;
 
     final subtitleStyle = context.appText.meta.copyWith(
       color: secondaryTextColor,

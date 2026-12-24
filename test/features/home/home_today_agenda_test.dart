@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/core/academic/exam_model.dart';
 import 'package:jxu_campus_hub/features/home/models/home_today_agenda.dart';
@@ -67,6 +68,45 @@ SecondClassroomActivity _makeActivity({
 
 void main() {
   final now = DateTime(2026, 11, 21, 14, 30);
+
+  testWidgets('单列与双列日程卡随减少动画切换玻璃，考试始终可点', (tester) async {
+    var taps = 0;
+    final tomorrow = now.add(const Duration(days: 1));
+    for (final dual in [false, true]) {
+      final agenda = resolveHomeTodayAgenda(
+        now: now,
+        exams: [_makeExam(courseName: '大学英语', examDate: tomorrow)],
+        subscribedActivities: [
+          if (dual) _makeActivity(id: 1, title: '讲座', startAt: tomorrow),
+        ],
+        cachedActivities: const [],
+      );
+      for (final reduced in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: Scaffold(
+                body: HomeTodayAgendaCards(
+                  agenda: agenda,
+                  onOpenExam: () => taps++,
+                  onOpenSecondClassroom: () {},
+                  onOpenSecondClassroomActivity: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byType(prism.LiquidGlass),
+          reduced ? findsNothing : findsNWidgets(dual ? 2 : 1),
+        );
+        await tester.tap(find.text('大学英语'));
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(taps, 4);
+  });
 
   group('resolveHomeTodayAgenda', () {
     test('returns empty agenda when all sources are empty', () {
