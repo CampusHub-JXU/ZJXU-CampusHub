@@ -116,7 +116,9 @@ class MandatoryUpdateController {
     return InstalledBuildIdentity(
       versionCode: code,
       abi: nativeInfo?.abi,
-      isDevBuild: pkg.packageName.endsWith('.dev'),
+      isDevBuild:
+          pkg.packageName.endsWith('.dev') ||
+          pkg.packageName.endsWith('.profile'),
     );
   }
 

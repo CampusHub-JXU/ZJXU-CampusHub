@@ -67,10 +67,10 @@ android {
             }
         }
 
-        // 真机微信跳转联调：AOT 构建，体积远小于 debug，debug 签名可直接安装。
+        // 独立 .profile 包名后缀，可与正式版及 debug (.dev) 并存；AOT 构建，体积更小、帧率接近正式版。
         val profileBuildType = maybeCreate("profile")
         profileBuildType.initWith(getByName("debug"))
-        profileBuildType.applicationIdSuffix = ".dev"
+        profileBuildType.applicationIdSuffix = ".profile"
 
         release {
             if (releaseKeystorePath.isNotEmpty()) {
