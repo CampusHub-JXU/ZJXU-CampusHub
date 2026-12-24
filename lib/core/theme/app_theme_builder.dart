@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
@@ -225,7 +226,7 @@ class AppThemeBuilder {
     // 显式覆盖中性灰文字/描边色，消除品牌红带来的暖粉灰混杂感。
     if (_isNeutralSeed(seedColor)) {
       colorScheme = colorScheme.copyWith(
-        surface: const Color(0xFFF7F8FA),
+        surface: CampusTheme.lightSurfaces.canvas,
         surfaceContainerLowest: const Color(0xFFFFFFFF),
         surfaceContainerLow: const Color(0xFFFAFBFC),
         surfaceContainer: const Color(0xFFF2F4F7),
@@ -239,7 +240,7 @@ class AppThemeBuilder {
       // 非中性种子：保留淡淡主题色调的同时适度向清透白灰靠拢，
       // 避免默认 M3 浅色表面偏灰偏浊。
       colorScheme = colorScheme.copyWith(
-        surface: _mix(colorScheme.surface, const Color(0xFFF7F8FA), 0.45),
+        surface: CampusTheme.lightSurfaces.canvas,
         surfaceContainerLowest: const Color(0xFFFFFFFF),
         surfaceContainerLow: _mix(
           colorScheme.surfaceContainerLow,
@@ -273,6 +274,7 @@ class AppThemeBuilder {
       splashColor: Colors.transparent,
       highlightColor: colorScheme.onSurface.withValues(alpha: 0.05),
       extensions: [
+        CampusTheme.lightSurfaces,
         AppTypography.fromScheme(colorScheme),
         AppSurfaces.resolve(colorScheme),
       ],
@@ -425,34 +427,19 @@ class AppThemeBuilder {
       seedColor: seedColor,
       brightness: Brightness.dark,
     );
-    final seedBase = _darkSeedTone(seedColor, 0.12);
-    final seedRaised = _darkSeedTone(seedColor, 0.18);
     final seedHigh = _darkSeedTone(seedColor, 0.24);
 
-    // 深色三档取自 design system v2（`--bg / --surface-lowest /
-    // --surface-low / --surface-mid`），纯黑模式关掉一切提亮。
-    final darkBase = pureBlack
-        ? const Color(0xFF000000)
-        : isNeutralDark
-        ? const Color(0xFF111315)
-        : baseScheme.surface;
-    final darkSurf = pureBlack
-        ? const Color(0xFF0D0F12)
-        : isNeutralDark
-        ? const Color(0xFF1A1D21)
-        : baseScheme.surfaceContainerLow;
+    final surfaces = pureBlack
+        ? CampusTheme.blackSurfaces
+        : CampusTheme.darkSurfaces;
     final darkSurfHigh = pureBlack
         ? const Color(0xFF16191E)
         : isNeutralDark
         ? const Color(0xFF22262B)
         : baseScheme.surfaceContainerHigh;
 
-    final background = isNeutralDark
-        ? darkBase
-        : _mix(darkBase, seedBase, pureBlack ? 0.0 : 0.42);
-    final surface = isNeutralDark
-        ? darkSurf
-        : _mix(darkSurf, seedRaised, pureBlack ? 0.0 : 0.52);
+    final background = surfaces.canvas;
+    final surface = surfaces.card;
     final surfaceHigh = isNeutralDark
         ? darkSurfHigh
         : _mix(darkSurfHigh, seedHigh, pureBlack ? 0.0 : 0.58);
@@ -469,15 +456,7 @@ class AppThemeBuilder {
               pureBlack ? 0.0 : 0.28,
             ),
       surfaceContainer: surface,
-      surfaceContainerLow: isNeutralDark
-          ? surface
-          : _mix(
-              pureBlack
-                  ? const Color(0xFF060606)
-                  : baseScheme.surfaceContainerLow,
-              seedRaised,
-              pureBlack ? 0.0 : 0.22,
-            ),
+      surfaceContainerLow: surface,
       surfaceContainerLowest: background,
     );
     if (isNeutralDark) {
@@ -488,9 +467,6 @@ class AppThemeBuilder {
     }
 
     final darkDivider = Colors.white.withValues(alpha: 0.08);
-    final cardBorderColor = isNeutralDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : _mix(seedColor, Colors.white, 0.35).withValues(alpha: 0.13);
 
     return ThemeData(
       useMaterial3: true,
@@ -501,6 +477,7 @@ class AppThemeBuilder {
       splashColor: Colors.transparent,
       highlightColor: colorScheme.onSurface.withValues(alpha: 0.07),
       extensions: [
+        surfaces,
         AppTypography.fromScheme(colorScheme),
         AppSurfaces.resolve(colorScheme, amoled: pureBlack),
       ],
@@ -522,10 +499,7 @@ class AppThemeBuilder {
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
-        shape: RoundedSuperellipseBorder(
-          borderRadius: AppRadius.cardAltBorder,
-          side: BorderSide(color: cardBorderColor, width: 0.5),
-        ),
+        shape: RoundedSuperellipseBorder(borderRadius: AppRadius.cardAltBorder),
         margin: EdgeInsets.zero,
       ),
       dialogTheme: DialogThemeData(

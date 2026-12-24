@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,17 +128,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// 写入系统日历开关：Bento 磁贴内，`写入系统日历` 文本与 `Switch.adaptive`
+  /// 写入系统日历开关：Bento 磁贴内，`写入系统日历` 文本与 `CampusSwitch`
   /// 同属一个 `Semantics(label: '写入系统日历')` 磁贴，经该磁贴定位到开关。
   Finder syncSwitch() => find.descendant(
     of: find.byWidgetPredicate(
       (w) => w is Semantics && w.properties.label == '写入系统日历',
     ),
-    matching: find.byType(Switch),
+    matching: find.byType(CampusSwitch),
   );
 
   bool syncSwitchValue(WidgetTester tester) =>
-      tester.widget<Switch>(syncSwitch()).value;
+      tester.widget<CampusSwitch>(syncSwitch()).value;
 
   // 页面 pump 完成后再登录：`_CurrentTermTile` 只在 initState 解析学期，
   // 未登录时立即回退日期推算，避免测试触发真实教务请求。

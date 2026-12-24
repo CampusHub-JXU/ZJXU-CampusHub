@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:jxu_campus_hub/app/course_reminder_coordinator.dart';
@@ -87,7 +88,7 @@ void main() {
   Finder reminderSwitch() => find.byKey(const Key('course_reminder_switch'));
 
   bool reminderSwitchValue(WidgetTester tester) =>
-      tester.widget<Switch>(reminderSwitch()).value;
+      tester.widget<CampusSwitch>(reminderSwitch()).value;
 
   Future<void> sendLifecycleState(WidgetTester tester, String state) async {
     await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -115,10 +115,6 @@ class _HomePageState extends State<HomePage> {
   List<SecondClassroomActivity> _subscribedActivities = const [];
   List<SecondClassroomActivity> _cachedActivities = const [];
 
-  /// 浮动底栏（约 74 高）+ 12 间距 + 24 呼吸空间；SafeArea(bottom: false)
-  /// 之下还需叠加真实底部安全区。
-  static const double _bottomNavClearance = 110;
-
   /// 首页左右留白：无框版式靠留白分区，比通用页边距更宽。
   static const double _pageGutter = 24;
 
@@ -769,7 +765,8 @@ class _HomePageState extends State<HomePage> {
                 // 真透明（否则滚动后状态栏位置会留下一条 Scaffold 底色「横杠」）。
                 // 首屏的让位改在滚动内容里补 `paddingOf(context).top`。
                 top: false,
-                bottom: false,
+                // 外层 Scaffold 的 bottom padding 已包含悬浮导航栏。
+                minimum: const EdgeInsets.only(bottom: 8),
                 child: ValueListenableBuilder<HomeTextColorMode>(
                   valueListenable:
                       AppThemeController.instance.homeTextColorMode,
@@ -836,8 +833,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildScrollBody(BuildContext context) {
     final presentation = _resolvePresentation();
     final now = DateTime.now();
-    final bottomClearance =
-        MediaQuery.paddingOf(context).bottom + _bottomNavClearance;
+    const bottomClearance = AppSpacing.xl;
 
     final heroWidget = ValueListenableBuilder<List<FeatureNotificationItem>>(
       valueListenable: FeatureNotificationInbox.instance.items,

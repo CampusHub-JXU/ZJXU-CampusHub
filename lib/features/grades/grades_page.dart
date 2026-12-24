@@ -481,18 +481,9 @@ class _GradesPageState extends State<GradesPage>
     final searching = onGrades && _searchOpen && _loggedIn;
     return Scaffold(
       appBar: AppAppBar(
-        leading: ModalRoute.of(context)?.impliesAppBarDismissal == true
-            ? Center(
-                child: CampusGlassIconButton(
-                  icon: Icons.arrow_back_rounded,
-                  label: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.maybePop(context),
-                ),
-              )
-            : null,
         // 与通知页一致：搜索展开时标题位换成紧凑搜索胶囊，图标切为关闭。
         centerTitle: searching ? false : null,
-        titleSpacing: searching ? 0 : null,
+        titleSpacing: 8,
         title: searching
             ? AppSearchField(
                 controller: _searchController,

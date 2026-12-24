@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -609,122 +610,125 @@ class _SettingsPageState extends State<SettingsPage>
         ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
 
     return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _CollapsingSettingsHeaderDelegate(
-              topPadding: topPadding,
-              expandedToolbarHeight: expandedToolbarHeight,
-              collapsedToolbarHeight: collapsedToolbarHeight,
-              searchBarHeight: searchBarHeight,
-              hasBackButton: hasBackButton,
-              controller: _searchController,
-              onChanged: (value) => setState(() => _searchQuery = value),
-              onClear: _clearSearch,
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _CollapsingSettingsHeaderDelegate(
+                topPadding: topPadding,
+                expandedToolbarHeight: expandedToolbarHeight,
+                collapsedToolbarHeight: collapsedToolbarHeight,
+                searchBarHeight: searchBarHeight,
+                hasBackButton: hasBackButton,
+                controller: _searchController,
+                onChanged: (value) => setState(() => _searchQuery = value),
+                onClear: _clearSearch,
+              ),
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.md,
-              AppSpacing.lg,
-              32,
-            ),
-            sliver: SliverList.list(
-              children: [
-                if (trimmedQuery.isNotEmpty) ...[
-                  if (searchResults.isEmpty)
-                    _constrainedContent(
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 48),
-                        child: Center(
-                          child: Text('未找到相关设置', style: context.appText.meta),
-                        ),
-                      ),
-                    )
-                  else
-                    _constrainedContent(
-                      _SettingsListGroup(children: searchResults),
-                    ),
-                ] else ...[
-                  _constrainedContent(
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _ThemeBentoTile(
-                              onTap: () =>
-                                  context.pushNamed('appearance-theme'),
-                            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                32,
+              ),
+              sliver: SliverList.list(
+                children: [
+                  if (trimmedQuery.isNotEmpty) ...[
+                    if (searchResults.isEmpty)
+                      _constrainedContent(
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 48),
+                          child: Center(
+                            child: Text('未找到相关设置', style: context.appText.meta),
                           ),
-                          const SizedBox(width: SettingsPage._bentoGap),
-                          Expanded(
-                            child: _PersonalizationBentoTile(
-                              onTap: () => context.pushNamed(
-                                'appearance-personalization',
+                        ),
+                      )
+                    else
+                      _constrainedContent(
+                        PlainListGroup(children: searchResults),
+                      ),
+                  ] else ...[
+                    _constrainedContent(
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _ThemeBentoTile(
+                                onTap: () =>
+                                    context.pushNamed('appearance-theme'),
                               ),
                             ),
+                            const SizedBox(width: SettingsPage._bentoGap),
+                            Expanded(
+                              child: _PersonalizationBentoTile(
+                                onTap: () => context.pushNamed(
+                                  'appearance-personalization',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: SettingsPage._groupGap),
+                    _constrainedContent(
+                      _buildSemesterAndCalendarSection(
+                        context,
+                        calendarAvailable: calendarAvailable,
+                        isAndroid: isAndroid,
+                      ),
+                    ),
+                    const SizedBox(height: SettingsPage._groupGap),
+                    _constrainedContent(
+                      PlainListGroup(
+                        children: [
+                          const PreferredCampusRow(),
+                          if (isAndroid) ...[
+                            PlainListRow(
+                              title: '桌面组件',
+                              onTap: () =>
+                                  context.pushNamed('desktop-background'),
+                            ),
+                            PlainListRow(
+                              title: '权限与后台',
+                              onTap: () => context.pushNamed('permissions'),
+                            ),
+                          ],
+                          PlainListRow(
+                            title: 'AI 模型与接口',
+                            onTap: () => context.pushNamed('ai-settings'),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(height: SettingsPage._groupGap),
-                  _constrainedContent(
-                    _buildSemesterAndCalendarSection(
-                      context,
-                      calendarAvailable: calendarAvailable,
-                      isAndroid: isAndroid,
-                    ),
-                  ),
-                  const SizedBox(height: SettingsPage._groupGap),
-                  _constrainedContent(
-                    _SettingsListGroup(
-                      children: [
-                        const PreferredCampusRow(),
-                        if (isAndroid) ...[
+                    const SizedBox(height: SettingsPage._groupGap),
+                    _constrainedContent(
+                      PlainListGroup(
+                        children: [
+                          _buildCheckUpdateRow(context),
+                          if (isAndroid) const _UpdateRouteRow(),
+                          _buildDauTelemetryRow(context),
                           PlainListRow(
-                            title: '桌面组件',
-                            onTap: () =>
-                                context.pushNamed('desktop-background'),
+                            title: '清除离线缓存',
+                            onTap: () => _clearOfflineCache(context),
                           ),
                           PlainListRow(
-                            title: '权限与后台',
-                            onTap: () => context.pushNamed('permissions'),
+                            title: '重放新手引导',
+                            onTap: () => _replayWelcome(context),
                           ),
                         ],
-                        PlainListRow(
-                          title: 'AI 模型与接口',
-                          onTap: () => context.pushNamed('ai-settings'),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: SettingsPage._groupGap),
-                  _constrainedContent(
-                    _SettingsListGroup(
-                      children: [
-                        _buildCheckUpdateRow(context),
-                        if (isAndroid) const _UpdateRouteRow(),
-                        _buildDauTelemetryRow(context),
-                        PlainListRow(
-                          title: '清除离线缓存',
-                          onTap: () => _clearOfflineCache(context),
-                        ),
-                        PlainListRow(
-                          title: '重放新手引导',
-                          onTap: () => _replayWelcome(context),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -761,7 +765,7 @@ class _SettingsPageState extends State<SettingsPage>
         ),
         if (calendarAvailable && hasCalendarRows) ...[
           const SizedBox(height: SettingsPage._bentoGap),
-          _SettingsListGroup(
+          PlainListGroup(
             children: [
               if (detailNotice != null)
                 PlainListRow(
@@ -809,7 +813,7 @@ class _SettingsPageState extends State<SettingsPage>
         reminderStatus.notificationsAllowed &&
         !reminderStatus.exactAlarmsAllowed;
 
-    return _SettingsListGroup(
+    return PlainListGroup(
       children: [
         _buildCourseReminderSwitchRow(context),
         _buildReminderRow(),
@@ -989,17 +993,9 @@ class _SettingsPageState extends State<SettingsPage>
                 size: AppIconBadgeSize.small,
               ),
               const Spacer(),
-              SizedBox(
-                height: 28,
-                child: Transform.scale(
-                  scale: 0.84,
-                  alignment: Alignment.centerRight,
-                  child: Switch.adaptive(
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    value: isEnabled,
-                    onChanged: _busy ? null : handleToggle,
-                  ),
-                ),
+              CampusSwitch(
+                value: isEnabled,
+                onChanged: _busy ? null : handleToggle,
               ),
             ],
           ),
@@ -1545,7 +1541,7 @@ class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
           );
           final expandedLeft = sideInset + AppSpacing.lg;
           final collapsedLeft = hasBackButton
-              ? math.max(expandedLeft, 56.0)
+              ? math.max(expandedLeft, 68.0)
               : expandedLeft;
           final searchLeft = lerpDouble(expandedLeft, collapsedLeft, t)!;
           final searchRight = expandedLeft;
@@ -1556,9 +1552,13 @@ class _CollapsingSettingsHeaderDelegate extends SliverPersistentHeaderDelegate {
               const Positioned.fill(child: GlassAppBarSpace()),
               if (hasBackButton)
                 Positioned(
-                  left: 4,
+                  left: 12,
                   top: topPadding + (collapsedToolbarHeight - 48.0) / 2.0,
-                  child: const BackButton(),
+                  child: CampusGlassIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    label: MaterialLocalizations.of(context).backButtonTooltip,
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
                 ),
               Positioned(
                 left: 56,
@@ -1869,23 +1869,6 @@ class _PersonalizationBentoTile extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// 普通设置分组外壳：复用 [AppHardTileShell]（浅色模式下为实色衬底 + `0.8dp`
-/// 中性细描边 + 轻落底影，深色模式下透传维持平色质感），仅作用于设置页内分组，
-/// 不全局修改 [PlainListGroup] 默认样式。
-class _SettingsListGroup extends StatelessWidget {
-  const _SettingsListGroup({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppHardTileShell(
-      radius: AppRadius.card,
-      child: PlainListGroup(children: children),
     );
   }
 }

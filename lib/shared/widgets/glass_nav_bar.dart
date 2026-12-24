@@ -55,6 +55,7 @@ class GlassNavBar extends StatelessWidget {
           ),
           child: AppTextScaleGuard.chrome(
             child: CampusGlassDock(
+              lowHaze: true,
               key: const Key('glass_nav_bar_surface'),
               index: currentIndex,
               onChanged: onDestinationSelected,

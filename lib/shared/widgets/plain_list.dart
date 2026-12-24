@@ -1,10 +1,8 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/theme/glass_style_controller.dart';
-import '../../core/theme/surface_material.dart';
-import 'app_surface_style.dart';
 
 /// 分组列表页的左右留白，即 [AppSpacing.listGutter]（保留旧名兼容调用方）。
 const double kPlainListGutter = AppSpacing.listGutter;
@@ -15,43 +13,16 @@ const double kPlainListGroupGap = AppSpacing.listGroupGap;
 /// 行内左右内边距：图标与文字都从这条竖线起排。
 const double kPlainListRowInset = 16;
 
-/// 分组卡片：与功能区磁贴（`AppTileSurface`）同一套卡面配方——平色 /
-/// 玻璃 tint 填充 + squircle 圆角。
-///
-/// 行之间不画分隔线：卡片本身已经把相关的行收拢在一起，图标与文字靠固定
-/// 左边距在竖直方向对齐。
 class PlainListGroup extends StatelessWidget {
   const PlainListGroup({super.key, required this.children});
 
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final style = GlassStyleController.instance;
-    return ValueListenableBuilder<bool>(
-      valueListenable: style.enabled,
-      builder: (context, glassEnabled, _) => Material(
-        color: appSurfaceColor(
-          cs: cs,
-          isDark: isDark,
-          glassEnabled: glassEnabled,
-          tintAlpha: isDark ? kSurfaceTintOpacity * 0.86 : 0.96,
-        ),
-        shape: RoundedSuperellipseBorder(borderRadius: AppRadius.tileBorder),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          // 首尾行与卡片圆角之间留一点呼吸，行与行之间不再加任何东西。
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(mainAxisSize: MainAxisSize.min, children: children),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CampusListGroup(children: children);
 }
 
-/// 分组小标题：13 w600 灰字（`AppTypography.label`），以 header 语义暴露给读屏。
+/// 分组标题保留读屏标题语义。
 class PlainSectionHeader extends StatelessWidget {
   const PlainSectionHeader(this.title, {super.key});
 
@@ -61,10 +32,9 @@ class PlainSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       header: true,
-      child: Padding(
-        // 左缘贴齐卡片边缘，与功能页标题同一条线。
+      child: CampusSectionHeader(
+        title,
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(title, style: context.appText.label),
       ),
     );
   }
@@ -111,110 +81,31 @@ class PlainListRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = context.appText;
-    final subtitleText = subtitle;
-    final valueText = value;
-    final chevron = showChevron ?? (onTap != null && trailing == null);
-    final tappable = onTap != null;
-    final titleBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          runSpacing: 2,
-          children: [
-            Text(
-              title,
-              style: titleColor == null
-                  ? text.listTitle
-                  : text.listTitle.copyWith(color: titleColor),
-            ),
-            if (titleBadge != null) PlainTag(titleBadge!),
-          ],
-        ),
-        if (subtitleText != null) ...[
-          const SizedBox(height: 2),
-          Text(subtitleText, style: text.secondary),
-        ],
-      ],
-    );
-    return Semantics(
-      button: tappable ? true : null,
-      enabled: tappable ? true : null,
-      child: MergeSemantics(
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              // chevron 字形左右各带约 6 的透明边，右内边距相应收回，
-              // 让箭头可见笔画到卡片右缘的距离与左侧内容一致。
-              padding: EdgeInsets.fromLTRB(
-                kPlainListRowInset,
-                8,
-                chevron ? kPlainListRowInset - 6 : kPlainListRowInset,
-                8,
+    return MergeSemantics(
+      child: CampusListTile(
+        title: title,
+        subtitle: subtitle,
+        leading: leading,
+        trailing: trailing,
+        onTap: onTap,
+        titleColor: titleColor,
+        showChevron: showChevron,
+        badge: titleBadge == null ? null : PlainTag(titleBadge!),
+        value: value == null
+            ? null
+            : Text(
+                value!,
+                key: valueKey,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: emphasizeValue
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: emphasizeValue ? cs.primary : cs.onSurfaceVariant,
+                ),
               ),
-              child: Row(
-                children: [
-                  if (leading != null) ...[leading!, const SizedBox(width: 12)],
-                  // 标题与值共用一段横向空间：标题按内容宽度（最多占 60%），
-                  // 值拿走剩下的全部宽度并贴右对齐。不能用两个 flex 平分——
-                  // 短标题省下的空间不会让给值，长值（邮箱）会被截断。
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (valueText == null)
-                            Flexible(child: titleBlock)
-                          else
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: constraints.maxWidth * 0.6,
-                              ),
-                              child: titleBlock,
-                            ),
-                          if (valueText != null) ...[
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Text(
-                                valueText,
-                                key: valueKey,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.end,
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      fontWeight: emphasizeValue
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: emphasizeValue
-                                          ? cs.primary
-                                          : cs.onSurfaceVariant,
-                                    ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: 12),
-                    trailing!,
-                  ],
-                  if (chevron) ...[
-                    const SizedBox(width: 6),
-                    Icon(Icons.chevron_right, size: 20, color: cs.outline),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -271,17 +162,13 @@ class PlainSwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PlainListRow(
+    return CampusSwitchTile(
       title: title,
       subtitle: subtitle,
-      titleBadge: titleBadge,
-      showChevron: false,
-      onTap: enabled ? () => onChanged(!value) : null,
-      trailing: Switch.adaptive(
-        key: switchKey,
-        value: value,
-        onChanged: enabled ? onChanged : null,
-      ),
+      badge: titleBadge == null ? null : PlainTag(titleBadge!),
+      switchKey: switchKey,
+      value: value,
+      onChanged: enabled ? onChanged : null,
     );
   }
 }
@@ -335,20 +222,23 @@ class PlainSliderRow extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            // 档位只用于吸附，不画刻度点：20 档的点阵会让滑轨显得很碎。
-            child: SliderTheme(
-              data: SliderTheme.of(context)
-                  .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
-              child: Slider(
-                key: sliderKey,
-                value: value.clamp(min, max),
-                min: min,
-                max: max,
-                divisions: divisions,
-                label: valueLabel,
-                onChanged: onChanged,
-              ),
+            padding: const EdgeInsets.symmetric(horizontal: kPlainListRowInset),
+            child: CampusSlider(
+              key: sliderKey,
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              onChanged: (next) {
+                final steps = divisions;
+                if (steps == null) {
+                  onChanged(next);
+                  return;
+                }
+                final step = (max - min) / steps;
+                onChanged(
+                  (min + ((next - min) / step).round() * step).clamp(min, max),
+                );
+              },
             ),
           ),
         ],

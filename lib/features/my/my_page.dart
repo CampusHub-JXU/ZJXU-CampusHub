@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -798,16 +799,11 @@ class _MyHeader extends StatelessWidget {
           ),
         ),
         if (onLogout != null)
-          IconButton(
+          CampusGlassIconButton(
             key: const Key('my_logout'),
-            onPressed: onLogout,
-            icon: const Icon(Icons.logout_rounded, size: 20),
-            tooltip: '退出登录',
-            style: IconButton.styleFrom(
-              foregroundColor: cs.onSurfaceVariant,
-              minimumSize: const Size(44, 44),
-              maximumSize: const Size(44, 44),
-            ),
+            onPressed: onLogout!,
+            icon: Icons.logout_rounded,
+            label: '退出登录',
           ),
       ],
     );

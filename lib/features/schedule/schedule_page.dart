@@ -340,6 +340,9 @@ class _SchedulePageState extends State<SchedulePage>
   Future<void> _pickWeek(BuildContext anchor) async {
     final week = await showCampusGlassMenu<int>(
       anchor,
+      selected: _controller.displayWeek,
+      anchorGap: 8,
+      width: 184,
       items: {
         if (_controller.hasCurrentWeek) 0: '回到今天',
         for (var i = 1; i <= scheduleWeekCount; i++)
@@ -358,6 +361,8 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
+      maxHeight: 448,
+      anchorGap: 8,
     );
     if (mounted && action != null) _handleMenuAction(action);
   }
@@ -802,7 +807,7 @@ class _SchedulePageState extends State<SchedulePage>
                 ),
               ),
               centerTitle: false,
-              titleSpacing: 0,
+              titleSpacing: 8,
               title: !available
                   ? const Text('课表')
                   : Builder(
@@ -841,7 +846,9 @@ class _SchedulePageState extends State<SchedulePage>
                           ),
                         ),
                       SizedBox(
-                        width: 104,
+                        width: MediaQuery.sizeOf(context).width < 360
+                            ? 88
+                            : 104,
                         child: CampusGlassSegmentedControl<ScheduleViewMode>(
                           items: const {
                             ScheduleViewMode.week: '周',
@@ -855,7 +862,6 @@ class _SchedulePageState extends State<SchedulePage>
                           ),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.xs),
                       Builder(
                         builder: (anchor) => CampusGlassIconButton(
                           key: const ValueKey('schedule-more-menu'),
@@ -864,11 +870,13 @@ class _SchedulePageState extends State<SchedulePage>
                           onPressed: () => _tools(anchor),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.xs),
                     ]
                   : null,
             ),
-            body: available ? _buildScheduleBody() : _buildLoginBody(),
+            body: SafeArea(
+              top: false,
+              child: available ? _buildScheduleBody() : _buildLoginBody(),
+            ),
           ),
         );
       },

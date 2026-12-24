@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -625,9 +626,12 @@ void main() {
       expect(find.textContaining('HX4-111'), findsOneWidget); // B 的表单已就绪
 
       // B 打开预警（B 有自己的配置 → 开关可用）。
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(CampusSwitch));
       await tester.pump();
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isTrue,
+      );
       expect(find.text('预警阈值'), findsOneWidget);
       final callsBeforeLate = gateway.callCount;
 
@@ -646,7 +650,10 @@ void main() {
       // A 的迟到作废被丢弃：B 的界面原样保留，没有转圈复活、没有重复目录请求。
       expect(gateway.holdReached, isFalse);
       expect(gateway.callCount, callsBeforeLate);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isTrue,
+      );
       expect(find.text('预警阈值'), findsOneWidget);
       expect(find.textContaining('HX4-111'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -690,7 +697,10 @@ void main() {
       await _settleCatalog(tester);
       // A 的表单已就绪；A 读到的「开启」还挂在 adopt 点后，尚未写回界面。
       expect(find.textContaining('HX4-111'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isFalse,
+      );
 
       // 切到 B：B 自己保存配置（归属独立，预警 opt-in 重置为关闭）。
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'B');
@@ -698,12 +708,15 @@ void main() {
       UnifiedAuthService.instance.notifyListeners();
       await _settleCatalog(tester);
       expect(find.textContaining('HX4-111'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isFalse,
+      );
 
       // 放行 A 的迟到设置写回：A 读到的是「开启」，绝不能把 B 的开关打开。
       adoptGate.complete();
       await _settleCatalog(tester);
-      final sw = tester.widget<Switch>(find.byType(Switch));
+      final sw = tester.widget<CampusSwitch>(find.byType(CampusSwitch));
       expect(sw.value, isFalse); // B 仍保持关闭
       expect(sw.onChanged, isNotNull); // B 有自己的配置，开关可用
       expect(find.text('预警阈值'), findsNothing);
@@ -724,7 +737,7 @@ void main() {
       expect(_pickerValue(tester), '未选择');
 
       // 开关禁用且保持关闭，并提示先保存寝室；阈值行不出现。
-      final sw = tester.widget<Switch>(find.byType(Switch));
+      final sw = tester.widget<CampusSwitch>(find.byType(CampusSwitch));
       expect(sw.onChanged, isNull);
       expect(sw.value, isFalse);
       expect(find.text('保存寝室后可开启低电量预警'), findsOneWidget);
@@ -732,9 +745,9 @@ void main() {
       expect(find.text('预警阈值'), findsNothing);
 
       // 点击禁用开关不得假装开启（写入侧 no-op，界面也不显示已启用）。
-      await tester.tap(find.byType(Switch), warnIfMissed: false);
+      await tester.tap(find.byType(CampusSwitch), warnIfMissed: false);
       await tester.pump();
-      final sw2 = tester.widget<Switch>(find.byType(Switch));
+      final sw2 = tester.widget<CampusSwitch>(find.byType(CampusSwitch));
       expect(sw2.onChanged, isNull);
       expect(sw2.value, isFalse);
       expect(find.text('预警阈值'), findsNothing);
@@ -807,7 +820,10 @@ void main() {
       );
       await _settleCatalog(tester);
       expect(find.textContaining('HX4-111'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isFalse,
+      );
 
       // 同账号重登（登出再登）：sessionRevision 已推进，但尚无监听器通知。
       UnifiedAuthService.instance.debugSetSession(active: false);
@@ -816,13 +832,13 @@ void main() {
       // A 读到的「开启」迟到写回：不得落到重登后的会话界面。
       adoptGate.complete();
       await _settleCatalog(tester);
-      final sw = tester.widget<Switch>(find.byType(Switch));
+      final sw = tester.widget<CampusSwitch>(find.byType(CampusSwitch));
       expect(sw.value, isFalse); // 迟到 opt-in 被丢弃
       expect(sw.onChanged, isNotNull);
       expect(find.text('预警阈值'), findsNothing);
 
       // 通知前用户操作走旧绑定：写入不反馈，也绝不同步后台任务。
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(CampusSwitch));
       await _settleCatalog(tester);
       expect(scheduler.scheduleCalls, 0);
       expect(scheduler.cancelCalls, 0);
@@ -832,12 +848,15 @@ void main() {
       UnifiedAuthService.instance.notifyListeners();
       await _settleCatalog(tester);
       expect(find.textContaining('HX4-111'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(
+        tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+        isTrue,
+      );
 
       // 计数器非空验证：新会话的开关切换真实调度 / 取消后台任务。
-      await tester.tap(find.byType(Switch)); // 关
+      await tester.tap(find.byType(CampusSwitch)); // 关
       await _settleCatalog(tester);
-      await tester.tap(find.byType(Switch)); // 开
+      await tester.tap(find.byType(CampusSwitch)); // 开
       await _settleCatalog(tester);
       expect(scheduler.cancelCalls, greaterThanOrEqualTo(2));
       expect(scheduler.scheduleCalls, greaterThanOrEqualTo(2));
@@ -1161,7 +1180,10 @@ void main() {
 
     await tester.pumpWidget(_app());
     await _settleCatalog(tester);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(
+      tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value,
+      isTrue,
+    );
     expect(find.byKey(const Key('dorm_threshold_dropdown')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('dorm_threshold_dropdown')));

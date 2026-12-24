@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
@@ -29,7 +30,7 @@ void main() {
     expect(find.text('-- W'), findsOneWidget);
     expect(find.text('需两次成功查询，间隔 10 分钟～3 小时'), findsOneWidget);
     expect(find.text('后台用电监测'), findsOneWidget);
-    final monitoringSwitch = find.byType(Switch).first;
+    final monitoringSwitch = find.byType(CampusSwitch).first;
     await tester.ensureVisible(monitoringSwitch);
     await tester.pumpAndSettle();
     await tester.tap(monitoringSwitch);

@@ -74,7 +74,24 @@ void main() {
     final theme = AppTheme.darkThemeFor(AppThemeController.presetSeedColors[7]);
 
     expect(theme.colorScheme.primary, const Color(0xFF455A64));
-    expect(theme.colorScheme.surface, const Color(0xFF1A1D21));
-    expect(theme.scaffoldBackgroundColor, const Color(0xFF111315));
+    expect(theme.colorScheme.surface, const Color(0xFF1C1D22));
+    expect(theme.scaffoldBackgroundColor, const Color(0xFF111216));
+  });
+
+  test('所有预设色共用 CampusUI 三档画布', () {
+    for (final seed in AppThemeController.presetSeedColors) {
+      expect(
+        AppTheme.lightThemeFor(seed).scaffoldBackgroundColor,
+        const Color(0xFFF2F2F7),
+      );
+      expect(
+        AppTheme.darkThemeFor(seed).scaffoldBackgroundColor,
+        const Color(0xFF111216),
+      );
+      expect(
+        AppTheme.darkThemeFor(seed, pureBlack: true).scaffoldBackgroundColor,
+        Colors.black,
+      );
+    }
   });
 }

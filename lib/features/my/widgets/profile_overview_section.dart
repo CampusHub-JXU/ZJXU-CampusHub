@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
@@ -134,11 +135,11 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     }
 
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
+    final radius = BorderRadius.circular(CampusRadius.lg);
     final latestAt = _latestTimestamp(overview);
 
     return AppHardTileShell(
-      radius: AppRadius.control,
+      radius: CampusRadius.lg,
       child: AppTileSurface(
         borderRadius: radius,
         padding: const EdgeInsets.all(14),

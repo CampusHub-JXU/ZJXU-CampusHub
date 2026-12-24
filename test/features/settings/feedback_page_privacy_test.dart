@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/features/settings/feedback_page.dart';
 import 'package:jxu_campus_hub/features/settings/feedback_service.dart';
@@ -101,8 +102,8 @@ void main() {
 
   testWidgets('only the exact previewed report is submitted', (tester) async {
     await form(tester);
-    await tester.ensureVisible(find.byType(Switch));
-    await tester.tap(find.byType(Switch));
+    await tester.ensureVisible(find.byType(CampusSwitch));
+    await tester.tap(find.byType(CampusSwitch));
     await tester.pumpAndSettle();
     expect(find.text('诊断报告预览'), findsOneWidget);
     expect(find.text('已预览的报告 1'), findsOneWidget);
@@ -116,8 +117,8 @@ void main() {
 
   testWidgets('declining diagnostic preview keeps logs off', (tester) async {
     await form(tester);
-    await tester.ensureVisible(find.byType(Switch));
-    await tester.tap(find.byType(Switch));
+    await tester.ensureVisible(find.byType(CampusSwitch));
+    await tester.tap(find.byType(CampusSwitch));
     await tester.pumpAndSettle();
     await tester.tap(find.text('不附带'));
     await tester.pumpAndSettle();
@@ -157,7 +158,7 @@ void main() {
       'diagnostics': true,
     });
     await form(tester, fill: false);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, false);
+    expect(tester.widget<CampusSwitch>(find.byType(CampusSwitch)).value, false);
     await confirm(tester);
     await tester.pumpAndSettle();
     expect(service.sent.single.diagnostics, isNull);

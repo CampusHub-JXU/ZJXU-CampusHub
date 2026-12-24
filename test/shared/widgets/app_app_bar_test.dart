@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +28,42 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('窄屏和常规宽度保留顶栏两侧安全距离及操作间距', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final width in [280.0, 320.0, 360.0, 412.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 700));
+      await pumpBar(
+        tester,
+        bar: AppAppBar(
+          leading: const BackButton(),
+          title: const Text('成绩'),
+          actions: [
+            CampusGlassIconButton(
+              icon: Icons.search,
+              label: '搜索',
+              onPressed: () {},
+            ),
+            CampusGlassIconButton(
+              icon: Icons.refresh,
+              label: '刷新',
+              onPressed: () {},
+            ),
+          ],
+        ),
+      );
+      final buttons = find.byType(CampusGlassIconButton);
+      final back = tester.getRect(buttons.first);
+      final title = tester.getRect(find.text('成绩'));
+      final search = tester.getRect(buttons.at(1));
+      final refresh = tester.getRect(buttons.last);
+      expect(back.left, greaterThanOrEqualTo(12));
+      expect(title.left, greaterThan(back.right));
+      expect(title.right, lessThan(search.left));
+      expect(refresh.left - search.right, greaterThanOrEqualTo(8));
+      expect(width - refresh.right, greaterThanOrEqualTo(12));
+    }
+  });
 
   // 颗粒噪点已移除：任何 CustomPaint 都不应出现在材质层里。
   Finder noisePainterFinder() => find.descendant(

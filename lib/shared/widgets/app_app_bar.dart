@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -50,19 +51,81 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
     (toolbarHeight ?? kToolbarHeight) + (bottom?.preferredSize.height ?? 0),
   );
 
+  Widget? _leading(BuildContext context) {
+    final route = ModalRoute.of(context);
+    final custom = leading;
+    if (custom != null && custom is! BackButton) return custom;
+    if (custom == null &&
+        (!automaticallyImplyLeading ||
+            Scaffold.maybeOf(context)?.hasDrawer == true ||
+            route?.impliesAppBarDismissal != true)) {
+      return null;
+    }
+    final close =
+        custom == null && route is PageRoute && route.fullscreenDialog;
+    final labels = MaterialLocalizations.of(context);
+    return CampusGlassIconButton(
+      icon: close ? Icons.close_rounded : Icons.arrow_back_rounded,
+      label: close ? labels.closeButtonTooltip : labels.backButtonTooltip,
+      onPressed:
+          (custom as BackButton?)?.onPressed ??
+          () => Navigator.maybePop(context),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final start = _leading(context);
+    final buttons = actions;
+    final width =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal;
+    final startWidth = leadingWidth ?? 60;
     return AppBar(
       title: title,
-      actions: actions,
-      leading: leading,
+      actionsPadding: const EdgeInsetsDirectional.only(end: 12),
+      actions: buttons == null || buttons.isEmpty
+          ? buttons
+          : [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth:
+                      (width -
+                              (start == null ? 0 : startWidth) -
+                              12 -
+                              (title == null ? 0 : 100))
+                          .clamp(0.0, double.infinity),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, button) in buttons.indexed) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        if (button is IconButton)
+                          CampusGlassAction(child: button)
+                        else
+                          button,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+      leading: start == null
+          ? null
+          : Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              child: Center(child: start),
+            ),
       automaticallyImplyLeading: automaticallyImplyLeading,
       centerTitle: centerTitle,
       bottom: bottom,
       titleSpacing: titleSpacing,
       toolbarHeight: toolbarHeight,
-      leadingWidth: leadingWidth,
+      leadingWidth: start == null ? leadingWidth : startWidth,
       foregroundColor: foregroundColor,
       backgroundColor: backgroundColor ?? Colors.transparent,
       // 透明背景会让 AppBar 把状态栏图标判成浅色（estimateBrightnessForColor
