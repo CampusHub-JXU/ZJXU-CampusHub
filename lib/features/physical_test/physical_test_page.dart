@@ -442,21 +442,21 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     if (grade.contains('优') || grade.contains('良')) {
       return AppStatusTone.positive;
     }
-    if (grade.contains('不及格') || grade.contains('差')) {
-      return AppStatusTone.attention;
+    if (grade.contains('不及格') || grade.contains('不合格') || grade.contains('差')) {
+      return AppStatusTone.danger;
     }
     return AppStatusTone.neutral;
   }
 
   String? _scoreGapHint(double score) {
-    if (score >= 90) return '已达优秀标准';
+    if (score >= 90) return null;
     if (score >= 80) {
       return '距优秀(90)差 ${(90 - score).toStringAsFixed(1)} 分';
     }
     if (score >= 60) {
       return '距良好(80)差 ${(80 - score).toStringAsFixed(1)} 分';
     }
-    return '距及格(60)差 ${(60 - score).toStringAsFixed(1)} 分';
+    return '距 60 分差 ${(60 - score).toStringAsFixed(1)} 分';
   }
 
   ({
@@ -497,8 +497,12 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
     final year = record.academicYear.isEmpty ? '学年未知' : record.academicYear;
     final totalMissing = record.totalScore.isEmpty;
     final numericTotal = double.tryParse(record.totalScore.trim());
+    final grade = record.grade.trim();
     final showGrade =
-        record.grade.isNotEmpty && record.grade != record.totalScore;
+        grade.isNotEmpty &&
+        grade != record.totalScore.trim() &&
+        grade != '及格' &&
+        grade != '合格';
     final partitioned = _partitionItems(record);
     final hasPhysique =
         partitioned.height != null || partitioned.weight != null;
@@ -541,13 +545,12 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                         fontFeatures: text.numStat.fontFeatures,
                       ),
                     ),
-              if (showGrade)
-                AppStatusTag(record.grade, tone: _gradeTone(record.grade)),
+              if (showGrade) AppStatusTag(grade, tone: _gradeTone(grade)),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
           Text('总分', style: text.meta),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppSpacing.xs),
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xs,
@@ -564,11 +567,9 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
                   children: [
                     Text(
                       totalMissing ? '--' : record.totalScore,
-                      style:
-                          (totalMissing
-                                  ? text.numStat.copyWith(color: cs.outline)
-                                  : text.numStat)
-                              .copyWith(fontSize: 38, height: 1.05),
+                      style: text.numStat.copyWith(
+                        color: totalMissing ? cs.onSurfaceVariant : barColor,
+                      ),
                     ),
                     if (!totalMissing) ...[
                       const SizedBox(width: 4),
@@ -600,18 +601,13 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
               borderRadius: BorderRadius.circular(AppRadius.control),
               child: CampusProgressBar(
                 value: (numericTotal / 100).clamp(0.0, 1.0),
-                height: 7,
+                height: 8,
                 color: barColor,
               ),
             ),
           ],
           if (hasPhysique) ...[
-            const SizedBox(height: AppSpacing.md),
-            Divider(
-              height: 1,
-              color: cs.outlineVariant.withValues(alpha: 0.35),
-            ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: AppSpacing.lg),
             Wrap(
               spacing: AppSpacing.md,
               runSpacing: 4,
@@ -704,7 +700,10 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
               borderRadius: AppRadius.chipBorder,
               onTap: () => _switchMode(PhysicalTestPageMode.calculator),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -807,16 +806,14 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
               ],
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.sm),
           Text(
             resultMissing ? '--' : item.result,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style:
-                (resultMissing
-                        ? text.numValue.copyWith(color: cs.outline)
-                        : text.numValue)
-                    .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+            style: resultMissing
+                ? text.numValue.copyWith(color: cs.onSurfaceVariant)
+                : text.numValue,
           ),
           if (numericScore != null) ...[
             const SizedBox(height: 8),
@@ -938,7 +935,7 @@ class _PhysicalTestTitleTabs extends StatelessWidget {
       borderRadius: AppRadius.chipBorder,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        padding: const EdgeInsets.all(AppSpacing.sm),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -950,7 +947,7 @@ class _PhysicalTestTitleTabs extends StatelessWidget {
                 color: active ? cs.onSurface : cs.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: AppSpacing.xs),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOut,

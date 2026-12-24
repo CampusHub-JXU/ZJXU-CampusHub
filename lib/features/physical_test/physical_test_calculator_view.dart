@@ -517,10 +517,10 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
     return scores;
   }
 
-  (String, AppStatusTone) _levelTag(double score) {
+  (String, AppStatusTone)? _levelTag(double score) {
     if (score >= 90) return ('优秀', AppStatusTone.positive);
     if (score >= 80) return ('良好', AppStatusTone.positive);
-    if (score >= 60) return ('及格', AppStatusTone.attention);
+    if (score >= 60) return null;
     return ('不及格', AppStatusTone.danger);
   }
 
@@ -536,7 +536,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
         ? _weight! / ((_height! / 100) * (_height! / 100))
         : null;
 
-    final (levelLabel, levelTone) = result == null
+    final level = result == null
         ? ('待完善', AppStatusTone.neutral)
         : _levelTag(result.totalScore);
 
@@ -707,7 +707,8 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                       children: [
                         Text('预估总分', style: text.meta),
                         const Spacer(),
-                        AppStatusTag(levelLabel, tone: levelTone),
+                        if (level != null)
+                          AppStatusTag(level.$1, tone: level.$2),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -729,15 +730,11 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                                 totalScore == null
                                     ? '--'
                                     : totalScore.toStringAsFixed(2),
-                                style:
-                                    (totalScore == null
-                                            ? text.numStat.copyWith(
-                                                color: cs.outline,
-                                              )
-                                            : text.numStat.copyWith(
-                                                color: cs.primary,
-                                              ))
-                                        .copyWith(fontSize: 38, height: 1.05),
+                                style: text.numStat.copyWith(
+                                  color: totalScore == null
+                                      ? cs.onSurfaceVariant
+                                      : barColor,
+                                ),
                               ),
                               if (totalScore != null) ...[
                                 const SizedBox(width: 4),
@@ -770,7 +767,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                         value: totalScore == null
                             ? (filledCount / 8).clamp(0.0, 1.0)
                             : (totalScore / 100).clamp(0.0, 1.0),
-                        height: 7,
+                        height: 8,
                         color: totalScore == null
                             ? cs.outlineVariant
                             : barColor,
@@ -832,7 +829,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                       onTap: _importFromSelectedRecord,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: AppSpacing.sm,
                           vertical: 4,
                         ),
                         child: Text(
@@ -911,7 +908,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                         Expanded(
                           child: Text(
                             bmiValue == null
-                                ? 'BMI：填入身高体重后自动计算'
+                                ? 'BMI --'
                                 : 'BMI ${bmiValue.toStringAsFixed(1)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -955,18 +952,10 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                   );
                 },
               ),
-              const SizedBox(height: AppSpacing.md),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-                child: Text(
-                  gender == null
-                      ? '选择年级与性别后即可显示力量、耐力跑项目及各单项得分。'
-                      : (_grade == null
-                            ? '请选择年级以实时计算各单项得分与预估总分。'
-                            : '依据《国家学生体质健康标准》标准分权重实时测算，不含加分项。'),
-                  style: text.meta,
-                ),
-              ),
+              if (result != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text('不含加分项', style: text.meta),
+              ],
             ],
           ),
         ),
@@ -1021,8 +1010,8 @@ class _CompactCalcField extends StatelessWidget {
             filled: true,
             fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.45),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 9,
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
             ),
             border: OutlineInputBorder(
               borderRadius: AppRadius.inputBorder,
@@ -1035,7 +1024,7 @@ class _CompactCalcField extends StatelessWidget {
           ),
         ),
         if (errorText != null) ...[
-          const SizedBox(height: 3),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             errorText!,
             style: text.meta.copyWith(color: cs.error, fontSize: 11),
@@ -1131,8 +1120,8 @@ class _CalcMetricCard extends StatelessWidget {
               filled: true,
               fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.45),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 9,
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
               border: OutlineInputBorder(
                 borderRadius: AppRadius.inputBorder,

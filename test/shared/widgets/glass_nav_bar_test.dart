@@ -143,7 +143,7 @@ void main() {
     }
   });
 
-  testWidgets('转场期间仅 Dock 停止背景采样，保留控件位置和状态', (tester) async {
+  testWidgets('转场期间 Dock 保留两层玻璃、控件位置和状态', (tester) async {
     int? selected;
     await pumpDock(
       tester,
@@ -167,19 +167,15 @@ void main() {
     expect(glass, findsNWidgets(2));
     expect(cardFilter, findsOneWidget);
 
+    final panes = glass.evaluate().toList();
     activity.acquire();
     await tester.pump();
-    expect(glass, findsNothing);
+    expect(glass.evaluate(), orderedEquals(panes));
     expect(cardFilter, findsOneWidget);
     expect(tester.getSize(dock), dockSize);
     expect(tester.getRect(label), labelRect);
     expect(tester.element(label), same(labelElement));
-    final background = tester.widget<DecoratedBox>(
-      find.byKey(const Key('glass_nav_bar_solid')),
-    );
-    final decoration = background.decoration as ShapeDecoration;
-    expect(decoration.color!.a, 1.0);
-    expect((decoration.shape as StadiumBorder).side, BorderSide.none);
+    expect(find.byKey(const Key('glass_nav_bar_solid')), findsNothing);
 
     await tester.tap(label);
     expect(selected, 0);
@@ -259,18 +255,17 @@ void main() {
     });
   }
 
-  testWidgets('转场移除两层采样，实色期间仍可点击，结束恢复', (tester) async {
+  testWidgets('转场开始不会打断透镜弹簧', (tester) async {
     await pumpDock(tester);
+    await tester.tap(find.text('功能'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     final rect = tester.getRect(lens);
+    expect(rect.center.dx, inExclusiveRange(64, 160));
     activity.acquire();
     await tester.pump();
-    expect(glass, findsNothing);
-    final solid = tester.widget<DecoratedBox>(
-      find.byKey(const Key('glass_nav_bar_solid')),
-    );
-    expect((solid.decoration as ShapeDecoration).color!.a, 1);
+    expect(glass, findsNWidgets(2));
     expect(tester.getRect(lens), rect);
-    await tester.tap(find.text('功能'));
     await tester.pumpAndSettle();
     activity.release();
     await tester.pump();

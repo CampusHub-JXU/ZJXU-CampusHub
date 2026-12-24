@@ -212,6 +212,29 @@ void main() {
     expect(find.text(courseName), findsNothing);
   });
 
+  testWidgets('编辑弹层直接保存不新增调整或标记', (tester) async {
+    ScheduleService.instance.debugSetSnapshot(
+      snapshotWith(courses: [courseAt()]),
+    );
+    await pumpPage(tester);
+    await enterEditMode(tester);
+    await tester.tap(find.text(courseName));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ScheduleCourseEditSheet), findsOneWidget);
+    await tester.ensureVisible(find.text('保存调整'));
+    await tester.pump();
+    await tester.tap(find.text('保存调整'));
+    await flushAsync(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ScheduleCourseEditSheet), findsNothing);
+    expect(persistedOverrides(), isEmpty);
+    expect(
+      find.byKey(const ValueKey('schedule-override-indicator')),
+      findsNothing,
+    );
+  });
+
   testWidgets('编辑模式点击课程打开编辑弹层，修改地点与老师并持久化', (tester) async {
     ScheduleService.instance.debugSetSnapshot(
       snapshotWith(courses: [courseAt()]),
@@ -350,5 +373,18 @@ void main() {
     expect(override.sourceWeekday, 3);
     expect(override.sourceStartLesson, 1);
     expect(override.sourceEndLesson, 2);
+    final dot = find.byKey(const ValueKey('schedule-override-indicator'));
+    expect(dot, findsOneWidget);
+    final back = await tester.startGesture(
+      tester.getCenter(find.text(courseName)),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await back.moveBy(Offset(-columnWidth * 2, -68));
+    await tester.pump();
+    await back.up();
+    await flushAsync(tester);
+    expect(persistedOverrides(), isEmpty);
+    expect(dot, findsNothing);
+    expect(tester.getCenter(find.text(courseName)), center);
   });
 }

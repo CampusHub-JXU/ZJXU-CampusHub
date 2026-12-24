@@ -301,7 +301,9 @@ class _SchedulePageState extends State<SchedulePage>
       HapticFeedback.lightImpact();
       AppFeedback.toast(
         context,
-        '已移动到${scheduleSlotLabel(targetWeekday, start, end)}',
+        override.isNoOp
+            ? '已恢复原位'
+            : '已移动到${scheduleSlotLabel(targetWeekday, start, end)}',
       );
     } else {
       AppFeedback.toast(context, '调整失败，请稍后重试');

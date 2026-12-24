@@ -74,7 +74,7 @@ void main() {
       await _enter(tester, const Key('physical_test_input_endurance'), '4.30');
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('72.60'), findsOneWidget);
-      expect(find.text('及格'), findsOneWidget);
+      expect(find.text('及格'), findsNothing);
 
       // 重置清空所有输入并恢复待完善。
       await _tap(tester, '重置');

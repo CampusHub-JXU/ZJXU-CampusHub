@@ -62,6 +62,14 @@ class ScheduleDateOverride {
   /// 最近一次编辑时间。
   final DateTime updatedAt;
 
+  bool get isNoOp =>
+      targetWeek == sourceWeek &&
+      targetWeekday == sourceWeekday &&
+      targetStartLesson == sourceStartLesson &&
+      targetEndLesson == sourceEndLesson &&
+      targetClassroom.trim() == sourceClassroom.trim() &&
+      targetTeacherName.trim() == sourceTeacherName.trim();
+
   /// 源周：权威课表中位于 [sourceWeekday] / [sourceStartLesson]-
   /// [sourceEndLesson] 节次段且课名一致的那条课程就是本 override 的「原课程」。
   ///

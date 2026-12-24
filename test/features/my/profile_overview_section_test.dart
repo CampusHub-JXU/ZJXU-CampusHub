@@ -60,7 +60,7 @@ void main() {
   });
 
   testWidgets(
-    'full data renders GPA, average, credits, zero balance as ￥0, term, and freshness',
+    'full data renders GPA, average, credits, zero balance, term, and freshness',
     (tester) async {
       final now = DateTime(2026, 12, 6, 14, 30);
       final overview = ProfileOverview(
@@ -90,14 +90,14 @@ void main() {
       expect(find.text('3.85'), findsOneWidget);
       expect(find.text('88.6'), findsOneWidget);
       expect(find.text('92/160'), findsOneWidget);
-      expect(find.text('￥0'), findsOneWidget);
-      expect(find.text('更新于 10 分钟前'), findsOneWidget);
+      expect(find.text('0 元'), findsOneWidget);
+      expect(find.text('14:20 更新'), findsOneWidget);
       expect(find.text('--'), findsNothing);
     },
   );
 
   testWidgets(
-    'partial data displays present values and -- in outlineVariant for missing fields',
+    'partial data displays present values and readable placeholders',
     (tester) async {
       final now = DateTime(2026, 12, 6, 14, 30);
       final overview = ProfileOverview(
@@ -117,12 +117,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('45.5'), findsOneWidget);
-      expect(find.text('￥18.50'), findsOneWidget);
+      expect(find.text('18.50 元'), findsOneWidget);
       expect(find.text('--'), findsNWidgets(2));
-      expect(find.text('更新于昨天'), findsOneWidget);
+      expect(find.text('12月5日 10:00 更新'), findsOneWidget);
 
       final context = tester.element(find.byType(ProfileOverviewSection));
-      final expectedColor = Theme.of(context).colorScheme.outlineVariant;
+      final expectedColor = Theme.of(context).colorScheme.onSurfaceVariant;
       final dashTexts = tester.widgetList<Text>(find.text('--'));
       for (final text in dashTexts) {
         expect(text.style?.color, expectedColor);
@@ -143,14 +143,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('学习概览'), findsOneWidget);
-    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsOneWidget);
+    expect(find.text('暂无数据'), findsOneWidget);
     expect(find.text('--'), findsNothing);
-    expect(find.text('￥0'), findsNothing);
+    expect(find.text('0 元'), findsNothing);
   });
 
-  testWidgets('loader exception falls back to empty state without crashing', (
-    tester,
-  ) async {
+  testWidgets('loader exception shows failure and retry', (tester) async {
     await pumpApp(
       tester,
       ProfileOverviewSection(
@@ -160,7 +158,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.byTooltip('刷新概览'), findsOneWidget);
     expect(find.text('--'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -212,8 +211,8 @@ void main() {
     expect(find.text('学习概览'), findsOneWidget);
     expect(find.text('3.92'), findsOneWidget);
     expect(find.text('128.5/160.5'), findsOneWidget);
-    expect(find.text('￥1234.56'), findsOneWidget);
-    expect(find.text('更新于 3 小时前'), findsOneWidget);
+    expect(find.text('1234.56 元'), findsOneWidget);
+    expect(find.text('11:30 更新'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -237,8 +236,8 @@ void main() {
 
     expect(refreshes, 1);
     expect(find.text('3.66'), findsOneWidget);
-    expect(find.text('￥12'), findsOneWidget);
-    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsNothing);
+    expect(find.text('12 元'), findsOneWidget);
+    expect(find.text('暂无数据'), findsNothing);
   });
 
   testWidgets('auto-refresh runs at most once per identity/session', (
@@ -368,7 +367,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总'), findsOneWidget);
+    expect(find.text('刷新失败'), findsOneWidget);
     expect(find.text('--'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -254,7 +254,9 @@ class ScheduleStore {
   static ScheduleDateOverride? _readOverride(Object? row) {
     if (row is! Map<String, dynamic>) return null;
     try {
-      return ScheduleDateOverride.fromJson(row);
+      // 旧版本会把拖回原位的课程写成恒等调整。
+      final override = ScheduleDateOverride.fromJson(row);
+      return override.isNoOp ? null : override;
     } catch (_) {
       return null;
     }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart' show CampusBottomSheet;
 
 import 'package:jxu_campus_hub/core/auth/zhengfang_auth.dart';
 import 'package:jxu_campus_hub/features/grades/grades_page.dart';
@@ -280,7 +281,10 @@ void main() {
     await tester.tap(find.text('必修课合计'));
     await tester.pumpAndSettle();
     expect(find.text('其他必修课'), findsOneWidget);
-    expect(find.textContaining('要求 120 学分 · 已获 40 学分'), findsOneWidget);
+    expect(find.byType(CampusBottomSheet), findsNothing);
+    await tester.tap(find.text('其他必修课'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('要求 120 学分 · 已获 40 学分'), findsNothing);
 
     // 节点要求 / 已获学分 + 门次。
     expect(find.textContaining('要求 56 学分 · 已获 32 学分'), findsOneWidget);
@@ -301,6 +305,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('高等数学C1'), findsNothing);
     expect(find.text('体育3'), findsNothing);
+  });
+
+  testWidgets('40 门课可滚到底，末行完整避开三键导航', (tester) async {
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    await pumpPage(
+      tester,
+      size: const Size(360, 640),
+      report: AcademicProgressReport(
+        summary: const AcademicProgressSummary(),
+        roots: [
+          RequirementNode(
+            id: 'leaf',
+            name: '专业课程',
+            isLeaf: true,
+            courses: [
+              for (var i = 1; i <= 40; i++)
+                AcademicProgressCourse(
+                  courseCode: '$i',
+                  courseName: '课程$i',
+                  status: CourseStudyStatus.passed,
+                  credits: 2,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await tester.tap(find.text('专业课程'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(CampusBottomSheet);
+    final list = find.descendant(of: sheet, matching: find.byType(ListView));
+    expect(find.text('课程40'), findsNothing);
+    await tester.drag(list, const Offset(0, -6000));
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+        )
+        .position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(position.pixels, position.maxScrollExtent);
+    expect(
+      tester.getBottomLeft(find.text('课程40')).dy,
+      lessThanOrEqualTo(640 - 48 - 24),
+    );
   });
 
   testWidgets('直接点叶模块保留课程，未知已获学分不推算差额', (tester) async {

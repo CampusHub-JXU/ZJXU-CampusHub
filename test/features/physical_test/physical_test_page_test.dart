@@ -539,17 +539,17 @@ void main() {
     expect(find.text('2024-2025'), findsOneWidget);
     expect(_yearDropdown(tester).value, 1);
     expect(_readout('78'), findsOneWidget);
-    expect(_readout('及格'), findsOneWidget);
+    expect(_readout('及格'), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(const Key('physical_test_primary_readout')),
         matching: find.byType(AppStatusTag),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.text('1000 米跑'), findsOneWidget);
     expect(find.text('4 分 10 秒'), findsOneWidget);
-    expect(find.text('及格'), findsOneWidget);
+    expect(find.text('及格'), findsNothing);
     expect(find.text('86.5'), findsNothing);
     expect(find.text('50 米跑'), findsNothing);
   });

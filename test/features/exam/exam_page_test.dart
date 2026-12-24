@@ -96,6 +96,10 @@ void main() {
     await tester.pump();
 
     expect(find.text('高等数学'), findsOneWidget);
+    expect(find.text('7/1 周三'), findsOneWidget);
+    expect(find.text('14:00-16:00'), findsOneWidget);
+    expect(find.text('座号 15'), findsOneWidget);
+    expect(find.text('期末考试'), findsNothing);
     expect(find.text('登录后查看考试安排'), findsNothing);
     final page = const MaterialApp(home: ExamPage());
     for (final campus in [PreferredCampus.pinghu, PreferredCampus.lianglin]) {
@@ -160,7 +164,7 @@ void main() {
     await pumpLoginView(tester, automaticLoginPaused: false);
 
     expect(find.text('登录后查看考试安排'), findsOneWidget);
-    expect(find.textContaining('考试信息依赖教务系统会话'), findsOneWidget);
+    expect(find.text('使用教务账号登录'), findsOneWidget);
     expect(find.text('登录教务系统'), findsOneWidget);
     expect(find.text('需要手动登录'), findsNothing);
   });
@@ -402,6 +406,62 @@ void main() {
     expect(find.byType(SkeletonBox), findsNothing);
     expect(find.byType(RefreshStatusLine), findsOneWidget);
     expect(find.textContaining('更新'), findsOneWidget);
+  });
+
+  testWidgets('窄屏大字完整显示长地点和末场座号，避开底部导航', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.reset);
+    ZhengfangAuth.instance.debugSetSession(
+      active: true,
+      studentId: '2025000001',
+    );
+    const room = '第一教学楼跨学科实验中心三楼东侧第三考场';
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: 2,
+          maxScaleFactor: 2,
+          child: child!,
+        ),
+        home: ExamPage(
+          fetchExams: ({bool forceRefresh = false}) async => [
+            for (var i = 1; i <= 8; i++)
+              ExamEntry.fromJson({
+                ...examItem(),
+                'kcmc': '跨学科课程考试$i',
+                'cdmc': room,
+                'zwh': '$i',
+              }),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byType(CustomScrollView);
+    final scrollable = find.descendant(
+      of: list,
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('座号 8'),
+      320,
+      scrollable: scrollable,
+    );
+    await tester.drag(list, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.pixels, position.maxScrollExtent);
+    expect(
+      tester.widget<Text>(find.textContaining(room).last).maxLines,
+      isNull,
+    );
+    expect(
+      tester.getBottomLeft(find.text('座号 8')).dy,
+      lessThanOrEqualTo(640 - 48 - 24),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('有数据时下拉刷新会强制重新获取', (tester) async {

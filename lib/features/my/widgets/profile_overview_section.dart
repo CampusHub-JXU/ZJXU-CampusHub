@@ -7,6 +7,8 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_surface_style.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
+import '../../../shared/widgets/refresh_status_line.dart';
+import '../../../shared/widgets/skeleton_box.dart';
 import '../profile_overview.dart';
 
 /// 「我的」页的紧凑学习概览区块：先只读呈现本地缓存汇总（GPA / 均分 /
@@ -40,7 +42,7 @@ class ProfileOverviewSection extends StatefulWidget {
   /// 为 null 时不做自动刷新（仅保留手动刷新能力）。
   final bool Function(ProfileOverview overview)? needsAutoRefresh;
 
-  /// 测试注入点：当前时间，用于相对更新时间文案。
+  /// 测试注入点，决定更新时间是否需要显示日期。
   final DateTime Function()? now;
 
   @override
@@ -53,6 +55,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
 
   /// 远程刷新中：单飞去重，按钮换转圈并禁用。
   bool _refreshing = false;
+  String? _failure;
 
   /// 本 State 生命周期内是否已尝试过自动刷新。State 由身份 key 驱动重建，
   /// 因此同一次会话中同一身份最多自动拉取一次。
@@ -73,6 +76,8 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
       if (oldWidget.enabled) {
         ++_loadGeneration;
         _overview = null;
+        _refreshing = false;
+        _failure = null;
         _autoRefreshAttempted = false;
       }
       return;
@@ -97,15 +102,18 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
-    ProfileOverview result;
+    ProfileOverview? result;
     try {
       final load = widget.loader;
       result = load == null ? const ProfileOverview() : await load();
     } catch (_) {
-      result = const ProfileOverview();
+      // 区分读取失败与成功读取空缓存。
     }
     if (!mounted || generation != _loadGeneration || !widget.enabled) return;
-    setState(() => _overview = result);
+    setState(() {
+      _failure = result == null ? '加载失败' : null;
+      _overview = result ?? const ProfileOverview();
+    });
   }
 
   /// 手动 / 自动共用的单飞刷新。失败时保留上一次概览，不伪造数据。
@@ -113,12 +121,20 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     final refresher = widget.refresher;
     if (refresher == null || _refreshing) return;
     final generation = _loadGeneration;
-    setState(() => _refreshing = true);
+    setState(() {
+      _refreshing = true;
+      _failure = null;
+    });
     ProfileOverview result;
     try {
       result = await refresher();
     } catch (_) {
-      result = _overview ?? const ProfileOverview();
+      if (!mounted || generation != _loadGeneration || !widget.enabled) return;
+      setState(() {
+        _failure = '刷新失败';
+        _refreshing = false;
+      });
+      return;
     }
     if (!mounted || generation != _loadGeneration || !widget.enabled) return;
     setState(() {
@@ -130,19 +146,19 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
   @override
   Widget build(BuildContext context) {
     final overview = _overview;
-    if (!widget.enabled || overview == null) {
+    if (!widget.enabled) {
       return const SizedBox.shrink();
     }
 
     final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(CampusRadius.lg);
-    final latestAt = _latestTimestamp(overview);
+    final latestAt = overview == null ? null : _latestTimestamp(overview);
 
     return AppHardTileShell(
       radius: CampusRadius.lg,
       child: AppTileSurface(
         borderRadius: radius,
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         blurred: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,7 +173,9 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                   overflow: TextOverflow.ellipsis,
                   style: context.appText.group,
                 ),
-                if (!overview.isEmpty && overview.termLabel != null) ...[
+                if (overview != null &&
+                    !overview.isEmpty &&
+                    overview.termLabel != null) ...[
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -170,31 +188,44 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                   ),
                 ] else
                   const Spacer(),
-                if (widget.refresher != null) ...[
+                if (overview != null &&
+                    (widget.refresher != null || _failure != null)) ...[
                   const SizedBox(width: AppSpacing.xs),
-                  _RefreshButton(refreshing: _refreshing, onPressed: _refresh),
+                  _RefreshButton(
+                    refreshing: _refreshing,
+                    onPressed: widget.refresher == null ? _load : _refresh,
+                  ),
                 ],
               ],
             ),
-            if (overview.isEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: AppSpacing.sm),
+            if (overview == null || (overview.isEmpty && _refreshing))
+              const Column(
+                spacing: AppSpacing.md,
+                children: [SkeletonBox(height: 44), SkeletonBox(height: 44)],
+              )
+            else if (overview.isEmpty)
               Text(
-                _refreshing ? '正在获取数据…' : '暂无缓存数据，打开成绩、学业进度或一卡通后会自动汇总',
-                style: context.appText.meta.copyWith(color: cs.outline),
-              ),
-            ] else ...[
-              const SizedBox(height: AppSpacing.md),
-              _buildStatGrid(context, cs, overview),
-              if (latestAt != null) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  _formatFreshness(latestAt, (widget.now ?? DateTime.now)()),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appText.meta.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+                _failure ?? '暂无数据',
+                style: context.appText.meta.copyWith(
+                  color: _failure == null ? cs.onSurfaceVariant : cs.error,
                 ),
+              )
+            else ...[
+              _buildStatGrid(cs, overview),
+              if (latestAt != null || _failure != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                if (latestAt == null)
+                  Text(
+                    _failure!,
+                    style: context.appText.meta.copyWith(color: cs.error),
+                  )
+                else
+                  RefreshStatusLine(
+                    updatedAt: latestAt,
+                    now: widget.now?.call(),
+                    failed: _failure != null,
+                  ),
               ],
             ],
           ],
@@ -203,11 +234,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     );
   }
 
-  Widget _buildStatGrid(
-    BuildContext context,
-    ColorScheme cs,
-    ProfileOverview overview,
-  ) {
+  Widget _buildStatGrid(ColorScheme cs, ProfileOverview overview) {
     final gpa = overview.gpa;
     final avg = overview.averageScore;
     final earned = overview.earnedCredits;
@@ -223,52 +250,42 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
         : '--';
     final balanceText = balance != null ? _formatBalance(balance) : '--';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final metrics = [
+      (
+        'GPA',
+        gpaText,
+        cs.brightness == Brightness.dark ? cs.onSurface : cs.primary,
+      ),
+      ('均分', avgText, cs.onSurface),
+      ('已获学分', creditsText, cs.onSurface),
+      ('一卡通余额', balanceText, cs.onSurface),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns =
+            constraints.maxWidth >=
+                MediaQuery.textScalerOf(context).scale(128) * 4 +
+                    AppSpacing.md * 3
+            ? 4
+            : 2;
+        final width =
+            (constraints.maxWidth - AppSpacing.md * (columns - 1)) / columns;
+        return Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.md,
           children: [
-            Expanded(
-              child: _OverviewStatCell(
-                label: 'GPA',
-                value: gpaText,
-                valueColor: gpa != null ? cs.primary : cs.outlineVariant,
+            for (final (label, value, color) in metrics)
+              SizedBox(
+                width: width,
+                child: _OverviewStatCell(
+                  label: label,
+                  value: value,
+                  valueColor: value == '--' ? cs.onSurfaceVariant : color,
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _OverviewStatCell(
-                label: '均分',
-                value: avgText,
-                valueColor: avg != null ? cs.onSurface : cs.outlineVariant,
-              ),
-            ),
           ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _OverviewStatCell(
-                label: '已获学分',
-                value: creditsText,
-                valueColor: earned != null ? cs.onSurface : cs.outlineVariant,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _OverviewStatCell(
-                label: '一卡通余额',
-                value: balanceText,
-                valueColor: balance != null ? cs.onSurface : cs.outlineVariant,
-              ),
-            ),
-          ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -282,9 +299,9 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
   static String _formatBalance(double value) {
     final rounded = double.parse(value.toStringAsFixed(2));
     if (rounded == rounded.truncateToDouble()) {
-      return '￥${rounded.toInt()}';
+      return '${rounded.toInt()} 元';
     }
-    return '￥${rounded.toStringAsFixed(2)}';
+    return '${rounded.toStringAsFixed(2)} 元';
   }
 
   static DateTime? _latestTimestamp(ProfileOverview overview) {
@@ -295,26 +312,6 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     ].whereType<DateTime>();
     if (candidates.isEmpty) return null;
     return candidates.reduce((a, b) => a.isAfter(b) ? a : b);
-  }
-
-  static String _formatFreshness(DateTime updatedAt, DateTime now) {
-    final diff = now.difference(updatedAt);
-    if (diff.isNegative || diff.inMinutes < 1) {
-      return '刚刚更新';
-    }
-    if (diff.inMinutes < 60) {
-      return '更新于 ${diff.inMinutes} 分钟前';
-    }
-    if (diff.inHours < 24) {
-      return '更新于 ${diff.inHours} 小时前';
-    }
-    final today = DateTime(now.year, now.month, now.day);
-    final updatedDay = DateTime(updatedAt.year, updatedAt.month, updatedAt.day);
-    final dayDiff = today.difference(updatedDay).inDays;
-    if (dayDiff <= 1) {
-      return '更新于昨天';
-    }
-    return '更新于 ${updatedAt.month}月${updatedAt.day}日';
   }
 }
 
@@ -331,7 +328,7 @@ class _RefreshButton extends StatelessWidget {
     if (refreshing) {
       return Padding(
         key: const Key('profile_overview_refreshing'),
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: SizedBox(
           width: 16,
           height: 16,
@@ -347,8 +344,10 @@ class _RefreshButton extends StatelessWidget {
       onPressed: () => unawaited(onPressed()),
       icon: const Icon(Icons.refresh_rounded, size: 18),
       tooltip: '刷新概览',
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(foregroundColor: cs.onSurfaceVariant),
+      style: IconButton.styleFrom(
+        foregroundColor: cs.onSurfaceVariant,
+        minimumSize: const Size.square(48),
+      ),
     );
   }
 }
@@ -376,7 +375,7 @@ class _OverviewStatCell extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: context.appText.meta,
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.xs),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,

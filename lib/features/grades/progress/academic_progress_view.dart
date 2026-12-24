@@ -381,9 +381,8 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
   /// 视口低于该高度（横屏手机等）时用单行紧凑读数。
   static const double _compactHeaderMaxHeight = 560;
 
-  /// 模块按教务原有层级展示，不跨组汇总或去重课程。
   void _showCourses(RequirementNode node) {
-    if (node.children.isEmpty && node.courses.isEmpty) {
+    if (node.courses.isEmpty) {
       AppFeedback.toast(
         context,
         node.id == RequirementNode.innovationId ? '尚无数据信息' : '该类别暂无课程',
@@ -392,36 +391,41 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     }
     AppFeedback.sheet<void>(
       context,
+      scrollControlled: true,
+      constraints: BoxConstraints(
+        maxWidth: AppLayout.contentMaxWidth,
+        maxHeight: MediaQuery.sizeOf(context).height * .72,
+      ),
       builder: academicSheetBuilder(
-        (context) => ListView(
+        (context) => ListView.separated(
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpacing.pageMargin,
             0,
             AppSpacing.pageMargin,
-            AppSpacing.xl,
+            AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
           ),
-          children: _courseSections(context, node).toList(),
+          itemCount: node.courses.length + 1,
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (context, index) => index == 0
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PlainSectionHeader(node.name),
+                    Text(
+                      _requirementSummary(node),
+                      style: context.appText.meta,
+                    ),
+                  ],
+                )
+              : _courseCard(context, node.courses[index - 1]),
         ),
       ),
     );
   }
 
-  Iterable<Widget> _courseSections(
-    BuildContext context,
-    RequirementNode node,
-  ) sync* {
-    final summary = _requirementSummary(node);
-    yield PlainSectionHeader(node.name);
-    if (summary.isNotEmpty) {
-      yield Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-        child: Text(summary, style: context.appText.meta),
-      );
-    }
-    for (final (index, course) in node.courses.indexed) {
-      if (index > 0) yield const SizedBox(height: AppSpacing.sm);
-      yield CampusCard(
+  Widget _courseCard(BuildContext context, AcademicProgressCourse course) =>
+      CampusCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           children: [
@@ -442,12 +446,6 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
           ],
         ),
       );
-    }
-    for (final child in node.children) {
-      yield const SizedBox(height: AppSpacing.md);
-      yield* _courseSections(context, child);
-    }
-  }
 
   static String _requirementSummary(RequirementNode node) {
     final parts = <String>[];
@@ -463,11 +461,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     if (node.requiredCount != null) {
       parts.add('要求 ${node.requiredCount} 门 · 达到 ${node.metCount ?? '--'} 门');
     }
-    if (node.children.isEmpty) {
-      parts.add('共 ${node.courseTotal} 门 · 通过 ${node.passedTotal} 门');
-    } else if (node.relation != RequirementRelation.all) {
-      parts.add(node.relation.label);
-    }
+    parts.add('共 ${node.courseTotal} 门 · 通过 ${node.passedTotal} 门');
     return parts.join('；');
   }
 

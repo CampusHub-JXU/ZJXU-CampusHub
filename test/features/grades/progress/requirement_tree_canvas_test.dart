@@ -75,11 +75,38 @@ void main() {
     final roots = parseAcademicProgressIndex(html)!.roots;
     RequirementNode? tapped;
     await _pump(tester, roots, onTap: (node) => tapped = node);
-    for (final node in [...roots, ...roots.first.children]) {
+    final hub = roots.first;
+    await tester.tap(find.text(hub.name));
+    await tester.pump();
+    expect(find.text('必修课合计'), findsNothing);
+    expect(find.text('其他课程'), findsOneWidget);
+    await tester.tap(find.text(hub.name));
+    await tester.pump();
+    for (final branch in hub.children) {
+      await tester.tap(find.text(branch.name));
+      await tester.pump();
+    }
+    expect(tapped, isNull);
+    final visible = [...roots, ...hub.children, ...hub.leaves];
+    for (final (i, node) in visible.indexed) {
+      final rect = tester.getRect(find.byKey(ValueKey(node.id)));
+      for (final other in visible.take(i)) {
+        final b = tester.getRect(find.byKey(ValueKey(other.id)));
+        expect(
+          (rect.center - b.center).distance,
+          greaterThan((rect.width + b.width) / 2),
+        );
+      }
+    }
+    for (final node in [...roots.skip(1), ...hub.leaves]) {
       await tester.tap(find.text(node.name));
       expect(tapped, same(node));
     }
-    expect(tapped!.children.last.name, '自然科学类');
+    expect(tapped!.name, '自然科学类');
+    await tester.tap(find.text('校通识课合计'));
+    await tester.pump();
+    expect(find.text('自然科学类'), findsNothing);
+    expect(find.text('实践环节'), findsOneWidget);
     expect(find.text('70/120 学分'), findsOneWidget);
   });
 

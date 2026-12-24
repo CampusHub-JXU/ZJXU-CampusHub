@@ -68,6 +68,28 @@ void main() {
   }
 
   group('ScheduleDateOverride model', () {
+    test('只有六项编辑值全部复原才撤销调整', () {
+      final original = overrideFor().copyWith(
+        targetDate: '2026-04-06',
+        targetWeekday: 1,
+        targetStartLesson: 3,
+        targetEndLesson: 4,
+        targetClassroom: ' A101 ',
+        targetTeacherName: '王老师 ',
+      );
+      expect(original.isNoOp, isTrue);
+      for (final edit in [
+        original.copyWith(targetWeek: 6),
+        original.copyWith(targetWeekday: 2),
+        original.copyWith(targetStartLesson: 2),
+        original.copyWith(targetEndLesson: 5),
+        original.copyWith(targetClassroom: 'C303'),
+        original.copyWith(targetTeacherName: '李老师'),
+      ]) {
+        expect(edit.isNoOp, isFalse);
+      }
+    });
+
     test('round-trips every field through json', () {
       final override = overrideFor(id: 'abc');
       final restored = ScheduleDateOverride.fromJson(override.toJson());

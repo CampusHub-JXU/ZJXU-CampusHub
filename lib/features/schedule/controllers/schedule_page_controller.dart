@@ -703,6 +703,14 @@ class SchedulePageController extends ChangeNotifier {
     // 保持一致，避免调用方传错学期标签后编辑在展示层被过滤掉。
     final normalized = override.copyWith(termContext: activeTermContext);
     final signature = normalized.sourceSignature;
+    if (normalized.isNoOp) {
+      for (final existing in _dateOverrides) {
+        if (existing.sourceSignature == signature) {
+          return revertDateOverride(existing.id);
+        }
+      }
+      return true;
+    }
     _applyDateOverrides([
       for (final existing in _dateOverrides)
         if (existing.sourceSignature != signature) existing,

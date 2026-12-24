@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart' show CampusCard;
 
 import '../../core/auth/academic_request_identity.dart';
 import '../../core/preferences/preferred_campus.dart';
@@ -9,7 +10,7 @@ import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
-import '../../shared/widgets/app_list_tile.dart';
+import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/login_shell.dart';
@@ -320,6 +321,7 @@ class _ExamPageState extends State<ExamPage> {
         actions: [
           if (_loggedIn || _exams.isNotEmpty)
             IconButton(
+              tooltip: '刷新考试安排',
               icon: const Icon(Icons.refresh),
               onPressed: _loggedIn
                   ? () => _fetchExams(forceRefresh: true)
@@ -327,9 +329,12 @@ class _ExamPageState extends State<ExamPage> {
             ),
         ],
       ),
-      body: (_loggedIn || _exams.isNotEmpty)
-          ? _buildExamBody()
-          : _buildLoginBody(),
+      body: SafeArea(
+        top: false,
+        child: (_loggedIn || _exams.isNotEmpty)
+            ? _buildExamBody()
+            : _buildLoginBody(),
+      ),
     );
   }
 
@@ -342,40 +347,56 @@ class _ExamPageState extends State<ExamPage> {
     if (_error != null && _exams.isEmpty) {
       return AppErrorView(message: _error, onRetry: _fetchExams);
     }
-    if (_exams.isEmpty) {
-      if (_refreshing && _updatedAt == null) return _buildSkeleton();
-      return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.pageMargin),
-            child: _buildRefreshStatus(),
-          ),
-          const Expanded(
-            child: AppEmptyView(title: '暂无考试信息', icon: Icons.quiz_outlined),
-          ),
-        ],
-      );
+    if (_exams.isEmpty && _refreshing && _updatedAt == null) {
+      return _buildSkeleton();
     }
-
-    final upcoming = _exams.where((e) => e.hasDate && !e.isPast).toList();
-    final past = _exams.where((e) => e.isPast).toList();
-    final undated = _exams.where((e) => !e.hasDate).toList();
+    final upcoming = <ExamEntry>[];
+    final past = <ExamEntry>[];
+    final undated = <ExamEntry>[];
+    for (final exam in _exams) {
+      (!exam.hasDate
+              ? undated
+              : exam.isPast
+              ? past
+              : upcoming)
+          .add(exam);
+    }
+    final groups = [
+      if (upcoming.isNotEmpty) ('即将到来', upcoming),
+      if (undated.isNotEmpty) ('时间待定', undated),
+      if (past.isNotEmpty) ('已结束', past),
+    ];
 
     return RefreshIndicator(
       onRefresh: () => _fetchExams(forceRefresh: true),
-      child: ListView(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.pageMargin,
-          AppSpacing.sm,
-          AppSpacing.pageMargin,
-          AppSpacing.xl,
-        ),
-        children: [
-          _buildRefreshStatus(),
-          ..._buildSection('即将到来', upcoming, _upcomingTile),
-          ..._buildSection('时间待定', undated, (e) => _detailTile(e)),
-          ..._buildSection('已结束', past, (e) => _detailTile(e, dimmed: true)),
+        slivers: [
+          SliverPadding(
+            padding: _listPadding,
+            sliver: SliverList.list(
+              children: [
+                _buildRefreshStatus(),
+                for (final (index, (title, exams)) in groups.indexed) ...[
+                  SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.xl),
+                  PlainSectionHeader('$title · ${exams.length}'),
+                  for (final (i, exam) in exams.indexed) ...[
+                    if (i > 0) const SizedBox(height: AppSpacing.sm),
+                    _examCard(
+                      exam,
+                      upcoming: exams == upcoming,
+                      dimmed: exams == past,
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          if (groups.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: AppEmptyView(title: '暂无考试信息', icon: Icons.quiz_outlined),
+            ),
         ],
       ),
     );
@@ -389,58 +410,84 @@ class _ExamPageState extends State<ExamPage> {
     loadingLabel: '正在获取考试…',
   );
 
-  /// 分区：`PlainSectionHeader`「标题 · 数量」+ 单列行，行距 8。
-  List<Widget> _buildSection(
-    String title,
-    List<ExamEntry> exams,
-    Widget Function(ExamEntry exam) tile,
-  ) {
-    if (exams.isEmpty) return const [];
-    return [
-      const SizedBox(height: AppSpacing.lg),
-      PlainSectionHeader('$title · ${exams.length}'),
-      for (final (index, exam) in exams.indexed) ...[
-        if (index > 0) const SizedBox(height: AppSpacing.sm),
-        tile(exam),
-      ],
-    ];
-  }
+  static const _listPadding = EdgeInsets.fromLTRB(
+    AppSpacing.pageMargin,
+    AppSpacing.sm,
+    AppSpacing.pageMargin,
+    AppSpacing.xl,
+  );
 
-  Widget _upcomingTile(ExamEntry exam) {
-    final days = exam.daysUntil;
-    return AppListTile(
-      title: exam.courseName,
-      details: [
-        _dateLine(exam),
-        _location(exam),
-        if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
-      ],
-      trailing: AppStatusTag(
-        days == 0 ? '今天' : '$days天后',
-        tone: AppStatusTone.positive,
+  Widget _examCard(
+    ExamEntry exam, {
+    required bool upcoming,
+    required bool dimmed,
+  }) {
+    final text = context.appText;
+    final cs = Theme.of(context).colorScheme;
+    final date = exam.examDate;
+    final location = _location(exam);
+    return CampusCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.sm,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                exam.courseName,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: dimmed
+                    ? text.rowTitle.copyWith(color: cs.onSurfaceVariant)
+                    : text.rowTitle,
+              ),
+              if (exam.isRetake)
+                const AppStatusTag('重修', tone: AppStatusTone.attention),
+            ],
+          ),
+          if (date != null)
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${date.month}/${date.day} 周${'一二三四五六日'[date.weekday - 1]}',
+                  style: text.secondary,
+                ),
+                if (exam.timeRange.isNotEmpty)
+                  Text(
+                    exam.timeRange,
+                    style: text.rowTitle.copyWith(
+                      color: dimmed ? cs.onSurfaceVariant : cs.onSurface,
+                      fontFeatures: text.numValue.fontFeatures,
+                    ),
+                  ),
+                if (upcoming)
+                  AppStatusTag(
+                    exam.countdownLabel,
+                    tone: exam.daysUntil == 0
+                        ? AppStatusTone.attention
+                        : AppStatusTone.positive,
+                  ),
+              ],
+            ),
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Text(location.isEmpty ? '地点待定' : location, style: text.secondary),
+              if (exam.seatNumber.isNotEmpty)
+                Text('座号 ${exam.seatNumber}', style: text.rowTitle),
+            ],
+          ),
+        ],
       ),
     );
   }
-
-  Widget _detailTile(ExamEntry exam, {bool dimmed = false}) {
-    return AppListTile(
-      title: exam.courseName,
-      dimmed: dimmed,
-      titleTrailing: exam.isRetake
-          ? const AppStatusTag('重修', tone: AppStatusTone.attention)
-          : null,
-      details: [
-        if (exam.hasDate) _dateLine(exam),
-        exam.location.isEmpty ? '地点待定' : _location(exam),
-        if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
-        if (exam.examName.isNotEmpty) exam.examName,
-      ],
-    );
-  }
-
-  static String _dateLine(ExamEntry exam) =>
-      '${exam.examDate!.month}/${exam.examDate!.day} '
-      '${exam.weekdayLabel} ${exam.timeRange}';
 
   String _location(ExamEntry exam) {
     final preferred = PreferredCampusScope.of(context);
@@ -455,18 +502,13 @@ class _ExamPageState extends State<ExamPage> {
   /// 无缓存首次加载：状态行 + 3 条结构化骨架卡片，替代整页 spinner。
   Widget _buildSkeleton() {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        AppSpacing.sm,
-        AppSpacing.pageMargin,
-        AppSpacing.xl,
-      ),
+      padding: _listPadding,
       children: [
         const RefreshStatusLine(refreshing: true, loadingLabel: '正在获取考试…'),
         const SizedBox(height: AppSpacing.lg),
         for (var i = 0; i < 3; i++) ...[
           if (i > 0) const SizedBox(height: AppSpacing.sm),
-          const SkeletonCard(lines: 3, showTrailing: true),
+          const SkeletonCard(lines: 2, showTrailing: true),
         ],
       ],
     );
@@ -484,7 +526,7 @@ Widget buildExamLoginView({
 }) => AcademicLoginRequiredView(
   automaticLoginPaused: automaticLoginPaused,
   title: '登录后查看考试安排',
-  message: '考试信息依赖教务系统会话，登录后即可同步考试时间与地点。',
+  message: '使用教务账号登录',
   onAction: onAction,
   icon: Icons.quiz_outlined,
 );

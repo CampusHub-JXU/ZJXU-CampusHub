@@ -2,6 +2,7 @@ import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:prism_ui/campus.dart';
@@ -16,7 +17,7 @@ String formatProgressCredits(double? value) => value == null
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
 
-/// 展示主修的一级模块和独立根节点，点击后由页面按原层级展示明细。
+/// 分支可展开，只有末节点打开课程明细。
 class RequirementTreeCanvas extends StatelessWidget {
   const RequirementTreeCanvas({
     super.key,
@@ -34,7 +35,6 @@ class RequirementTreeCanvas extends StatelessWidget {
         roots.where((n) => n.children.isNotEmpty).firstOrNull ?? roots.first;
     final nodes = [
       root,
-      ...root.children,
       for (final other in roots)
         if (other != root) other,
     ];
@@ -43,7 +43,7 @@ class RequirementTreeCanvas extends StatelessWidget {
       builder: (context, constraints) {
         final size = constraints.biggest;
         return _Graph(
-          key: ValueKey((roots, size)),
+          key: ValueKey('graph-${root.id}'),
           nodes: nodes,
           viewport: size,
           reduced: reduced,
@@ -73,10 +73,49 @@ class _Graph extends StatefulWidget {
 
 class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
   final _view = TransformationController();
-  late final _physics = RequirementGraphPhysics(
-    widget.nodes.length,
-    widget.viewport,
-  );
+  late final _expanded = {widget.nodes.first.id};
+  late List<RequirementNode> _nodes;
+  late List<int?> _parents;
+  late RequirementGraphPhysics _physics;
+
+  @override
+  void initState() {
+    super.initState();
+    _layout();
+  }
+
+  void _layout() {
+    final hub = widget.nodes.first;
+    _nodes = [hub];
+    _parents = [null];
+    // 按层加入，独立根占用第一圈但不连到主修。
+    for (var i = 0; i < _nodes.length; i++) {
+      final node = _nodes[i];
+      if (_expanded.contains(node.id)) {
+        for (final child in node.children) {
+          _nodes.add(child);
+          _parents.add(i);
+        }
+      }
+      if (i == 0) {
+        for (final other in widget.nodes.skip(1)) {
+          _nodes.add(other);
+          _parents.add(null);
+        }
+      }
+    }
+    _physics = RequirementGraphPhysics(_parents, widget.viewport);
+  }
+
+  void _tap(RequirementNode node) {
+    if (node.children.isEmpty) return widget.onTap(node);
+    _ticker.stop();
+    setState(() {
+      if (!_expanded.add(node.id)) _expanded.remove(node.id);
+      _layout();
+    });
+  }
+
   late final Ticker _ticker = createTicker(_step);
   Duration _last = Duration.zero;
   int _revision = 0;
@@ -84,6 +123,11 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(_Graph oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.viewport != oldWidget.viewport ||
+        !listEquals(widget.nodes, oldWidget.nodes)) {
+      _ticker.stop();
+      _layout();
+    }
     if (widget.reduced && !oldWidget.reduced) _stop();
   }
 
@@ -124,7 +168,7 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final nodes = widget.nodes;
+    final nodes = _nodes;
     final positions = _physics.positions;
     return Stack(
       fit: StackFit.expand,
@@ -146,8 +190,8 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
                     child: CustomPaint(
                       painter: _Links(
                         List.of(positions),
-                        nodes.first.children.length,
-                        nodes.first.relation,
+                        _parents,
+                        nodes,
                         cs.outlineVariant,
                       ),
                     ),
@@ -184,14 +228,16 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
   }
 
   Widget _node(int i) {
-    final node = widget.nodes[i];
+    final node = _nodes[i];
+    final expanded = node.children.isEmpty ? null : _expanded.contains(node.id);
     // 中心留给画布平移、捏合，模块拖动使用变换后的场景坐标。
     final movable = i != 0 && !widget.reduced;
     return Semantics(
       button: true,
+      expanded: expanded,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onTap(node),
+        onTap: () => _tap(node),
         dragStartBehavior: DragStartBehavior.down,
         onPanStart: !movable
             ? null
@@ -210,14 +256,19 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
             ? null
             : (event) => _release(i, event.velocity.pixelsPerSecond),
         onPanCancel: !movable ? null : () => _release(i, Offset.zero),
-        child: _NodeFace(node: node, hub: i == 0),
+        child: _NodeFace(node: node, hub: i == 0, expanded: expanded),
       ),
     );
   }
 }
 
 class _NodeFace extends StatelessWidget {
-  const _NodeFace({required this.node, required this.hub});
+  const _NodeFace({
+    required this.node,
+    required this.hub,
+    required this.expanded,
+  });
+  final bool? expanded;
   final RequirementNode node;
   final bool hub;
 
@@ -263,7 +314,7 @@ class _NodeFace extends StatelessWidget {
                     color: color,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: AppSpacing.xs),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
@@ -275,9 +326,9 @@ class _NodeFace extends StatelessWidget {
                   ),
                 ),
                 if (progress != null) ...[
-                  const SizedBox(height: 5),
+                  const SizedBox(height: AppSpacing.xs),
                   SizedBox(
-                    width: 54,
+                    width: 56,
                     child: LinearProgressIndicator(
                       value: progress,
                       color: progress >= 1 ? cs.primary : cs.tertiary,
@@ -286,6 +337,12 @@ class _NodeFace extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (expanded != null)
+                  Icon(
+                    expanded! ? Icons.expand_less : Icons.expand_more,
+                    size: 16,
+                    color: color,
+                  ),
               ],
             ),
           ),
@@ -296,10 +353,10 @@ class _NodeFace extends StatelessWidget {
 }
 
 class _Links extends CustomPainter {
-  const _Links(this.positions, this.childCount, this.relation, this.color);
+  const _Links(this.positions, this.parents, this.nodes, this.color);
   final List<Offset> positions;
-  final int childCount;
-  final RequirementRelation relation;
+  final List<int?> parents;
+  final List<RequirementNode> nodes;
   final Color color;
 
   @override
@@ -307,10 +364,13 @@ class _Links extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..strokeWidth = 1.6;
-    final start = positions.first;
-    for (var i = 1; i <= childCount; i++) {
+    for (var i = 1; i < positions.length; i++) {
+      final parent = parents[i];
+      if (parent == null) continue;
+      final start = positions[parent];
       final end = positions[i];
-      if (relation == RequirementRelation.all || childCount == 1) {
+      if (nodes[parent].relation == RequirementRelation.all ||
+          nodes[parent].children.length == 1) {
         canvas.drawLine(start, end, paint);
       } else {
         final length = (end - start).distance;
