@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../actions/campus_action_ids.dart';
 import '../theme/app_colors.dart';
 
 /// 功能区分类：「常用」之外的固定分组，顺序即展示顺序。
@@ -158,6 +159,17 @@ class AppFeaturesConfig {
       sortOrder: 45,
       category: FeatureEntryCategory.life,
       keywords: ['电量', '寝室', '宿舍'],
+    ),
+    const FeatureEntryDefinition(
+      id: 'campus-drinking-water',
+      title: '扫码打水',
+      subtitle: '打开支付宝扫一扫使用校园饮水设备',
+      icon: Icons.water_drop_outlined,
+      accentColor: Color(0xFF00ACC1),
+      primaryActionId: CampusActionIds.campusWaterScan,
+      sortOrder: 46,
+      category: FeatureEntryCategory.life,
+      keywords: ['打水', '饮水', '接水', '开水', '热水', '卡博士', '饮水机'],
     ),
     const FeatureEntryDefinition(
       id: 'service-hall',

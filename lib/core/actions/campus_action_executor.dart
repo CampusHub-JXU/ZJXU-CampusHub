@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
 import 'campus_action.dart';
@@ -41,9 +42,41 @@ class CampusActionExecutor {
         return const CampusActionResult(CampusActionStatus.success);
       case WechatActionTarget(:final url, :final searchKeyword):
         return _executeWechat(context, action, url, searchKeyword);
+      case final ExternalAppActionTarget target:
+        return _executeExternalApp(context, action, target);
       case ExternalUrlActionTarget(:final url):
         return _executeExternalUrl(context, action, url);
     }
+  }
+
+  final _appLaunches = <String, Future<CampusActionResult>>{};
+
+  Future<CampusActionResult> _executeExternalApp(
+    BuildContext context,
+    CampusAction action,
+    ExternalAppActionTarget target,
+  ) {
+    // 合并在途请求。系统可能在应用切到后台前就返回成功，短暂保留结果防止连点。
+    return _appLaunches.putIfAbsent(action.id, () async {
+      final launched = await launchExternalUriFromWebView(
+        Uri.parse(target.uri),
+        logPrefix: action.title,
+      );
+      if (launched) {
+        Timer(
+          const Duration(milliseconds: 600),
+          () => _appLaunches.remove(action.id),
+        );
+        // 仅表示启动请求已发出。
+        return const CampusActionResult(CampusActionStatus.success);
+      }
+      _appLaunches.remove(action.id);
+      if (context.mounted) AppFeedback.toast(context, target.failureMessage);
+      return CampusActionResult(
+        CampusActionStatus.fallbackAvailable,
+        message: target.failureMessage,
+      );
+    });
   }
 
   Future<CampusActionResult> _executeExternalUrl(

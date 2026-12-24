@@ -70,6 +70,14 @@ class CampusActionRegistry {
       ),
     ),
     const CampusAction(
+      id: CampusActionIds.campusWaterScan,
+      title: '扫码打水',
+      target: ExternalAppActionTarget(
+        uri: 'alipays://platformapi/startapp?appId=10000007',
+        failureMessage: '无法唤起支付宝，请手动打开支付宝扫一扫。',
+      ),
+    ),
+    const CampusAction(
       id: CampusActionIds.shuatiOpen,
       title: '刷题助手',
       target: ExternalUrlActionTarget(shuatiUrl),

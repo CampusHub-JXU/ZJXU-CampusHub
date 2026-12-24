@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
 
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
 import 'package:jxu_campus_hub/features/home/function_zone/function_zone_section.dart';
@@ -125,6 +128,51 @@ void main() {
       expect(find.text('馆藏检索、借阅与电子资源入口'), findsNothing);
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('扫码打水搜索、点击、常用与置顶 $brightness', (tester) async {
+      const id = 'campus-drinking-water';
+      final store = ServiceHubUsageStore.instance;
+      addTearDown(debugResetExternalUrlLauncher);
+      final calls = <Uri>[];
+      debugUrlLauncherOverride =
+          (uri, {mode = LaunchMode.platformDefault}) async {
+            calls.add(uri);
+            return true;
+          };
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          home: const Scaffold(
+            body: SingleChildScrollView(child: FunctionZoneSection()),
+          ),
+        ),
+      );
+      await tester.pump();
+      final tile = find.text('扫码打水');
+      expect(tile, findsOneWidget);
+      for (final query in ['打水', '饮水', '卡博士']) {
+        await tester.enterText(find.byType(TextField), query);
+        await tester.pumpAndSettle();
+        expect(tile, findsOneWidget);
+      }
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, [
+        Uri.parse('alipays://platformapi/startapp?appId=10000007'),
+      ]);
+      expect(store.snapshot.usageById[id]?.visitCount, 1);
+      expect(find.text('卡博士'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(tile, findsNWidgets(2));
+      await tester.longPress(tile.first);
+      await tester.pumpAndSettle();
+      expect(store.snapshot.isPinned(id), isTrue);
+      expect(calls, hasLength(1));
+    });
+  }
 
   testWidgets('long press toggles pinned status and displays snackbar', (
     tester,

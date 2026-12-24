@@ -16,6 +16,13 @@ void main() {
       (entry) => entry.id == 'changxing-jiada',
     );
 
+    expect(entries.map((entry) => entry.id).toSet(), hasLength(entries.length));
+    final water = entries.singleWhere(
+      (entry) => entry.id == 'campus-drinking-water',
+    );
+    expect(water.category, FeatureEntryCategory.life);
+    expect(water.primaryActionId, CampusActionIds.campusWaterScan);
+    expect(water.primaryActionId, 'campus-water.scan');
     expect(entries, AppFeaturesConfig.entries);
     expect(
       entries.map((entry) => entry.sortOrder),
@@ -30,6 +37,7 @@ void main() {
         40,
         42,
         45,
+        46,
         50,
         55,
         60,

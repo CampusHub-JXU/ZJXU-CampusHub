@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -389,6 +391,66 @@ void main() {
       // 一次性 code 不得进入剪贴板。
       expect(clipboard, ['https://example.cn/pay?hdId=9']);
       expect(find.text('链接已复制'), findsOneWidget);
+    });
+  });
+
+  group('扫码打水', () {
+    tearDown(debugResetExternalUrlLauncher);
+
+    Future<CampusActionResult> scan(WidgetTester tester) =>
+        CampusActionExecutor.instance.execute(
+          tester.element(find.byType(Scaffold)),
+          CampusActionIds.campusWaterScan,
+        );
+
+    testWidgets('固定 URI 只能通过外部应用启动，合并在途与快速连点', (tester) async {
+      const url = 'alipays://platformapi/startapp?appId=10000007';
+      final pending = Completer<bool>();
+      final calls = <(String, LaunchMode)>[];
+      debugUrlLauncherOverride = (uri, {mode = LaunchMode.platformDefault}) {
+        calls.add((uri.toString(), mode));
+        return pending.future;
+      };
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      expect(await openInExternalBrowser(url), isFalse);
+      final first = scan(tester);
+      final second = scan(tester);
+      pending.complete(true);
+      expect((await first).isSuccess, isTrue);
+      expect((await second).isSuccess, isTrue);
+      await scan(tester);
+      expect(calls, [(url, LaunchMode.externalApplication)]);
+      await tester.pump(const Duration(seconds: 1));
+      await scan(tester);
+      expect(calls, hasLength(2));
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    for (final throwsError in [false, true]) {
+      testWidgets('启动${throwsError ? '异常' : '被拒绝'}时提示手动扫码', (tester) async {
+        debugUrlLauncherOverride =
+            (uri, {mode = LaunchMode.platformDefault}) async {
+              if (throwsError) throw PlatformException(code: 'launch_failed');
+              return false;
+            };
+        await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+        final result = await scan(tester);
+        await tester.pump();
+        expect(result.status, CampusActionStatus.fallbackAvailable);
+        expect(find.text('无法唤起支付宝，请手动打开支付宝扫一扫。'), findsOneWidget);
+      });
+    }
+
+    testWidgets('等待启动时页面销毁不再弹提示', (tester) async {
+      final pending = Completer<bool>();
+      debugUrlLauncherOverride = (uri, {mode = LaunchMode.platformDefault}) =>
+          pending.future;
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final result = scan(tester);
+      await tester.pumpWidget(const SizedBox());
+      pending.complete(false);
+      expect((await result).status, CampusActionStatus.fallbackAvailable);
+      expect(tester.takeException(), isNull);
     });
   });
 
