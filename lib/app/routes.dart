@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,6 +8,7 @@ import 'ai_export_sources.dart';
 import 'app_route_observer.dart';
 import 'app_shell_page.dart';
 import 'profile_overview_loader.dart';
+import '../core/theme/app_preferences_controller.dart';
 import '../features/home/home_page.dart';
 import '../features/my/my_page.dart';
 import '../features/schedule/schedule_page.dart';
@@ -270,6 +272,19 @@ final GoRouter appRouter = GoRouter(
         onCalendarShortcut: (_) {},
         onAiShortcut: (_) => unawaited(context.pushNamed('ai-settings')),
       ),
+    ),
+    _appRoute(
+      path: '/ui-gallery',
+      name: 'ui-gallery',
+      builder: (context, state) {
+        final prefs = AppPreferencesController.instance.state;
+        return CampusUiGalleryPage(
+          seedColor: prefs.seedColor,
+          themeMode: prefs.materialThemeMode,
+          pureBlack: prefs.pureBlack,
+          reduceMotion: prefs.reduceMotion,
+        );
+      },
     ),
     _appRoute(
       path: '/appearance/theme',

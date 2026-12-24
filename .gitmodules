@@ -1,0 +1,5 @@
+[submodule "packages/campus_ui"]
+	path = packages/campus_ui
+	url = https://github.com/CampusHub-JXU/campus_ui.git
+	branch = main
+

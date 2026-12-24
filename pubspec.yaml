@@ -7,6 +7,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  campus_ui:
+    path: packages/campus_ui
   flutter:
     sdk: flutter
   go_router: ^18.0.0

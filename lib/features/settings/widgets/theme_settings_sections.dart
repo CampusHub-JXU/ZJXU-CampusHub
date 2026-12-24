@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_preferences_controller.dart';
@@ -73,6 +75,11 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                   onChanged: _ctrl.setReduceMotion,
                 ),
                 ..._buildTextScale(prefs),
+                if (kDebugMode)
+                  PlainListRow(
+                    title: '组件库样板页（CampusUI）',
+                    onTap: () => context.pushNamed('ui-gallery'),
+                  ),
               ],
             ),
           ],
