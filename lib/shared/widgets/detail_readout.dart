@@ -106,7 +106,7 @@ class DetailLevelBar extends StatelessWidget {
     final fillColor = color ?? cs.primary;
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         child: SizedBox(
           height: 6,
           child: ColoredBox(
@@ -136,7 +136,7 @@ class DetailLevelBar extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: fillColor,
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
       ),
     );

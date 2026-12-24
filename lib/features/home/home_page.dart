@@ -119,7 +119,7 @@ class _HomePageState extends State<HomePage> {
   static const double _pageGutter = 24;
 
   /// 首页主要段落之间的留白。
-  static const double _sectionGap = 36;
+  static const double _sectionGap = 14;
 
   /// 功能区段落顶部越过视口该比例线时，dock 高亮切到「功能」。
   static const double _zoneTriggerViewportFraction = 0.45;
@@ -765,8 +765,8 @@ class _HomePageState extends State<HomePage> {
                 // 真透明（否则滚动后状态栏位置会留下一条 Scaffold 底色「横杠」）。
                 // 首屏的让位改在滚动内容里补 `paddingOf(context).top`。
                 top: false,
-                // 外层 Scaffold 的 bottom padding 已包含悬浮导航栏。
-                minimum: const EdgeInsets.only(bottom: 8),
+                // 视口延伸到 Dock 背后，只有滚动末尾需要让位。
+                bottom: false,
                 child: ValueListenableBuilder<HomeTextColorMode>(
                   valueListenable:
                       AppThemeController.instance.homeTextColorMode,
@@ -833,7 +833,6 @@ class _HomePageState extends State<HomePage> {
   Widget _buildScrollBody(BuildContext context) {
     final presentation = _resolvePresentation();
     final now = DateTime.now();
-    const bottomClearance = AppSpacing.xl;
 
     final heroWidget = ValueListenableBuilder<List<FeatureNotificationItem>>(
       valueListenable: FeatureNotificationInbox.instance.items,
@@ -895,6 +894,9 @@ class _HomePageState extends State<HomePage> {
     return SingleChildScrollView(
       key: _scrollViewportKey,
       controller: _scrollController,
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
+      ),
       child: Stack(
         children: [
           // 流体背景 / 壁纸只覆盖首屏，并且**随内容一起上滚**：滚到公告与
@@ -1018,9 +1020,8 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 28),
                       // 功能区锚点：key 挂在容器上，顶距由上一段落的 sectionBreak 承担，
                       // 滚动到位后标题落在实色区而不是状态栏羽化区。
-                      Container(
+                      KeyedSubtree(
                         key: _functionSectionKey,
-                        padding: EdgeInsets.only(bottom: bottomClearance),
                         child: FunctionZoneSection(
                           campusCardBalance:
                               presentation.status.campusCardBalance,
@@ -1088,7 +1089,7 @@ class _TodayZoneHeader extends StatelessWidget {
           label: '查看课表',
           child: InkWell(
             onTap: onOpenSchedule,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadius.control),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
               child: Row(

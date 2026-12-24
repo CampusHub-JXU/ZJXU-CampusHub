@@ -127,7 +127,7 @@ class _FilterUnderlineTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(8);
+    final radius = BorderRadius.circular(AppRadius.control);
     return Semantics(
       selected: selected,
       button: true,
@@ -167,7 +167,9 @@ class _FilterUnderlineTab extends StatelessWidget {
                         DecoratedBox(
                           decoration: BoxDecoration(
                             color: colorScheme.primary,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.control,
+                            ),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -200,7 +202,7 @@ class _FilterUnderlineTab extends StatelessWidget {
                       height: 2,
                       decoration: BoxDecoration(
                         color: colorScheme.primary,
-                        borderRadius: BorderRadius.circular(1),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
                       ),
                     ),
                   ),
@@ -233,13 +235,13 @@ class _FilterWrapChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(8);
+    final radius = BorderRadius.circular(AppRadius.control);
     return Semantics(
       selected: selected,
       button: true,
       child: Material(
         color: selected ? colorScheme.secondaryContainer : Colors.transparent,
-        shape: RoundedRectangleBorder(
+        shape: RoundedSuperellipseBorder(
           borderRadius: radius,
           side: BorderSide(
             color: selected ? Colors.transparent : colorScheme.outlineVariant,

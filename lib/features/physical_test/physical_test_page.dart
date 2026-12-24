@@ -592,7 +592,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           if (numericTotal != null) ...[
             const SizedBox(height: AppSpacing.sm),
             ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(AppRadius.control),
               child: LinearProgressIndicator(
                 value: (numericTotal / 100).clamp(0.0, 1.0),
                 minHeight: 7,
@@ -817,7 +817,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
           if (numericScore != null) ...[
             const SizedBox(height: 8),
             ClipRRect(
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(AppRadius.control),
               child: LinearProgressIndicator(
                 value: (numericScore / 100).clamp(0.0, 1.0),
                 minHeight: 4,
@@ -957,7 +957,7 @@ class _PhysicalTestTitleTabs extends StatelessWidget {
               height: 2.5,
               decoration: BoxDecoration(
                 color: cs.primary,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(AppRadius.control),
               ),
             ),
           ],

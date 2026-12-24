@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
@@ -105,8 +105,7 @@ class AppThemeBuilder {
 
   // ── Light ──────────────────────────────────────────────────────────────
 
-  /// 弹出菜单（`PopupMenuButton`）与 [AppDropdown] 的弹层同一材质：
-  /// surfaceContainerHigh + 输入框圆角 + 0.3 描边，避免出现原生 Material 菜单。
+  /// 弹出菜单与下拉菜单共用连续曲率和无描边卡面。
   static PopupMenuThemeData _popupMenuTheme(ColorScheme colorScheme) {
     final light = colorScheme.brightness == Brightness.light;
     return PopupMenuThemeData(
@@ -117,12 +116,7 @@ class AppThemeBuilder {
       surfaceTintColor: Colors.transparent,
       elevation: 6,
       shadowColor: colorScheme.shadow,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.inputBorder,
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.3),
-        ),
-      ),
+      shape: RoundedSuperellipseBorder(borderRadius: AppRadius.sheetBorder),
       textStyle: TextStyle(
         fontSize: 13.5,
         fontWeight: FontWeight.w500,
@@ -135,7 +129,7 @@ class AppThemeBuilder {
   /// 取代 MD3 默认的「显眼外框 + 胶囊 + 段间分隔线」，供全 App 调用点共用。
   ///
   /// `side = BorderSide.none` 一次去掉外框与段间分隔线（渲染盒用 `side` 画分隔
-  /// 线）；`shape` 改为 [AppRadius.segment] 圆角矩形；轨道 + 亮滑块（见下方取色）
+  /// 线）；`shape` 改为 StadiumBorder 胶囊；轨道 + 亮滑块（见下方取色）
   /// / 未选中 `surfaceContainer`，字色 `onSurface` / `onSurfaceVariant`；视觉高度
   /// 40、移动端命中区由框架补到 48；键盘焦点用主色淡化。完整契约与实测见
   /// `docs/segmented-control-style.md`。
@@ -162,11 +156,7 @@ class AppThemeBuilder {
         : colorScheme.surfaceContainerLowest;
     return SegmentedButtonThemeData(
       style: ButtonStyle(
-        shape: WidgetStatePropertyAll<OutlinedBorder>(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.segment),
-          ),
-        ),
+        shape: const WidgetStatePropertyAll<OutlinedBorder>(StadiumBorder()),
         side: const WidgetStatePropertyAll<BorderSide>(BorderSide.none),
         minimumSize: const WidgetStatePropertyAll<Size?>(Size.fromHeight(40)),
         padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
@@ -309,7 +299,7 @@ class AppThemeBuilder {
         style: FilledButton.styleFrom(
           backgroundColor: colorScheme.primary,
           foregroundColor: colorScheme.onPrimary,
-          shape: RoundedRectangleBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(AppRadius.control),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -320,7 +310,7 @@ class AppThemeBuilder {
         style: OutlinedButton.styleFrom(
           foregroundColor: colorScheme.primary,
           side: BorderSide(color: colorScheme.primary),
-          shape: RoundedRectangleBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(AppRadius.control),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -391,7 +381,7 @@ class AppThemeBuilder {
         backgroundColor: colorScheme.surfaceContainerHighest,
         selectedColor: colorScheme.primary.withValues(alpha: 0.12),
         labelStyle: TextStyle(fontSize: 13, color: colorScheme.onSurface),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.chipBorder),
+        shape: RoundedSuperellipseBorder(borderRadius: AppRadius.chipBorder),
         side: BorderSide.none,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -512,7 +502,7 @@ class AppThemeBuilder {
         style: FilledButton.styleFrom(
           backgroundColor: colorScheme.primary,
           foregroundColor: colorScheme.onPrimary,
-          shape: RoundedRectangleBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(AppRadius.control),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -523,7 +513,7 @@ class AppThemeBuilder {
         style: OutlinedButton.styleFrom(
           foregroundColor: colorScheme.primary,
           side: BorderSide(color: colorScheme.primary),
-          shape: RoundedRectangleBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(AppRadius.control),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -594,7 +584,7 @@ class AppThemeBuilder {
         backgroundColor: colorScheme.surfaceContainerHigh,
         selectedColor: colorScheme.primary.withValues(alpha: 0.2),
         labelStyle: TextStyle(fontSize: 13, color: colorScheme.onSurface),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.chipBorder),
+        shape: RoundedSuperellipseBorder(borderRadius: AppRadius.chipBorder),
         side: BorderSide.none,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(

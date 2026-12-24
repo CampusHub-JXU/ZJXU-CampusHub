@@ -643,14 +643,22 @@ class _CampusCardPageState extends State<CampusCardPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SkeletonBox(width: 96, height: 14, radius: 4),
+                        SkeletonBox(
+                          width: 96,
+                          height: 14,
+                          radius: AppRadius.control,
+                        ),
                         SizedBox(height: 6),
-                        SkeletonBox(width: 64, height: 11, radius: 4),
+                        SkeletonBox(
+                          width: 64,
+                          height: 11,
+                          radius: AppRadius.control,
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 16),
-                  SkeletonBox(width: 56, height: 14, radius: 4),
+                  SkeletonBox(width: 56, height: 14, radius: AppRadius.control),
                 ],
               ),
             ),

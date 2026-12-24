@@ -94,7 +94,7 @@ class _IconChoice extends StatelessWidget {
                     ),
                     if (selected)
                       CircleAvatar(
-                        radius: 10,
+                        radius: AppRadius.control,
                         backgroundColor: colorScheme.primary,
                         child: Icon(
                           Icons.check,

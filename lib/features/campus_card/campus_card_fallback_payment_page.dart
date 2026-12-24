@@ -1,3 +1,5 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -520,7 +522,7 @@ class _CampusCardFallbackPaymentPageState
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.06),

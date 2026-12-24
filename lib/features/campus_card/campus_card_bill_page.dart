@@ -239,7 +239,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
       children: [
         const SkeletonBox(width: 72, height: 14),
         const SizedBox(height: AppSpacing.sm),
-        const SkeletonBox(width: 200, height: 64, radius: 10),
+        const SkeletonBox(width: 200, height: 64, radius: AppRadius.control),
         const SizedBox(height: AppSpacing.lg),
         const Row(
           children: [
@@ -531,7 +531,7 @@ class _DailyTrendChart extends StatelessWidget {
                 color: day.amount <= 0
                     ? cs.surfaceContainerHighest
                     : cs.primary,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(AppRadius.control),
               ),
             ),
           ),

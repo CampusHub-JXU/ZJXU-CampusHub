@@ -1,3 +1,5 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -226,7 +228,7 @@ class _WallpaperThumbnail extends StatelessWidget {
     );
     final imagePath = path;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.control),
       child: SizedBox(
         width: 40,
         height: 40,

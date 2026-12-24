@@ -5,8 +5,7 @@
 //   1. feature 不得直接创建 MethodChannel
 //   2. feature 不得直接 launchUrl
 //   3. feature 不得直接调用 WechatLauncher（系统入口必须经 CampusAction）
-//   4. feature 不得直接导入 prism_ui
-//   5. campus_ui 不得导入宿主应用
+//   4. prism_ui 不得导入宿主应用
 //
 // 用法：
 //   dart run tools/architecture/check_import_boundaries.dart
@@ -60,20 +59,12 @@ Iterable<File> _dartFiles(String root) sync* {
 
 List<BoundaryViolation> collectBoundaryViolations({
   String root = 'lib',
-  String campusUiRoot = 'packages/campus_ui/lib',
+  String prismUiRoot = 'packages/prism_ui/lib',
 }) {
   final violations = <BoundaryViolation>[];
   for (final entity in _dartFiles('$root/features')) {
     final posix = entity.path.replaceAll('\\', '/');
     final text = entity.readAsStringSync();
-    if (_importsPackage(text, 'prism_ui')) {
-      violations.add(
-        BoundaryViolation(
-          posix,
-          'feature 不得直接导入 prism_ui，请使用 package:campus_ui/campus_ui.dart',
-        ),
-      );
-    }
     if (_methodChannelPattern.hasMatch(text)) {
       violations.add(BoundaryViolation(posix, 'feature 不得直接创建 MethodChannel'));
     }
@@ -91,12 +82,12 @@ List<BoundaryViolation> collectBoundaryViolations({
     }
   }
 
-  for (final entity in _dartFiles(campusUiRoot)) {
+  for (final entity in _dartFiles(prismUiRoot)) {
     if (_importsPackage(entity.readAsStringSync(), 'jxu_campus_hub')) {
       violations.add(
         BoundaryViolation(
           entity.path.replaceAll('\\', '/'),
-          'campus_ui 不得导入宿主应用 jxu_campus_hub',
+          'prism_ui 不得导入宿主应用 jxu_campus_hub',
         ),
       );
     }

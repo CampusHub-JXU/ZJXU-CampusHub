@@ -1,4 +1,5 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/exam_model.dart';
@@ -147,7 +148,7 @@ class ScheduleExamCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final ink = dark ? const Color(0xffffce77) : const Color(0xff854600);
+    final ink = Theme.of(context).colorScheme.onSurface;
     return Semantics(
       button: true,
       label: '考试 ${exam.courseName} ${_when(exam)}',
@@ -155,26 +156,14 @@ class ScheduleExamCell extends StatelessWidget {
       onTap: () => showScheduleExamDetail(context, exam),
       child: Padding(
         padding: const EdgeInsets.all(1),
-        child: Material(
-          color: examAmber.withValues(alpha: dark ? .20 : .16),
-          borderRadius: BorderRadius.circular(6),
-          clipBehavior: Clip.antiAlias,
+        child: CampusCard(
+          radius: AppRadius.cell,
+          padding: EdgeInsets.zero,
+          accentBarColor: examAmber,
           child: InkWell(
             onTap: () => showScheduleExamDetail(context, exam),
             child: Stack(
               children: [
-                Positioned(
-                  left: 0,
-                  top: 1,
-                  bottom: 1,
-                  width: 3,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: examAmber,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 Positioned.fill(
                   left: 4,
                   right: 1,
@@ -183,7 +172,7 @@ class ScheduleExamCell extends StatelessWidget {
                   child: LayoutBuilder(
                     builder: (context, box) {
                       final w = box.maxWidth.clamp(28.0, 80.0);
-                      final lines = ((box.maxHeight - 40) / 12).floor().clamp(
+                      final lines = ((box.maxHeight - 62) / 12).floor().clamp(
                         1,
                         7,
                       );
@@ -203,29 +192,45 @@ class ScheduleExamCell extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: BoxDecoration(
-                                    color: examAmber,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: const Text(
-                                    '考',
+                                Align(
+                                  alignment: Alignment.topRight,
+                                  child: Text(
+                                    '考试',
                                     style: TextStyle(
-                                      color: Color(0xff321900),
-                                      fontSize: 10,
+                                      color: dark
+                                          ? const Color(0xffffce77)
+                                          : const Color(0xff995300),
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ),
-                                for (final t in [exam.startTime, exam.endTime])
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(t),
-                                  ),
                                 Text(
                                   examField(exam.courseName),
                                   maxLines: lines,
                                   overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '${exam.startTime}–${exam.endTime}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  examField(exam.location),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                    fontSize: 10,
+                                  ),
                                 ),
                               ],
                             ),

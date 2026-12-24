@@ -30,6 +30,7 @@ Future<void> pumpDock(
   WidgetTester tester, {
   double scale = 1,
   double width = 320,
+  bool fourTabs = false,
   bool reduced = false,
   bool dark = false,
   Widget? body,
@@ -58,6 +59,12 @@ Future<void> pumpDock(
                 setState(() => index = next);
               },
               destinations: [
+                if (fourTabs)
+                  const GlassNavBarDestination(
+                    icon: Icons.calendar_month,
+                    selectedIcon: Icons.calendar_month,
+                    label: '课表',
+                  ),
                 for (var i = 0; i < labels.length; i++)
                   GlassNavBarDestination(
                     icon: icons[i],
@@ -87,7 +94,9 @@ void main() {
     await pumpDock(tester);
     final panes = tester.widgetList<prism.LiquidGlass>(glass);
     expect(panes.first.style.tint.a, lessThan(0.2));
-    expect(panes.first.style.haze, lessThan(0.15));
+    expect(panes.first.style.haze, 0);
+    expect(panes.first.style.blur, 10);
+    expect(panes.last.style.blur, panes.first.style.blur);
     expect(panes.first.style.refraction, greaterThan(60));
     expect(panes.last.style.refraction, lessThan(0));
     final icon = find.byIcon(icons.first);
@@ -168,7 +177,7 @@ void main() {
     );
     final decoration = background.decoration as ShapeDecoration;
     expect(decoration.color!.a, 1.0);
-    expect((decoration.shape as StadiumBorder).side.width, 0.75);
+    expect((decoration.shape as StadiumBorder).side, BorderSide.none);
 
     await tester.tap(label);
     expect(selected, 0);
@@ -178,28 +187,37 @@ void main() {
     expect(tester.element(label), same(labelElement));
   });
 
-  testWidgets('宽屏胶囊居中，最大宽度 300dp', (tester) async {
+  testWidgets('宽屏胶囊左右各留 16dp', (tester) async {
     await pumpDock(tester, width: 412);
     expect(
       tester.getRect(find.byKey(const Key('glass_nav_bar_surface'))),
-      const Rect.fromLTWH(56, 542, 300, 66),
+      const Rect.fromLTWH(16, 534, 380, 74),
     );
-    expect(tester.getSize(lens), const Size(94, 60));
+    expect(tester.getSize(lens), const Size(380 / 3 - 10, 64));
   });
 
-  testWidgets('三栏等分，底部安全区上方悬浮 8dp，透镜内缩 3dp', (tester) async {
+  testWidgets('四栏等宽且保留相同的安全区', (tester) async {
+    await pumpDock(tester, width: 412, fourTabs: true);
+    expect(tester.getRect(lens), const Rect.fromLTWH(21, 539, 85, 64));
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(lens), const Rect.fromLTWH(306, 539, 85, 64));
+  });
+
+  testWidgets('三栏等分，底部安全区上方悬浮 8dp，透镜内缩 5dp', (tester) async {
     await pumpDock(tester);
     expect(glass, findsNWidgets(2));
     expect(
       tester.getRect(find.byKey(const Key('glass_nav_bar_surface'))),
-      const Rect.fromLTWH(34, 542, 252, 66),
+      const Rect.fromLTWH(16, 534, 288, 74),
     );
-    expect(tester.getRect(lens), const Rect.fromLTWH(37, 545, 78, 60));
+    expect(tester.getRect(lens), const Rect.fromLTWH(21, 539, 86, 64));
     for (var i = 0; i < labels.length; i++) {
       final icon = find.byIcon(icons[i]);
       final label = find.text(labels[i]);
-      expect(tester.getSize(icon), const Size.square(27));
-      expect(tester.getCenter(icon).dx, 76 + i * 84);
+      expect(tester.getSize(icon), const Size.square(28));
+      expect(tester.getCenter(icon).dx, 64 + i * 96);
+      expect(tester.widget<Text>(label).style!.fontSize, 11);
       expect(tester.getCenter(label).dx, tester.getCenter(icon).dx);
       expect(
         tester.getTopLeft(label).dy,

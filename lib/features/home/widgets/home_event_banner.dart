@@ -48,7 +48,7 @@ class HomeEventBanner extends StatelessWidget {
               height: 14,
               decoration: BoxDecoration(
                 color: cs.error,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(AppRadius.control),
               ),
             ),
             const SizedBox(width: 10),

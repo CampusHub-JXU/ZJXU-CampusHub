@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:prism_ui/campus.dart' show CampusGlassLevel;
 
 import '../theme/app_preferences_controller.dart';
 import '../preferences/preferred_campus.dart';
@@ -19,6 +20,7 @@ class AppPreferencesStore {
   static const _customSeedColorKey = 'app_theme_custom_seed_color';
   static const _pureBlackKey = 'app_theme_pure_black_mode';
   static const _reduceMotionKey = 'app_reduce_motion';
+  static const _glassLevelKey = 'app_theme_glass_level';
   static const _textScaleKey = 'text_scale_factor';
   static const _homeTextColorModeKey = 'app_theme_home_text_color_mode';
   static const _appIconStyleKey = 'app_icon_style';
@@ -87,6 +89,11 @@ class AppPreferencesStore {
       customSeedColor: customSeedColor,
       pureBlack: pureBlack,
       reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
+      glassLevel:
+          CampusGlassLevel.values.asNameMap()[prefs.getString(
+            _glassLevelKey,
+          )] ??
+          AppThemeController.defaultGlassLevel,
       textScale: textScale,
       homeTextColor: homeTextColor,
       appIconStyle: AppIconStyle.values.firstWhere(
@@ -129,6 +136,11 @@ class AppPreferencesStore {
   Future<void> savePureBlack(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_pureBlackKey, value);
+  }
+
+  Future<void> saveGlassLevel(CampusGlassLevel value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_glassLevelKey, value.name);
   }
 
   Future<void> saveReduceMotion(bool value) async {

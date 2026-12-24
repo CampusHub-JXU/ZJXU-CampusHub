@@ -139,7 +139,7 @@ class _ColorPreview extends StatelessWidget {
       height: 56,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       alignment: Alignment.center,
       child: Text(

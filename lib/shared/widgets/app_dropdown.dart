@@ -527,40 +527,37 @@ class _AppDropdownOverlay<T> extends StatelessWidget {
             child: Material(
               key: const ValueKey('app-dropdown-menu'),
               elevation: 6,
-              borderRadius: BorderRadius.circular(AppRadius.input),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: AppRadius.sheetBorder,
+              ),
+              color:
+                  PopupMenuTheme.of(context).color ?? cs.surfaceContainerHigh,
+              surfaceTintColor: Colors.transparent,
+              clipBehavior: Clip.antiAlias,
               shadowColor: cs.shadow,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(AppRadius.input),
-                    border: Border.all(
-                      color: cs.outlineVariant.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            final isSelected = item.value == selectedValue;
-                            return _DropdownOption(
-                              item: item,
-                              isSelected: isSelected,
-                              colorScheme: cs,
-                              onTap: () => onItemSelected(item.value),
-                            );
-                          },
-                        ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final isSelected = item.value == selectedValue;
+                          return _DropdownOption(
+                            item: item,
+                            isSelected: isSelected,
+                            colorScheme: cs,
+                            onTap: () => onItemSelected(item.value),
+                          );
+                        },
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -591,7 +588,7 @@ class _DropdownOption<T> extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       splashFactory: InkRipple.splashFactory,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.control),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -599,7 +596,7 @@ class _DropdownOption<T> extends StatelessWidget {
           color: isSelected
               ? cs.primaryContainer.withValues(alpha: 0.5)
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
         child: Row(
           children: [

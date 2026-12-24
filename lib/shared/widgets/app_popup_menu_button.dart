@@ -91,11 +91,8 @@ class _AppPopupMenuButtonState<T> extends State<AppPopupMenuButton<T>> {
                     clipBehavior: Clip.antiAlias,
                     shape:
                         style.shape ??
-                        RoundedRectangleBorder(
-                          borderRadius: AppRadius.cardBorder,
-                          side: BorderSide(
-                            color: cs.outlineVariant.withValues(alpha: 0.3),
-                          ),
+                        RoundedSuperellipseBorder(
+                          borderRadius: AppRadius.sheetBorder,
                         ),
                     shadowColor: style.shadowColor ?? cs.shadow,
                     surfaceTintColor: style.surfaceTintColor,

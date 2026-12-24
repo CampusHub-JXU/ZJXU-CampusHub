@@ -2,13 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_theme_builder.dart';
 
 /// Issue #51：`SegmentedButton` 统一外观（主题级 `segmentedButtonTheme`）契约。
 ///
 /// 目标（见 issue #51 / docs/segmented-control-style.md）：
-/// * 扁平、紧凑、低对比的圆角矩形分段，**不是** MD3 默认的 StadiumBorder 胶囊；
+/// * 胶囊形分段器；
 /// * **无**显眼外框、**无**段间分隔线（两者都由 `ButtonStyle.side` 驱动）；
 /// * 选中用 `surfaceContainerHigh`、未选中用 `surfaceContainer`（中性面阶），
 ///   字色以 `onSurface` / `onSurfaceVariant` 区分主次；
@@ -39,13 +38,6 @@ Map<String, ThemeData> _themes() => <String, ThemeData>{
   'dark-pureBlack': AppThemeBuilder.dark(_brandRed, pureBlack: true),
 };
 
-BorderRadius _shapeRadius(OutlinedBorder border) {
-  expect(border, isA<RoundedRectangleBorder>());
-  final radius = (border as RoundedRectangleBorder).borderRadius;
-  expect(radius, isA<BorderRadius>());
-  return radius as BorderRadius;
-}
-
 EdgeInsets _padding(ButtonStyle style) {
   final value = style.padding!.resolve(_none);
   expect(value, isA<EdgeInsets>());
@@ -64,19 +56,12 @@ void main() {
         expect(theme.segmentedButtonTheme.style, isNotNull);
       });
 
-      test('$name：圆角矩形替代 StadiumBorder，无外框 / 无分隔线', () {
+      test('$name：StadiumBorder，无外框 / 无分隔线', () {
         for (final states in [_none, _selected, _hovered, _pressed, _focused]) {
           final shape = style.shape!.resolve(states)!;
-          expect(shape, isA<RoundedRectangleBorder>(), reason: '$states');
-          expect(shape, isNot(isA<StadiumBorder>()), reason: '$states');
-          expect(
-            _shapeRadius(shape).topLeft.x,
-            AppRadius.segment,
-            reason: '$states',
-          );
-          expect(_shapeRadius(shape).bottomRight.x, AppRadius.segment);
+          expect(shape, isA<StadiumBorder>(), reason: '$states');
         }
-        expect(style.shape!.resolve(_disabled), isA<RoundedRectangleBorder>());
+        expect(style.shape!.resolve(_disabled), isA<StadiumBorder>());
 
         // side == BorderSide.none：外框不画，段间分隔线同样不可见
         // （渲染盒用 side 画分隔线，见 segmented_button.dart paint）。

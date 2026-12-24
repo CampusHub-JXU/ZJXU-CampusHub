@@ -39,7 +39,7 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
-  testWidgets('浅色卡面零投影（分层靠色调对比）', (tester) async {
+  testWidgets('浅色卡面使用与轮廓一致的柔影', (tester) async {
     await pumpApp(tester, const AppCard(child: Text('卡片')));
 
     final decorBox = tester.widget<DecoratedBox>(
@@ -47,10 +47,10 @@ void main() {
           .ancestor(of: find.text('卡片'), matching: find.byType(DecoratedBox))
           .last,
     );
-    final boxDecoration = decorBox.decoration as BoxDecoration;
-    expect(boxDecoration.borderRadius, AppRadius.cardBorder);
-    expect(boxDecoration.boxShadow, appSurfaceShadows(isDark: false));
-    expect(boxDecoration.boxShadow, isEmpty);
+    final decoration = decorBox.decoration as ShapeDecoration;
+    expect(decoration.shape, AppShape.card());
+    expect(decoration.shadows, appSurfaceShadows(isDark: false));
+    expect(decoration.shadows!.single.color.a, inExclusiveRange(0, .1));
   });
 
   testWidgets('onTap 回调保持可用', (tester) async {

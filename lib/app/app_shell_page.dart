@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import '../core/theme/glass_style_controller.dart';
 import '../features/home/home_zone_controller.dart';
@@ -83,7 +82,7 @@ class _AppShellPageState extends State<AppShellPage> {
 
   @override
   Widget build(BuildContext context) {
-    final shell = Scaffold(
+    return Scaffold(
       extendBody: true,
       body: WorldNoticeTicker(
         initiallyDismissed: _noticeDismissedThisSession,
@@ -112,7 +111,6 @@ class _AppShellPageState extends State<AppShellPage> {
         ],
       ),
     );
-    return prism.LiquidGlassHost(enabled: true, child: shell);
   }
 }
 

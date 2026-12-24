@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
@@ -69,6 +69,8 @@ void main() {
     );
 
     expect(find.byType(GlassContainer), findsNothing);
+    // 整个 Hero 仅通知按钮允许使用液态玻璃。
+    expect(find.byType(prism.LiquidGlass), findsOneWidget);
     expect(find.textContaining('第 3 周'), findsOneWidget);
     expect(find.textContaining('9月11日 周五'), findsOneWidget);
 

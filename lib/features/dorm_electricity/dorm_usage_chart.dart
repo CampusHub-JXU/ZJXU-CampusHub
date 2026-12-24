@@ -542,7 +542,7 @@ class _RangeSegmentedControl extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: trackColor,
-          borderRadius: BorderRadius.circular(AppRadius.segment),
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
         child: Padding(
           padding: const EdgeInsets.all(3),
@@ -571,7 +571,7 @@ class _RangeSegmentedControl extends StatelessWidget {
                               ? activeColor
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(
-                            AppRadius.segment - 3,
+                            AppRadius.control,
                           ),
                           boxShadow: selected == range && !isDark
                               ? [

@@ -57,9 +57,9 @@ class _LibraryBookPageState extends State<LibraryBookPage> {
                 AppSpacing.xl,
               ),
               children: const [
-                SkeletonBox(height: 96, radius: 16),
+                SkeletonBox(height: 96, radius: AppRadius.card),
                 SizedBox(height: AppSpacing.md),
-                SkeletonBox(height: 120, radius: 16),
+                SkeletonBox(height: 120, radius: AppRadius.card),
               ],
             );
           }

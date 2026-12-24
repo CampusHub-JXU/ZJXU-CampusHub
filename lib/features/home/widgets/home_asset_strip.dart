@@ -1,16 +1,13 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_theme_controller.dart';
+import 'package:prism_ui/campus.dart';
+
 import '../../../core/theme/app_typography.dart';
 import '../models/home_asset_state.dart';
 import '../models/home_presentation.dart';
 
-/// 无框资产行：校园卡余额 + 宿舍电费，左对齐并排、无分隔线。
-///
-/// 直接坐在页面背景上，无卡片底、无边框、无按钮——付款码 / 充值动作
-/// 收敛到功能区瓦片与对应页面。层级靠 typography 建立且刻意低于 Hero：
-/// 数值 18sp w600 只做「顺手扫一眼」的次级信息。只有低电量以 error
-/// 圆点 + error 数值双通道达意；校园卡余额（含低余额）一律用常规色。
+/// 校园卡余额与宿舍电费各占一张等宽卡片。
 ///
 /// 两项状态彼此独立（[HomeStatusPresentation.campusCardState] /
 /// [HomeStatusPresentation.electricityState]），一项失败 / 刷新不影响另一项。
@@ -39,19 +36,12 @@ class HomeAssetStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final primaryTextColor = AppThemeController.instance.resolveHomeTextColor(
-      context,
-      cs.onSurface,
-    );
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
-
-    // 两区按内容宽度左对齐并排（loose Flexible 防长数值溢出），
-    // 不再等分撑满，也不画中间分隔线。
+    final primaryTextColor = cs.onSurface;
+    final secondaryTextColor = cs.onSurfaceVariant;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Flexible(
+        Expanded(
           child: _AssetZone(
             label: '校园卡',
             semanticsLabel: '校园卡余额',
@@ -64,8 +54,8 @@ class HomeAssetStrip extends StatelessWidget {
             secondaryTextColor: secondaryTextColor,
           ),
         ),
-        const SizedBox(width: 36),
-        Flexible(
+        const SizedBox(width: 12),
+        Expanded(
           child: _AssetZone(
             label: '宿舍电费',
             semanticsLabel: '宿舍电费',
@@ -134,16 +124,16 @@ class _AssetZone extends StatelessWidget {
       label: _semanticsText(),
       excludeSemantics: true,
       onTap: effectiveOnTap,
-      child: Material(
-        color: Colors.transparent,
+      child: CampusCard(
+        padding: EdgeInsets.zero,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          customBorder: AppShape.card(),
           onTap: effectiveOnTap,
           excludeFromSemantics: true,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,

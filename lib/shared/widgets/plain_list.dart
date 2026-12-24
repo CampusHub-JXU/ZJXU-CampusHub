@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
@@ -123,7 +123,7 @@ class PlainTag extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cs.tertiaryContainer,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppRadius.control),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),

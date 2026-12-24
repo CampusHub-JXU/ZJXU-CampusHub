@@ -51,7 +51,7 @@ class AppStatusTag extends StatelessWidget {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: background,
-        shape: RoundedRectangleBorder(
+        shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(AppRadius.tag),
         ),
       ),

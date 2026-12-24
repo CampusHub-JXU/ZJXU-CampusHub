@@ -577,7 +577,7 @@ class AiChatComposer extends StatelessWidget {
                   vertical: AppSpacing.sm + 2,
                 ),
                 minimumSize: const Size(0, 42),
-                shape: RoundedRectangleBorder(
+                shape: RoundedSuperellipseBorder(
                   borderRadius: AppRadius.cardBorder,
                 ),
               ),
@@ -601,7 +601,7 @@ class AiChatComposer extends StatelessWidget {
                         ? cs.onPrimary
                         : cs.onSurfaceVariant,
                     minimumSize: const Size(42, 42),
-                    shape: RoundedRectangleBorder(
+                    shape: RoundedSuperellipseBorder(
                       borderRadius: AppRadius.cardBorder,
                     ),
                   ),

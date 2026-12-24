@@ -509,6 +509,30 @@ void main() {
     expect(find.text('第二课堂'), findsOneWidget);
   });
 
+  testWidgets('主页和功能区滚动穿过 Dock，末行可完整滚到 Dock 上方', (tester) async {
+    usePhoneSurface(tester, height: 600);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          extendBody: true,
+          bottomNavigationBar: SizedBox(height: 106),
+          body: HomePage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    final viewport = find.byType(SingleChildScrollView);
+    expect(tester.getRect(viewport).bottom, 600);
+    final scroll = tester.widget<SingleChildScrollView>(viewport).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    final last = tester.getRect(find.text('校务服务').last);
+    expect(last.bottom, lessThan(600 - 106));
+    scroll.jumpTo(scroll.offset - (550 - last.center.dy));
+    await tester.pump();
+    expect(tester.getCenter(find.text('校务服务').last).dy, closeTo(550, 1));
+  });
+
   testWidgets('dock zone controller scrolls to function anchor', (
     tester,
   ) async {

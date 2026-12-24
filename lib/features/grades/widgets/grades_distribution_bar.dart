@@ -1,3 +1,4 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_typography.dart';
@@ -25,7 +26,7 @@ class GradesDistributionBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(AppRadius.control),
           child: SizedBox(
             height: 8,
             child: Row(

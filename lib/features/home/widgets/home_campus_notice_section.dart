@@ -95,7 +95,7 @@ class HomeCampusNoticeSection extends StatelessWidget {
                             color: cs.primary.withValues(
                               alpha: isDark ? 0.18 : 0.10,
                             ),
-                            shape: RoundedRectangleBorder(
+                            shape: RoundedSuperellipseBorder(
                               borderRadius: BorderRadius.circular(
                                 AppRadius.tag,
                               ),

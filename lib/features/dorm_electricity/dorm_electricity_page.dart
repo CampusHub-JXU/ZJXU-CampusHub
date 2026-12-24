@@ -488,7 +488,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
                     ),
                     const SizedBox(height: AppSpacing.md),
                     if (skeleton)
-                      const SkeletonBox(height: 6, radius: 3)
+                      const SkeletonBox(height: 6, radius: AppRadius.control)
                     else
                       DetailLevelBar(
                         fraction: value == null ? 0 : value / 100,

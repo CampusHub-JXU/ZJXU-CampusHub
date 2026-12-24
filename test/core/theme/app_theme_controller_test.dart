@@ -74,7 +74,7 @@ void main() {
     final theme = AppTheme.darkThemeFor(AppThemeController.presetSeedColors[7]);
 
     expect(theme.colorScheme.primary, const Color(0xFF455A64));
-    expect(theme.colorScheme.surface, const Color(0xFF1C1D22));
+    expect(theme.colorScheme.surface, const Color(0xFF1C1C1E));
     expect(theme.scaffoldBackgroundColor, const Color(0xFF111216));
   });
 

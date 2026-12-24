@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:jxu_campus_hub/features/settings/feedback_page.dart';
 import 'package:jxu_campus_hub/features/settings/feedback_service.dart';

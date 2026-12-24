@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/exam_model.dart';
@@ -134,25 +135,16 @@ class _AgendaCard extends StatelessWidget {
     final meta = TextStyle(fontSize: 13, color: s.ink2, height: 1.45);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: s.card,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
+      child: CampusCard(
+        padding: EdgeInsets.zero,
+        accentBarColor: color,
+        side: seat == null ? BorderSide.none : BorderSide(color: color),
         child: InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 14),
             child: Row(
               children: [
-                Container(
-                  width: 3,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 12),
                 SizedBox(
                   width: 62,
                   child: FittedBox(
@@ -171,6 +163,7 @@ class _AgendaCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (seat != null) const CampusBadge('考试'),
                       Text(name, style: strong),
                       const SizedBox(height: 4),
                       for (final line in lines)

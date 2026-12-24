@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +48,17 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
             ThemeModeThumbnails(
               selected: prefs.themeMode,
               onChanged: _ctrl.setThemeMode,
+            ),
+            const SizedBox(height: kPlainListGroupGap),
+            const PlainSectionHeader('玻璃通透度'),
+            CampusGlassSegmentedControl<CampusGlassLevel>(
+              items: const {
+                CampusGlassLevel.clear: '清透',
+                CampusGlassLevel.balanced: '均衡',
+                CampusGlassLevel.frosted: '磨砂',
+              },
+              value: prefs.glassLevel,
+              onChanged: _ctrl.setGlassLevel,
             ),
             const SizedBox(height: kPlainListGroupGap),
             const PlainSectionHeader('主题色彩'),

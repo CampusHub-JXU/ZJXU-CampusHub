@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -233,7 +234,13 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
                 scaleFactor: prefs.textScale,
                 child: CampusMotionScope(
                   reduceMotion: prefs.reduceMotion,
-                  child: child,
+                  child: CampusGlassScope(
+                    level: prefs.glassLevel,
+                    child: prism.LiquidGlassHost(
+                      enabled: !media.disableAnimations && !prefs.reduceMotion,
+                      child: child,
+                    ),
+                  ),
                 ),
               ),
             ),

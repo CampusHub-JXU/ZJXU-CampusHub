@@ -1,3 +1,4 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -333,7 +334,7 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
           final current = i == _level;
           return InkWell(
             key: Key('dorm_crumb_$i'),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadius.control),
             onTap: () => _goTo(i),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -358,7 +359,7 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
                     width: current ? 16 : 0,
                     decoration: BoxDecoration(
                       color: cs.primary,
-                      borderRadius: BorderRadius.circular(1),
+                      borderRadius: BorderRadius.circular(AppRadius.control),
                     ),
                   ),
                 ],
@@ -381,8 +382,8 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
         for (final (label, selected, onTap) in options)
           ListTile(
             dense: true,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(AppRadius.control),
             ),
             title: Text(
               label,

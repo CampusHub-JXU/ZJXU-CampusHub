@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
@@ -85,9 +86,8 @@ class ScheduleCourseCell extends StatelessWidget {
   /// 详情弹层「删除课程」（仅自定义课程）；返回是否删除成功。
   final Future<bool> Function()? onRequestCustomDelete;
 
-  static const _cellBorderRadius = BorderRadius.horizontal(
-    left: Radius.circular(2),
-    right: Radius.circular(AppRadius.cell),
+  static const _cellBorderRadius = BorderRadius.all(
+    Radius.circular(AppRadius.cell),
   );
 
   void _showCourseDetail(BuildContext context) => showDetail(
@@ -284,7 +284,7 @@ class ScheduleCourseCell extends StatelessWidget {
     final titleColor = hue.foreground;
     final metaColor = hue.foreground.withValues(alpha: 0.78);
     final accentColor = hue.foreground;
-    final cellFillColor = hue.background.withValues(alpha: .82);
+
     final cellHeight = height ?? scheduleGridSlotHeight * span;
     final narrow = dayColumnWidth < 24;
     final hasRoom = !narrow && cellHeight >= 88;
@@ -325,10 +325,10 @@ class ScheduleCourseCell extends StatelessWidget {
             horizontal: narrow ? .5 : 1.5,
             vertical: 1.5,
           ),
-          child: Material(
-            color: cellFillColor,
-            borderRadius: _cellBorderRadius,
-            clipBehavior: Clip.antiAlias,
+          child: CampusCard(
+            radius: AppRadius.cell,
+            padding: EdgeInsets.zero,
+            accentBarColor: accentColor,
             child: InkWell(
               onTap: isEditing && editEligible
                   ? onRequestEdit
@@ -340,12 +340,10 @@ class ScheduleCourseCell extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: (dayColumnWidth - 1).clamp(0, 3),
-                    margin: const EdgeInsets.symmetric(vertical: 1),
-                    decoration: BoxDecoration(
-                      color: accentColor,
-                      borderRadius: BorderRadius.circular(3),
+                  SizedBox(
+                    width: (dayColumnWidth - 1).clamp(
+                      0,
+                      CampusTokens.accentWidth,
                     ),
                   ),
                   Expanded(

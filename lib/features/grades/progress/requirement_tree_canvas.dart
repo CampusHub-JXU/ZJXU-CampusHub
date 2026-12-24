@@ -1,8 +1,10 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'academic_progress_model.dart';
@@ -280,7 +282,7 @@ class _NodeFace extends StatelessWidget {
                       value: progress,
                       color: progress >= 1 ? cs.primary : cs.tertiary,
                       backgroundColor: cs.outlineVariant,
-                      borderRadius: BorderRadius.circular(3),
+                      borderRadius: BorderRadius.circular(AppRadius.control),
                     ),
                   ),
                 ],

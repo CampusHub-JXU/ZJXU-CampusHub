@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_surface_style.dart';
+
+import 'package:prism_ui/campus.dart';
+
 import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
 import '../models/home_presentation.dart';
@@ -78,8 +80,9 @@ class HomeTodaySection extends StatelessWidget {
       );
     }
 
-    final card = AppHardTileShell(
-      radius: AppRadius.card,
+    final card = CampusCard(
+      padding: EdgeInsets.zero,
+      accentBarColor: today.isCollapsed ? null : cs.primary,
       child: AppTileSurface(
         blurred: false,
         borderRadius: AppRadius.cardBorder,
@@ -520,7 +523,7 @@ class _TimelineStatusTag extends StatelessWidget {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: backgroundColor,
-        shape: RoundedRectangleBorder(
+        shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(AppRadius.tag),
         ),
       ),

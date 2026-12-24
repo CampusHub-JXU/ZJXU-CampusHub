@@ -50,9 +50,7 @@ class LoginShell extends StatelessWidget {
     final keyboardVisible = keyboardInset > 0;
     final isDark = theme.brightness == Brightness.dark;
     final pageBackground = theme.scaffoldBackgroundColor;
-    // 表单卡面与 AppCard / AppTileSurface 共用平色配方：
-    // 深色 surfaceContainerLow + 单层落底柔影，浅色 surfaceContainerLowest
-    // 零投影（不做描边，分层交给色调对比与柔影）。
+    // 表单与 AppCard 共用无描边卡面及柔影。
     final formSurface = appSurfaceColor(
       cs: colorScheme,
       isDark: isDark,
@@ -115,7 +113,7 @@ class LoginShell extends StatelessWidget {
                 minimumSize: const Size(double.infinity, 54),
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 elevation: 0,
-                shape: RoundedRectangleBorder(
+                shape: RoundedSuperellipseBorder(
                   borderRadius: AppRadius.cardBorder,
                 ),
                 textStyle: const TextStyle(

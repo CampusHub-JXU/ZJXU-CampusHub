@@ -1,3 +1,5 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -351,7 +353,7 @@ class _ImageView extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: w ?? double.infinity),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadius.control),
           child: AspectRatio(
             aspectRatio: w != null && h != null ? w / h : 4 / 3,
             child: Image.network(
@@ -400,7 +402,7 @@ class _UnsupportedTableCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Material(
       color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadius.control),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
         child: Row(
@@ -738,7 +740,7 @@ class _AttachmentTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,

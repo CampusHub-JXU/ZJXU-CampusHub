@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart' show CampusGlassLevel;
 
 import '../storage/app_preferences_store.dart';
 import '../preferences/preferred_campus.dart';
@@ -24,6 +25,7 @@ class AppPreferences {
   final Color customSeedColor;
   final bool pureBlack;
   final bool reduceMotion;
+  final CampusGlassLevel glassLevel;
   final double textScale;
   final HomeTextColorPreference homeTextColor;
   final AppIconStyle appIconStyle;
@@ -36,6 +38,7 @@ class AppPreferences {
     this.customSeedColor = AppThemeController.defaultCustomSeedColor,
     this.pureBlack = false,
     this.reduceMotion = false,
+    this.glassLevel = AppThemeController.defaultGlassLevel,
     this.textScale = 0.9,
     this.homeTextColor = HomeTextColorPreference.system,
     this.appIconStyle = AppIconStyle.monochromeAuto,
@@ -49,6 +52,7 @@ class AppPreferences {
     Color? customSeedColor,
     bool? pureBlack,
     bool? reduceMotion,
+    CampusGlassLevel? glassLevel,
     double? textScale,
     HomeTextColorPreference? homeTextColor,
     AppIconStyle? appIconStyle,
@@ -61,6 +65,7 @@ class AppPreferences {
       customSeedColor: customSeedColor ?? this.customSeedColor,
       pureBlack: pureBlack ?? this.pureBlack,
       reduceMotion: reduceMotion ?? this.reduceMotion,
+      glassLevel: glassLevel ?? this.glassLevel,
       textScale: textScale ?? this.textScale,
       homeTextColor: homeTextColor ?? this.homeTextColor,
       appIconStyle: appIconStyle ?? this.appIconStyle,
@@ -161,6 +166,13 @@ class AppPreferencesController extends ChangeNotifier {
     notifyListeners();
 
     await AppPreferencesStore.instance.savePureBlack(value);
+  }
+
+  Future<void> setGlassLevel(CampusGlassLevel value) async {
+    if (_state.glassLevel == value) return;
+    _state = _state.copyWith(glassLevel: value);
+    notifyListeners();
+    await AppPreferencesStore.instance.saveGlassLevel(value);
   }
 
   Future<void> setReduceMotion(bool value) async {

@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +14,7 @@ import 'package:jxu_campus_hub/core/academic/exam_model.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_exam_sheet.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_course_cell.dart';
 import 'package:jxu_campus_hub/features/schedule/widgets/schedule_grid.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_slot_column.dart';
 import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_page.dart';
@@ -118,6 +119,28 @@ void main() {
     await advance(tester);
   }
 
+  testWidgets('首屏显示晚课，左侧按上课时间、节次、下课时间排列', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 914));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await mixedPage(tester);
+    double y(String text) => tester
+        .getCenter(
+          find.descendant(
+            of: find.byType(ScheduleSlotColumn),
+            matching: find.text(text),
+          ),
+        )
+        .dy;
+    expect(y('08:00'), lessThan(y('1')));
+    expect(y('1'), lessThan(y('08:40')));
+    expect(y('19:55'), lessThan(914));
+    expect(
+      tester.getBottomLeft(find.byType(ScheduleGrid)).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(ScheduleExamSummary)).dy),
+    );
+    expect(find.textContaining('最近更新'), findsNothing);
+  });
+
   testWidgets('周日切换保留所选星期，滑动跨周并可从选周菜单返回', (tester) async {
     await mixedPage(tester);
     expect(find.byType(ScheduleGrid), findsOneWidget);
@@ -197,11 +220,31 @@ void main() {
     final exam = find.byType(ScheduleExamCell);
     expect(cells, findsNWidgets(2));
     expect(exam, findsOneWidget);
+    for (final block in [cells.first, exam]) {
+      final card = tester.widget<CampusCard>(
+        find.descendant(of: block, matching: find.byType(CampusCard)),
+      );
+      expect(card.radius, 10);
+      expect(card.style, CampusCardStyle.plain);
+      expect(card.accentBarColor, isNotNull);
+      expect(card.side.style, BorderStyle.none);
+      if (block == exam) expect(card.accentBarColor, examAmber);
+    }
+    expect(
+      find.descendant(of: exam, matching: find.text('考试')),
+      findsOneWidget,
+    );
     final a = tester.getRect(cells.first),
         b = tester.getRect(cells.last),
         e = tester.getRect(exam);
     expect(a.overlaps(b) || a.overlaps(e) || b.overlaps(e), isFalse);
-    expect(e.top - a.top, closeTo(68 * 15 / 40, .01));
+    expect(e.top - a.top, closeTo(56 * 15 / 40, .01));
+    for (final text in ['08:15–09:15', 'A101']) {
+      expect(
+        find.descendant(of: exam, matching: find.text(text)),
+        findsOneWidget,
+      );
+    }
     final gesture = await tester.startGesture(e.center);
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('完成'), findsNothing);
@@ -211,10 +254,17 @@ void main() {
     expect(find.text('考试详情'), findsNothing);
     await tester.tap(exam);
     await advance(tester);
+    final sheet = find.byType(CampusBottomSheet);
     for (final field in ['考试详情', 'CODE-1', 'A101', '梁林', '027']) {
-      expect(find.text(field), findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text(field)),
+        findsOneWidget,
+      );
     }
-    expect(find.textContaining('08:15–09:15'), findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.textContaining('08:15–09:15')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('汇总区分本周考试和两类待定，不向周表插入虚构时间', (tester) async {
@@ -347,7 +397,7 @@ void main() {
       // 溢出菜单承载全部既有功能入口。
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
-      expect(find.text('刷新课表'), findsOneWidget);
+      expect(find.textContaining('刷新课表'), findsOneWidget);
       expect(find.text('查看考试安排'), findsOneWidget);
       expect(find.text('时间轴高度'), findsOneWidget);
       final surface = find.bySubtype<CampusGlassPopoverMenu>();
@@ -848,6 +898,8 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('显示非本周课程 · 开'));
+      await tester.pump();
       await tester.tap(find.text('显示非本周课程 · 开'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();
@@ -889,6 +941,8 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('显示非本周课程 · 关'));
+      await tester.pump();
       await tester.tap(find.text('显示非本周课程 · 关'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();

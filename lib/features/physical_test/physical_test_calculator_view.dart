@@ -765,7 +765,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(AppRadius.control),
                       child: LinearProgressIndicator(
                         value: totalScore == null
                             ? (filledCount / 8).clamp(0.0, 1.0)
@@ -1156,7 +1156,7 @@ class _CalcMetricCard extends StatelessWidget {
           ] else if (score != null) ...[
             const SizedBox(height: 8),
             ClipRRect(
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(AppRadius.control),
               child: LinearProgressIndicator(
                 value: (score! / 100).clamp(0.0, 1.0),
                 minHeight: 3.5,

@@ -202,7 +202,7 @@ class CaptchaRow extends StatelessWidget {
             height: 72,
             child: Material(
               color: Colors.white,
-              shape: RoundedRectangleBorder(
+              shape: RoundedSuperellipseBorder(
                 borderRadius: AppRadius.inputBorder,
                 side: BorderSide(
                   color: cs.outlineVariant.withValues(alpha: 0.5),

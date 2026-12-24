@@ -121,7 +121,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
           height: 4,
           decoration: BoxDecoration(
             color: cs.onSurfaceVariant.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: BorderRadius.circular(AppRadius.control),
           ),
         ),
         Padding(
@@ -464,7 +464,7 @@ class _RawMessageToggleState extends State<_RawMessageToggle> {
         const SizedBox(height: 6),
         InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadius.control),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
@@ -495,7 +495,7 @@ class _RawMessageToggleState extends State<_RawMessageToggle> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.control),
             ),
             child: Text(
               widget.message,

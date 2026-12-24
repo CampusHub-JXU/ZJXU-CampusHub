@@ -289,7 +289,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
       children: [
         for (var i = 0; i < 3; i++) ...[
           if (i > 0) const SizedBox(height: AppSpacing.sm),
-          const SkeletonBox(height: 120, radius: 16),
+          const SkeletonBox(height: 120, radius: AppRadius.card),
         ],
       ],
     );

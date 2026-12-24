@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -361,7 +361,6 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
-      maxHeight: 448,
       anchorGap: 8,
     );
     if (mounted && action != null) _handleMenuAction(action);
@@ -501,9 +500,12 @@ class _SchedulePageState extends State<SchedulePage>
 
   Map<_ScheduleMenuAction, String> _buildMenuItems() {
     final count = _controller.courseChangeNotices.length;
+    final updated = _controller.scheduleUpdatedAt;
     return {
+      _ScheduleMenuAction.refresh: updated == null
+          ? '刷新课表'
+          : '刷新课表\n最近更新 ${ScheduleInfoBanner.formatDateTime(updated)}',
       if (_controller.hasCurrentWeek) _ScheduleMenuAction.today: '回到今天',
-      _ScheduleMenuAction.refresh: '刷新课表',
       _ScheduleMenuAction.exams: '查看考试安排',
       if (count > 0)
         _ScheduleMenuAction.courseChangeNotices:
@@ -581,24 +583,8 @@ class _SchedulePageState extends State<SchedulePage>
               ),
             ),
           ),
-        Expanded(
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            children: [
-              Positioned.fill(child: _buildPager()),
-              if (!_isEditing)
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    top: false,
-                    child: Center(child: ScheduleExamSummary(week: week)),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        Expanded(child: _buildPager()),
+        if (!_isEditing) ScheduleExamSummary(week: week),
       ],
     );
   }
@@ -657,7 +643,7 @@ class _SchedulePageState extends State<SchedulePage>
                   horizontal: AppSpacing.md,
                   vertical: 6,
                 ),
-                shape: RoundedRectangleBorder(
+                shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(AppRadius.tag),
                 ),
                 textStyle: context.appText.meta.copyWith(
@@ -742,9 +728,7 @@ class _SchedulePageState extends State<SchedulePage>
         final day = index % 7 + 1;
         final weekViewModel = _controller.weekViewModelFor(week);
         final hasExams = _hasExams(weekViewModel, agenda ? day : null);
-        final bottomInset =
-            MediaQuery.paddingOf(context).bottom +
-            (!_isEditing && _hasExams(weekViewModel, null) ? 84.0 : 0.0);
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
         if (_controller.courses.isEmpty && !hasExams) return _missingSchedule();
         if (agenda) {
           return ScheduleAgendaDay(
@@ -813,20 +797,26 @@ class _SchedulePageState extends State<SchedulePage>
                   : Builder(
                       builder: (anchor) => InkWell(
                         onTap: () => _pickWeek(anchor),
-                        borderRadius: BorderRadius.circular(20),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '第 ${_controller.displayWeek} 周',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                        borderRadius: BorderRadius.circular(AppRadius.card),
+                        child: SizedBox(
+                          height: 48,
+                          child: Center(
+                            widthFactor: 1,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '第 ${_controller.displayWeek} 周',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const Icon(Icons.expand_more, size: 19),
+                                ],
                               ),
-                              const Icon(Icons.expand_more, size: 19),
-                            ],
+                            ),
                           ),
                         ),
                       ),

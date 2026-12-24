@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/academic_exceptions.dart';
@@ -268,7 +268,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
       children: [
         if (weighted.isNotEmpty) ...[
           ClipRRect(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(AppRadius.control),
             child: SizedBox(
               height: 8,
               child: Row(

@@ -47,13 +47,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  campus_ui:
-    dependency: "direct main"
-    description:
-      path: "packages/campus_ui"
-      relative: true
-    source: path
-    version: "0.1.0"
   campus_widget_store:
     dependency: "direct main"
     description:
@@ -923,10 +916,9 @@ packages:
   prism_ui:
     dependency: "direct main"
     description:
-      name: prism_ui
-      sha256: "160540501b25d6c1d8e06d8f0e67d964f649fa5ee09ca55f31b6a988ee9a0b69"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/prism_ui"
+      relative: true
+    source: path
     version: "0.1.3"
   process:
     dependency: transitive

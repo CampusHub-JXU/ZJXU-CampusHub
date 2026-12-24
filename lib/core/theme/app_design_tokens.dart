@@ -1,65 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:prism_ui/campus.dart' show CampusRadius;
+
 import 'app_preferences_controller.dart';
 
-/// Design tokens for the 嘉兴大学 App UI system.
-///
-/// Centralizes radius / spacing / elevation / icon-badge sizing so that
-/// scattered hard-coded values across features converge on a single source of
-/// truth. See `docs/design-baseline/DESIGN.md` §4（v2 七档圆角）for the spec.
-///
-/// Conventions:
-/// * Values are tuned to match the current visual language (Material 3 seed
-///   theme + frosted glass accents).
-/// * Tokens are `const` so they can be used in const widget constructors.
-class AppRadius {
-  AppRadius._();
-
-  /// 6dp：行内语义小胶囊（`AppStatusTag` 非 stadium 形态、tag 背景）。
-  static const double tag = 6;
-
-  /// 6dp：课表课程块（`ScheduleCourseCell`）。网格块边长较小，保持紧凑克制圆角；
-  /// 其余卡片 / 控件维持收敛后的几何圆角（12 / 8）。
-  static const double cell = 6;
-
-  /// 8dp：输入框 / 搜索框 / 按钮 / 步进器 / 下拉控件 / chips。
-  static const double control = 8;
-
-  /// 10dp：短选项分段控件（`SegmentedButton`）：介于 control 与内容面之间的一档，
-  /// 替代 MD3 默认的 StadiumBorder（胶囊）。
-  static const double segment = 10;
-
-  /// 10dp：图标底座（`AppIconBadge`）/ 卡内嵌块。
-  static const double badge = 10;
-
-  /// 12dp：内容面唯一圆角：AppCard、品牌卡、功能区 / 服务瓦片。
-  /// （按克制几何秩序由 20 收紧至 12，与 8dp 控件、10dp 底座形成明确阶梯。）
-  static const double card = 12;
-
-  /// 0dp：贴底方正底栏（Dock）。
-  static const double dock = 0;
-
-  /// 20dp：底部弹层 / 对话框 / 浮动面板顶角。
-  static const double sheet = 20;
-
-  /// 品牌卡历史别名，现与 [card] 同值；仅保留 API 兼容。
-  static const double cardAlt = card;
-
-  /// 功能瓦片，与 [card] 同档。
-  static const double tile = card;
-
-  /// 输入框 / 表单字段圆角（= [control]），保留旧名兼容。
-  static const double input = control;
-
-  /// Chips（= [control]）。
-  static const double chip = control;
-
-  /// 对话框 / 浮动面板（= [sheet]）。
-  static const double floating = sheet;
-
-  /// 小图标底座（= [cell]）。
-  static const double badgeSmall = cell;
-
+/// Floating controls, content cards and nested items share the fork's radii.
+abstract final class AppRadius {
+  static const tag = CampusRadius.sm,
+      control = tag,
+      badge = tag,
+      badgeSmall = tag;
+  static const input = control, chip = control;
+  static const cell = CampusRadius.dense;
+  static const card = CampusRadius.lg, cardAlt = card, tile = card;
+  static const sheet = CampusRadius.sheet, floating = sheet;
+  static const pill = CampusRadius.pill, dock = pill, segment = pill;
   static BorderRadius get cardBorder => BorderRadius.circular(card);
   static BorderRadius get cardAltBorder => BorderRadius.circular(cardAlt);
   static BorderRadius get tileBorder => BorderRadius.circular(tile);

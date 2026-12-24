@@ -21,7 +21,6 @@ class ScheduleInfoBanner extends StatelessWidget {
     final surfaces = context.appSurfaces;
     final parts = <String>[
       if ((message ?? '').isNotEmpty) message!,
-      if (updatedAt != null) '最近更新 ${_formatDateTime(updatedAt!)}',
       if (!loggedIn && updatedAt != null) '当前仅展示缓存',
     ];
 
@@ -68,7 +67,7 @@ class ScheduleInfoBanner extends StatelessWidget {
     );
   }
 
-  String _formatDateTime(DateTime value) {
+  static String formatDateTime(DateTime value) {
     final month = value.month.toString().padLeft(2, '0');
     final day = value.day.toString().padLeft(2, '0');
     final hour = value.hour.toString().padLeft(2, '0');

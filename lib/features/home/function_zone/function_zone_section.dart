@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,7 +27,7 @@ import '../../../shared/widgets/app_feedback.dart';
 ///   其右侧由标准小磁贴填满两行；其余入口按 3 列（宽屏 4–5 列）基准网格
 ///   以 2×1 宽条（实时数据 / 置顶 / 补位）与 1×1 小方块混排，动态消除断行空洞。
 /// - 高对比硬朗卡面：通过共享 [AppHardTileShell] 为 [AppTileSurface] 外套中性实底 +
-///   浅色模式 `outline`/`onSurface` 1dp 细描边与轻微落底影（[AppRadius.control] 8dp squircle），
+///   无描边的连续曲率白卡与轻柔投影，
 ///   在 `#F3F4F6` 浅灰底上保持明确边界；零 BackdropFilter，避免重叠滤镜开销。
 /// - 裸色图标：去掉圆角方块底座避免「框套框」，图标直接取主题主色（深色微提亮），
 ///   保持沉稳内敛的视觉节奏。
@@ -627,63 +627,56 @@ class _FunctionSearchTile extends StatefulWidget {
 
 class _FunctionSearchTileState extends State<_FunctionSearchTile> {
   Offset? _outsideDown;
-  bool _focused = false;
+  final _input = FocusNode();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final showClear = widget.controller.text.isNotEmpty;
     return TapRegion(
       onTapOutside: (event) => _outsideDown = event.position,
       onTapUpOutside: (event) {
         final down = _outsideDown;
         _outsideDown = null;
-        if (_focused &&
+        if (_input.hasFocus &&
             down != null &&
             (event.position - down).distance <= kTouchSlop) {
-          FocusManager.instance.primaryFocus?.unfocus();
+          _input.unfocus();
         }
       },
       // 将组件内部的按下即失焦限制在卡面内，外部滚动由上层区分。
       child: TapRegionSurface(
-        child: Row(
-          children: [
-            Expanded(
-              child: Focus(
-                canRequestFocus: false,
-                onFocusChange: (focused) => setState(() => _focused = focused),
-                child: AnimatedContainer(
-                  duration: CampusMotion.reduced(context)
-                      ? Duration.zero
-                      : AppMotion.quick,
-                  foregroundDecoration: ShapeDecoration(
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      side: _focused
-                          ? BorderSide(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 1.4,
-                            )
-                          : BorderSide.none,
-                    ),
-                  ),
-                  child: CampusGlassSearchBar(
-                    key: const Key('function_search_glass'),
-                    controller: widget.controller,
-                    hint: '搜索功能，如 成绩、电费、请假',
-                    onChanged: widget.onChanged,
-                  ),
-                ),
+        child: ListenableBuilder(
+          listenable: _input,
+          builder: (context, child) => AnimatedContainer(
+            duration: CampusMotion.reduced(context)
+                ? Duration.zero
+                : AppMotion.quick,
+            foregroundDecoration: ShapeDecoration(
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                side: _input.hasFocus
+                    ? BorderSide(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 1.4,
+                      )
+                    : BorderSide.none,
               ),
             ),
-            if (showClear)
-              TextFieldTapRegion(
-                child: IconButton(
-                  tooltip: '清除搜索',
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: widget.onClear,
-                ),
-              ),
-          ],
+            child: child,
+          ),
+          child: CampusGlassSearchBar(
+            focusNode: _input,
+            key: const Key('function_search_glass'),
+            controller: widget.controller,
+            hint: '搜索功能，如 成绩、电费、请假',
+            onChanged: widget.onChanged,
+            onClear: widget.onClear,
+          ),
         ),
       ),
     );
@@ -769,7 +762,7 @@ class _LargeFunctionTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final iconColor = _resolveTileIconColor(context, cs);
     final label = _shortLabelById[entry.id] ?? entry.title;
-    final radius = BorderRadius.circular(AppRadius.control);
+    final radius = BorderRadius.circular(AppRadius.card);
 
     return Semantics(
       button: true,
@@ -779,7 +772,7 @@ class _LargeFunctionTile extends StatelessWidget {
       onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
-        radius: AppRadius.control,
+        radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
           padding: const EdgeInsets.all(12),
@@ -833,7 +826,7 @@ class _LargeFunctionTile extends StatelessWidget {
   }
 }
 
-/// 2×1 宽磁贴：Win10 宽版磁贴形态（[AppRadius.control]），裸图标 + 标题、可选实时状态与微箭头。
+/// 2×1 宽磁贴：Win10 宽版磁贴形态（[AppRadius.card]），裸图标 + 标题、可选实时状态与微箭头。
 class _WideFunctionTile extends StatelessWidget {
   const _WideFunctionTile({
     required this.entry,
@@ -856,7 +849,7 @@ class _WideFunctionTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final iconColor = _resolveTileIconColor(context, cs);
     final label = _shortLabelById[entry.id] ?? entry.title;
-    final radius = BorderRadius.circular(AppRadius.control);
+    final radius = BorderRadius.circular(AppRadius.card);
 
     return Semantics(
       button: true,
@@ -866,7 +859,7 @@ class _WideFunctionTile extends StatelessWidget {
       onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
-        radius: AppRadius.control,
+        radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -935,7 +928,7 @@ class _WideFunctionTile extends StatelessWidget {
   }
 }
 
-/// 1×1 标准磁贴：Win10 紧凑小方块（[AppRadius.control]），裸图标在上、标题在下居中。
+/// 1×1 标准磁贴：Win10 紧凑小方块（[AppRadius.card]），裸图标在上、标题在下居中。
 class _SmallFunctionTile extends StatelessWidget {
   const _SmallFunctionTile({
     required this.entry,
@@ -956,7 +949,7 @@ class _SmallFunctionTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final iconColor = _resolveTileIconColor(context, cs);
     final label = _shortLabelById[entry.id] ?? entry.title;
-    final radius = BorderRadius.circular(AppRadius.control);
+    final radius = BorderRadius.circular(AppRadius.card);
 
     return Semantics(
       button: true,
@@ -966,7 +959,7 @@ class _SmallFunctionTile extends StatelessWidget {
       onLongPress: onLongPress,
       hint: entry.subtitle,
       child: AppHardTileShell(
-        radius: AppRadius.control,
+        radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),

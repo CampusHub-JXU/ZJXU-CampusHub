@@ -135,8 +135,8 @@ class _InfoPopoverButtonState extends State<InfoPopoverButton>
                       : cs.surfaceContainerLowest,
                   elevation: 6,
                   shadowColor: Colors.black.withValues(alpha: 0.4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: AppRadius.sheetBorder,
                   ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),

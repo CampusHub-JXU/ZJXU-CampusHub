@@ -200,7 +200,7 @@ class AppSurfaces extends ThemeExtension<AppSurfaces> {
   static const AppSurfaces dark = AppSurfaces(
     amoled: false,
     scaffold: Color(0xFF111315),
-    card: Color(0xFF1A1D21),
+    card: Color(0xFF1C1C1E),
     tile: Color(0xFF22262B),
     pressed: Color(0xFF2B3036),
     ink1: Color(0xFFF1F3F5),
@@ -231,7 +231,7 @@ class AppSurfaces extends ThemeExtension<AppSurfaces> {
   static const AppSurfaces amoledSurfaces = AppSurfaces(
     amoled: true,
     scaffold: Color(0xFF000000),
-    card: Color(0xFF0D0F12),
+    card: Color(0xFF121214),
     tile: Color(0xFF16191E),
     pressed: Color(0xFF20242B),
     ink1: Color(0xFFF5F7FA),

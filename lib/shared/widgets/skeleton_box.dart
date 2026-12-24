@@ -1,3 +1,4 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 无缓存首次加载时的占位骨架块（见 design-guidelines 4.5）。
@@ -9,7 +10,7 @@ class SkeletonBox extends StatelessWidget {
     super.key,
     this.width,
     required this.height,
-    this.radius = 6,
+    this.radius = AppRadius.control,
   });
 
   final double? width;
@@ -50,7 +51,7 @@ class SkeletonBox extends StatelessWidget {
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({
     super.key,
-    this.radius = 16,
+    this.radius = AppRadius.card,
     this.padding = const EdgeInsets.all(16),
     this.lines = 2,
     this.showTrailing = false,
@@ -83,21 +84,37 @@ class SkeletonCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SkeletonBox(width: 148, height: 15, radius: 5),
+                  const SkeletonBox(
+                    width: 148,
+                    height: 15,
+                    radius: AppRadius.control,
+                  ),
                   if (lines >= 2) ...[
                     const SizedBox(height: 10),
-                    const SkeletonBox(width: 210, height: 12, radius: 4),
+                    const SkeletonBox(
+                      width: 210,
+                      height: 12,
+                      radius: AppRadius.control,
+                    ),
                   ],
                   if (lines >= 3) ...[
                     const SizedBox(height: 8),
-                    const SkeletonBox(width: 112, height: 12, radius: 4),
+                    const SkeletonBox(
+                      width: 112,
+                      height: 12,
+                      radius: AppRadius.control,
+                    ),
                   ],
                 ],
               ),
             ),
             if (showTrailing) ...[
               const SizedBox(width: 12),
-              const SkeletonBox(width: 48, height: 24, radius: 12),
+              const SkeletonBox(
+                width: 48,
+                height: 24,
+                radius: AppRadius.control,
+              ),
             ],
           ],
         ),

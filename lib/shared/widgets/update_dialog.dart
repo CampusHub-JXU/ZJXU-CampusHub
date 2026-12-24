@@ -504,14 +504,14 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
       );
     }
     return LinearProgressIndicator(
       value: value,
       minHeight: 4,
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: BorderRadius.circular(AppRadius.control),
     );
   }
 

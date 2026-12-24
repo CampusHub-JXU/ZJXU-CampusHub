@@ -13,8 +13,8 @@ import '../models/home_today_agenda.dart';
 ///
 /// * **双卡并排模式**（考试与二课均非空）：`IntrinsicHeight + Row + Expanded` 等宽双卡；
 /// * **单卡铺满模式**（仅考试或仅二课）：铺满整行展示清晰条目列表；
-/// * 外框统一为 `AppRadius.card`（12dp）与 `AppTileSurface(blurred: false)`，
-///   状态与倒计时标签统一为 `AppRadius.tag`（6dp），零胶囊、零 `BackdropFilter`。
+/// * 外框统一为 `AppRadius.card`（20dp）与 `AppTileSurface(blurred: false)`，
+///   状态与倒计时标签统一为 `AppRadius.tag`（12dp），零胶囊、零 `BackdropFilter`。
 class HomeTodayAgendaCards extends StatelessWidget {
   const HomeTodayAgendaCards({
     super.key,
@@ -362,7 +362,7 @@ class _SingleAgendaCard<T> extends StatelessWidget {
               child: InkWell(
                 onTap: onActionTap,
                 excludeFromSemantics: true,
-                borderRadius: BorderRadius.circular(AppRadius.card - 4),
+                borderRadius: BorderRadius.circular(AppRadius.control),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
                   child: Row(
@@ -544,7 +544,7 @@ class _AgendaRowShell extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         excludeFromSemantics: true,
-        borderRadius: BorderRadius.circular(AppRadius.card - 4),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           child: Row(
@@ -617,7 +617,7 @@ class _AgendaTag extends StatelessWidget {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: backgroundColor,
-          shape: RoundedRectangleBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(AppRadius.tag),
           ),
         ),

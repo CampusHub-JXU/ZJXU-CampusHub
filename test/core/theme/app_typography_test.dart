@@ -98,8 +98,8 @@ void main() {
     expect(amoledS.amoled, isTrue);
 
     expect(lightS.card, const Color(0xFFFFFFFF));
-    expect(darkS.card, const Color(0xFF1C1D22));
-    expect(amoledS.card, const Color(0xFF141519));
+    expect(darkS.card, const Color(0xFF1C1C1E));
+    expect(amoledS.card, const Color(0xFF121214));
     expect(amoledS.scaffold, const Color(0xFF000000));
 
     // 8 色色板齐全，且色相稳定（同一门课永远同一色）。

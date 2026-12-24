@@ -1,3 +1,5 @@
+import 'package:prism_ui/campus.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -949,15 +951,10 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
           if (widget.models.length > 6)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, AppSpacing.md, 20, 0),
-              child: TextField(
+              child: CampusGlassSearchBar(
                 key: const Key('ai_model_search_field'),
                 controller: _searchController,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  hintText: '搜索模型',
-                  prefixIcon: Icon(Icons.search),
-                ),
+                hint: '搜索模型',
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),

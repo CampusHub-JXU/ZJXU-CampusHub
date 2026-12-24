@@ -1,3 +1,5 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -1301,7 +1303,9 @@ class _WebViewPageState extends State<WebViewPage> {
                                   ),
                                   const SizedBox(height: 14),
                                   ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.control,
+                                    ),
                                     child: LinearProgressIndicator(
                                       value: _progress > 0.05
                                           ? _progress

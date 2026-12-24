@@ -243,7 +243,9 @@ class _AboutPageState extends State<AboutPage> {
                                 color: cs.surfaceContainerHighest.withValues(
                                   alpha: 0.45,
                                 ),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.control,
+                                ),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,7 +375,7 @@ class _AboutPageState extends State<AboutPage> {
         button: true,
         label: '开发者 $kAppAuthor',
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.card),
           onTap: () => _open(kAppAuthorProfileUrl),
           child: Padding(
             padding: const EdgeInsets.all(4),

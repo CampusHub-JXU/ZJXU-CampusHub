@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -1639,21 +1639,9 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
   Offset? _outsidePointerDown;
 
   @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(_onFocusChanged);
-  }
-
-  @override
   void dispose() {
-    _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
     super.dispose();
-  }
-
-  void _onFocusChanged() {
-    if (!mounted) return;
-    setState(() {});
   }
 
   void _handleTapDownOutside(PointerDownEvent event) {
@@ -1669,47 +1657,22 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppRadius.control);
-    final focused = _focusNode.hasFocus;
     return TapRegion(
       onTapOutside: _handleTapDownOutside,
       onTapUpOutside: _handleTapUpOutside,
-      child: AnimatedContainer(
-        duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.quick,
-        foregroundDecoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(
-            borderRadius: radius,
-            side: focused
-                ? BorderSide(color: cs.primary, width: 1.4)
-                : BorderSide.none,
-          ),
-        ),
-        child: AppHardTileShell(
-          radius: AppRadius.control,
-          child: AppTileSurface(
-            borderRadius: radius,
-            blurred: false,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Center(
-              child: AppSearchField(
-                controller: widget.controller,
-                focusNode: _focusNode,
-                hintText: '搜索设置',
-                onChanged: widget.onChanged,
-                onClear: widget.onClear,
-                borderless: true,
-              ),
-            ),
-          ),
-        ),
+      child: AppSearchField(
+        controller: widget.controller,
+        focusNode: _focusNode,
+        hintText: '搜索设置',
+        onChanged: widget.onChanged,
+        onClear: widget.onClear,
       ),
     );
   }
 }
 
 /// 统一 Bento 磁贴外壳：与「我的」页双列磁贴同一配方（[AppHardTileShell] +
-/// [AppTileSurface] 实底无模糊 + `AppRadius.card` 12dp 圆角）。
+/// [AppTileSurface] 实底无模糊 + `AppRadius.card` 20dp 圆角）。
 class _SettingsBentoTile extends StatelessWidget {
   const _SettingsBentoTile({
     required this.semanticsLabel,

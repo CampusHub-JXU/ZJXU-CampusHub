@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -17,20 +17,19 @@ class GlassNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onDestinationSelected;
 
-  static const double _barHeight = 66;
+  static const double _barHeight = 74;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    final count = destinations.length;
-    final margin = count == 4 ? 14.0 : 34.0;
+    const margin = 16.0;
     return Center(
       heightFactor: 1,
       child: Container(
         margin: EdgeInsets.fromLTRB(margin, 0, margin, bottomInset + 8),
-        width: count == 4 ? double.infinity : 300,
+        width: double.infinity,
         height: _barHeight,
         child: ValueListenableBuilder<bool>(
           valueListenable: PageTransitionActivity.instance.surfaceActive,
@@ -42,9 +41,7 @@ class GlassNavBar extends StatelessWidget {
                   key: const Key('glass_nav_bar_solid'),
                   decoration: ShapeDecoration(
                     color: cs.surfaceContainerLow,
-                    shape: StadiumBorder(
-                      side: BorderSide(color: cs.outlineVariant, width: .75),
-                    ),
+                    shape: const StadiumBorder(),
                   ),
                 ),
               CampusMotionScope(
@@ -65,12 +62,12 @@ class GlassNavBar extends StatelessWidget {
                     label: d.label,
                     icon: Padding(
                       padding: const EdgeInsets.only(bottom: 2),
-                      child: Icon(d.icon, size: 27),
+                      child: Icon(d.icon, size: 28),
                     ),
                     selectedIcon: Padding(
                       key: const Key('glass_nav_lens'),
                       padding: const EdgeInsets.only(bottom: 2),
-                      child: Icon(d.selectedIcon, size: 27),
+                      child: Icon(d.selectedIcon, size: 28),
                     ),
                   ),
               ],

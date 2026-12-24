@@ -271,7 +271,7 @@ class _WidgetPreview extends StatelessWidget {
           image: true,
           label: '${size.contentLabel}组件预览',
           child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppRadius.card),
             child: AspectRatio(
               aspectRatio: _aspect[size]!,
               child: Image.memory(

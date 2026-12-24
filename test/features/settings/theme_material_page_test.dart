@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +22,22 @@ void main() {
 
   Finder option(AppIconStyle style) =>
       find.byKey(Key('personalization_icon_${style.name}'));
+
+  testWidgets('玻璃通透度默认均衡，三档选择立即生效并持久化', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    final controller = AppPreferencesController.instance;
+    expect(controller.state.glassLevel, CampusGlassLevel.balanced);
+    for (final (label, level) in [
+      ('清透', CampusGlassLevel.clear),
+      ('磨砂', CampusGlassLevel.frosted),
+      ('均衡', CampusGlassLevel.balanced),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(controller.state.glassLevel, level);
+      expect((await AppPreferencesStore.instance.load()).glassLevel, level);
+    }
+  });
 
   testWidgets('减弱动态效果默认关闭，切换后立即生效并持久化', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());

@@ -9,7 +9,7 @@ const scheduleSlotCount = 13;
 /// 宽度——`11sp` 刚好排下 3 个汉字，这正是 `O1` 微字阶成立的前提。
 /// 再宽（48dp）就只能排 2 个汉字，课名与教室号必然截断。
 const scheduleGridSlotColumnWidth = 30.0;
-const scheduleGridSlotHeight = 68.0;
+const scheduleGridSlotHeight = 56.0;
 const scheduleAxisHeightDefault = scheduleGridSlotHeight;
 const scheduleAxisHeightMin = 52.0;
 const scheduleAxisHeightMax = 88.0;

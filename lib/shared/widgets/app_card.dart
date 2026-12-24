@@ -68,7 +68,10 @@ class AppCard extends StatelessWidget {
     required Widget child,
   }) {
     return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: borderRadius, boxShadow: shadows),
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(borderRadius: borderRadius),
+        shadows: shadows,
+      ),
       child: onTap == null && onLongPress == null
           ? child
           : Material(

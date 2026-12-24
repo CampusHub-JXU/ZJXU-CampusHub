@@ -1,4 +1,5 @@
-import 'package:campus_ui/campus_ui.dart';
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/widgets/preferred_campus_scope.dart';
@@ -8,11 +9,10 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/personalization_controller.dart';
 import '../models/home_presentation.dart';
 
-/// Primary Status Hero：首页唯一的最强视觉焦点（无框纯排版）。
+/// 首页无框课况。
 ///
 /// 顶部环境行「周次 · 日期」+ 右侧通知铃 / 更新入口直接坐在页面背景上；
-/// Hero 主体按 kicker → 大字 → 时间 → 地点元信息的纯文字层级建立层级，
-/// 不使用任何卡片容器 / 玻璃 / 底纹。文字颜色统一走
+/// 课况文字直接叠在背景上，颜色统一走
 /// [AppThemeController] 的首页文字色路径，兼容自定义背景图模式。
 class HomePrimaryStatusHero extends StatelessWidget {
   const HomePrimaryStatusHero({
@@ -112,47 +112,37 @@ class HomePrimaryStatusHero extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildEnvRow(context, primaryTextColor, secondaryTextColor),
-        // 环境行以下整体叠一层校徽水印（在文字下层，不拦截点击），
-        // 填补 Hero 文字右侧留白。Stack 必须撑满可用宽度，否则
-        // 水印的 right:0 锚在文字列右缘而不是页面右缘。
-        SizedBox(
-          width: double.infinity,
-          child: Stack(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 环境行到 kicker 之间的呼吸空间。
-                  const SizedBox(height: 56),
-                  if (showKicker) ...[
-                    Text(
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: showKicker
+                  ? Text(
                       kickerText,
                       style: textTheme.labelLarge!.copyWith(
                         letterSpacing: 0.5,
                         color: kickerColor,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_isCourseKind)
-                    _buildCourseHero(
-                      context,
-                      primaryTextColor: primaryTextColor,
-                      secondaryTextColor: secondaryTextColor,
                     )
-                  else
-                    _buildStatusHero(
-                      context,
-                      accentColor: accentColor,
-                      primaryTextColor: primaryTextColor,
-                      secondaryTextColor: secondaryTextColor,
-                    ),
-                ],
-              ),
-              _buildEmblemWatermarkSlot(accentColor),
-            ],
-          ),
+                  : const SizedBox.shrink(),
+            ),
+            _buildEmblemWatermarkSlot(accentColor),
+          ],
         ),
+        const SizedBox(height: 6),
+        if (_isCourseKind)
+          _buildCourseHero(
+            context,
+            primaryTextColor: primaryTextColor,
+            secondaryTextColor: secondaryTextColor,
+          )
+        else
+          _buildStatusHero(
+            context,
+            accentColor: accentColor,
+            primaryTextColor: primaryTextColor,
+            secondaryTextColor: secondaryTextColor,
+          ),
       ],
     );
   }
@@ -169,39 +159,17 @@ class HomePrimaryStatusHero extends StatelessWidget {
     );
   }
 
-  /// 品牌校徽水印：贴 Hero 右下角，纯装饰（指针穿透 + 无语义）。
-  /// 用 srcIn 把校徽着色到 accentColor——system 模式即主题酒红，
-  /// 自定义背景图强制文字色模式下跟随可读文字色；边长随 Hero 块高
-  /// 自适应，上限 170。Image 必须给显式宽高，交给约束自然缩放时
-  /// 测试渲染会出现原尺寸溢出绘制。
   Widget _buildEmblemWatermark(Color tintColor) {
-    return Positioned(
-      right: 0,
-      top: 0,
-      bottom: 0,
-      child: IgnorePointer(
-        child: ExcludeSemantics(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final double side = constraints.maxHeight.clamp(0.0, 170.0);
-              // y=0.7：整体偏右下角，与 Hero 右下留白对齐；x=1 贴页面右缘。
-              return Align(
-                alignment: const Alignment(1, 0.7),
-                // 着色 + 透明度合并进图片自身的 srcIn 颜色滤镜：0.12 保证
-                // 环形英文与嘉字细节可辨、不与正文抢视觉；不再套 Opacity +
-                // ColorFiltered（两层离屏 saveLayer，滚动重绘时每帧都要额外合成）。
-                child: Image.asset(
-                  _emblemAsset,
-                  width: side,
-                  height: side,
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.medium,
-                  color: tintColor.withValues(alpha: 0.12),
-                  colorBlendMode: BlendMode.srcIn,
-                ),
-              );
-            },
-          ),
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Image.asset(
+          _emblemAsset,
+          width: 32,
+          height: 32,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          color: tintColor.withValues(alpha: .10),
+          colorBlendMode: BlendMode.srcIn,
         ),
       ),
     );
@@ -371,7 +339,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
       button: true,
       label: '查看课表 ${hero.courseName ?? ''}',
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         onTap: onOpenSchedule,
         child: courseInfo,
       ),
@@ -527,7 +495,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
         excludeSemantics: true,
         child: InkWell(
           onTap: onLoginTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadius.control),
           child: body,
         ),
       );
@@ -538,7 +506,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
       label: '查看课表',
       child: InkWell(
         onTap: onOpenSchedule,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         child: body,
       ),
     );

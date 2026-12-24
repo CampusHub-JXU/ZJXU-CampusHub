@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart' show CampusGlassLevel;
 
 import 'app_theme_palette.dart';
 
@@ -8,6 +9,7 @@ class AppThemeController {
   AppThemeController._();
 
   static final instance = AppThemeController._();
+  static const defaultGlassLevel = CampusGlassLevel.balanced;
 
   static const defaultCustomSeedColor = Color(0xFF8B1A2D);
   static final presetSeedColors = List<Color>.unmodifiable(

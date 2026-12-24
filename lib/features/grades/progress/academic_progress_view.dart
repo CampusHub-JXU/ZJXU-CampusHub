@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
@@ -490,7 +490,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
               AppSpacing.pageMargin,
               AppSpacing.xl,
             ),
-            child: SkeletonBox(height: double.infinity, radius: 16),
+            child: SkeletonBox(height: double.infinity, radius: AppRadius.card),
           ),
         ),
       ],

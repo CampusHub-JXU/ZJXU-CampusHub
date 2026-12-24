@@ -1,4 +1,4 @@
-[submodule "packages/campus_ui"]
-	path = packages/campus_ui
-	url = https://github.com/CampusHub-JXU/campus_ui.git
+[submodule "packages/prism_ui"]
+	path = packages/prism_ui
+	url = https://github.com/CampusHub-JXU/prism_ui.git
 	branch = main

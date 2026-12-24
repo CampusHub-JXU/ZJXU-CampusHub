@@ -1,4 +1,4 @@
-import 'package:campus_ui/campus_ui.dart' show CampusSwitch;
+import 'package:prism_ui/campus.dart' show CampusSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/app/theme.dart';

@@ -293,7 +293,7 @@ class _ActivityDetailSheet extends StatelessWidget {
                     color: subscribed
                         ? cs.primaryContainer
                         : cs.surfaceContainerHighest,
-                    shape: RoundedRectangleBorder(
+                    shape: RoundedSuperellipseBorder(
                       borderRadius: BorderRadius.circular(AppRadius.control),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -331,7 +331,7 @@ class _ActivityDetailSheet extends StatelessWidget {
                   message: '微信版',
                   child: Material(
                     color: cs.surfaceContainerHighest,
-                    shape: RoundedRectangleBorder(
+                    shape: RoundedSuperellipseBorder(
                       borderRadius: BorderRadius.circular(AppRadius.control),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -719,7 +719,7 @@ class _ActivityCover extends StatelessWidget {
       width: size,
       height: size,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -776,11 +776,11 @@ class _LoadingSkeleton extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         const Row(
           children: [
-            SkeletonBox(width: 56, height: 32, radius: 16),
+            SkeletonBox(width: 56, height: 32, radius: AppRadius.card),
             SizedBox(width: AppSpacing.sm),
-            SkeletonBox(width: 80, height: 32, radius: 16),
+            SkeletonBox(width: 80, height: 32, radius: AppRadius.card),
             SizedBox(width: AppSpacing.sm),
-            SkeletonBox(width: 80, height: 32, radius: 16),
+            SkeletonBox(width: 80, height: 32, radius: AppRadius.card),
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -1065,7 +1065,7 @@ class _EnrollmentBar extends StatelessWidget {
           LinearProgressIndicator(
             value: progress,
             minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(AppRadius.control),
             backgroundColor: cs.surfaceContainerHighest,
             valueColor: AlwaysStoppedAnimation(barColor),
           ),
@@ -1122,7 +1122,7 @@ class _SecondClassroomTitleTabs extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.control),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -1145,7 +1145,7 @@ class _SecondClassroomTitleTabs extends StatelessWidget {
               height: 2.5,
               decoration: BoxDecoration(
                 color: cs.primary,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(AppRadius.control),
               ),
             ),
           ],

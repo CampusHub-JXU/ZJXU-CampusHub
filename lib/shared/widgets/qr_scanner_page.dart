@@ -1,3 +1,5 @@
+import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -244,7 +246,9 @@ class _QrScannerPageState extends State<QrScannerPage> {
                           height: 250,
                           decoration: BoxDecoration(
                             border: Border.all(color: Colors.white, width: 2),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.control,
+                            ),
                           ),
                         ),
                       ),

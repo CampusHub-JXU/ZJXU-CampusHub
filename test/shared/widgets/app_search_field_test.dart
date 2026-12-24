@@ -105,8 +105,12 @@ void main() {
     );
     await tester.pump();
 
-    // No caller node: the TextField manages its own focus internally.
-    expect(tester.widget<TextField>(find.byType(TextField)).focusNode, isNull);
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
 
     await tester.enterText(find.byType(TextField), 'abc');
     await tester.pump();

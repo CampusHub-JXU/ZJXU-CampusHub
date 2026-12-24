@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:campus_ui/campus_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_request_identity.dart';
@@ -611,22 +611,23 @@ class _GradesPageState extends State<GradesPage>
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-              child: _buildOverview(summary),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: GradesDistributionBar(bandCounts: summary.bandCounts),
-            ),
-          ),
-          if (_loading || _updatedAt != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: _buildRefreshStatus(),
+              child: CampusCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildOverview(summary),
+                    const SizedBox(height: 12),
+                    GradesDistributionBar(bandCounts: summary.bandCounts),
+                    if (_loading || _updatedAt != null) ...[
+                      const SizedBox(height: 8),
+                      _buildRefreshStatus(),
+                    ],
+                  ],
+                ),
               ),
             ),
+          ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
@@ -730,7 +731,7 @@ class _GradesPageState extends State<GradesPage>
     );
   }
 
-  /// 无卡片概览：左 GPA 大字（与学业进度页统一 32dp），右 学分 / 均分 / 课程 三列。
+  /// 概览卡显示绩点、学分、均分与课程数。
   /// [summary] 为 null 时（无缓存首次加载）数字显示 `--`。
   Widget _buildOverview(GradesSummary? summary) {
     final cs = Theme.of(context).colorScheme;
@@ -796,11 +797,22 @@ class _GradesPageState extends State<GradesPage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
-        _buildOverview(null),
-        const SizedBox(height: 12),
-        const SkeletonBox(height: 8, radius: 4),
-        const SizedBox(height: 8),
-        const RefreshStatusLine(refreshing: true, loadingLabel: '正在获取成绩…'),
+        CampusCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildOverview(null),
+              const SizedBox(height: 12),
+              const SkeletonBox(height: 8, radius: AppRadius.control),
+              const SizedBox(height: 8),
+              const RefreshStatusLine(
+                refreshing: true,
+                loadingLabel: '正在获取成绩…',
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 16),
         for (var i = 0; i < 3; i++) ...[
           if (i > 0) const SizedBox(height: 8),
