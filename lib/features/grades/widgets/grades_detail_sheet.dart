@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/academic_exceptions.dart';
@@ -217,19 +218,15 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
       );
     }
     if (_error != null) {
-      return Container(
-        width: double.infinity,
+      return CampusCard(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: cs.errorContainer.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(AppRadius.card),
-        ),
+        accentBarColor: cs.error,
         child: Row(
           children: [
             Expanded(
               child: Text(
                 _error!,
-                style: text.secondary.copyWith(color: cs.onErrorContainer),
+                style: text.secondary.copyWith(color: cs.error),
               ),
             ),
             TextButton(
@@ -244,14 +241,15 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
     final result = _result;
     final items = result?.items ?? const <GradeBreakdownItem>[];
     if (items.isEmpty) {
-      return Container(
+      return SizedBox(
         width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.card),
+        child: CampusCard(
+          padding: const EdgeInsets.all(14),
+          child: Text(
+            result?.unavailableReason ?? '暂无分项成绩数据',
+            style: text.meta,
+          ),
         ),
-        child: Text(result?.unavailableReason ?? '暂无分项成绩数据', style: text.meta),
       );
     }
 
@@ -287,11 +285,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-          ),
+        CampusCard(
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               for (var i = 0; i < items.length; i++) ...[

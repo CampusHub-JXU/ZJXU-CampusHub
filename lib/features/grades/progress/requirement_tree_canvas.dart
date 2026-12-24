@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'academic_progress_model.dart';
@@ -170,9 +171,9 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
         Positioned(
           top: 4,
           right: 8,
-          child: IconButton.filledTonal(
-            tooltip: '图谱复位',
-            icon: const Icon(Icons.center_focus_strong_rounded),
+          child: CampusGlassIconButton(
+            label: '图谱复位',
+            icon: Icons.center_focus_strong_rounded,
             onPressed: _reset,
           ),
         ),

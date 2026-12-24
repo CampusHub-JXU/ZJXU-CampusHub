@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -642,6 +643,41 @@ void main() {
       summary: AcademicProgressSummary(gpa: '3.456'),
       roots: [],
     );
+
+    testWidgets('玻璃分段拖选松手才加载学业进度，返回键退出成绩页', (tester) async {
+      var reportCalls = 0;
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      Navigator.of(tester.element(find.byType(Scaffold))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => GradesPage(
+            fetchGrades: (_, {bool forceRefresh = false}) async => [
+              GradeEntry.fromJson(grade('高等数学A', '2025-2026', '2')),
+            ],
+            fetchReport: ({bool forceRefresh = false}) async {
+              reportCalls++;
+              return report;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CampusGlassButtonGroup), findsOneWidget);
+      expect(find.byType(CampusCard), findsWidgets);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('课程成绩')),
+      );
+      await gesture.moveBy(const Offset(30, 0));
+      await gesture.moveTo(tester.getCenter(find.text('学业进度')));
+      await tester.pump();
+      expect(reportCalls, 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(reportCalls, 1);
+      expect(find.text('3.456'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GradesPage), findsNothing);
+    });
 
     testWidgets('学业进度首次切换才请求，切回成绩不重复请求', (tester) async {
       var gradeCalls = 0;

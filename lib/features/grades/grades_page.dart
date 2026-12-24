@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/academic_request_identity.dart';
@@ -471,6 +472,15 @@ class _GradesPageState extends State<GradesPage>
     final searching = onGrades && _searchOpen && _loggedIn;
     return Scaffold(
       appBar: AppAppBar(
+        leading: ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? Center(
+                child: CampusGlassIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  label: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybePop(context),
+                ),
+              )
+            : null,
         // 与通知页一致：搜索展开时标题位换成紧凑搜索胶囊，图标切为关闭。
         centerTitle: searching ? false : null,
         titleSpacing: searching ? 0 : null,
@@ -498,22 +508,14 @@ class _GradesPageState extends State<GradesPage>
               AppSpacing.pageMargin,
               0,
             ),
-            child: SegmentedButton<GradesPageView>(
+            child: CampusGlassSegmentedControl<GradesPageView>(
               key: const Key('grades_view_switch'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: GradesPageView.grades,
-                  label: Text('课程成绩'),
-                ),
-                ButtonSegment(
-                  value: GradesPageView.progress,
-                  label: Text('学业进度'),
-                ),
-              ],
-              selected: {_view},
-              onSelectionChanged: (selection) =>
-                  _onViewChanged(selection.first),
+              items: const {
+                GradesPageView.grades: '课程成绩',
+                GradesPageView.progress: '学业进度',
+              },
+              value: _view,
+              onChanged: _onViewChanged,
             ),
           ),
           Expanded(
@@ -542,19 +544,35 @@ class _GradesPageState extends State<GradesPage>
 
   List<Widget>? _gradesActions() {
     if (!_loggedIn) return null;
+    final search = CampusGlassIconButton(
+      icon: _searchOpen ? Icons.close_rounded : Icons.search_rounded,
+      label: _searchOpen ? '关闭搜索' : '搜索',
+      onPressed: _toggleSearch,
+    );
+    final refresh = CampusGlassIconButton(
+      icon: Icons.refresh,
+      label: '刷新',
+      onPressed: () => _fetchGrades(forceRefresh: true),
+    );
+    // 按钮组只接受玻璃按钮，单键禁用时单独隔离点击与语义动作。
+    if (_grades.isNotEmpty && !_loading) {
+      return [
+        CampusGlassButtonGroup(children: [search, refresh]),
+      ];
+    }
     return [
-      IconButton(
-        icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded),
-        onPressed: _grades.isEmpty ? null : _toggleSearch,
-        tooltip: _searchOpen ? '关闭搜索' : '搜索',
-      ),
-      IconButton(
-        icon: const Icon(Icons.refresh),
-        onPressed: _loading ? null : () => _fetchGrades(forceRefresh: true),
-        tooltip: '刷新',
-      ),
+      _grades.isEmpty ? _disabledAction(search) : search,
+      _loading ? _disabledAction(refresh) : refresh,
     ];
   }
+
+  Widget _disabledAction(CampusGlassIconButton button) => Semantics(
+    enabled: false,
+    button: true,
+    label: button.label,
+    excludeSemantics: true,
+    child: IgnorePointer(child: Opacity(opacity: 0.38, child: button)),
+  );
 
   Widget _buildLoginBody() => buildGradesLoginView(
     automaticLoginPaused: _automaticLoginPaused,

@@ -1,7 +1,7 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_list_tile.dart';
 import '../grades_model.dart';
 import '../grades_score_palette.dart';
 
@@ -41,24 +41,46 @@ class GradesCourseRow extends StatelessWidget {
       ),
     );
 
-    return AppListTile(
-      title: grade.courseName,
-      meta: meta,
+    return CampusCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       onTap: onTap,
-      trailing: onTap == null
-          ? scoreText
-          : Row(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                scoreText,
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+                Text(
+                  grade.courseName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.appText.rowTitle,
                 ),
+                if (meta.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.appText.meta,
+                  ),
+                ],
               ],
             ),
+          ),
+          const SizedBox(width: 12),
+          scoreText,
+          if (onTap != null) ...[
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

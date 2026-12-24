@@ -1,16 +1,15 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/network/refresh_failure_message.dart';
 import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_empty_view.dart';
 import '../../../shared/widgets/app_error_view.dart';
 import '../../../shared/widgets/app_feedback.dart';
-import '../../../shared/widgets/app_list_tile.dart';
 import '../../../shared/widgets/app_status_tag.dart';
 import '../../../shared/widgets/auth_required_view.dart';
 import '../../../shared/widgets/login_shell.dart';
@@ -294,9 +293,9 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     final hasData = _report != null;
     if (!_loggedIn && !hasData) return const [];
     return [
-      IconButton(
-        icon: const Icon(Icons.refresh),
-        tooltip: '刷新',
+      CampusGlassIconButton(
+        icon: Icons.refresh,
+        label: '刷新',
         onPressed: _loggedIn
             ? () => _fetch(forceRefresh: true)
             : () => _presentLoginPrompt(force: true),
@@ -419,13 +418,26 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     }
     for (final (index, course) in node.courses.indexed) {
       if (index > 0) yield const SizedBox(height: AppSpacing.sm);
-      yield AppListTile(
-        title: course.courseName,
-        titleTrailing: AppStatusTag(
-          course.status.label,
-          tone: _statusTone(course.status),
+      yield CampusCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                course.courseName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: course.status == CourseStudyStatus.notTaken
+                    ? context.appText.rowTitle.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      )
+                    : context.appText.rowTitle,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppStatusTag(course.status.label, tone: _statusTone(course.status)),
+          ],
         ),
-        dimmed: course.status == CourseStudyStatus.notTaken,
       );
     }
     for (final child in node.children) {
@@ -491,8 +503,7 @@ AppStatusTone _statusTone(CourseStudyStatus status) => switch (status) {
   _ => AppStatusTone.positive,
 };
 
-/// 顶部概览：教务培养方案口径的主修 GPA 紧凑读数 + 刷新状态 / 统计截至时间行
-/// + 底部 0.7dp 分割线把头部与培养方案画布分开。无平铺列表 / 门数瓦片 / 视图切换。
+/// 顶部卡片展示教务培养方案口径的主修 GPA、刷新状态与统计截至时间。
 ///
 /// [summary] 为 null（骨架）时数字显示 `--`，不猜算也不填 0。
 class AcademicProgressOverview extends StatelessWidget {
@@ -551,7 +562,6 @@ class AcademicProgressOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final surfaces = context.appSurfaces;
     final text = context.appText;
     final s = summary;
     final gpa = s?.gpa;
@@ -693,13 +703,14 @@ class AcademicProgressOverview extends StatelessWidget {
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
-        ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.pageMargin,
+        compact ? AppSpacing.xs : AppSpacing.sm,
+        AppSpacing.pageMargin,
+        0,
       ),
-      child: content,
+      child: CampusCard(padding: EdgeInsets.zero, child: content),
     );
   }
 }
