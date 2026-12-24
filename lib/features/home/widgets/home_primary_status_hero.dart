@@ -1,10 +1,8 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:prism_ui/liquid_glass.dart' as prism;
 
-import '../../../shared/widgets/prism_liquid_glass.dart';
 import '../../../shared/widgets/preferred_campus_scope.dart';
 
-import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_theme_controller.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/personalization_controller.dart';
@@ -264,15 +262,14 @@ class HomePrimaryStatusHero extends StatelessWidget {
         const SizedBox(width: 4),
         if (showUpdateAction)
           _buildUpdateAction(cs, primaryTextColor, actionButtonStyle),
-        _buildNotificationAction(primaryTextColor, actionButtonStyle),
+        _buildNotificationAction(primaryTextColor),
       ],
     );
   }
 
-  Widget _buildNotificationAction(Color iconColor, ButtonStyle buttonStyle) {
+  Widget _buildNotificationAction(Color iconColor) {
     return _NotificationGlassButton(
       iconColor: iconColor,
-      buttonStyle: buttonStyle,
       unreadNoticeCount: unreadNoticeCount,
       onPressed: onNotificationTap,
     );
@@ -548,103 +545,37 @@ class HomePrimaryStatusHero extends StatelessWidget {
   }
 }
 
-/// 右上角通知铃：圆形 iOS 27 Liquid Glass 按钮，保留原 48dp 热区、
-/// Material 未读角标与 tooltip；按下时由 prism_ui 的 Lens 折射与边缘高光反馈。
-class _NotificationGlassButton extends StatefulWidget {
+class _NotificationGlassButton extends StatelessWidget {
   const _NotificationGlassButton({
     required this.iconColor,
-    required this.buttonStyle,
     required this.unreadNoticeCount,
     required this.onPressed,
   });
-
   final Color iconColor;
-  final ButtonStyle buttonStyle;
   final int unreadNoticeCount;
   final VoidCallback onPressed;
 
   @override
-  State<_NotificationGlassButton> createState() =>
-      _NotificationGlassButtonState();
-}
-
-class _NotificationGlassButtonState extends State<_NotificationGlassButton> {
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final style = prismRegularGlassStyle(context);
-    final media = MediaQuery.of(context);
-    final reduceMotion = AppMotion.reduced(context);
-    final iconColor = _readableIconColor(context, widget.iconColor);
-    // Prism 的真实背景抓取按 hold 圈定采样扫掠范围。主页背景由
-    // HomeFluidBackground 在 0.3 倍小画布绘制后经 ImageFiltered.matrix 放大，
-    // 铃铛所在右侧 slot 只覆盖到放大后的 Scaffold 底色，采样不到左上方的
-    // 放大前源区；hold 向左上扩到源区覆盖范围（非全屏），玻璃才能折射真实
-    // 流体背景。
-    final hold = Rect.fromLTRB(
-      -media.size.width,
-      -(media.padding.top + 100),
-      48,
-      48,
-    );
-    return Listener(
-      onPointerDown: (_) => _setPressed(true),
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
-      child: AnimatedScale(
-        scale: _pressed && !reduceMotion ? 0.88 : 1,
-        duration: prismPressDuration(reduced: reduceMotion, pressed: _pressed),
-        curve: reduceMotion ? Curves.linear : prismSpringCurve,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: prism.LiquidGlass(
-                    key: const Key('home_notification_glass'),
-                    shadows: reduceMotion ? const [] : prismGlassShadows,
-                    style: style,
-                    borderRadius: BorderRadius.circular(24),
-                    pressed: _pressed && !reduceMotion,
-                    hold: reduceMotion ? null : hold,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: Badge(
-                  isLabelVisible: widget.unreadNoticeCount > 0,
-                  label: Text('${widget.unreadNoticeCount}'),
-                  child: Icon(
-                    Icons.notifications_outlined,
-                    color: iconColor,
-                    size: 22,
-                  ),
-                ),
-                onPressed: widget.onPressed,
-                highlightColor: Colors.transparent,
-                hoverColor: Colors.transparent,
-                splashColor: Colors.transparent,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                style: widget.buttonStyle,
-                tooltip: '通知中心',
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: unreadNoticeCount > 0 ? '通知中心，$unreadNoticeCount 条未读' : '通知中心',
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: IconTheme.merge(
+      data: IconThemeData(color: _readableIconColor(context, iconColor)),
+      child: Badge(
+        offset: const Offset(-7, 5),
+        isLabelVisible: unreadNoticeCount > 0,
+        label: IgnorePointer(child: Text('$unreadNoticeCount')),
+        child: CampusGlassIconButton(
+          key: const Key('home_notification_glass'),
+          icon: Icons.notifications_outlined,
+          label: '通知中心',
+          onPressed: onPressed,
         ),
       ),
-    );
-  }
+    ),
+  );
 
   /// 铃铛自身可读性：历史「首页文字颜色」强制偏好可能把图标设成白/近黑，
   /// 与当前主题玻璃底撞色（白对白、黑对黑）。只在铃铛局部按主题表面色

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -189,12 +190,23 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
       _scheduleStartupProxyWarning();
     }
     final prefs = _preferencesController.state;
+    ThemeData withSurfaces(ThemeData host, ThemeData campus) => host.copyWith(
+      extensions: [
+        ...host.extensions.values,
+        campus.extension<CampusThemeData>()!,
+      ],
+    );
     return MaterialApp.router(
       title: '嘉兴大学',
-      theme: AppTheme.lightThemeFor(prefs.seedColor),
-      darkTheme: AppTheme.darkThemeFor(
-        prefs.seedColor,
-        pureBlack: prefs.pureBlack,
+      theme: withSurfaces(
+        AppTheme.lightThemeFor(prefs.seedColor),
+        CampusTheme.light(seedColor: prefs.seedColor),
+      ),
+      darkTheme: withSurfaces(
+        AppTheme.darkThemeFor(prefs.seedColor, pureBlack: prefs.pureBlack),
+        prefs.pureBlack
+            ? CampusTheme.pureBlack(seedColor: prefs.seedColor)
+            : CampusTheme.dark(seedColor: prefs.seedColor),
       ),
       themeMode: prefs.materialThemeMode,
       scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -219,7 +231,10 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
               ),
               child: AppTextScaleScope(
                 scaleFactor: prefs.textScale,
-                child: child,
+                child: CampusMotionScope(
+                  reduceMotion: prefs.reduceMotion,
+                  child: child,
+                ),
               ),
             ),
           ),

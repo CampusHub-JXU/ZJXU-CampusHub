@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,14 +62,14 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
             const PersonalizationIconSection(),
             const SizedBox(height: kPlainListGroupGap),
             const PlainSectionHeader('显示与排版'),
-            PlainListGroup(
+            CampusListGroup(
               children: [
-                PlainSwitchRow(
+                CampusSwitchTile(
                   title: '深色主题纯黑背景',
                   value: prefs.pureBlack,
                   onChanged: _ctrl.setPureBlack,
                 ),
-                PlainSwitchRow(
+                CampusSwitchTile(
                   title: '减弱动态效果',
                   subtitle: '关闭液态玻璃弹性与高折射动效，改为轻量过渡',
                   value: prefs.reduceMotion,
@@ -76,7 +77,7 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                 ),
                 ..._buildTextScale(prefs),
                 if (kDebugMode)
-                  PlainListRow(
+                  CampusListTile(
                     title: '组件库样板页（CampusUI）',
                     onTap: () => context.pushNamed('ui-gallery'),
                   ),
@@ -107,7 +108,7 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
     final scaleFactor = prefs.textScale;
     final defaultLabel = _formatScale(TextScaleController.defaultScaleFactor);
     return [
-      PlainSwitchRow(
+      CampusSwitchTile(
         title: '文本缩放',
         subtitle: _textScaleEnabled ? '默认 $defaultLabel' : null,
         value: _textScaleEnabled,
@@ -119,19 +120,26 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
         },
       ),
       if (_textScaleEnabled) ...[
-        PlainSliderRow(
-          title: '缩放比例',
-          value: scaleFactor,
-          valueLabel: _formatScale(scaleFactor),
-          min: TextScaleController.minScaleFactor,
-          max: TextScaleController.maxScaleFactor,
-          divisions: TextScaleController.sliderDivisions,
-          onChanged: _ctrl.setTextScale,
+        Column(
+          children: [
+            CampusListTile(
+              title: '缩放比例',
+              trailing: Text(_formatScale(scaleFactor)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: CampusSlider(
+                value: scaleFactor,
+                min: TextScaleController.minScaleFactor,
+                max: TextScaleController.maxScaleFactor,
+                onChanged: _ctrl.setTextScale,
+              ),
+            ),
+          ],
         ),
-        PlainListRow(
+        CampusListTile(
           title: '恢复默认缩放',
-          value: defaultLabel,
-          showChevron: false,
+          trailing: Text(defaultLabel),
           onTap: () =>
               _ctrl.setTextScale(TextScaleController.defaultScaleFactor),
         ),

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:campus_ui/campus_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
@@ -699,14 +699,9 @@ void main() {
     testWidgets('touching the interior of the card (search glyph) keeps the '
         'input focused and the ring on', (tester) async {
       await _pumpSection(tester);
-      final glass = tester.widget<prism.LiquidGlass>(
-        find.byKey(const Key('function_search_glass')),
-      );
-      final glow = glass.glow!;
-      expect(glow.center.dx.isFinite, isTrue);
-      expect(glow.center.dy.isFinite, isTrue);
-      expect(glow.reach.isFinite, isTrue);
-      expect(glow.center.dy, 25);
+      final search = find.byType(CampusGlassSearchBar);
+      expect(tester.getSize(search).isFinite, isTrue);
+      expect(tester.getSize(search).height, 48);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byType(TextField));
@@ -717,7 +712,9 @@ void main() {
       // The leading search glyph is inside the card but outside the editable
       // text; the card-local TapRegion treats the whole card as "inside".
       await tester.tapAt(
-        tester.getCenter(find.byIcon(Icons.search_rounded).first),
+        tester.getCenter(
+          find.descendant(of: search, matching: find.byIcon(Icons.search)),
+        ),
       );
       await tester.pumpAndSettle();
 

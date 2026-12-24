@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import '../../../core/actions/campus_action_executor.dart';
 import '../../../core/config/feature_entry_catalog.dart';
@@ -16,8 +16,6 @@ import '../../../shared/widgets/app_surface_style.dart';
 import '../../../shared/widgets/app_tile_surface.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/app_feedback.dart';
-import '../../../shared/widgets/app_search_field.dart';
-import '../../../shared/widgets/prism_liquid_glass.dart';
 
 /// 首页单滚动页底部的「功能」锚点段落：硬朗 Win10 马赛克磁贴网格（有主次层级）。
 ///
@@ -612,8 +610,6 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
   }
 }
 
-/// 功能搜索框：与功能磁贴同款亚克力卡面，读作功能区第一行；
-/// 聚焦时卡面描边换成 primary 色作为输入提示。
 class _FunctionSearchTile extends StatefulWidget {
   const _FunctionSearchTile({
     required this.controller,
@@ -630,141 +626,64 @@ class _FunctionSearchTile extends StatefulWidget {
 }
 
 class _FunctionSearchTileState extends State<_FunctionSearchTile> {
-  /// 由本卡面持有并交给内部 `TextField` 的真实焦点节点。聚焦描边只跟随它的
-  /// `hasFocus`：旧实现用外层 `Focus.onFocusChange` 的布尔值，祖先 `hasFocus`
-  /// 会把卡面内其它可聚焦后代（如文本出现后的清除按钮）也算作聚焦，输入框
-  /// 本身已失焦时描边仍可能残留。
-  final FocusNode _focusNode = FocusNode(debugLabel: 'FunctionSearchField');
-
-  /// 落在搜索卡面之外的指针按下位置。用来区分「点击空白处」与「以空白处起手
-  /// 的功能区滚动拖拽」：只有按下/抬起位移在系统触摸 slop 内才算点击并收起
-  /// 焦点，滚动拖拽不收起，避免干扰滚动。
-  Offset? _outsidePointerDown;
-  bool _pressed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(_onFocusChanged);
-  }
-
-  @override
-  void dispose() {
-    _focusNode.removeListener(_onFocusChanged);
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _onFocusChanged() {
-    if (!mounted) return;
-    setState(() {});
-  }
-
-  void _handleTapDownOutside(PointerDownEvent event) {
-    _outsidePointerDown = event.position;
-  }
-
-  void _handleTapUpOutside(PointerUpEvent event) {
-    final down = _outsidePointerDown;
-    _outsidePointerDown = null;
-    // 位移超过 slop：用户在滚动 / 拖拽，不算点击，保留输入焦点。
-    if (down == null || (event.position - down).distance > kTouchSlop) return;
-    _focusNode.unfocus();
-  }
+  Offset? _outsideDown;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(999);
-    final focused = _focusNode.hasFocus;
-    final reduceMotion = AppMotion.reduced(context);
-    final glassStyle = prismRegularGlassStyle(context);
+    final showClear = widget.controller.text.isNotEmpty;
     return TapRegion(
-      // 把整张搜索卡面当成「输入框内部」：点击卡面内的图标 / 内边距 / 清除按钮
-      // 不收起焦点；点击卡面外的页面空白、其它磁贴才收起。Android 真实触摸默认
-      // 不会让 TextField 失焦（只隐藏键盘），故在此本地补足——作用范围仅限功能区
-      // 搜索框，不改动其它 AppSearchField 调用方。
-      onTapOutside: _handleTapDownOutside,
-      onTapUpOutside: _handleTapUpOutside,
-      child: Listener(
-        onPointerDown: (_) => setState(() => _pressed = true),
-        onPointerUp: (_) => setState(() => _pressed = false),
-        onPointerCancel: (_) => setState(() => _pressed = false),
-        child: AnimatedScale(
-          scale: reduceMotion
-              ? 1
-              : _pressed
-              ? 0.982
-              : focused
-              ? 1.012
-              : 1,
-          duration: prismPressDuration(
-            reduced: reduceMotion,
-            pressed: _pressed,
-          ),
-          curve: reduceMotion ? Curves.linear : prismSpringCurve,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // 搜索框位于纵向 SingleChildScrollView 中：maxHeight 为 Infinity，
-              // 直接拿来做 glow.center / reach 会产出非法 shader uniform。
-              final width = constraints.maxWidth.isFinite
-                  ? constraints.maxWidth
-                  : 0.0;
-              final height = constraints.maxHeight.isFinite
-                  ? constraints.maxHeight
-                  : 50.0;
-              final center = Offset(width / 2, height / 2);
-              final reach = math.max(width, height) * 0.5;
-              return TweenAnimationBuilder<double>(
-                tween: Tween<double>(
-                  begin: 0,
-                  end: !reduceMotion && (focused || _pressed) ? 1.0 : 0.0,
-                ),
-                duration: reduceMotion ? Duration.zero : AppMotion.quick,
-                curve: AppMotion.standard,
-                builder: (context, focusProgress, child) => AnimatedContainer(
-                  duration: reduceMotion ? Duration.zero : AppMotion.quick,
+      onTapOutside: (event) => _outsideDown = event.position,
+      onTapUpOutside: (event) {
+        final down = _outsideDown;
+        _outsideDown = null;
+        if (_focused &&
+            down != null &&
+            (event.position - down).distance <= kTouchSlop) {
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
+      },
+      // 将组件内部的按下即失焦限制在卡面内，外部滚动由上层区分。
+      child: TapRegionSurface(
+        child: Row(
+          children: [
+            Expanded(
+              child: Focus(
+                canRequestFocus: false,
+                onFocusChange: (focused) => setState(() => _focused = focused),
+                child: AnimatedContainer(
+                  duration: CampusMotion.reduced(context)
+                      ? Duration.zero
+                      : AppMotion.quick,
                   foregroundDecoration: ShapeDecoration(
                     shape: RoundedSuperellipseBorder(
-                      borderRadius: radius,
-                      side: focused
-                          ? BorderSide(color: cs.primary, width: 1.4)
+                      borderRadius: BorderRadius.circular(999),
+                      side: _focused
+                          ? BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 1.4,
+                            )
                           : BorderSide.none,
                     ),
                   ),
-                  child: prism.LiquidGlass(
+                  child: CampusGlassSearchBar(
                     key: const Key('function_search_glass'),
-                    shadows: reduceMotion ? const [] : prismGlassShadows,
-                    style: glassStyle,
-                    borderRadius: radius,
-                    glow: prism.LiquidGlassGlow(
-                      center: center,
-                      reach: reach,
-                      strength: 0.35 * focusProgress,
-                      wash: 0.14 * focusProgress,
-                    ),
-                    child: child,
-                  ),
-                ),
-                // 水平内边距与 _WideFunctionTile 一致（图标左缘对齐）；
-                // 垂直收窄成细条，避免比磁贴还高显得臃肿。
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  child: AppSearchField(
                     controller: widget.controller,
-                    focusNode: _focusNode,
-                    hintText: '搜索功能，如 成绩、电费、请假',
+                    hint: '搜索功能，如 成绩、电费、请假',
                     onChanged: widget.onChanged,
-                    onClear: widget.onClear,
-                    borderless: true,
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            ),
+            if (showClear)
+              TextFieldTapRegion(
+                child: IconButton(
+                  tooltip: '清除搜索',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: widget.onClear,
+                ),
+              ),
+          ],
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -34,6 +35,31 @@ void main() {
       expect(AppMotion.reduced(tester.element(row)), enabled);
       expect((await AppPreferencesStore.instance.load()).reduceMotion, enabled);
     }
+  });
+
+  testWidgets('文本缩放滑块调整后持久化，恢复默认并关闭时收起', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    final toggle = find.text('文本缩放');
+    final slider = find.byType(CampusSlider);
+    expect(find.byType(CampusSwitchTile), findsNWidgets(3));
+    expect(slider, findsNothing);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final reset = find.text('恢复默认缩放');
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(slider);
+    await tester.pumpAndSettle();
+    expect(find.text('95%'), findsOneWidget);
+    expect((await AppPreferencesStore.instance.load()).textScale, .95);
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect((await AppPreferencesStore.instance.load()).textScale, .9);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(slider, findsNothing);
   });
 
   testWidgets('应用图标紧接主题色彩，位于显示与排版之前', (tester) async {

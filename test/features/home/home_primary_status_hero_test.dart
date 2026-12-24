@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:campus_ui/campus_ui.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
@@ -71,7 +72,7 @@ void main() {
     expect(find.textContaining('第 3 周'), findsOneWidget);
     expect(find.textContaining('9月11日 周五'), findsOneWidget);
 
-    final notificationFinder = find.byType(IconButton);
+    final notificationFinder = find.byType(CampusGlassIconButton);
     expect(notificationFinder, findsOneWidget);
     expect(find.byKey(const Key('home_notification_glass')), findsOneWidget);
     final buttonSize = tester.getSize(notificationFinder);
@@ -100,7 +101,9 @@ void main() {
 
     expect(find.byType(GlassContainer), findsNothing);
 
-    final buttons = find.byType(IconButton);
+    final buttons = find.byWidgetPredicate(
+      (w) => w is IconButton || w is CampusGlassIconButton,
+    );
     expect(buttons, findsNWidgets(2));
     for (var i = 0; i < 2; i++) {
       final size = tester.getSize(buttons.at(i));
@@ -140,23 +143,20 @@ void main() {
   ) async {
     await pumpHero(tester, canShowUpdateAction: true, onUpdateTap: null);
 
-    expect(find.byType(IconButton), findsOneWidget);
+    expect(find.byType(CampusGlassIconButton), findsOneWidget);
     expect(find.byIcon(Icons.system_update_outlined), findsNothing);
   });
 
-  testWidgets('通知铃 hold 覆盖放大前左上源区且保持有限值', (tester) async {
+  testWidgets('通知铃使用单层玻璃，语义包含未读数', (tester) async {
     await pumpHero(tester, unreadNoticeCount: 3);
-    final glass = tester.widget<prism.LiquidGlass>(
-      find.byKey(const Key('home_notification_glass')),
+    expect(
+      find.descendant(
+        of: find.byType(CampusGlassIconButton),
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsOneWidget,
     );
-    final hold = glass.hold!;
-    expect(hold.left.isFinite, isTrue);
-    expect(hold.top.isFinite, isTrue);
-    expect(hold.right, 48);
-    expect(hold.bottom, 48);
-    expect(hold.left, lessThanOrEqualTo(-300));
-    expect(hold.top, lessThanOrEqualTo(-100));
-    expect(hold.width, greaterThan(300));
+    expect(find.bySemanticsLabel('通知中心，3 条未读'), findsOneWidget);
   });
 
   testWidgets('减弱动态效果下通知铃不触发 prism 按压缩放动画', (tester) async {
@@ -167,17 +167,27 @@ void main() {
           .copyWith(disableAnimations: true),
     );
     final glassFinder = find.byKey(const Key('home_notification_glass'));
-    await tester.press(find.byIcon(Icons.notifications_outlined));
-    await tester.pump();
-    expect(tester.widget<prism.LiquidGlass>(glassFinder).pressed, isFalse);
+    final gesture = await tester.press(
+      find.byIcon(Icons.notifications_outlined),
+    );
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(
+      find.descendant(
+        of: glassFinder,
+        matching: find.byType(prism.LiquidGlass),
+      ),
+      findsNothing,
+    );
+    expect(tester.getRect(find.byIcon(Icons.notifications_outlined)).width, 22);
+    await gesture.up();
   });
 
   testWidgets('历史强制文字色偏好下铃铛按主题表面色保持可读对比', (tester) async {
     Future<Color> notificationIconColor(ThemeData theme) async {
       await pumpHero(tester, theme: theme, unreadNoticeCount: 3);
-      return tester
-          .widget<Icon>(find.byIcon(Icons.notifications_outlined))
-          .color!;
+      return IconTheme.of(
+        tester.element(find.byIcon(Icons.notifications_outlined)),
+      ).color!;
     }
 
     final lightTheme = AppThemeBuilder.light(

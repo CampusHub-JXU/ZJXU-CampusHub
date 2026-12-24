@@ -14,7 +14,12 @@ const icons = [
   Icons.grid_view_rounded,
   Icons.person_rounded,
 ];
-final lens = find.byKey(const Key('glass_nav_lens'));
+final lens = find
+    .descendant(
+      of: find.byKey(const Key('campus.lens')),
+      matching: find.byType(Stack),
+    )
+    .first;
 final dock = find.byType(GlassNavBar);
 final glass = find.descendant(
   of: dock,
@@ -78,7 +83,7 @@ void main() {
   });
   tearDown(activity.debugReset);
 
-  testWidgets('默认使用低雾度玻璃和凸透镜，按住按钮收缩、松开复位', (tester) async {
+  testWidgets('默认使用低雾度玻璃和凸透镜，按住透镜放大、松开复位', (tester) async {
     await pumpDock(tester);
     final panes = tester.widgetList<prism.LiquidGlass>(glass);
     expect(panes.first.style.tint.a, lessThan(0.2));
@@ -86,14 +91,35 @@ void main() {
     expect(panes.first.style.refraction, greaterThan(60));
     expect(panes.last.style.refraction, lessThan(0));
     final icon = find.byIcon(icons.first);
-    final width = tester.getRect(icon).width;
+    final width = tester.getRect(lens).width;
     final gesture = await tester.startGesture(tester.getCenter(icon));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
-    expect(tester.getRect(icon).width, lessThan(width));
+    expect(tester.getRect(lens).width, greaterThan(width));
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(tester.getRect(icon).width, closeTo(width, 0.01));
+    expect(tester.getRect(lens).width, closeTo(width, 0.01));
+  });
+
+  testWidgets('拖选时透镜跟手，越界拉伸，松手只提交一次', (tester) async {
+    final selected = <int>[];
+    await pumpDock(tester, onSelected: selected.add);
+    final gesture = await tester.startGesture(tester.getCenter(lens));
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(tester.getCenter(lens).dx, closeTo(136, .1));
+    final width = tester.getRect(glass.first).width;
+    await gesture.moveBy(const Offset(190, 0));
+    await tester.pump();
+    expect(tester.getRect(glass.first).width, greaterThan(width));
+    expect(selected, isEmpty);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(selected, [2]);
+    expect(
+      tester.getCenter(lens).dx,
+      tester.getCenter(find.byKey(const Key('glass_nav_lens'))).dx,
+    );
   });
 
   testWidgets('三栏图标和文字分别在同一高度对齐', (tester) async {
@@ -236,7 +262,7 @@ void main() {
 
   testWidgets('减弱动态效果时透镜立即就位，按压动画为零时长', (tester) async {
     await pumpDock(tester, reduced: true);
-    expect(tester.widget<prism.LiquidGlass>(glass).style.refraction, 0);
+    expect(glass, findsNothing);
     await tester.tap(find.text('我的'));
     await tester.pump();
     expect(tester.getCenter(lens).dx, tester.getCenter(find.text('我的')).dx);
