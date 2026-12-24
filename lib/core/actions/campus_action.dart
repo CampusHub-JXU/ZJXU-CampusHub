@@ -51,6 +51,17 @@ class WechatActionTarget extends CampusActionTarget {
   final String? searchKeyword;
 }
 
+/// 仅供注册表定义固定的受信应用入口，不接受调用者传入的 URI。
+final class ExternalAppActionTarget extends CampusActionTarget {
+  const ExternalAppActionTarget({
+    required this.uri,
+    required this.failureMessage,
+  });
+
+  final String uri;
+  final String failureMessage;
+}
+
 class ExternalUrlActionTarget extends CampusActionTarget {
   const ExternalUrlActionTarget(this.url);
 
