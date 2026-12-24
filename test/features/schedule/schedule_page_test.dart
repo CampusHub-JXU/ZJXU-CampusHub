@@ -1,3 +1,4 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,7 +116,10 @@ void main() {
     expect(find.byType(ScheduleGrid), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('schedule-day-7')));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('schedule-agenda')));
+    await tester.dragFrom(
+      tester.getCenter(find.text('周')),
+      const Offset(52, 0),
+    );
     await advance(tester);
     expect(find.textContaining('周日'), findsOneWidget);
     await tester.drag(find.byType(PageView), const Offset(-600, 0));
@@ -126,9 +130,16 @@ void main() {
     await advance(tester);
     await tester.tap(find.text('第 2 周'));
     await advance(tester);
+    expect(find.byType(CampusGlassPopoverMenu<int>), findsOneWidget);
+    expect(find.text('第2周 ✓'), findsOneWidget);
     await tester.tap(find.text('第1周'));
     await advance(tester);
-    await tester.tap(find.byKey(const ValueKey('schedule-agenda')));
+    await tester.tap(
+      find.descendant(
+        of: find.bySubtype<CampusGlassSegmentedControl>(),
+        matching: find.text('日'),
+      ),
+    );
     await advance(tester);
     expect(find.text('甲课程'), findsOneWidget);
     expect(find.text('甲考试'), findsOneWidget);
@@ -202,8 +213,10 @@ void main() {
   testWidgets('汇总区分本周考试和两类待定，不向周表插入虚构时间', (tester) async {
     await mixedPage(tester);
     expect(find.text('缺日期考试'), findsNothing);
+    expect(find.byType(CampusGlassFloatingPill), findsOneWidget);
     await tester.tap(find.text('本周 1 场考试 · 2 场待定'));
     await advance(tester);
+    expect(find.byType(CampusBottomSheet), findsOneWidget);
     expect(find.text('待定考试'), findsOneWidget);
     expect(find.text('缺时间考试'), findsOneWidget);
     await tester.tap(find.text('缺日期考试'));
@@ -280,15 +293,13 @@ void main() {
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('调课提醒'), findsOneWidget);
-    expect(find.text('1'), findsWidgets);
+    expect(find.text('调课提醒 · 1'), findsOneWidget);
 
-    await tester.tap(find.text('调课提醒'));
+    await tester.tap(find.text('调课提醒 · 1'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 弹层标题与菜单项同为「调课提醒」，菜单退场动画期间文本可能并存。
-    expect(find.text('调课提醒'), findsWidgets);
+    expect(find.text('调课提醒'), findsOneWidget);
     expect(find.text('AI+创新创业基础'), findsWidgets);
     // 调课为「原 / 改」对照，时段统一「周X a–b 节」。
     expect(find.textContaining('周四 8–9 节'), findsOneWidget);
@@ -316,9 +327,10 @@ void main() {
       // 顶栏只保留返回、视图与菜单，刷新随其他动作收进菜单。
       final directButtons = find.descendant(
         of: find.byType(AppBar),
-        matching: find.byType(IconButton),
+        matching: find.byType(CampusGlassIconButton),
       );
-      expect(tester.widgetList(directButtons).length, lessThanOrEqualTo(2));
+      expect(directButtons, findsNWidgets(2));
+      expect(find.bySubtype<CampusGlassSegmentedControl>(), findsOneWidget);
       expect(find.text('刷新课表'), findsNothing);
       expect(find.byTooltip('更多操作'), findsOneWidget);
 
@@ -328,28 +340,19 @@ void main() {
       expect(find.text('刷新课表'), findsOneWidget);
       expect(find.text('查看考试安排'), findsOneWidget);
       expect(find.text('时间轴高度'), findsOneWidget);
-      final surface = find.ancestor(
-        of: find.text('添加自定义课程'),
-        matching: find.byWidgetPredicate(
-          (w) => w is Material && w.type == MaterialType.card,
-        ),
-      );
+      final surface = find.bySubtype<CampusGlassPopoverMenu>();
       final fullSize = tester.getSize(surface);
       await tester.pump(const Duration(milliseconds: 70));
       expect(tester.getSize(surface), fullSize);
       await tester.pump(const Duration(milliseconds: 70));
       expect(tester.getSize(surface), fullSize);
       expect(find.text('添加自定义课程'), findsOneWidget);
-      expect(find.text('第一学期'), findsOneWidget);
-      expect(find.text('第二学期'), findsOneWidget);
-      expect(find.text('显示非本周课程'), findsOneWidget);
-      final route = ModalRoute.of(tester.element(surface))!;
+      expect(find.textContaining('第一学期'), findsOneWidget);
+      expect(find.textContaining('第二学期'), findsOneWidget);
+      expect(find.textContaining('学期 ✓'), findsOneWidget);
+      expect(find.text('显示非本周课程 · 开'), findsOneWidget);
       await tester.tapAt(const Offset(8, 580));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 95));
-      expect(route.animation!.value, closeTo(0, 0.001));
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump();
+      await advance(tester);
       expect(surface, findsNothing);
     },
   );
@@ -833,9 +836,7 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('显示非本周课程'), findsOneWidget);
-
-      await tester.tap(find.text('显示非本周课程'));
+      await tester.tap(find.text('显示非本周课程 · 开'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -876,7 +877,7 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('显示非本周课程'));
+      await tester.tap(find.text('显示非本周课程 · 关'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

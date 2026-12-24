@@ -1,10 +1,9 @@
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/exam_model.dart';
 import '../../../core/academic/exam_schedule_block.dart';
-import '../../../shared/widgets/app_feedback.dart';
 import '../schedule_week_view_model.dart';
-import 'schedule_glass.dart';
 
 const examAmber = Color(0xffed9416);
 String examField(String text) => text.trim().isEmpty ? '--' : text.trim();
@@ -31,10 +30,11 @@ void showScheduleExamDetail(BuildContext context, ExamEntry exam) {
     if (exam.department.isNotEmpty) '开课部门': exam.department,
     if (exam.isRetake) '重修': '是',
   };
-  AppFeedback.sheet<void>(
+  showCampusBottomSheet<void>(
     context,
-    scrollControlled: true,
-    builder: (context) => _SheetBody(
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('考试详情', style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
@@ -72,28 +72,6 @@ void showScheduleExamDetail(BuildContext context, ExamEntry exam) {
   );
 }
 
-class _SheetBody extends StatelessWidget {
-  const _SheetBody({required this.children});
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .75,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: children,
-        ),
-      ),
-    ),
-  );
-}
-
 class ScheduleExamSummary extends StatelessWidget {
   const ScheduleExamSummary({super.key, required this.week});
   final ScheduleWeekViewModel week;
@@ -106,10 +84,11 @@ class ScheduleExamSummary extends StatelessWidget {
     final pending = [...week.unscheduledExams, ...week.undatedExams];
     if (scheduled.isEmpty && pending.isEmpty) return const SizedBox.shrink();
     void open() {
-      AppFeedback.sheet<void>(
+      showCampusBottomSheet<void>(
         context,
-        scrollControlled: true,
-        builder: (ctx) => _SheetBody(
+        builder: (ctx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final section in {
               '第 ${week.week} 周考试': scheduled,
@@ -124,11 +103,9 @@ class ScheduleExamSummary extends StatelessWidget {
                   ),
                 ),
                 for (final e in section.value)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(examField(e.courseName)),
-                    subtitle: Text(_when(e)),
-                    trailing: const Icon(Icons.chevron_right),
+                  CampusListTile(
+                    title: examField(e.courseName),
+                    subtitle: _when(e),
                     onTap: () => showScheduleExamDetail(ctx, e),
                   ),
               ],
@@ -139,26 +116,20 @@ class ScheduleExamSummary extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-      child: ScheduleGlass(
-        pill: true,
-        child: InkWell(
-          onTap: open,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    '本周 ${scheduled.length} 场考试${pending.isEmpty ? '' : ' · ${pending.length} 场待定'}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(Icons.keyboard_arrow_up, size: 20),
-              ],
+      child: CampusGlassFloatingPill(
+        onPressed: open,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                '本周 ${scheduled.length} 场考试${pending.isEmpty ? '' : ' · ${pending.length} 场待定'}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            const Icon(Icons.keyboard_arrow_up, size: 20),
+          ],
         ),
       ),
     );

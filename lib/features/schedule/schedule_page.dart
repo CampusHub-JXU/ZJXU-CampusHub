@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:ui' show SemanticsRole;
 
+import 'package:campus_ui/campus_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -33,7 +33,6 @@ import 'widgets/schedule_agenda.dart';
 import 'widgets/schedule_course_cell.dart';
 import 'widgets/schedule_day_headers.dart';
 import 'widgets/schedule_exam_sheet.dart';
-import 'widgets/schedule_glass.dart';
 
 /// 教务登录弹层的呈现函数：返回 true 表示弹层内登录成功。
 typedef ScheduleLoginPromptPresenter = Future<bool> Function(
@@ -316,43 +315,13 @@ class _SchedulePageState extends State<SchedulePage>
   void _today() => _go(_controller.currentWeek, DateTime.now().weekday);
 
   Future<void> _pickWeek(BuildContext anchor) async {
-    final week = await showScheduleMenu<int>(
+    final week = await showCampusGlassMenu<int>(
       anchor,
-      width: 268,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_controller.hasCurrentWeek)
-            TextButton.icon(
-              onPressed: () => Navigator.of(anchor, rootNavigator: true).pop(0),
-              icon: const Icon(Icons.today_rounded),
-              label: const Text('回到今天'),
-            ),
-          for (var row = 0; row < scheduleWeekCount; row += 4)
-            Row(
-              children: [
-                for (
-                  var i = row + 1;
-                  i <= row + 4 && i <= scheduleWeekCount;
-                  i++
-                )
-                  Expanded(
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        backgroundColor: i == _controller.displayWeek
-                            ? context.appSurfaces.brandTint
-                            : null,
-                      ),
-                      onPressed: () =>
-                          Navigator.of(anchor, rootNavigator: true).pop(i),
-                      child: Text('第$i周'),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
+      items: {
+        if (_controller.hasCurrentWeek) 0: '回到今天',
+        for (var i = 1; i <= scheduleWeekCount; i++)
+          i: i == _controller.displayWeek ? '第$i周 ✓' : '第$i周',
+      },
     );
     if (!mounted || week == null) return;
     if (week == 0) {
@@ -363,20 +332,9 @@ class _SchedulePageState extends State<SchedulePage>
   }
 
   Future<void> _tools(BuildContext anchor) async {
-    final action = await showScheduleMenu<_ScheduleMenuAction>(
+    final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
-      width: 230,
-      right: true,
-      child: Semantics(
-        role: SemanticsRole.menu,
-        container: true,
-        explicitChildNodes: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: _buildMenuItems(context),
-        ),
-      ),
+      items: _buildMenuItems(),
     );
     if (mounted && action != null) _handleMenuAction(action);
   }
@@ -513,126 +471,26 @@ class _SchedulePageState extends State<SchedulePage>
     }
   }
 
-  /// 统一的菜单行排版：图标 + 标签 + 可选尾注（计数 / 当前状态）。
-  Widget _menuRow(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    String? trailingText,
-    bool active = false,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    final color = active ? cs.primary : cs.onSurfaceVariant;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 20, color: color),
-        const SizedBox(width: AppSpacing.md),
-        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
-        if (trailingText != null) ...[
-          const SizedBox(width: AppSpacing.md),
-          Text(
-            trailingText,
-            style: context.appText.meta.copyWith(color: cs.error),
-          ),
-        ],
-      ],
-    );
-  }
-
-  List<PopupMenuEntry<_ScheduleMenuAction>> _buildMenuItems(
-    BuildContext context,
-  ) {
-    final cs = Theme.of(context).colorScheme;
-    final notices = _controller.courseChangeNotices;
-    final showNonCurrent = _controller.showNonCurrentWeekCourses;
-    final currentTerm = _controller.term;
-
-    Widget termRow(int term, String label) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          currentTerm == term
-              ? Icons.radio_button_checked_rounded
-              : Icons.radio_button_off_rounded,
-          size: 20,
-          color: currentTerm == term ? cs.primary : cs.onSurfaceVariant,
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Text(label),
-      ],
-    );
-
-    return [
-      if (_controller.hasCurrentWeek)
-        PopupMenuItem(
-          value: _ScheduleMenuAction.today,
-          child: _menuRow(context, icon: Icons.today_outlined, label: '回到今天'),
-        ),
-      PopupMenuItem(
-        key: const ValueKey('schedule-refresh'),
-        value: _ScheduleMenuAction.refresh,
-        child: _menuRow(context, icon: Icons.refresh_rounded, label: '刷新课表'),
-      ),
-      PopupMenuItem(
-        value: _ScheduleMenuAction.exams,
-        child: _menuRow(
-          context,
-          icon: Icons.visibility_outlined,
-          label: '查看考试安排',
-        ),
-      ),
-      const PopupMenuDivider(),
-      if (notices.isNotEmpty)
-        PopupMenuItem<_ScheduleMenuAction>(
-          value: _ScheduleMenuAction.courseChangeNotices,
-          child: _menuRow(
-            context,
-            icon: Icons.swap_horiz_rounded,
-            label: '调课提醒',
-            trailingText: notices.length > 99 ? '99+' : '${notices.length}',
-          ),
-        ),
-      if (_controller.loggedIn)
-        PopupMenuItem<_ScheduleMenuAction>(
-          key: const ValueKey('schedule-add-custom-course'),
-          value: _ScheduleMenuAction.addCustomCourse,
-          child: _menuRow(context, icon: Icons.add_rounded, label: '添加自定义课程'),
-        ),
-      PopupMenuItem<_ScheduleMenuAction>(
-        value: _ScheduleMenuAction.switchTermFirst,
-        child: termRow(3, '第一学期'),
-      ),
-      PopupMenuItem<_ScheduleMenuAction>(
-        value: _ScheduleMenuAction.switchTermSecond,
-        child: termRow(12, '第二学期'),
-      ),
-      const PopupMenuDivider(),
-      PopupMenuItem(
-        value: _ScheduleMenuAction.height,
-        child: _menuRow(context, icon: Icons.height_rounded, label: '时间轴高度'),
-      ),
-      PopupMenuItem<_ScheduleMenuAction>(
-        value: _ScheduleMenuAction.toggleNonCurrentWeek,
-        child: Semantics(
-          checked: showNonCurrent,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                showNonCurrent
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
-                size: 20,
-                color: showNonCurrent ? cs.primary : cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              const Flexible(child: Text('显示非本周课程')),
-            ],
-          ),
-        ),
-      ),
-    ];
+  Map<_ScheduleMenuAction, String> _buildMenuItems() {
+    final count = _controller.courseChangeNotices.length;
+    return {
+      if (_controller.hasCurrentWeek) _ScheduleMenuAction.today: '回到今天',
+      _ScheduleMenuAction.refresh: '刷新课表',
+      _ScheduleMenuAction.exams: '查看考试安排',
+      if (count > 0)
+        _ScheduleMenuAction.courseChangeNotices:
+            '调课提醒 · ${count > 99 ? '99+' : count}',
+      if (_controller.loggedIn) _ScheduleMenuAction.addCustomCourse: '添加自定义课程',
+      _ScheduleMenuAction.switchTermFirst: _controller.term == 3
+          ? '第一学期 ✓'
+          : '第一学期',
+      _ScheduleMenuAction.switchTermSecond: _controller.term == 12
+          ? '第二学期 ✓'
+          : '第二学期',
+      _ScheduleMenuAction.height: '时间轴高度',
+      _ScheduleMenuAction.toggleNonCurrentWeek:
+          '显示非本周课程 · ${_controller.showNonCurrentWeekCourses ? '开' : '关'}',
+    };
   }
 
   Widget _buildLoginBody() => buildScheduleLoginView(
@@ -913,8 +771,12 @@ class _SchedulePageState extends State<SchedulePage>
           },
           child: Scaffold(
             appBar: AppAppBar(
-              leading: BackButton(
-                onPressed: () => Navigator.of(context).maybePop(),
+              leading: Center(
+                child: CampusGlassIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  label: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
               centerTitle: false,
               titleSpacing: 0,
@@ -955,58 +817,31 @@ class _SchedulePageState extends State<SchedulePage>
                             ),
                           ),
                         ),
-                      Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          children: [
-                            for (final mode in ScheduleViewMode.values)
-                              Semantics(
-                                selected: mode == _controller.viewMode,
-                                button: true,
-                                child: InkWell(
-                                  key: ValueKey('schedule-${mode.name}'),
-                                  onTap: () => _go(
-                                    _controller.displayWeek,
-                                    _controller.selectedWeekday,
-                                    mode: mode,
-                                  ),
-                                  child: Container(
-                                    width: 46,
-                                    height: 32,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: mode == _controller.viewMode
-                                          ? context.appSurfaces.card
-                                          : null,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      mode == ScheduleViewMode.week ? '周' : '日',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                      SizedBox(
+                        width: 104,
+                        child: CampusGlassSegmentedControl<ScheduleViewMode>(
+                          items: const {
+                            ScheduleViewMode.week: '周',
+                            ScheduleViewMode.agenda: '日',
+                          },
+                          value: _controller.viewMode,
+                          onChanged: (mode) => _go(
+                            _controller.displayWeek,
+                            _controller.selectedWeekday,
+                            mode: mode,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: AppSpacing.xs),
                       Builder(
-                        builder: (anchor) => IconButton(
+                        builder: (anchor) => CampusGlassIconButton(
                           key: const ValueKey('schedule-more-menu'),
-                          tooltip: '更多操作',
-                          icon: const Icon(Icons.more_horiz_rounded),
+                          label: '更多操作',
+                          icon: Icons.more_horiz_rounded,
                           onPressed: () => _tools(anchor),
                         ),
                       ),
+                      const SizedBox(width: AppSpacing.xs),
                     ]
                   : null,
             ),

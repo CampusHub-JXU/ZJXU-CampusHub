@@ -223,9 +223,7 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(
-        find.byKey(const ValueKey('schedule-add-custom-course')),
-      );
+      await tester.tap(find.text('添加自定义课程'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
