@@ -8,19 +8,30 @@ class CourseReminderCopyTest {
     private val zone = TimeZone.getTimeZone("Asia/Shanghai")
     private val start = 105 * 60_000L
 
-    @Test fun upcomingClassKeepsTimeAndRoomInBothLayouts() {
-        val text = courseReminderCopy(" 数学 ", " 教学楼 203 ", start, start - 1, zone)
-        assertEquals("课前提醒", text.phase)
+    @Test fun roundsUpAndRefreshesAtTheNextMinuteBoundary() {
+        val text = courseReminderCopy(" 数学 ", " 教学楼 203 ", start, start - 299_300, zone)
+        assertEquals("5分钟", text.remaining)
         assertEquals("数学", text.title)
-        assertEquals("09:45 开课  ·  教学楼 203", text.compact)
-        assertEquals("上课时间　09:45\n上课地点　教学楼 203", text.expanded)
+        assertEquals("数学·5分钟", text.chip)
+        assertEquals("09:45  ·  教学楼 203", text.details)
+        assertEquals(start - 240_000, text.nextUpdate)
+        val next = courseReminderCopy("数学", "", start, text.nextUpdate!!, zone)
+        assertEquals("4分钟", next.remaining)
+        assertEquals("09:45  ·  地点待定", next.details)
     }
 
-    @Test fun onTimeOrDelayedDeliveryNeverClaimsClassIsUpcoming() {
-        for (now in listOf(start, start + 60_000)) {
-            val text = courseReminderCopy("课程", "  ", start, now, zone)
-            assertEquals("已到上课时间", text.phase)
-            assertEquals("09:45 开课  ·  地点待定", text.compact)
+    @Test fun islandSeparatesShortCourseNameFromMinutes() {
+        val text = courseReminderCopy("线性代数 B", "铭德楼 240", start, start - 1_200_000, zone)
+        assertEquals("线性代数", text.shortTitle)
+        assertEquals("20分钟", text.remaining)
+        assertEquals("线性代数 B", text.title)
+    }
+
+    @Test fun lastMinuteAndLateDeliveryNeverClaimExtraMinutes() {
+        for (delta in listOf(60_000L, 1L, 0L, -60_000L)) {
+            val text = courseReminderCopy("课程", "", start, start - delta, zone)
+            assertEquals(if (delta > 0) "即将上课" else "已到上课时间", text.remaining)
+            assertEquals(null, text.nextUpdate)
         }
     }
 }

@@ -6,13 +6,14 @@ import java.util.Locale
 import java.util.TimeZone
 
 internal data class CourseReminderCopy(
-    val phase: String,
+    val shortTitle: String,
+    val remaining: String,
+    val chip: String,
     val title: String,
-    val compact: String,
-    val expanded: String,
+    val details: String,
+    val nextUpdate: Long?,
 )
 
-// Relative time belongs to the system chronometer, so the text never goes stale.
 internal fun courseReminderCopy(
     title: String,
     location: String,
@@ -23,10 +24,19 @@ internal fun courseReminderCopy(
     val clock = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }
     val start = clock.format(Date(startMillis))
     val room = location.trim().ifBlank { "地点待定" }
+    val minutes = (startMillis - now + 59_999L) / 60_000L
+    val course = title.trim()
+    val shortName = course.substring(0, course.offsetByCodePoints(0, minOf(4, course.codePointCount(0, course.length)))).trimEnd()
     return CourseReminderCopy(
-        phase = if (now < startMillis) "课前提醒" else "已到上课时间",
-        title = title.trim(),
-        compact = "$start 开课  ·  $room",
-        expanded = "上课时间　$start\n上课地点　$room",
+        shortTitle = shortName,
+        chip = if (minutes > 1) "$shortName·${minutes}分钟" else "即将上课",
+        remaining = when {
+            now >= startMillis -> "已到上课时间"
+            minutes <= 1 -> "即将上课"
+            else -> "${minutes}分钟"
+        },
+        title = course,
+        details = "$start  ·  $room",
+        nextUpdate = if (minutes > 1) startMillis - (minutes - 1) * 60_000L else null,
     )
 }

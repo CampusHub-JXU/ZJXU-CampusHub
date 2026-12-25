@@ -2,6 +2,7 @@ import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/app/routes.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:jxu_campus_hub/core/theme/app_icon_style.dart';
@@ -18,6 +19,12 @@ void main() {
 
   setUp(() async {
     await resetTestEnvironment();
+  });
+
+  testWidgets('Dev 保留 CampusUI 样板页入口及命名路由', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    expect(find.text('组件库样板页（CampusUI）'), findsOneWidget);
+    expect(appRouter.namedLocation('ui-gallery'), '/ui-gallery');
   });
 
   Finder option(AppIconStyle style) =>
@@ -130,7 +137,7 @@ void main() {
   testWidgets('应用图标紧接主题色彩，位于显示与排版之前', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());
 
-    expect(find.text('主题与材质'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
     expect(find.text('主题模式'), findsOneWidget);
     expect(find.text('主题色彩'), findsOneWidget);
 

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../personalization_controller.dart';
-import 'home_ambient_background.dart';
 import 'home_background_layer.dart';
 
 /// tab 页（主页 / 我的）共用的整屏背景：流体 Shader（不依赖壁纸，未设壁纸时
@@ -43,26 +42,37 @@ class AppWallpaperBackdrop extends StatelessWidget {
 
   Widget _buildBackdrop(BuildContext context) {
     final personalization = PersonalizationController.instance;
-    return ValueListenableBuilder<String?>(
-      valueListenable: personalization.backgroundImagePath,
-      builder: (context, bgImagePath, _) => ValueListenableBuilder<bool>(
-        valueListenable: personalization.shaderEnabled,
-        builder: (context, shaderEnabled, _) {
-          if (bgImagePath == null && !shaderEnabled) {
-            return const HomeAmbientBackground();
-          }
-          return Stack(
-            fit: StackFit.expand,
-            children: [
+    return ValueListenableBuilder<HomeBackgroundStyle>(
+      valueListenable: personalization.backgroundStyle,
+      builder: (context, style, _) {
+        if (style == HomeBackgroundStyle.solid) {
+          final theme = Theme.of(context);
+          return ColoredBox(
+            key: const Key('home_solid_background'),
+            color: Color.alphaBlend(
+              theme.colorScheme.primary.withValues(alpha: .035),
+              theme.scaffoldBackgroundColor,
+            ),
+          );
+        }
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (style == HomeBackgroundStyle.custom)
+              ValueListenableBuilder<String?>(
+                valueListenable: personalization.backgroundImagePath,
+                builder: (context, path, _) => HomeBackgroundLayer(path: path),
+              )
+            else
               HomeBackgroundLayer(
-                path: bgImagePath,
+                path: null,
+                style: style,
                 scrollController: scrollController,
               ),
-              ..._overlays(context, shaderEnabled: shaderEnabled),
-            ],
-          );
-        },
-      ),
+            ..._overlays(context, shaderEnabled: style.animated),
+          ],
+        );
+      },
     );
   }
 

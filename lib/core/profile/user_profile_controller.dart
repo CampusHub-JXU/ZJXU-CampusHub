@@ -49,8 +49,19 @@ class UserProfileController {
   /// 丢弃迟到恢复同构）。
   int _identityRevision = 0;
 
+  static const _hideNumbersKey = 'profile_hide_numbers';
+  bool _hideNumbers = false;
+  bool get hideNumbers => _hideNumbers;
+
+  Future<void> toggleNumbers() async {
+    _hideNumbers = !_hideNumbers;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_hideNumbersKey, _hideNumbers);
+  }
+
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    _hideNumbers = prefs.getBool(_hideNumbersKey) ?? false;
     // 升级迁移：删除历史手动覆盖偏好。只删这一个 key，不动其他偏好；
     // 删除后 effectiveEnrollmentYear 只受身份自动识别影响。
     if (prefs.containsKey(legacyManualEnrollmentYearKey)) {
@@ -117,6 +128,7 @@ class UserProfileController {
 
   @visibleForTesting
   void debugReset() {
+    _hideNumbers = false;
     autoEnrollmentYear.value = null;
     _identityRevision = 0;
     if (_listeningToAuth) {

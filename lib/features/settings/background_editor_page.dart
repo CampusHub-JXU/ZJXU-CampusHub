@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
+import '../../core/theme/personalization_controller.dart';
 
 /// 背景编辑器入参（PRD §18）：待编辑图片绝对路径 + 当前正式状态的变换。
 class BackgroundEditorArgs {
@@ -33,8 +34,6 @@ class BackgroundEditorPage extends StatefulWidget {
   const BackgroundEditorPage({super.key, required this.args});
 
   final BackgroundEditorArgs args;
-
-  static const phoneAspectRatio = 9 / 19.2;
 
   @override
   State<BackgroundEditorPage> createState() => _BackgroundEditorPageState();
@@ -69,6 +68,7 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final ratio = MediaQuery.sizeOf(context).aspectRatio;
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -82,10 +82,10 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
                     final maxHeight = outer.maxHeight - 32;
                     final maxWidth = outer.maxWidth - 32;
                     var height = maxHeight;
-                    var width = height * BackgroundEditorPage.phoneAspectRatio;
+                    var width = height * ratio;
                     if (width > maxWidth) {
                       width = maxWidth;
-                      height = width / BackgroundEditorPage.phoneAspectRatio;
+                      height = width / ratio;
                     }
                     final size = Size(width, height);
                     return _buildViewport(context, size);
@@ -132,7 +132,7 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
           ),
           const Expanded(
             child: Text(
-              '编辑背景',
+              '调整壁纸',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white,
@@ -144,7 +144,7 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
           IconButton(
             tooltip: '确认',
             color: Colors.white,
-            icon: const Icon(Icons.check),
+            icon: const Text('应用', style: TextStyle(color: Colors.white)),
             onPressed: _confirm,
           ),
         ],
@@ -173,7 +173,11 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
                 scale: _scale,
                 child: Image.file(
                   File(widget.args.imagePath),
-                  fit: BoxFit.cover,
+                  fit: PersonalizationController
+                      .instance
+                      .backgroundFit
+                      .value
+                      .boxFit,
                   alignment: Alignment.center,
                   errorBuilder: (_, _, _) => const Center(
                     child: Icon(

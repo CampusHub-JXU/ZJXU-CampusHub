@@ -25,7 +25,6 @@ import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
-import '../../core/theme/personalization_controller.dart';
 import '../../core/update/apk_download_route.dart';
 import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_checker.dart';
@@ -88,6 +87,7 @@ class _SettingsPageState extends State<SettingsPage>
 
   /// 有课前提醒开关切换在途：期间禁用开关，避免重复触发调度或清理引导。
   bool _reminderBusy = false;
+  bool _reminderBlocked = false;
 
   /// Coalesces async store/auth notifications until a route transition is idle.
   bool _transitionRefreshScheduled = false;
@@ -189,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage>
   /// 一条 `MINUTES = reminderMinutes` 的 `METHOD_ALERT` 提醒，0 表示**课程
   /// 开始时**提醒，因此如实标注，不谎称可关闭提醒。
   static String _reminderLabel(int minutes) =>
-      minutes <= 0 ? '课程开始时提醒' : '提前 $minutes 分钟';
+      minutes <= 0 ? '上课时' : '提前 $minutes 分钟';
 
   Future<void> _pickSemesterStartDate(
     BuildContext context,
@@ -349,7 +349,7 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Widget _buildReminderRow(String title) {
-    final enabled = _courseReminder.enabled;
+    final enabled = _courseReminder.enabled && !_reminderBusy && !_busy;
     return PlainListRow(
       title: title,
       trailing: AppDropdown<int>(
@@ -394,11 +394,22 @@ class _SettingsPageState extends State<SettingsPage>
           onTap: navigate,
         );
       case SettingsAction.theme:
-      case SettingsAction.personalization:
-        return _AppearanceTile(
-          item: item,
-          searching: searching,
-          onTap: navigate,
+        return ListenableBuilder(
+          listenable: AppPreferencesController.instance,
+          builder: (context, _) => PlainListRow(
+            title: title,
+            leading: AppIconBadge(
+              icon: Icons.palette_outlined,
+              accentColor: cs.primary,
+              size: AppIconBadgeSize.small,
+            ),
+            value: switch (AppPreferencesController.instance.state.themeMode) {
+              AppThemePreference.system => '跟随系统',
+              AppThemePreference.light => '浅色',
+              AppThemePreference.dark => '深色',
+            },
+            onTap: navigate,
+          ),
         );
       case SettingsAction.semester:
         return _buildSemesterBentoTile(context, title, searching);
@@ -431,17 +442,19 @@ class _SettingsPageState extends State<SettingsPage>
       case SettingsAction.reminder:
         return _buildCourseReminderSwitchRow(title);
       case SettingsAction.advance:
-        return _buildReminderRow(title);
+        return reminder.enabled ? _buildReminderRow(title) : null;
       case SettingsAction.notifications:
-        if (!reminder.enabled || reminder.notificationsAllowed) return null;
+        if ((!reminder.enabled && !_reminderBlocked) ||
+            reminder.notificationsAllowed) {
+          return null;
+        }
         return PlainListRow(
           key: const Key('course_reminder_notification_warning'),
           title: title,
           value: '去设置',
           emphasizeValue: true,
           titleColor: cs.error,
-          onTap: () =>
-              unawaited(_openSystemSetting(SystemSettingsTarget.notifications)),
+          onTap: () => unawaited(_openReminderNotifications()),
         );
       case SettingsAction.channel:
         if (!channelEnabled) return null;
@@ -526,7 +539,19 @@ class _SettingsPageState extends State<SettingsPage>
       if (searching) {
         results.add(row);
       } else {
-        (blocks[item.block!] ??= []).add(row);
+        final child =
+            item.block == SettingsBlock.reminders &&
+            item.action != SettingsAction.reminder;
+        (blocks[item.block!] ??= []).add(
+          child
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: AppSpacing.lg,
+                  ),
+                  child: row,
+                )
+              : row,
+        );
       }
     }
     if (searching) {
@@ -814,9 +839,23 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
+  Future<void> _openReminderNotifications() async {
+    final availability = await AppNotificationService.instance
+        .deliveryAvailability(CourseReminderChannel.notificationChannelId);
+    if (!mounted) return;
+    await _openSystemSetting(
+      availability == AppNotificationAvailability.channelDisabled
+          ? SystemSettingsTarget.notificationChannel
+          : SystemSettingsTarget.notifications,
+    );
+  }
+
   Future<void> _toggleCourseReminder(bool nextValue) async {
     if (_reminderBusy || _busy) return;
-    setState(() => _reminderBusy = true);
+    setState(() {
+      _reminderBusy = true;
+      _reminderBlocked = false;
+    });
     final CourseReminderToggleResult result;
     try {
       result = await _courseReminder.setEnabled(nextValue);
@@ -832,42 +871,12 @@ class _SettingsPageState extends State<SettingsPage>
           return;
         }
         final status = _courseReminder.status;
-        if (!status.notificationsAllowed) {
-          AppFeedback.toast(
-            context,
-            '未开启通知权限，课前提醒暂无法弹出',
-            actionLabel: '去设置',
-            onAction: () => unawaited(
-              _openSystemSetting(SystemSettingsTarget.notifications),
-            ),
-          );
-          return;
+        if (status.notificationsAllowed && status.exactAlarmsAllowed) {
+          AppFeedback.toast(context, '课前提醒已开启');
         }
-        if (!status.exactAlarmsAllowed) {
-          AppFeedback.toast(
-            context,
-            '课前提醒已开启；精确闹钟未授予，提醒可能存在延迟',
-            actionLabel: '去授权',
-            onAction: () =>
-                unawaited(_openSystemSetting(SystemSettingsTarget.exactAlarms)),
-          );
-          return;
-        }
-        AppFeedback.toast(context, '课前提醒已开启');
       case CourseReminderToggleResult.notificationsBlocked:
-        final status = await AppNotificationService.instance
-            .deliveryAvailability(CourseReminderChannel.notificationChannelId);
-        if (!mounted) return;
-        AppFeedback.toast(
-          context,
-          '课前通知暂不可用，旧日历提醒未更改',
-          actionLabel: '去设置',
-          onAction: () => unawaited(
-            status == AppNotificationAvailability.channelDisabled
-                ? _openSystemSetting(SystemSettingsTarget.notificationChannel)
-                : _openSystemSetting(SystemSettingsTarget.notifications),
-          ),
-        );
+        // 权限操作只在提醒组展示，避免带按钮的全局提示跨页面停留。
+        setState(() => _reminderBlocked = true);
       case CourseReminderToggleResult.legacyCalendarBlocked:
         final shouldScan = await AppFeedback.confirm(
           context,
@@ -1313,95 +1322,6 @@ class _SettingsBentoTile extends StatelessWidget {
           child: child,
         ),
       ),
-    );
-  }
-}
-
-class _AppearanceTile extends StatelessWidget {
-  const _AppearanceTile({
-    required this.item,
-    required this.searching,
-    required this.onTap,
-  });
-  final SettingsItem item;
-  final bool searching;
-  final VoidCallback onTap;
-  static String _themeModeLabel(AppThemePreference mode) => switch (mode) {
-    AppThemePreference.system => '跟随系统',
-    AppThemePreference.light => '浅色',
-    AppThemePreference.dark => '深色',
-  };
-
-  String _backgroundLabel(PersonalizationController personalization) {
-    final hasWallpaper =
-        personalization.backgroundImagePath.value?.isNotEmpty ?? false;
-    return personalization.shaderEnabled.value
-        ? '流体背景'
-        : (hasWallpaper ? '自定义壁纸' : '默认背景');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = item.action == SettingsAction.theme;
-    final personalization = PersonalizationController.instance;
-    return ListenableBuilder(
-      listenable: theme
-          ? AppPreferencesController.instance
-          : Listenable.merge([
-              personalization.shaderEnabled,
-              personalization.backgroundImagePath,
-            ]),
-      builder: (context, _) {
-        final value = theme
-            ? _themeModeLabel(AppPreferencesController.instance.state.themeMode)
-            : _backgroundLabel(personalization);
-        if (searching) {
-          return PlainListRow(title: item.title, value: value, onTap: onTap);
-        }
-        return _SettingsBentoTile(
-          semanticsLabel: item.title,
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  AppIconBadge(
-                    icon: theme
-                        ? Icons.palette_outlined
-                        : Icons.wallpaper_outlined,
-                    accentColor: cs.primary,
-                    size: AppIconBadgeSize.small,
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Spacer(),
-              Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.rowTitleStrong.copyWith(height: 1.2),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.meta,
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

@@ -36,7 +36,7 @@ void main() {
               child: AppBentoTile(
                 icon: Icons.person,
                 title: '账号',
-                subtitle: '已登录',
+                subtitle: const Text('已登录'),
                 onTap: () => taps++,
               ),
             ),

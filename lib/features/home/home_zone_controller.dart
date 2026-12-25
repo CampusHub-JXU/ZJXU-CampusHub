@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 /// 首页单滚动页分区控制器：dock ScrollSpy 与锚点滚动的桥。
 ///
@@ -18,6 +18,8 @@ class HomeZoneController extends ChangeNotifier {
   int get zoneIndex => _zoneIndex;
 
   /// 由 HomePage 注入；dock 触发的滚动实现。
+  /// 只复用首页当前的展示数据，预览不创建第二个首页会话。
+  WidgetBuilder? preview;
   Future<void> Function()? scrollToTop;
   Future<void> Function()? scrollToFunction;
 

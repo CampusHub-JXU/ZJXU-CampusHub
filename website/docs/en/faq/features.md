@@ -17,11 +17,11 @@
 
 Pull down from the top of Home to refresh the schedule, exams, card balance and electricity for signed-in accounts. The timestamp shows the last successful update. The schedule also supports pull-to-refresh in both week and day views.
 
-Under Settings, scroll or expand the sample home screen. Turn on all-day courses to keep completed classes visible. Drag the glass preview to compare diffusion, refraction and frosting. Reduced motion temporarily replaces glass with solid surfaces.
+Under Settings, open Appearance to scroll or expand the current home screen. Choose a solid background, soft glow, fluid, ripples or a custom photo. Switching styles keeps the photo. Turn on all-day courses to keep completed classes visible. Drag the glass preview to compare diffusion, refraction and frosting. Reduced motion temporarily replaces glass with solid surfaces.
 
 ## Notifications and campus access
 
-Open the bell on Home. Pull down to update notices or tap Refresh when the list is empty. App reminders come from the local inbox. Turn on class reminders before setting the lead time. Supported Android devices can show a countdown with permission. Expand a reminder to see the start time and location.
+Open the bell on Home. Pull down to update notices or tap Refresh when the list is empty. App reminders come from the local inbox. Turn on class reminders before setting the lead time. Supported Android devices can show minutes until class with permission. Expand a reminder to see the course, start time and location.
 
 In Changxing Jiada, expand your profile for contact details. Quick actions cover leave requests, departure, return and late registration.
 

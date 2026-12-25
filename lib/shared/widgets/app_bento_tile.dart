@@ -18,7 +18,7 @@ class AppBentoTile extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String? subtitle;
+  final Widget? subtitle;
   final Widget? trailing;
   final Widget? leading;
   final Widget? titleBadge;
@@ -57,13 +57,13 @@ class AppBentoTile extends StatelessWidget {
           ),
           if (subtitle != null) ...[
             const SizedBox(height: CampusSpace.xs),
-            Text(
-              subtitle!,
+            DefaultTextStyle(
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: CampusTokens.caption.copyWith(
                 color: colors.onSurfaceVariant,
               ),
+              child: subtitle!,
             ),
           ],
         ],

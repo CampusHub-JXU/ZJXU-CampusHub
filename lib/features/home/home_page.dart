@@ -177,6 +177,7 @@ class _HomePageState extends State<HomePage> {
     );
     _scrollController.addListener(_onScrollChanged);
     HomeZoneController.instance
+      ..preview = _preview
       ..scrollToTop = _scrollToTop
       ..scrollToFunction = _scrollToFunction;
     _onBootstrapPhaseChanged();
@@ -201,6 +202,7 @@ class _HomePageState extends State<HomePage> {
     );
     _scrollController.removeListener(_onScrollChanged);
     HomeZoneController.instance
+      ..preview = null
       ..scrollToTop = null
       ..scrollToFunction = null;
     _scrollController.dispose();
@@ -867,7 +869,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildScrollBody(BuildContext context) {
+  Widget _preview(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      PersonalizationController.instance.fullDayCoursesEnabled,
+      AppThemeController.instance.homeTextColorMode,
+      ZhengfangAuth.instance,
+      UnifiedAuthService.instance,
+    ]),
+    builder: (context, _) => _buildScrollBody(context, preview: true),
+  );
+
+  Widget _buildScrollBody(BuildContext context, {bool preview = false}) {
     final presentation = _resolvePresentation();
     final now = DateTime.now();
 
@@ -928,6 +940,148 @@ class _HomePageState extends State<HomePage> {
       },
     );
 
+    final content = Stack(
+      children: [
+        // 流体背景 / 壁纸只覆盖首屏，并且**随内容一起上滚**：滚到公告与
+        // 功能区时它已经离开视口，那两段因此坐在纯白 / 纯黑纸面上，
+        // 不会被 shader 或壁纸染色。
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: MediaQuery.sizeOf(context).height,
+          child: AppWallpaperBackdrop(
+            scrollController: preview ? null : _scrollController,
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                _pageGutter,
+                AppSpacing.xl + MediaQuery.paddingOf(context).top,
+                _pageGutter,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  heroWidget,
+                  if (presentation.alert != null) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    HomeEventBanner(
+                      alert: presentation.alert!,
+                      onTap: () async {
+                        await _pushFeatureRoute(
+                          context,
+                          presentation.alert!.routeName,
+                        );
+                      },
+                    ),
+                  ],
+                  // 资产行紧随 Hero / 事件横幅下方（校园公告紧随资产行）。
+                  const SizedBox(height: _sectionGap),
+                  assetWidget,
+                ],
+              ),
+            ),
+            // 今天区（含今日公告）+ 功能区尾段：公告开关变化时整段重建。
+            ValueListenableBuilder<bool>(
+              valueListenable:
+                  PersonalizationController.instance.homeCampusNoticeEnabled,
+              builder: (context, noticeEnabled, _) {
+                final noticeVisible = noticeEnabled && !_noticeHead.isEmpty;
+                final noticeWidget = HomeCampusNoticeSection(
+                  head: _noticeHead,
+                  onTapNotice: _openCampusNotice,
+                  onTapAll: () => context.pushNamed('notification-center'),
+                );
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 28),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _pageGutter,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          HomeTodayHeader(
+                            today: presentation.today,
+                            onOpenSchedule: () => unawaited(
+                              _pushFeatureRoute(context, 'schedule'),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          if (!presentation.today.isEmpty)
+                            todayWidget
+                          else if (!todayAgenda.hasExtras)
+                            _TodayEmptyState(
+                              remainingOnly: !PersonalizationController
+                                  .instance
+                                  .fullDayCoursesEnabled
+                                  .value,
+                              onOpenSchedule: () => unawaited(
+                                _pushFeatureRoute(context, 'schedule'),
+                              ),
+                            ),
+                          if (todayAgenda.hasExtras) ...[
+                            if (!presentation.today.isEmpty)
+                              const SizedBox(height: AppSpacing.sm),
+                            HomeTodayAgendaCards(
+                              agenda: todayAgenda,
+                              onOpenExam: () =>
+                                  unawaited(_pushFeatureRoute(context, 'exam')),
+                              onOpenSecondClassroom: () => unawaited(
+                                _pushFeatureRoute(context, 'second-classroom'),
+                              ),
+                              onOpenSecondClassroomActivity: (id) => unawaited(
+                                _pushFeatureRoute(
+                                  context,
+                                  'second-classroom',
+                                  queryParameters: {'id': '$id'},
+                                ),
+                              ),
+                            ),
+                          ],
+                          // 今日公告并入「今天」区收尾：与议程卡片同卡面配方，
+                          // 无当日新增公告时卡片自身收起不占位。
+                          if (noticeVisible) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            noticeWidget,
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    // 功能区锚点：key 挂在容器上，顶距由上一段落的 sectionBreak 承担，
+                    // 滚动到位后标题落在实色区而不是状态栏羽化区。
+                    KeyedSubtree(
+                      key: preview ? null : _functionSectionKey,
+                      child: FunctionZoneSection(
+                        campusCardBalance:
+                            presentation.status.campusCardBalance,
+                        dormElectricity: presentation.status.dormElectricity,
+                        padding: const EdgeInsets.fromLTRB(
+                          _pageGutter,
+                          0,
+                          _pageGutter,
+                          0,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+    if (preview) return content;
     return SingleChildScrollView(
       key: _scrollViewportKey,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -935,150 +1089,7 @@ class _HomePageState extends State<HomePage> {
       padding: EdgeInsets.only(
         bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
       ),
-      child: Stack(
-        children: [
-          // 流体背景 / 壁纸只覆盖首屏，并且**随内容一起上滚**：滚到公告与
-          // 功能区时它已经离开视口，那两段因此坐在纯白 / 纯黑纸面上，
-          // 不会被 shader 或壁纸染色。
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: MediaQuery.sizeOf(context).height,
-            child: AppWallpaperBackdrop(scrollController: _scrollController),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  _pageGutter,
-                  AppSpacing.xl + MediaQuery.paddingOf(context).top,
-                  _pageGutter,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    heroWidget,
-                    if (presentation.alert != null) ...[
-                      const SizedBox(height: AppSpacing.xl),
-                      HomeEventBanner(
-                        alert: presentation.alert!,
-                        onTap: () async {
-                          await _pushFeatureRoute(
-                            context,
-                            presentation.alert!.routeName,
-                          );
-                        },
-                      ),
-                    ],
-                    // 资产行紧随 Hero / 事件横幅下方（校园公告紧随资产行）。
-                    const SizedBox(height: _sectionGap),
-                    assetWidget,
-                  ],
-                ),
-              ),
-              // 今天区（含今日公告）+ 功能区尾段：公告开关变化时整段重建。
-              ValueListenableBuilder<bool>(
-                valueListenable:
-                    PersonalizationController.instance.homeCampusNoticeEnabled,
-                builder: (context, noticeEnabled, _) {
-                  final noticeVisible = noticeEnabled && !_noticeHead.isEmpty;
-                  final noticeWidget = HomeCampusNoticeSection(
-                    head: _noticeHead,
-                    onTapNotice: _openCampusNotice,
-                    onTapAll: () => context.pushNamed('notification-center'),
-                  );
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 28),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _pageGutter,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            HomeTodayHeader(
-                              today: presentation.today,
-                              onOpenSchedule: () => unawaited(
-                                _pushFeatureRoute(context, 'schedule'),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            if (!presentation.today.isEmpty)
-                              todayWidget
-                            else if (!todayAgenda.hasExtras)
-                              _TodayEmptyState(
-                                remainingOnly: !PersonalizationController
-                                    .instance
-                                    .fullDayCoursesEnabled
-                                    .value,
-                                onOpenSchedule: () => unawaited(
-                                  _pushFeatureRoute(context, 'schedule'),
-                                ),
-                              ),
-                            if (todayAgenda.hasExtras) ...[
-                              if (!presentation.today.isEmpty)
-                                const SizedBox(height: AppSpacing.sm),
-                              HomeTodayAgendaCards(
-                                agenda: todayAgenda,
-                                onOpenExam: () => unawaited(
-                                  _pushFeatureRoute(context, 'exam'),
-                                ),
-                                onOpenSecondClassroom: () => unawaited(
-                                  _pushFeatureRoute(
-                                    context,
-                                    'second-classroom',
-                                  ),
-                                ),
-                                onOpenSecondClassroomActivity: (id) =>
-                                    unawaited(
-                                      _pushFeatureRoute(
-                                        context,
-                                        'second-classroom',
-                                        queryParameters: {'id': '$id'},
-                                      ),
-                                    ),
-                              ),
-                            ],
-                            // 今日公告并入「今天」区收尾：与议程卡片同卡面配方，
-                            // 无当日新增公告时卡片自身收起不占位。
-                            if (noticeVisible) ...[
-                              const SizedBox(height: AppSpacing.sm),
-                              noticeWidget,
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      // 功能区锚点：key 挂在容器上，顶距由上一段落的 sectionBreak 承担，
-                      // 滚动到位后标题落在实色区而不是状态栏羽化区。
-                      KeyedSubtree(
-                        key: _functionSectionKey,
-                        child: FunctionZoneSection(
-                          campusCardBalance:
-                              presentation.status.campusCardBalance,
-                          dormElectricity: presentation.status.dormElectricity,
-                          padding: const EdgeInsets.fromLTRB(
-                            _pageGutter,
-                            0,
-                            _pageGutter,
-                            0,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
+      child: content,
     );
   }
 }

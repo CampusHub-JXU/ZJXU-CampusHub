@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../logging/app_logger.dart';
 import '../page_transition_activity.dart';
+import '../personalization_controller.dart';
 
 /// 流体 Shader 壁纸（主页 / 我的 共用的整屏背景）。
 ///
@@ -42,6 +43,7 @@ class HomeFluidBackground extends StatefulWidget {
     required this.opacity,
     required this.animationSpeed,
     required this.fallback,
+    this.style = HomeBackgroundStyle.fluid,
     this.targetFps = 60,
     this.scrollController,
     this.idleFps = 30,
@@ -55,6 +57,7 @@ class HomeFluidBackground extends StatefulWidget {
 
   /// 交互时的目标帧率；达到屏幕刷新率时每个 vsync 一帧。
   final int targetFps;
+  final HomeBackgroundStyle style;
 
   /// 宿主页面的滚动控制器（可选），用于感知滚动及惯性滑行。
   final ScrollController? scrollController;
@@ -137,6 +140,8 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
   /// 滚动感知：当前挂着的 `ScrollPosition.isScrolling` 监听（position 会随
   /// 滚动视图 attach / detach 更换，懒绑定见 [_syncScrollPosition]）。
   ValueNotifier<bool>? _scrollingListened;
+  final Set<ScrollPosition> _ancestorScrollPositions = {};
+  bool _visibilityCheckScheduled = false;
   final Set<int> _activePointers = {};
   Timer? _interactionHoldTimer;
   Duration _boostUntil = Duration.zero;
@@ -198,6 +203,7 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncAncestorScrollPositions();
     _syncScrollPosition();
     final enabled = TickerMode.valuesOf(context).enabled;
     if (enabled != _tickerModeEnabled) {
@@ -250,6 +256,10 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
     WidgetsBinding.instance.removeObserver(this);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointerEvent);
     widget.scrollController?.removeListener(_onScrollOffsetChanged);
+    for (final position in _ancestorScrollPositions) {
+      position.removeListener(_onAncestorScrollOffsetChanged);
+    }
+    _ancestorScrollPositions.clear();
     _interactionHoldTimer?.cancel();
     _bindScrolling(null);
     _stopDriver();
@@ -295,9 +305,39 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
     final logicalHeight = view == null
         ? double.infinity
         : view.physicalSize.height / view.devicePixelRatio;
-    final topLeft = box.localToGlobal(Offset.zero);
-    final bottom = topLeft.dy + box.size.height;
-    return bottom <= 0 || topLeft.dy >= logicalHeight;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    return rect.bottom <= 0 || rect.top >= logicalHeight;
+  }
+
+  void _syncAncestorScrollPositions() {
+    final positions = <ScrollPosition>{};
+    context.visitAncestorElements((element) {
+      if (element case StatefulElement(state: final ScrollableState state)) {
+        positions.add(state.position);
+      }
+      return true;
+    });
+    for (final position in _ancestorScrollPositions.difference(positions)) {
+      position.removeListener(_onAncestorScrollOffsetChanged);
+    }
+    for (final position in positions.difference(_ancestorScrollPositions)) {
+      position.addListener(_onAncestorScrollOffsetChanged);
+    }
+    _ancestorScrollPositions
+      ..clear()
+      ..addAll(positions);
+  }
+
+  void _onAncestorScrollOffsetChanged() {
+    if (_visibilityCheckScheduled) return;
+    _visibilityCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckScheduled = false;
+      if (mounted) _syncDriver();
+    });
   }
 
   bool get _canRun =>
@@ -622,6 +662,7 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
         ..setFloat(10 + i * 3, colors[i].b);
     }
     shader.setFloat(26, widget.isDarkMode ? 1.0 : 0.0);
+    shader.setFloat(27, widget.style.shader!.toDouble());
   }
 
   List<Color> _shaderPalette() {

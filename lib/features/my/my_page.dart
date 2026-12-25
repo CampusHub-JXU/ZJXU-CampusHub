@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' show Random;
+import 'dart:ui' show ImageFilter;
 
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,8 +22,6 @@ import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
-import 'profile_overview.dart';
-import 'widgets/profile_overview_section.dart';
 
 /// 手动诊断测活的瞬时状态：进行中 / 有效 / 已失效 / 网络原因无法下结论。
 ///
@@ -64,19 +64,7 @@ class MyPage extends StatefulWidget {
     this.academicLoginPrompt,
     this.logoutStepGate,
     this.academicCasSyncHandler,
-    this.overviewLoader,
-    this.overviewRefresher,
-    this.overviewNeedsAutoRefresh,
   });
-
-  /// 只读学习概览缓存恢复函数，由 `app/` 组合层注入，避免 feature 间横向依赖。
-  final Future<ProfileOverview> Function()? overviewLoader;
-
-  /// 学习概览远程刷新函数，由 `app/` 组合层注入（只拉取当前已登录域）。
-  final Future<ProfileOverview> Function()? overviewRefresher;
-
-  /// 自动刷新判定，由 `app/` 组合层注入；为 null 时不做自动刷新。
-  final bool Function(ProfileOverview overview)? overviewNeedsAutoRefresh;
 
   /// 测试注入点：替换教务登录弹窗。为 null 时走生产弹窗
   /// [showAcademicSystemLoginModal]，默认行为不变。
@@ -96,12 +84,18 @@ class MyPage extends StatefulWidget {
 }
 
 class _MyPageState extends State<MyPage> {
-  late String _overviewOwner;
-  GlobalKey<ProfileOverviewSectionState> _overviewKey =
-      GlobalKey<ProfileOverviewSectionState>();
   bool _campusLoggedIn = false;
   bool _academicLoggedIn = false;
   bool _syncingAcademic = false;
+
+  int _seed = Random().nextInt(1 << 30);
+
+  String _scramble(String number) {
+    if (number.isEmpty) return '';
+    final digits = number.split('')..shuffle(Random(_seed));
+    if (digits.join() == number) digits.add(digits.removeAt(0));
+    return digits.join() == number ? '•' * number.length : digits.join();
+  }
 
   /// 「账号与子系统」弹层打开期间的重入位：行磁贴去重。
   bool _sheetOpen = false;
@@ -123,7 +117,6 @@ class _MyPageState extends State<MyPage> {
   void initState() {
     super.initState();
     _logoutStepGate = widget.logoutStepGate;
-    _overviewOwner = _overviewIdentityKey;
     _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
     _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
     UnifiedAuthService.instance.addListener(_onAuthChanged);
@@ -143,21 +136,9 @@ class _MyPageState extends State<MyPage> {
   void _onAuthChanged() {
     if (!mounted) return;
     setState(() {
-      if (_overviewOwner != _overviewIdentityKey) {
-        _overviewOwner = _overviewIdentityKey;
-        _overviewKey = GlobalKey<ProfileOverviewSectionState>();
-      }
       _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
       _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
     });
-  }
-
-  /// 概览区块的身份 key 组成：统一认证账号优先，其次教务学号。
-  /// 只用于隔离 State，不参与任何鉴权判断。
-  String get _overviewIdentityKey {
-    final campus = UnifiedAuthService.instance.verifiedAccount ?? '';
-    final academic = ZhengfangAuth.instance.verifiedStudentId ?? '';
-    return '$campus|$academic';
   }
 
   /// 一卡通磁贴动作：未登录弹统一认证登录；已登录直达一卡通页面。
@@ -179,12 +160,12 @@ class _MyPageState extends State<MyPage> {
   /// 教务磁贴动作：已登录直达教务系统；未登录但一卡通已登录先静默同步一次，
   /// 否则弹教务登录。长按打开子系统状态/诊断弹层。
   Future<void> _openAcademicAction() async {
-    if (_logoutBusy || _sheetOpen) return;
+    if (_logoutBusy || _sheetOpen || _syncingAcademic) return;
     if (_academicLoggedIn) {
       await _navigateToAcademicPortal();
       return;
     }
-    if (_campusLoggedIn && !_syncingAcademic) {
+    if (_campusLoggedIn) {
       await _syncAcademicViaCas();
       if (_academicLoggedIn && mounted) {
         await _navigateToAcademicPortal();
@@ -589,8 +570,9 @@ class _MyPageState extends State<MyPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final loggedIn = _campusLoggedIn || _academicLoggedIn;
+    final hidden = UserProfileController.instance.hideNumbers;
     final campusId = UnifiedAuthService.instance.verifiedAccount;
-    final studentId = campusId ?? ZhengfangAuth.instance.verifiedStudentId;
+    final studentId = ZhengfangAuth.instance.verifiedStudentId;
     final year = UserProfileController.instance.effectiveEnrollmentYear;
     final badge = studentId != null && year != null ? '$year 级' : null;
     Widget icon(IconData data) => AppIconBadge(
@@ -604,11 +586,15 @@ class _MyPageState extends State<MyPage> {
       required IconData symbol,
       required bool signedIn,
       required String? titleBadge,
-      required String? subtitle,
+      required String numberLabel,
+      required String? number,
       required VoidCallback onTap,
       required VoidCallback? onLongPress,
     }) {
       final status = _statusLabel(signedIn);
+      final subtitle = number == null
+          ? null
+          : '$numberLabel ${hidden ? '已隐藏' : number}';
       return Expanded(
         child: Semantics(
           key: Key('my_${id}_card'),
@@ -623,7 +609,21 @@ class _MyPageState extends State<MyPage> {
             leading: icon(symbol),
             title: title,
             titleBadge: titleBadge == null ? null : PlainTag(titleBadge),
-            subtitle: subtitle,
+            subtitle: number == null
+                ? null
+                : hidden
+                ? Row(
+                    children: [
+                      Text('$numberLabel '),
+                      Flexible(
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                          child: Text(_scramble(number)),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(subtitle!),
             trailing: Text(
               status,
               key: Key('my_${id}_status'),
@@ -644,110 +644,97 @@ class _MyPageState extends State<MyPage> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          notificationPredicate: (n) =>
-              loggedIn && widget.overviewRefresher != null && n.depth == 0,
-          onRefresh: () async {
-            await _overviewKey.currentState?.refresh();
-          },
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.xl,
-              AppSpacing.lg,
-              MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _MyHeader(
-                  onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      accountCard(
-                        id: 'campus',
-                        symbol: Icons.badge_outlined,
-                        signedIn: _campusLoggedIn,
-                        onLongPress: _campusLoggedIn
-                            ? () => unawaited(_openCampusCardSheet())
-                            : null,
-                        title: '一卡通',
-                        titleBadge: campusId == null ? null : badge,
-                        subtitle: campusId == null ? null : '学号 $campusId',
-                        onTap: () => unawaited(_openCampusCardAction()),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      accountCard(
-                        id: 'academic',
-                        symbol: Icons.school_outlined,
-                        signedIn: _academicLoggedIn,
-                        onLongPress: () => unawaited(_openAcademicSheet()),
-                        title: '教务系统',
-                        titleBadge: campusId == null ? badge : null,
-                        subtitle: campusId == null && studentId != null
-                            ? '学号 $studentId'
-                            : null,
-                        onTap: () => unawaited(_openAcademicAction()),
-                      ),
-                    ],
-                  ),
-                ),
-                if (loggedIn) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  ProfileOverviewSection(
-                    // 按当前已验证身份重建：换号时新 State 会重新读缓存、
-                    // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
-                    key: _overviewKey,
-                    enabled: loggedIn,
-                    loader: widget.overviewLoader,
-                    refresher: widget.overviewRefresher,
-                    needsAutoRefresh: widget.overviewNeedsAutoRefresh,
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.xl),
-                PlainListGroup(
-                  children: [
-                    PlainListRow(
-                      key: const Key('my_settings'),
-                      leading: icon(Icons.settings_outlined),
-                      title: '设置',
-                      onTap: () async {
-                        await context.pushNamed('settings');
-                        await _refreshAfterReturn();
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xl,
+            AppSpacing.lg,
+            MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _MyHeader(
+                onToggle: campusId == null && studentId == null
+                    ? null
+                    : () {
+                        unawaited(
+                          UserProfileController.instance.toggleNumbers(),
+                        );
+                        setState(() => _seed = Random().nextInt(1 << 30));
                       },
+                onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    accountCard(
+                      id: 'campus',
+                      symbol: Icons.badge_outlined,
+                      signedIn: _campusLoggedIn,
+                      onLongPress: _campusLoggedIn
+                          ? () => unawaited(_openCampusCardSheet())
+                          : null,
+                      title: '一卡通',
+                      titleBadge: null,
+                      numberLabel: '一卡通号',
+                      number: campusId,
+                      onTap: () => unawaited(_openCampusCardAction()),
                     ),
-                    PlainListRow(
-                      key: const Key('my_feedback'),
-                      leading: icon(Icons.feedback_outlined),
-                      title: '意见反馈',
-                      onTap: () => context.pushNamed('feedback'),
-                    ),
-                    FutureBuilder<PackageInfo>(
-                      future: _packageInfoFuture,
-                      builder: (context, snapshot) => PlainListRow(
-                        leading: icon(Icons.info_outline_rounded),
-                        title: '关于',
-                        value: snapshot.hasData
-                            ? 'v${snapshot.data!.version}'
-                            : null,
-                        onTap: () => context.pushNamed('about'),
-                      ),
-                    ),
-                    PlainListRow(
-                      leading: icon(Icons.favorite_border_rounded),
-                      title: '支持作者',
-                      onTap: () =>
-                          _openSheet(sheet: const _SupportAuthorSheet()),
+                    const SizedBox(width: AppSpacing.sm),
+                    accountCard(
+                      id: 'academic',
+                      symbol: Icons.school_outlined,
+                      signedIn: _academicLoggedIn,
+                      onLongPress: () => unawaited(_openAcademicSheet()),
+                      title: '教务系统',
+                      titleBadge: badge,
+                      numberLabel: '学号',
+                      number: studentId,
+                      onTap: () => unawaited(_openAcademicAction()),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    key: const Key('my_settings'),
+                    leading: icon(Icons.settings_outlined),
+                    title: '设置',
+                    onTap: () async {
+                      await context.pushNamed('settings');
+                      await _refreshAfterReturn();
+                    },
+                  ),
+                  PlainListRow(
+                    key: const Key('my_feedback'),
+                    leading: icon(Icons.feedback_outlined),
+                    title: '意见反馈',
+                    onTap: () => context.pushNamed('feedback'),
+                  ),
+                  FutureBuilder<PackageInfo>(
+                    future: _packageInfoFuture,
+                    builder: (context, snapshot) => PlainListRow(
+                      leading: icon(Icons.info_outline_rounded),
+                      title: '关于',
+                      value: snapshot.hasData
+                          ? 'v${snapshot.data!.version}'
+                          : null,
+                      onTap: () => context.pushNamed('about'),
+                    ),
+                  ),
+                  PlainListRow(
+                    leading: icon(Icons.favorite_border_rounded),
+                    title: '支持作者',
+                    onTap: () => _openSheet(sheet: const _SupportAuthorSheet()),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -841,7 +828,8 @@ Future<bool> _fingerprintUnchanged(
 /// 顶部：大标题「我的」；
 /// 有登录时行尾放低调的登出入口。
 class _MyHeader extends StatelessWidget {
-  const _MyHeader({required this.onLogout});
+  const _MyHeader({required this.onLogout, required this.onToggle});
+  final VoidCallback? onToggle;
 
   final VoidCallback? onLogout;
 
@@ -858,6 +846,17 @@ class _MyHeader extends StatelessWidget {
                 .copyWith(color: cs.onSurface),
           ),
         ),
+        if (onToggle != null) ...[
+          CampusGlassIconButton(
+            key: const Key('my_numbers'),
+            onPressed: onToggle!,
+            icon: UserProfileController.instance.hideNumbers
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            label: UserProfileController.instance.hideNumbers ? '显示号码' : '隐藏号码',
+          ),
+          const SizedBox(width: AppSpacing.sm),
+        ],
         if (onLogout != null)
           CampusGlassIconButton(
             key: const Key('my_logout'),
@@ -1112,7 +1111,12 @@ class _CampusSheetState extends State<_CampusSheet> {
           value: loggedIn ? '已登录（本地记录）' : '未登录',
           emphasize: loggedIn,
         ),
-        _SheetEvidenceRow(label: '账号', value: auth.verifiedAccount ?? '--'),
+        _SheetEvidenceRow(
+          label: '一卡通号',
+          value: UserProfileController.instance.hideNumbers
+              ? '已隐藏'
+              : auth.verifiedAccount ?? '--',
+        ),
         _SheetEvidenceRow(
           label: '已保存的登录凭据',
           valueKey: const Key('my_sheet_cas_credential'),
@@ -1210,7 +1214,9 @@ class _AcademicSheetState extends State<_AcademicSheet> {
         ),
         _SheetEvidenceRow(
           label: '已验证学号',
-          value: auth.verifiedStudentId ?? '--',
+          value: UserProfileController.instance.hideNumbers
+              ? '已隐藏'
+              : auth.verifiedStudentId ?? '--',
         ),
       ],
       actions: [

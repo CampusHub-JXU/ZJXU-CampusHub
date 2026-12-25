@@ -29,35 +29,55 @@ class PersonalizationBackgroundSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = PersonalizationController.instance;
-    return ValueListenableBuilder<String?>(
-      valueListenable: controller.backgroundImagePath,
-      builder: (context, bgPath, _) {
-        return PlainListGroup(
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        controller.backgroundImagePath,
+        controller.backgroundStyle,
+      ]),
+      builder: (context, _) {
+        final style = controller.backgroundStyle.value;
+        final photo = controller.backgroundImagePath.value;
+        final bgPath = style == HomeBackgroundStyle.custom ? photo : null;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PlainListRow(
-              key: const Key('personalization_pick_wallpaper'),
-              leading: _WallpaperThumbnail(path: bgPath),
-              title: '更换壁纸',
-              value: bgPath != null ? '自定义' : '默认',
-              onTap: () => pickHomeWallpaperImage(context),
+            BackgroundPicker(
+              selected: style,
+              photo: photo,
+              onSelect: (value) {
+                if (value == HomeBackgroundStyle.custom && photo == null) {
+                  unawaited(pickHomeWallpaperImage(context));
+                } else {
+                  unawaited(controller.setBackgroundStyle(value));
+                }
+              },
             ),
-            const PersonalizationEffectsSection(),
-            if (bgPath != null) const _FitSegmentsRow(),
-            if (bgPath != null)
-              PlainListRow(
-                key: const Key('personalization_edit_transform'),
-                title: '调整位置与缩放',
-                onTap: () => editHomeWallpaperTransform(context, bgPath),
+            if (bgPath != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              PlainListGroup(
+                children: [
+                  PlainListRow(
+                    key: const Key('personalization_pick_wallpaper'),
+                    title: '更换照片',
+                    onTap: () => pickHomeWallpaperImage(context),
+                  ),
+                  const _FitSegmentsRow(),
+                  PlainListRow(
+                    key: const Key('personalization_edit_transform'),
+                    title: '调整位置与缩放',
+                    onTap: () => editHomeWallpaperTransform(context, bgPath),
+                  ),
+                  const _ResetTransformRow(),
+                  PlainListRow(
+                    key: const Key('personalization_remove_wallpaper'),
+                    title: '移除壁纸',
+                    titleColor: Theme.of(context).colorScheme.error,
+                    showChevron: false,
+                    onTap: () => removeHomeWallpaper(context),
+                  ),
+                ],
               ),
-            if (bgPath != null) const _ResetTransformRow(),
-            if (bgPath != null)
-              PlainListRow(
-                key: const Key('personalization_remove_wallpaper'),
-                title: '移除壁纸',
-                titleColor: Theme.of(context).colorScheme.error,
-                showChevron: false,
-                onTap: () => removeHomeWallpaper(context),
-              ),
+            ],
           ],
         );
       },
@@ -84,11 +104,10 @@ Future<void> editHomeWallpaperTransform(
   await controller.setBackgroundScale(result.scale);
 }
 
-/// 移除壁纸时一并关闭流体背景。
+/// 移除照片后回到纯色。
 Future<void> removeHomeWallpaper(BuildContext context) async {
   final controller = PersonalizationController.instance;
   await controller.setBackgroundImagePath(null);
-  await controller.setShaderEnabled(false);
   if (context.mounted) {
     AppFeedback.toast(context, '已移除首页背景');
   }
@@ -120,11 +139,7 @@ Future<void> pickHomeWallpaperImage(BuildContext context) async {
     // 全屏编辑：编辑状态独立，确认前不修改正式设置（PRD §18）。
     final result = await context.pushNamed<BackgroundEditorResult?>(
       'background-editor',
-      extra: BackgroundEditorArgs(
-        imagePath: destPath,
-        alignment: controller.backgroundAlignment.value,
-        scale: controller.backgroundScale.value,
-      ),
+      extra: BackgroundEditorArgs(imagePath: destPath),
     );
 
     if (result == null) {
@@ -210,42 +225,6 @@ class _FitSegmentsRow extends StatelessWidget {
 }
 
 /// 「更换壁纸」行首缩略图：有壁纸显示小图，否则显示占位图标。
-class _WallpaperThumbnail extends StatelessWidget {
-  const _WallpaperThumbnail({required this.path});
-
-  final String? path;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final placeholder = ColoredBox(
-      color: cs.surfaceContainerHighest,
-      child: Icon(
-        Icons.wallpaper_outlined,
-        size: 20,
-        color: cs.onSurfaceVariant,
-      ),
-    );
-    final imagePath = path;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.control),
-      child: SizedBox(
-        width: 40,
-        height: 40,
-        child: imagePath == null
-            ? placeholder
-            : Image.file(
-                File(imagePath),
-                fit: BoxFit.cover,
-                cacheWidth: 120,
-                gaplessPlayback: true,
-                errorBuilder: (context, _, _) => placeholder,
-              ),
-      ),
-    );
-  }
-}
-
 /// 预览里拖动/捏合过壁纸后才出现：一键回到居中、原始缩放。
 class _ResetTransformRow extends StatelessWidget {
   const _ResetTransformRow();

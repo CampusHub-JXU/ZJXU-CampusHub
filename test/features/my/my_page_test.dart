@@ -86,7 +86,8 @@ void main() {
     // 一卡通弹层无条件读取已保存凭据证据，存储替身必须在 setUp 就绪。
     FlutterSecureStorage.setMockInitialValues({});
     // 流体 Shader 默认开且不依赖壁纸：持续动画会让 pumpAndSettle 永不收敛。
-    PersonalizationController.instance.shaderEnabled.value = false;
+    PersonalizationController.instance.backgroundStyle.value =
+        HomeBackgroundStyle.solid;
     UnifiedAuthService.instance.debugReset();
     ZhengfangAuth.instance.debugReset();
     await ScheduleService.instance.debugClearCache();
@@ -284,6 +285,18 @@ void main() {
   });
 
   group('identity display', () {
+    test('number visibility survives a restart', () async {
+      final profile = UserProfileController.instance;
+      await profile.toggleNumbers();
+      profile.debugReset();
+      await profile.init();
+      expect(profile.hideNumbers, isTrue);
+      await profile.toggleNumbers();
+      profile.debugReset();
+      await profile.init();
+      expect(profile.hideNumbers, isFalse);
+    });
+
     testWidgets(
       'shows verified student id and enrollment year when logged in',
       (tester) async {
@@ -300,7 +313,7 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: MyPage()));
         await tester.pump();
 
-        final id = find.text('学号 2025001');
+        final id = find.text('一卡通号 2025001');
         expect(id, findsOneWidget);
         final title = tester.getTopLeft(find.text('一卡通'));
         expect(tester.getTopLeft(id).dx, title.dx);
@@ -311,15 +324,12 @@ void main() {
               .contains(tester.getCenter(id)),
           isTrue,
         );
-        expect(
-          find.bySemanticsLabel('一卡通，已登录，学号 2025001，2025 级'),
-          findsOneWidget,
-        );
+        expect(find.bySemanticsLabel('一卡通，已登录，一卡通号 2025001'), findsOneWidget);
         expect(find.textContaining('2025 级'), findsOneWidget);
       },
     );
 
-    testWidgets('prefers unified auth account over academic student id', (
+    testWidgets('shows separate numbers and masks both together', (
       tester,
     ) async {
       UnifiedAuthService.instance.debugSetSession(
@@ -335,8 +345,41 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('2025001'), findsOneWidget);
-      // 学号只取一个来源：已验证统一认证账号优先，教务学号不重复展示。
-      expect(find.textContaining('20250001'), findsNothing);
+      expect(find.text('学号 20250001'), findsOneWidget);
+      expect(find.text('学习概览'), findsNothing);
+      final toggle = find.byKey(const Key('my_numbers'));
+      await tester.tap(toggle);
+      await tester.pump();
+      for (final number in ['2025001', '20250001']) {
+        expect(find.textContaining(number), findsNothing);
+        expect(find.bySemanticsLabel(RegExp(number)), findsNothing);
+      }
+      expect(find.bySemanticsLabel('一卡通，已登录，一卡通号 已隐藏'), findsOneWidget);
+      final blurred = find.descendant(
+        of: find.byType(ImageFiltered),
+        matching: find.byType(Text),
+      );
+      final numbers = tester
+          .widgetList<Text>(blurred)
+          .map((t) => t.data!)
+          .toList();
+      expect(numbers.map((s) => (s.split('')..sort()).join()), [
+        '0001225',
+        '00001225',
+      ]);
+      for (final card in ['my_campus_card', 'my_academic_card']) {
+        await tester.longPress(find.byKey(Key(card)));
+        await tester.pumpAndSettle();
+        expect(find.text('已隐藏'), findsOneWidget);
+        expect(find.textContaining('2025001'), findsNothing);
+        expect(find.textContaining('20250001'), findsNothing);
+        Navigator.of(tester.element(find.text('已隐藏'))).pop();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.text('一卡通号 2025001'), findsOneWidget);
+      expect(find.text('学号 20250001'), findsOneWidget);
     });
 
     testWidgets('falls back to academic student id without unified auth', (
@@ -789,6 +832,64 @@ void main() {
       expect(syncCalls, 1);
       expect(find.text('教务门户'), findsOneWidget);
     });
+
+    testWidgets(
+      'repeated academic taps while CAS sync is pending open no login dialog',
+      (tester) async {
+        UnifiedAuthService.instance.debugSetSession(
+          active: true,
+          account: '2025001',
+        );
+        final pending = Completer<AcademicCasSsoResult>();
+        var syncCalls = 0;
+        var prompts = 0;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => MyPage(
+                academicCasSyncHandler: () {
+                  syncCalls++;
+                  return pending.future;
+                },
+                academicLoginPrompt: (_) async {
+                  prompts++;
+                  return false;
+                },
+              ),
+            ),
+            GoRoute(
+              path: '/external-webview',
+              name: 'external-webview',
+              builder: (_, _) => const Text('教务门户'),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('教务系统'));
+        await tester.pump();
+        await tester.tap(find.text('教务系统'));
+        await tester.pump();
+        expect(syncCalls, 1);
+        expect(prompts, 0);
+
+        ZhengfangAuth.instance.debugSetSession(
+          active: true,
+          studentId: '2025001',
+        );
+        pending.complete(
+          const AcademicCasSsoSuccess(
+            studentId: '2025001',
+            receipt: SessionCommitResult(account: '2025001', epoch: 1),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('教务门户'), findsOneWidget);
+        expect(prompts, 0);
+      },
+    );
 
     testWidgets('academic tap without either session prompts login directly', (
       tester,

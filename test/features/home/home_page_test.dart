@@ -1,4 +1,9 @@
 import 'dart:async';
+
+import 'package:jxu_campus_hub/features/home/widgets/home_asset_strip.dart';
+import 'package:jxu_campus_hub/features/home/widgets/home_today_section.dart';
+import 'package:jxu_campus_hub/features/settings/theme_material_page.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -81,7 +86,8 @@ void main() {
   tearDown(() {
     PageTransitionActivity.instance.debugReset();
     debugChinaPublicHolidaysOverride = null;
-    PersonalizationController.instance.shaderEnabled.value = false;
+    PersonalizationController.instance.backgroundStyle.value =
+        HomeBackgroundStyle.solid;
     PersonalizationController.instance.backgroundImagePath.value = null;
     // 单例注入点在页面 dispose 时置空；这里兜底防止失败用例泄漏。
     HomeZoneController.instance
@@ -98,6 +104,34 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
+
+  testWidgets('外观预览沿用首页的资产与今日顺序，不抢占滚动控制器', (tester) async {
+    usePhoneSurface(tester);
+    await tester.pumpWidget(const MaterialApp(home: HomePage()));
+    await tester.pump();
+    final zone = HomeZoneController.instance;
+    final original = zone.scrollToTop;
+    expect(zone.preview, isNotNull);
+    Navigator.of(tester.element(find.byType(HomePage))).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ThemeMaterialPage(
+          initialHome: true,
+          homeSceneBuilder: zone.preview,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byType(HomeAssetStrip)).dy,
+      lessThan(tester.getTopLeft(find.byType(HomeTodayHeader)).dy),
+    );
+    expect(zone.scrollToTop, same(original));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(zone.preview, isNull);
+  });
 
   testWidgets('今天空态使用玻璃卡，关闭动画后保留内容', (tester) async {
     usePhoneSurface(tester);
@@ -754,7 +788,8 @@ void main() {
   testWidgets(
     'keeps home content sections unboxed when background is not enabled',
     (tester) async {
-      PersonalizationController.instance.shaderEnabled.value = false;
+      PersonalizationController.instance.backgroundStyle.value =
+          HomeBackgroundStyle.solid;
       PersonalizationController.instance.backgroundImagePath.value = null;
 
       await tester.pumpWidget(const MaterialApp(home: HomePage()));
@@ -769,7 +804,8 @@ void main() {
   testWidgets(
     'maintains unboxed continuous layout without AppCard when background or shader is enabled',
     (tester) async {
-      PersonalizationController.instance.shaderEnabled.value = true;
+      PersonalizationController.instance.backgroundStyle.value =
+          HomeBackgroundStyle.fluid;
 
       await tester.pumpWidget(const MaterialApp(home: HomePage()));
       await tester.pump();
@@ -786,7 +822,8 @@ void main() {
     (tester) async {
       PersonalizationController.instance.backgroundImagePath.value =
           'test_bg.png';
-      PersonalizationController.instance.shaderEnabled.value = true;
+      PersonalizationController.instance.backgroundStyle.value =
+          HomeBackgroundStyle.fluid;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -801,7 +838,8 @@ void main() {
       expect(_hasHeroFadeScrim(tester), isTrue);
       expect(find.byType(AppCard), findsNothing);
 
-      PersonalizationController.instance.shaderEnabled.value = false;
+      PersonalizationController.instance.backgroundStyle.value =
+          HomeBackgroundStyle.solid;
       await tester.pump();
 
       expect(_hasHeroFadeScrim(tester), isFalse);
@@ -811,13 +849,14 @@ void main() {
   testWidgets(
     'already-mounted home swaps ambient background when setter updates path',
     (tester) async {
-      PersonalizationController.instance.shaderEnabled.value = false;
+      PersonalizationController.instance.backgroundStyle.value =
+          HomeBackgroundStyle.solid;
       PersonalizationController.instance.backgroundImagePath.value = null;
 
       await tester.pumpWidget(const MaterialApp(home: HomePage()));
       await tester.pump();
 
-      expect(find.byType(HomeAmbientBackground), findsOneWidget);
+      expect(find.byKey(const Key('home_solid_background')), findsOneWidget);
       expect(find.byType(HomeBackgroundLayer), findsNothing);
 
       late final File file;
@@ -856,7 +895,7 @@ void main() {
       await PersonalizationController.instance.setBackgroundImagePath(null);
       await tester.pump();
 
-      expect(find.byType(HomeAmbientBackground), findsOneWidget);
+      expect(find.byKey(const Key('home_solid_background')), findsOneWidget);
       expect(find.byType(HomeBackgroundLayer), findsNothing);
     },
   );

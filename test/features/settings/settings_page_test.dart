@@ -9,7 +9,6 @@ import 'package:prism_ui/campus.dart' show CampusButton, CampusSpinner;
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
-import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
 import 'package:jxu_campus_hub/core/theme/app_colors.dart';
 import 'package:jxu_campus_hub/core/update/apk_download_route.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
@@ -47,8 +46,9 @@ void main() {
   testWidgets('显示外观设置链接和学期设置', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
-    expect(find.text('主题与材质'), findsOneWidget);
-    expect(find.text('首页个性化'), findsOneWidget);
+    await scrollSettingsTo(tester, find.text('主题与首页'));
+    expect(find.text('主题与首页'), findsOneWidget);
+    expect(find.text('首页个性化'), findsNothing);
     expect(find.text('外观与个性化'), findsNothing);
     expect(find.text('主题与色彩'), findsNothing);
 
@@ -97,23 +97,28 @@ void main() {
     expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.edgeone);
   });
 
-  testWidgets('外观、学期与日历、应用与维护依次分组，关键入口齐备', (tester) async {
+  testWidgets('学期与日历、外观、应用与维护依次分组，关键入口齐备', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
     Finder header(String title) =>
         find.widgetWithText(PlainSectionHeader, title);
+    expect(header('学期与日历').hitTestable(), findsOneWidget);
     expect(
-      tester.getTopLeft(header('外观')).dy,
-      lessThan(tester.getTopLeft(header('学期与日历')).dy),
+      tester.getTopLeft(header('学期与日历')).dy,
+      lessThan(tester.getTopLeft(find.text('开学日')).dy),
     );
     expect(find.byType(EditableText), findsOneWidget);
-    expect(find.text('主题与材质'), findsOneWidget);
-    expect(find.text('首页个性化'), findsOneWidget);
-
-    await scrollSettingsTo(tester, find.text('写入系统日历'));
     expect(find.text('开学日'), findsOneWidget);
     expect(find.text('写入系统日历'), findsOneWidget);
+    await scrollSettingsTo(tester, header('外观'));
+    await scrollSettingsTo(tester, find.text('主题与首页'));
+    expect(find.text('首页个性化'), findsNothing);
+    expect(
+      tester.getTopLeft(header('外观')).dy,
+      lessThan(tester.getTopLeft(find.text('主题与首页')).dy),
+    );
     await scrollSettingsTo(tester, header('应用与维护'));
+    await scrollSettingsTo(tester, find.text('权限与后台'));
     expect(
       tester.getTopLeft(header('应用与维护')).dy,
       lessThan(tester.getTopLeft(find.text('桌面组件')).dy),
@@ -141,34 +146,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('清除离线缓存'), findsOneWidget);
-    expect(find.text('主题与材质'), findsNothing);
+    expect(find.text('主题与首页'), findsNothing);
 
     await tester.enterText(find.byType(EditableText), '');
     await tester.pumpAndSettle();
 
-    expect(find.text('主题与材质'), findsOneWidget);
+    await scrollSettingsTo(tester, find.text('主题与首页'));
+    expect(find.text('主题与首页'), findsOneWidget);
   });
 
   testWidgets('搜索可命中子页面设置项并显示路径', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
-    // 「主题与材质 › 显示与排版」下的纯黑模式。
+    // 「外观 › 主题 › 显示与排版」下的纯黑模式。
     await tester.enterText(find.byType(EditableText), '纯黑模式');
     await tester.pumpAndSettle();
     expect(find.text('纯黑模式'), findsWidgets);
-    expect(find.text('主题与材质 › 显示与排版'), findsOneWidget);
+    expect(find.text('外观 › 主题 › 显示与排版'), findsOneWidget);
 
     await tester.enterText(find.byType(EditableText), '图标');
     await tester.pumpAndSettle();
     expect(find.text('应用图标'), findsOneWidget);
-    expect(find.text('主题与材质 › 应用图标'), findsOneWidget);
+    expect(find.text('外观 › 主题 › 应用图标'), findsOneWidget);
     expect(find.text('首页个性化'), findsNothing);
 
-    // 「首页个性化 › 首页内容」下的校徽水印。
+    // 「外观 › 首页 › 首页内容」下的校徽水印。
     await tester.enterText(find.byType(EditableText), '校徽水印');
     await tester.pumpAndSettle();
     expect(find.text('校徽水印'), findsWidgets);
-    expect(find.text('首页个性化 › 首页内容'), findsOneWidget);
+    expect(find.text('外观 › 首页 › 首页内容'), findsOneWidget);
   });
 
   testWidgets('子页面设置项支持分词与无匹配空态', (tester) async {
@@ -178,7 +184,7 @@ void main() {
     await tester.enterText(find.byType(EditableText), '壁纸 缩放');
     await tester.pumpAndSettle();
     expect(find.text('壁纸'), findsOneWidget);
-    expect(find.text('首页个性化 › 壁纸'), findsOneWidget);
+    expect(find.text('外观 › 首页 › 壁纸'), findsOneWidget);
 
     await tester.enterText(find.byType(EditableText), '不存在的设置项');
     await tester.pumpAndSettle();
@@ -300,44 +306,6 @@ void main() {
     }
   });
 
-  testWidgets('课前提醒连续变更在转场中合并，空闲后显示最新值', (tester) async {
-    await pumpPage(tester, const SettingsPage());
-    await tester.pumpAndSettle();
-    await scrollSettingsTo(tester, find.text('课前提醒'));
-
-    final transitions = PageTransitionActivity.instance;
-    transitions.debugMaxHold = const Duration(minutes: 1);
-    transitions.acquire();
-    try {
-      await CalendarReminderSettings.instance.setReminderMinutes(5);
-      await CalendarReminderSettings.instance.setReminderMinutes(30);
-      await tester.pump();
-
-      expect(CalendarReminderSettings.instance.reminderMinutes, 30);
-      expect(
-        tester
-            .widget<AppDropdown<int>>(
-              find.byKey(const Key('calendar_reminder_dropdown')),
-            )
-            .value,
-        20,
-      );
-
-      transitions.release();
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<AppDropdown<int>>(
-              find.byKey(const Key('calendar_reminder_dropdown')),
-            )
-            .value,
-        30,
-      );
-    } finally {
-      if (transitions.isBusy) transitions.release();
-    }
-  });
-
   testWidgets('学期分组不再提供手动年级，保留开学日与当前学期磁贴', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
@@ -366,16 +334,17 @@ void main() {
     final handle = tester.ensureSemantics();
     await pumpPage(tester, const SettingsPage());
 
+    await scrollSettingsTo(tester, find.text('主题与首页'));
     final tapNode = ancestorWith(
       tester,
-      find.text('主题与材质'),
+      find.text('主题与首页'),
       (data) => data.hasAction(SemanticsAction.tap),
     );
     expect(tapNode, isNotNull, reason: '导航设置行应暴露点击动作');
 
     final buttonNode = ancestorWith(
       tester,
-      find.text('主题与材质'),
+      find.text('主题与首页'),
       (data) => data.flagsCollection.isButton,
     );
     expect(buttonNode, isNotNull, reason: '可点击设置行应标记为按钮');

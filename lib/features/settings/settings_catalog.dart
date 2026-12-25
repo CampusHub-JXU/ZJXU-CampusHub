@@ -9,7 +9,7 @@ enum SettingsGroup {
 
 /// 同一节中的双列磁贴和列表分别排版。子页条目没有正文分组。
 enum SettingsBlock {
-  appearance(SettingsGroup.appearance, bento: true),
+  appearance(SettingsGroup.appearance),
   semester(SettingsGroup.semesterCalendar, bento: true),
   calendar(SettingsGroup.semesterCalendar),
   reminders(SettingsGroup.semesterCalendar),
@@ -23,7 +23,6 @@ enum SettingsBlock {
 
 enum SettingsAction {
   theme,
-  personalization,
   semester,
   calendar,
   status,
@@ -65,20 +64,6 @@ class SettingsItem {
 
 const settingsCatalog = <SettingsItem>[
   SettingsItem(
-    block: SettingsBlock.appearance,
-    title: '主题与材质',
-    keywords: '主题 材质 模式 浅色 深色 跟随系统 色彩 配色 颜色 字体 排版',
-    action: SettingsAction.theme,
-    routeName: 'appearance-theme',
-  ),
-  SettingsItem(
-    block: SettingsBlock.appearance,
-    title: '首页个性化',
-    keywords: '首页 个性化 壁纸 流体 背景 视效',
-    action: SettingsAction.personalization,
-    routeName: 'appearance-personalization',
-  ),
-  SettingsItem(
     block: SettingsBlock.semester,
     title: '开学日',
     keywords: '开学 学期 日期 校历 恢复默认',
@@ -111,21 +96,21 @@ const settingsCatalog = <SettingsItem>[
   SettingsItem(
     block: SettingsBlock.reminders,
     title: '课前提醒',
-    keywords: '课前 提醒 通知 原生 闹钟',
+    keywords: '课前 提醒 时间 提前 分钟 通知 原生 闹钟',
     action: SettingsAction.reminder,
     androidOnly: true,
   ),
   SettingsItem(
     block: SettingsBlock.reminders,
-    title: '提前提醒',
+    title: '提醒时间',
     keywords: '课前提醒 提醒 时间 提前 分钟',
     action: SettingsAction.advance,
     androidOnly: true,
   ),
   SettingsItem(
     block: SettingsBlock.reminders,
-    title: '课前通知暂不可用',
-    keywords: '通知 权限',
+    title: '通知未开启',
+    keywords: '通知 权限 课前提醒 提醒时间 提前 分钟',
     action: SettingsAction.notifications,
     androidOnly: true,
   ),
@@ -139,7 +124,7 @@ const settingsCatalog = <SettingsItem>[
   SettingsItem(
     block: SettingsBlock.reminders,
     title: '课前实时通知',
-    keywords: '倒计时',
+    keywords: '倒计时 距上课 分钟 即将上课',
     action: SettingsAction.promoted,
     androidOnly: true,
   ),
@@ -149,6 +134,13 @@ const settingsCatalog = <SettingsItem>[
     keywords: '授权 延迟',
     action: SettingsAction.alarm,
     androidOnly: true,
+  ),
+  SettingsItem(
+    block: SettingsBlock.appearance,
+    title: '主题与首页',
+    keywords: '主题 材质 模式 浅色 深色 跟随系统 色彩 配色 颜色 字体 排版 首页 个性化 壁纸 流体 背景 视效',
+    action: SettingsAction.theme,
+    routeName: 'appearance-theme',
   ),
   SettingsItem(
     block: SettingsBlock.app,
@@ -211,39 +203,39 @@ const settingsCatalog = <SettingsItem>[
   SettingsItem(
     title: '主题模式',
     keywords: '跟随系统 浅色 深色 夜间 暗黑 自动 theme mode dark light',
-    breadcrumb: '主题与材质',
+    breadcrumb: '外观 › 主题',
     routeName: 'appearance-theme',
   ),
   SettingsItem(
     title: '液态玻璃',
     keywords: '通透度 标准 极致 清透 均衡 磨砂 折射 glass',
-    breadcrumb: '主题与材质',
+    breadcrumb: '外观 › 主题',
     routeName: 'appearance-theme',
   ),
   SettingsItem(
     title: '主题色彩',
     keywords:
         '嘉大红 嘉大蓝 湖青 紫罗兰 樱粉 暖橙 松绿 石墨 自定义主题色 配色 颜色 种子色 色卡 color palette seed',
-    breadcrumb: '主题与材质',
+    breadcrumb: '外观 › 主题',
     routeName: 'appearance-theme',
   ),
   SettingsItem(
     title: '深色主题纯黑背景',
     keywords: '纯黑模式 oled 纯黑 背景 黑色 省电 amoled black dark',
-    breadcrumb: '主题与材质 › 显示与排版',
+    breadcrumb: '外观 › 主题 › 显示与排版',
     routeName: 'appearance-theme',
   ),
   SettingsItem(
     title: '文本缩放',
     keywords: '字体大小 缩放比例 恢复默认缩放 字号 文字 排版 font size scale text',
-    breadcrumb: '主题与材质 › 显示与排版',
+    breadcrumb: '外观 › 主题 › 显示与排版',
     routeName: 'appearance-theme',
   ),
 
   SettingsItem(
     title: '应用图标',
     keywords: '黑白互换 跟随主题色 嘉大红 图标样式 icon launcher',
-    breadcrumb: '主题与材质 › 应用图标',
+    breadcrumb: '外观 › 主题 › 应用图标',
     routeName: 'appearance-theme',
   ),
 
@@ -251,31 +243,31 @@ const settingsCatalog = <SettingsItem>[
   SettingsItem(
     title: '壁纸',
     keywords: '更换壁纸 铺满 适应 居中 填充方式 位置 缩放 移除壁纸 背景图片 wallpaper background image',
-    breadcrumb: '首页个性化 › 壁纸',
+    breadcrumb: '外观 › 首页 › 壁纸',
     routeName: 'appearance-personalization',
   ),
   SettingsItem(
-    title: '流体背景',
-    keywords: '动态背景 效果 流体 动画 shader 耗电 液态',
-    breadcrumb: '首页个性化 › 壁纸',
+    title: '首页背景',
+    keywords: '动态背景 纯色 柔光 流体 涟漪 自定义 动画 shader 液态',
+    breadcrumb: '外观 › 首页 › 壁纸',
     routeName: 'appearance-personalization',
   ),
   SettingsItem(
     title: '校徽水印',
     keywords: '校徽 水印 状态区 logo watermark badge',
-    breadcrumb: '首页个性化 › 首页内容',
+    breadcrumb: '外观 › 首页 › 首页内容',
     routeName: 'appearance-personalization',
   ),
   SettingsItem(
     title: '今日全部课程',
     keywords: '今日课程 全部课程 首页课程 课程卡片',
-    breadcrumb: '首页个性化 › 首页内容',
+    breadcrumb: '外观 › 首页 › 首页内容',
     routeName: 'appearance-personalization',
   ),
   SettingsItem(
     title: '教务处公告',
     keywords: '公告 教务 通知 首页公告 jw 教务处',
-    breadcrumb: '首页个性化 › 首页内容',
+    breadcrumb: '外观 › 首页 › 首页内容',
     routeName: 'appearance-personalization',
   ),
 

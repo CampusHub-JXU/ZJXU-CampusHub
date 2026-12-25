@@ -1,3 +1,7 @@
+import 'package:jxu_campus_hub/core/calendar/calendar_reminder_settings.dart';
+import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -246,16 +250,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(reminderSwitchValue(tester), isFalse);
-    expect(find.text('课前通知暂不可用，旧日历提醒未更改'), findsOneWidget);
-    expect(find.widgetWithText(SnackBarAction, '去设置'), findsOneWidget);
+    final warning = find.byKey(
+      const Key('course_reminder_notification_warning'),
+    );
+    expect(warning, findsOneWidget);
+    expect(find.text('通知未开启'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     expect(calendarNative.muteLegacyCalls, 0);
 
-    await tester.tap(find.widgetWithText(SnackBarAction, '去设置'));
+    await tester.ensureVisible(warning);
+    await tester.pumpAndSettle();
+    await tester.tap(warning);
     await tester.pumpAndSettle();
     expect(systemSettingsGateway.opens, [SystemSettingsTarget.notifications]);
 
     reminderNative.notificationsAllowed = true;
     await sendLifecycleState(tester, 'AppLifecycleState.resumed');
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
+    await revealCourseReminder(tester);
+    expect(warning, findsNothing);
     await tester.tap(find.byKey(const Key('course_reminder_row')));
     await tester.pumpAndSettle();
     expect(reminderSwitchValue(tester), isTrue);
@@ -286,20 +303,63 @@ void main() {
     expect(find.textContaining('已打开应用详情页'), findsOneWidget);
   }, timeout: perTestTimeout);
 
-  testWidgets('设置搜索可命中课前提醒与提前提醒', (tester) async {
+  testWidgets('课前提醒连续变更在转场中合并，空闲后显示最新值', (tester) async {
+    await pumpSettingsPage(tester);
+    await revealCourseReminder(tester);
+    await tester.tap(find.byKey(const Key('course_reminder_row')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('calendar_reminder_dropdown')),
+    );
+
+    final transitions = PageTransitionActivity.instance;
+    transitions.debugMaxHold = const Duration(minutes: 1);
+    transitions.acquire();
+    try {
+      await CalendarReminderSettings.instance.setReminderMinutes(5);
+      await CalendarReminderSettings.instance.setReminderMinutes(30);
+      await tester.pump();
+
+      expect(CalendarReminderSettings.instance.reminderMinutes, 30);
+      expect(
+        tester
+            .widget<AppDropdown<int>>(
+              find.byKey(const Key('calendar_reminder_dropdown')),
+            )
+            .value,
+        20,
+      );
+
+      transitions.release();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<AppDropdown<int>>(
+              find.byKey(const Key('calendar_reminder_dropdown')),
+            )
+            .value,
+        30,
+      );
+    } finally {
+      if (transitions.isBusy) transitions.release();
+    }
+  });
+
+  testWidgets('设置搜索可命中课前提醒与提醒时间', (tester) async {
     await pumpSettingsPage(tester);
 
     await tester.enterText(find.byType(EditableText), '课前提醒');
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('course_reminder_switch')), findsOneWidget);
-    expect(find.byKey(const Key('calendar_reminder_dropdown')), findsOneWidget);
+    expect(find.byKey(const Key('calendar_reminder_dropdown')), findsNothing);
 
     await tester.tap(find.byKey(const Key('course_reminder_row')));
     await tester.pumpAndSettle();
 
     expect(CourseReminderCoordinator.instance.enabled, isTrue);
     expect(reminderSwitchValue(tester), isTrue);
+    expect(find.byKey(const Key('calendar_reminder_dropdown')), findsOneWidget);
   }, timeout: perTestTimeout);
 
   testWidgets('开关请求在途时忽略重复点击', (tester) async {

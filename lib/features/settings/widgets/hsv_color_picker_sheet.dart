@@ -53,8 +53,16 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
           children: [
             Row(
               children: [
-                Icon(Icons.palette_outlined, color: colors.primary),
-                const SizedBox(width: 10),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: _selectedColor,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(
                     '自定义主题色',
@@ -72,9 +80,7 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            _ColorPreview(color: _selectedColor),
-            const SizedBox(height: 18),
+            const SizedBox(height: AppSpacing.lg),
             _HsvColorPlane(
               hsv: _hsv,
               onChanged: (value) => setState(() => _hsv = value),
@@ -87,7 +93,7 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
                   color: colors.onSurfaceVariant,
                   size: 20,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 Text('亮度', style: textTheme.bodyMedium),
                 const Spacer(),
                 Text(
@@ -119,46 +125,15 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
                   variant: CampusButtonVariant.ghost,
                   child: const Text('取消'),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 CampusButton.icon(
                   onPressed: () => Navigator.of(context).pop(_selectedColor),
-                  icon: const Icon(Icons.save_outlined),
+                  icon: const Icon(Icons.check_rounded),
                   label: const Text('保存'),
                 ),
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ColorPreview extends StatelessWidget {
-  const _ColorPreview({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final foreground = color.computeLuminance() > 0.5
-        ? Colors.black
-        : Colors.white;
-
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        _formatHexColor(color),
-        style: TextStyle(
-          color: foreground,
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -175,9 +150,9 @@ class _HsvColorPlane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Align(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
+        constraints: const BoxConstraints(maxWidth: 440),
         child: AspectRatio(
-          aspectRatio: 1,
+          aspectRatio: 1.6,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final size = Size(constraints.maxWidth, constraints.maxHeight);

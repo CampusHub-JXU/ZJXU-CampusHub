@@ -105,6 +105,7 @@ flutter run
 
 | 反馈 | CI 检查 | 复现位置 |
 | --- | --- | --- |
+| 调试样板页混入非调试包 | Dev 验证入口和路由。Profile、Release 编译 Android ARM64 并检查 AOT 库与快照，正常外观页必须保留 | `tool/check_gallery_aot.py` |
 | 首页主区过小偏上、校徽过小 | 在 390 × 844 视口测量日期栏与主区间距、短标题字号和校徽实际宽度，另测窄屏大字号 | `test/features/home/home_primary_status_hero_test.dart` |
 | 玻璃顶栏与页面之间出现接缝 | 顶栏不能裁断两端按钮阴影。真机另查浅色、深色和滚动时的阴影 | `test/shared/widgets/glass_top_bar_test.dart` |
 | 共享水表残留消费 | 归属未知或不符时不展示结算、清除和开水按钮。提交、重试及清除另测账号、项目与设备一致性 | `test/features/qzxy_bath/` |
@@ -128,6 +129,8 @@ dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
 dart tool/check_ui_copy.dart
 dart tool/whats_changed.dart
+python3 tool/check_gallery_aot.py profile
+python3 tool/check_gallery_aot.py release
 base=$(mktemp -d)
 dart tool/check_ui_delta.dart "$base" .
 flutter test --no-pub --concurrency=1
@@ -148,6 +151,14 @@ python tools/update_native_tests/run.py
 ```
 
 ---
+
+### Android Dev 课前实时通知预览
+
+开启 Dev 通知权限后，执行以下命令可立即查看五分钟后上课的实时通知。预览复用课前提醒样式，自动过期，不改提醒开关、课程或闹钟。
+
+```bash
+adb shell am broadcast -n edu.zjxu.jxucampushub.dev/edu.zjxu.jxucampushub.platform.reminder.PreviewCourseReminderReceiver
+```
 
 ## 7. PR 说明要求（真机与接口适配）
 

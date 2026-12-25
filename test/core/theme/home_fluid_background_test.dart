@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:prism_ui/liquid_glass.dart' as prism;
 
+import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/core/theme/widgets/home_fluid_background.dart';
@@ -38,6 +39,7 @@ void main() {
   });
 
   Widget background({
+    HomeBackgroundStyle style = HomeBackgroundStyle.fluid,
     bool tickerEnabled = true,
     bool disableAnimations = false,
     double animationSpeed = 1,
@@ -55,6 +57,7 @@ void main() {
             height: 400,
             child: HomeFluidBackground(
               key: key,
+              style: style,
               intensity: 0.4,
               themeColor: const Color(0xFF8B1A2D),
               monetColors: null,
@@ -429,24 +432,25 @@ void main() {
     expect(stateOf(tester).debugDriverActive, isFalse);
   });
 
-  testWidgets('真实绘制：低分辨率子树铺满且不回退壁纸', (tester) async {
-    HomeFluidBackground.debugSkipPaint = false;
-    tester.view.physicalSize = const Size(200, 400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(background());
-    await tester.pump();
-    await advance(tester, const Duration(milliseconds: 200));
+  for (final style in HomeBackgroundStyle.values.where((s) => s.animated)) {
+    testWidgets('真实绘制 ${style.name}：低分辨率子树铺满且不回退壁纸', (tester) async {
+      HomeFluidBackground.debugSkipPaint = false;
+      tester.view.physicalSize = const Size(200, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(background(style: style));
+      await tester.pump();
+      await advance(tester, const Duration(milliseconds: 200));
 
-    expect(stateOf(tester).debugRenderFailed, isFalse);
-    expect(find.text('wallpaper-fallback'), findsNothing);
-    expect(find.byType(ImageFiltered), findsNothing);
-    expect(
-      tester.getSize(find.byType(CustomPaint).first),
-      const Size(200, 400),
-    );
-  });
-
+      expect(stateOf(tester).debugRenderFailed, isFalse);
+      expect(find.text('wallpaper-fallback'), findsNothing);
+      expect(find.byType(ImageFiltered), findsNothing);
+      expect(
+        tester.getSize(find.byType(CustomPaint).first),
+        const Size(200, 400),
+      );
+    });
+  }
   testWidgets('右上角与底部玻璃收到与流体背景同位置的像素', (tester) async {
     HomeFluidBackground.debugSkipPaint = false;
     tester.view.physicalSize = const Size(400, 800);
@@ -658,6 +662,42 @@ void main() {
     expect(state.debugRenderedFrames - beforeHold, 20);
     await advance(tester, const Duration(milliseconds: 100));
     expect(await framesPerSecond(tester), inInclusiveRange(26, 34));
+  });
+
+  testWidgets('缩放的预览滚出屏幕后暂停，滚回后恢复', (tester) async {
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(
+          controller: controller,
+          child: Column(
+            children: [
+              SizedBox(
+                width: 100,
+                height: 200,
+                child: FittedBox(child: background()),
+              ),
+              const SizedBox(height: 1800),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await advance(tester, const Duration(milliseconds: 200));
+    final state = stateOf(tester);
+    expect(state.debugDriverActive, isTrue);
+    controller.jumpTo(300);
+    await advance(tester, const Duration(milliseconds: 300));
+    expect(state.debugDriverActive, isFalse);
+    controller.jumpTo(0);
+    await advance(tester, const Duration(milliseconds: 300));
+    expect(state.debugDriverActive, isTrue);
   });
 
   testWidgets('Shader 时间连续跨过 60 秒', (tester) async {

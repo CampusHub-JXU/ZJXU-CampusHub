@@ -50,14 +50,31 @@ void main() {
     expect(controller.homeCampusNoticeEnabled.value, isFalse);
   });
 
-  group('流体 Shader 默认值', () {
-    test('出厂默认为开，全新安装（无键、无壁纸）读到开', () async {
-      expect(PersonalizationController.kShaderEnabledDefault, isTrue);
-      controller.shaderEnabled.value = false;
+  group('首页背景兼容与持久化', () {
+    test('五种背景跨重启保留，切换样式不会删除已选照片', () async {
+      final dir = await Directory.systemTemp.createTemp('home-style');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = await File('${dir.path}/photo.jpg').create();
+      await controller.setBackgroundImagePath(file.path);
+      for (final style in HomeBackgroundStyle.values) {
+        await controller.setBackgroundStyle(style);
+        controller.debugReset();
+        await controller.init();
+        expect(controller.backgroundStyle.value, style);
+        expect(controller.backgroundImagePath.value, file.path);
+      }
+      await file.delete();
+      await controller.init();
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
+    });
+
+    test('全新安装默认柔光', () async {
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.soft);
+      controller.backgroundStyle.value = HomeBackgroundStyle.solid;
 
       await controller.init();
 
-      expect(controller.shaderEnabled.value, isTrue);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.soft);
     });
 
     test('用户显式关闭过（存了 false）不被默认值覆盖', () async {
@@ -65,16 +82,16 @@ void main() {
 
       await controller.init();
 
-      expect(controller.shaderEnabled.value, isFalse);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
     });
 
     test('用户显式开启过保持开启', () async {
       SharedPreferences.setMockInitialValues({'home_shader_enabled': true});
-      controller.shaderEnabled.value = false;
+      controller.backgroundStyle.value = HomeBackgroundStyle.solid;
 
       await controller.init();
 
-      expect(controller.shaderEnabled.value, isTrue);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.fluid);
     });
 
     test('旧版显式 false（home_color_filter_enabled）同样优先', () async {
@@ -84,7 +101,7 @@ void main() {
 
       await controller.init();
 
-      expect(controller.shaderEnabled.value, isFalse);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
     });
 
     test('升级用户：已存壁纸路径且从未选过 Shader → 保持关并落盘为显式 false', () async {
@@ -94,14 +111,14 @@ void main() {
 
       await controller.init();
 
-      expect(controller.shaderEnabled.value, isFalse);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('home_shader_enabled'), isFalse);
 
       // 之后（壁纸文件已不在、路径键被清掉）重启也不会被默认值翻转。
       controller.debugReset();
       await controller.init();
-      expect(controller.shaderEnabled.value, isFalse);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
     });
 
     test('帧率默认 60，档位为 30/45/60/90/120', () async {
@@ -135,11 +152,11 @@ void main() {
       expect(controller.shaderFps.value, 90);
     });
 
-    test('setShaderEnabled 写入后重启读回', () async {
-      await controller.setShaderEnabled(false);
+    test('纯色写入后重启读回', () async {
+      await controller.setBackgroundStyle(HomeBackgroundStyle.solid);
       controller.debugReset();
       await controller.init();
-      expect(controller.shaderEnabled.value, isFalse);
+      expect(controller.backgroundStyle.value, HomeBackgroundStyle.solid);
     });
   });
 

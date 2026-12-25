@@ -43,6 +43,13 @@ void main() {
     final result = await openEditor(
       tester,
       interact: (tester) async {
+        final viewport = tester.getSize(
+          find.byKey(const ValueKey('background-editor-viewport')),
+        );
+        expect(
+          viewport.aspectRatio,
+          closeTo(tester.view.physicalSize.aspectRatio, .001),
+        );
         await tester.drag(
           find.byKey(const ValueKey('background-editor-viewport')),
           const Offset(30, 0),

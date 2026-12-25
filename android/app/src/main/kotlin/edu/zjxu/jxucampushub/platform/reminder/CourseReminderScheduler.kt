@@ -10,9 +10,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.AtomicFile
 import android.util.Log
 import edu.zjxu.jxucampushub.R
@@ -25,6 +33,7 @@ import org.json.JSONObject
 internal object CourseReminderScheduler {
     private const val TAG = "CourseReminder"
     const val ACTION_FIRE = "edu.zjxu.jxucampushub.COURSE_REMINDER"
+    const val ACTION_REFRESH = "edu.zjxu.jxucampushub.REFRESH_COURSE_REMINDER"
     private const val CHANNEL_ID = "course_reminders"
     private const val EXTRA_TRIGGER = "triggerMillis"
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
@@ -152,6 +161,26 @@ internal object CourseReminderScheduler {
 
         val delivered = state.delivered.toList() + id
         write(context, state.copy(delivered = delivered.takeLast(MAX_OCCURRENCES).toSet()))
+        post(context, occurrence, now)
+    }
+
+    // HyperOS reserves the left side of a standard Live Update for the small icon.
+    @android.annotation.TargetApi(28)
+    private fun courseLabel(text: String): Icon {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 104f
+            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+            textAlign = Paint.Align.CENTER
+        }
+        val width = (paint.measureText(text).toInt() + 12).coerceAtLeast(128)
+        val image = Bitmap.createBitmap(width, 128, Bitmap.Config.ARGB_8888)
+        Canvas(image).drawText(text, width / 2f, 64f - (paint.ascent() + paint.descent()) / 2, paint)
+        return Icon.createWithBitmap(image)
+    }
+
+    internal fun post(context: Context, occurrence: Occurrence, now: Long) {
+        val id = occurrence.id
         val manager = notifications(context)
         val hasCountdown = occurrence.startMillis > now
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -161,34 +190,75 @@ internal object CourseReminderScheduler {
             Notification.Builder(context).setDefaults(Notification.DEFAULT_ALL)
         }
         val copy = courseReminderCopy(occurrence.title, occurrence.location, occurrence.startMillis, now)
+        val live = hasCountdown && canPostPromotedNotifications(context)
+        val split = live && Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+        val summary = if (split) copy.remaining else copy.chip
         builder.setSmallIcon(R.drawable.ic_course_reminder)
-            .setColor(0xFF8B1A2D.toInt())
-            .setSubText(copy.phase)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentTitle(copy.title)
-            .setContentText(copy.compact)
-            .setStyle(Notification.BigTextStyle().bigText(copy.expanded))
+            .setContentTitle(if (live) summary else copy.title)
+            .setContentText(if (live) copy.title else copy.details)
+            .setStyle(Notification.BigTextStyle().setBigContentTitle(copy.title).bigText(copy.details))
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
-        if (hasCountdown) {
-            builder.setWhen(occurrence.startMillis)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                builder.setChronometerCountDown(true)
-            }
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            builder.setTimeoutAfter((occurrence.deadlineMillis - now).coerceAtLeast(60_000L))
+            builder.setTimeoutAfter((occurrence.deadlineMillis - now).coerceAtLeast(1L))
         }
-        if (Build.VERSION.SDK_INT >= 36 && hasCountdown && manager.canPostPromotedNotifications()) {
+        if (Build.VERSION.SDK_INT >= 36 && live) {
             builder.setOngoing(true)
-            builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+                .setShortCriticalText(summary)
+                .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+            if (split) builder.setSmallIcon(courseLabel(copy.shortTitle))
         }
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
             builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE))
         }
         manager.notify(id, NOTIFICATION_ID, builder.build())
+        if (live && copy.nextUpdate != null) {
+            // Non-wakeup: skip missed minutes while asleep and recompute on delivery.
+            val intent = alarmIntent(context, id).setAction(ACTION_REFRESH)
+                .putExtra("start", occurrence.startMillis)
+                .putExtra("displayed", summary)
+                .putExtra("title", occurrence.title)
+                .putExtra("location", occurrence.location)
+            val pending = PendingIntent.getBroadcast(
+                context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val alarm = alarms(context)
+            if (canScheduleExact(alarm)) {
+                try {
+                    alarm.setExact(AlarmManager.RTC, copy.nextUpdate, pending)
+                    return
+                } catch (_: SecurityException) {
+                    // Access can change between checking and scheduling.
+                }
+            }
+            alarm.set(AlarmManager.RTC, copy.nextUpdate, pending)
+            // Android can batch inexact alarms. While alive, update at the boundary without waking the phone.
+            val app = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                executor.execute {
+                    try {
+                        refresh(app, intent)
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Refresh failed: ${error.javaClass.simpleName}")
+                    }
+                }
+            }, copy.nextUpdate - now)
+        }
+    }
+
+    fun refresh(context: Context, intent: Intent) {
+        val id = intent.data?.lastPathSegment ?: return
+        val start = intent.getLongExtra("start", 0L)
+        val now = System.currentTimeMillis()
+        if (now >= start || !notificationsAllowed(context)) return
+        // Dismissed, revoked or superseded notifications must not reappear.
+        val active = notifications(context).activeNotifications.firstOrNull { it.tag == id && it.id == NOTIFICATION_ID } ?: return
+        if (active.notification.extras.getString(Notification.EXTRA_TITLE) != intent.getStringExtra("displayed")) return
+        post(context, Occurrence(id, now, start,
+            intent.getStringExtra("title") ?: return, intent.getStringExtra("location") ?: return), now)
     }
 
     private fun cancel(context: Context, id: String) {
@@ -276,6 +346,7 @@ class CourseReminderReceiver : BroadcastReceiver() {
         CourseReminderScheduler.executor.execute {
             try {
                 when (intent.action) {
+                    CourseReminderScheduler.ACTION_REFRESH -> CourseReminderScheduler.refresh(application, intent)
                     CourseReminderScheduler.ACTION_FIRE -> CourseReminderScheduler.deliver(application, intent)
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_MY_PACKAGE_REPLACED,

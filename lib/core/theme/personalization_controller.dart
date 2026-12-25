@@ -12,6 +12,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 原为 features/home 下的主屏控制器；因被 settings 个性化页共享而下沉至
 /// core/theme，prefs key 保持不变。
 
+enum HomeBackgroundStyle {
+  solid('纯色'),
+  soft('柔光', 1),
+  fluid('流体', 0),
+  ripple('涟漪', 2),
+  custom('自定义');
+
+  const HomeBackgroundStyle(this.label, [this.shader]);
+  final String label;
+  final int? shader;
+  bool get animated => shader != null;
+}
+
 enum HomeBackgroundFit {
   cover('填充', BoxFit.cover),
   contain('适应', BoxFit.contain),
@@ -30,6 +43,7 @@ class PersonalizationController {
       PersonalizationController._();
 
   static const _keyBackgroundPath = 'home_background_image_path';
+  static const _keyStyle = 'home_background_style';
   static const _keyShaderEnabled = 'home_shader_enabled';
   static const _keyLegacyColorFilterEnabled = 'home_color_filter_enabled';
   static const _keyShaderStrength = 'home_shader_strength';
@@ -51,16 +65,7 @@ class PersonalizationController {
 
   final ValueNotifier<String?> backgroundImagePath = ValueNotifier(null);
 
-  /// 流体 Shader 的出厂默认值（新安装为开）。
-  ///
-  /// 流体 Shader 并非对壁纸做滤镜：它用壁纸取色（未设壁纸时用主题色）**程序化生成**
-  /// 背景，不依赖壁纸，设了壁纸则会替换壁纸画面。所以升级用户里「已设壁纸、从未碰过此开关」的人不能被静默
-  /// 切换，见 [init] 的迁移分支。
-  static const bool kShaderEnabledDefault = true;
-
-  final ValueNotifier<bool> shaderEnabled = ValueNotifier(
-    kShaderEnabledDefault,
-  );
+  final backgroundStyle = ValueNotifier(HomeBackgroundStyle.soft);
   final ValueNotifier<double> shaderStrength = ValueNotifier(0.45);
   final ValueNotifier<double> shaderOpacity = ValueNotifier(1.0);
   final ValueNotifier<double> shaderAnimationSpeed = ValueNotifier(1.0);
@@ -351,16 +356,24 @@ class PersonalizationController {
     final storedShader =
         prefs.getBool(_keyShaderEnabled) ??
         prefs.getBool(_keyLegacyColorFilterEnabled);
-    if (storedShader != null) {
-      // 用户（或旧版本）明确存过的值永远优先，包括显式 false。
-      shaderEnabled.value = storedShader;
-    } else if (hadStoredWallpaper) {
-      // 键缺失 + 已有壁纸 = 升级前的老用户从未选择过 Shader：保持他们看到的
-      // 纯壁纸，并落盘成显式 false，避免之后删壁纸 / 重装前再次被默认值翻转。
-      shaderEnabled.value = false;
-      await prefs.setBool(_keyShaderEnabled, false);
+    final name = prefs.getString(_keyStyle);
+    final saved = HomeBackgroundStyle.values
+        .where((style) => style.name == name)
+        .firstOrNull;
+    final photo = backgroundImagePath.value != null;
+    if (saved != null) {
+      backgroundStyle.value = saved == HomeBackgroundStyle.custom && !photo
+          ? HomeBackgroundStyle.solid
+          : saved;
+    } else if (storedShader == true) {
+      backgroundStyle.value = HomeBackgroundStyle.fluid;
+    } else if (storedShader == false || hadStoredWallpaper) {
+      backgroundStyle.value = photo
+          ? HomeBackgroundStyle.custom
+          : HomeBackgroundStyle.solid;
+      if (storedShader == null) await prefs.setBool(_keyShaderEnabled, false);
     } else {
-      shaderEnabled.value = kShaderEnabledDefault;
+      backgroundStyle.value = HomeBackgroundStyle.soft;
     }
 
     if (prefs.containsKey(_keyRetiredHeaderGlass)) {
@@ -403,10 +416,6 @@ class PersonalizationController {
     fullDayCoursesEnabled.value = prefs.getBool(_keyFullDayCourses) ?? true;
     homeCampusNoticeEnabled.value =
         prefs.getBool(_keyHomeCampusNotice) ?? false;
-
-    if (backgroundImagePath.value != null) {
-      unawaited(getMonetColors());
-    }
   }
 
   Future<void> setBackgroundImagePath(String? path) async {
@@ -420,18 +429,19 @@ class PersonalizationController {
     _monetSourcePath = null;
     monetColors.value = null;
     backgroundImagePath.value = path;
-    if (shaderEnabled.value) {
-      unawaited(getMonetColors());
-    }
+    await setBackgroundStyle(
+      path == null ? HomeBackgroundStyle.solid : HomeBackgroundStyle.custom,
+    );
   }
 
-  Future<void> setShaderEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyShaderEnabled, enabled);
-    shaderEnabled.value = enabled;
-    if (enabled) {
-      unawaited(getMonetColors());
+  Future<void> setBackgroundStyle(HomeBackgroundStyle style) async {
+    if (style == HomeBackgroundStyle.custom &&
+        backgroundImagePath.value == null) {
+      return;
     }
+    backgroundStyle.value = style;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyStyle, style.name);
   }
 
   Future<void> setShaderStrength(double value) async {
@@ -510,7 +520,7 @@ class PersonalizationController {
   @visibleForTesting
   void debugReset() {
     backgroundImagePath.value = null;
-    shaderEnabled.value = kShaderEnabledDefault;
+    backgroundStyle.value = HomeBackgroundStyle.soft;
     shaderStrength.value = 0.45;
     shaderOpacity.value = 1.0;
     shaderAnimationSpeed.value = 1.0;

@@ -29,7 +29,6 @@ import 'package:jxu_campus_hub/features/home/home_page.dart';
 import 'package:jxu_campus_hub/features/my/my_page.dart';
 import 'package:jxu_campus_hub/features/notification_center/notification_center_page.dart';
 
-import 'package:jxu_campus_hub/features/settings/home_personalization_page.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/features/settings/theme_material_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/glass_top_bar.dart';
@@ -384,21 +383,25 @@ void main() {
 
   // 首页个性化：展开 Shader 滑条，超高视口一次呈现全部四个分组。
   previewTest('page_home_personalization_light', (tester) async {
-    await PersonalizationController.instance.setShaderEnabled(true);
+    await PersonalizationController.instance.setBackgroundStyle(
+      HomeBackgroundStyle.fluid,
+    );
     await renderPage(
       tester,
       'page_home_personalization_light',
-      const HomePersonalizationPage(),
+      const ThemeMaterialPage(initialHome: true),
       logicalSize: const Size(412, 1500),
     );
   });
 
   previewTest('page_home_personalization_dark', (tester) async {
-    await PersonalizationController.instance.setShaderEnabled(true);
+    await PersonalizationController.instance.setBackgroundStyle(
+      HomeBackgroundStyle.fluid,
+    );
     await renderPage(
       tester,
       'page_home_personalization_dark',
-      const HomePersonalizationPage(),
+      const ThemeMaterialPage(initialHome: true),
       brightness: Brightness.dark,
       logicalSize: const Size(412, 1500),
     );

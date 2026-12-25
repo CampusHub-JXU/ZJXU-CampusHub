@@ -8,6 +8,7 @@ on:
       - 'tool/whats_changed.dart'
       - 'tool/check_ui_copy.dart'
       - 'tool/check_ui_delta.dart'
+      - 'tool/check_gallery_aot.py'
       - '.gitmodules'
       - 'analysis_options.yaml'
       - 'lib/**'
@@ -28,6 +29,7 @@ on:
       - 'tool/whats_changed.dart'
       - 'tool/check_ui_copy.dart'
       - 'tool/check_ui_delta.dart'
+      - 'tool/check_gallery_aot.py'
       - '.gitmodules'
       - 'analysis_options.yaml'
       - 'lib/**'
@@ -77,6 +79,7 @@ jobs:
               - 'tool/whats_changed.dart'
               - 'tool/check_ui_copy.dart'
               - 'tool/check_ui_delta.dart'
+              - 'tool/check_gallery_aot.py'
               - '.gitmodules'
               - 'lib/**'
               - 'test/**'
@@ -118,6 +121,25 @@ jobs:
         run: |
           baseline="$(mktemp -d)"
           dart tool/check_ui_delta.dart "$baseline" .
+      - name: Verify Dev gallery, appearance and account privacy
+        if: ${{ !cancelled() }}
+        run: >-
+          flutter test --no-pub --concurrency=1
+          test/features/settings/theme_material_page_test.dart
+          test/features/settings/settings_page_test.dart
+          test/features/settings/home_personalization_page_test.dart
+          test/features/settings/background_editor_page_test.dart
+          test/features/settings/course_reminder_settings_test.dart
+          test/features/settings/calendar_sync_settings_test.dart
+          test/core/theme/personalization_controller_test.dart
+          test/core/theme/home_fluid_background_test.dart
+          test/features/my/my_page_test.dart
+      - name: Verify Profile AOT excludes CampusUI gallery
+        if: ${{ !cancelled() }}
+        run: python3 tool/check_gallery_aot.py profile
+      - name: Verify Release AOT excludes CampusUI gallery
+        if: ${{ !cancelled() }}
+        run: python3 tool/check_gallery_aot.py release
       - name: Home hero position, emblem scale and top bar shadow clipping
         if: ${{ !cancelled() }}
         run: >-

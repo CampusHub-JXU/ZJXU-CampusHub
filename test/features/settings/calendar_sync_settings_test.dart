@@ -216,7 +216,7 @@ void main() {
 
     await pumpSettingsPage(tester, platform: TargetPlatform.macOS);
 
-    expect(find.text('主题与材质'), findsOneWidget);
+    expect(find.text('主题与首页'), findsOneWidget);
     expect(find.text('写入系统日历'), findsNothing);
     expect(native.calls, isEmpty);
   }, timeout: perTestTimeout);
@@ -570,36 +570,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('日历同步不影响「提前提醒」下拉，开启原生课前提醒后恢复', (tester) async {
+  testWidgets('日历同步不影响「提醒时间」下拉，开启原生课前提醒后恢复', (tester) async {
     await pumpSettingsPage(tester);
-    await revealReminderDropdown(tester);
-
+    final dropdown = find.byKey(const Key('calendar_reminder_dropdown'));
     expect(find.text('课前提醒'), findsOneWidget);
-    expect(find.text('提前提醒'), findsOneWidget);
-    expect(find.text('开启课前提醒后生效'), findsNothing);
-    expect(
-      tester
-          .widget<AppDropdown<int>>(
-            find.byKey(const Key('calendar_reminder_dropdown')),
-          )
-          .onChanged,
-      isNull,
-    );
-
-    // 仅开启日历导出不会启用「提前提醒」下拉（两者清晰分离）。
+    expect(find.text('提醒时间'), findsNothing);
+    expect(dropdown, findsNothing);
     await seedEnabled();
     await tester.pumpAndSettle();
-    await revealReminderDropdown(tester);
-    expect(find.text('开启课前提醒后生效'), findsNothing);
-    expect(
-      tester
-          .widget<AppDropdown<int>>(
-            find.byKey(const Key('calendar_reminder_dropdown')),
-          )
-          .onChanged,
-      isNull,
-    );
-
+    expect(dropdown, findsNothing);
     await seedReminderEnabled();
     await tester.pumpAndSettle();
     expect(find.text('开启课前提醒后生效'), findsNothing);
@@ -613,12 +592,12 @@ void main() {
     );
   }, timeout: perTestTimeout);
 
-  testWidgets('提前提醒下拉可改并持久化，不产生任何日历事件写入', (tester) async {
+  testWidgets('提醒时间下拉可改并持久化，不产生任何日历事件写入', (tester) async {
     await seedReminderEnabled();
     await pumpSettingsPage(tester);
     await revealReminderDropdown(tester);
 
-    expect(find.text('提前提醒'), findsOneWidget);
+    expect(find.text('提醒时间'), findsOneWidget);
     expect(find.text('提前 20 分钟'), findsWidgets);
     expect(CalendarReminderSettings.instance.reminderMinutes, 20);
 
@@ -649,7 +628,7 @@ void main() {
     );
   }, timeout: perTestTimeout);
 
-  testWidgets('提前提醒预设 0 标注为课程开始时提醒，日历导出磁贴不混示提醒时间', (tester) async {
+  testWidgets('提醒时间预设 0 标注为上课时，日历导出磁贴不混示提醒时间', (tester) async {
     await seedEnabled();
     await seedReminderEnabled();
     await pumpSettingsPage(tester);
@@ -658,17 +637,17 @@ void main() {
     await tester.tap(find.byKey(const Key('calendar_reminder_dropdown')));
     await tester.pumpAndSettle();
 
-    // 0 分钟 = 课程开始时提醒（原生固定按 triggerMillis == startMillis 触发），不是「不提醒」。
-    expect(find.text('课程开始时提醒'), findsOneWidget);
+    // 0 分钟 = 上课时（原生固定按 triggerMillis == startMillis 触发），不是「不提醒」。
+    expect(find.text('上课时'), findsOneWidget);
     expect(find.text('不提醒'), findsNothing);
     expect(find.text('提前 20 分钟'), findsWidgets);
 
-    await tester.tap(find.text('课程开始时提醒').last);
+    await tester.tap(find.text('上课时').last);
     await tester.pumpAndSettle();
     expect(CalendarReminderSettings.instance.reminderMinutes, 0);
-    expect(find.text('课程开始时提醒'), findsWidgets);
+    expect(find.text('上课时'), findsWidgets);
     expect(find.text('不提醒'), findsNothing);
-    // 写入系统日历磁贴展示「已开启」，不冒充「课程开始时提醒」。
+    // 写入系统日历磁贴展示「已开启」，不冒充「上课时」。
     await tester.scrollUntilVisible(
       find.text('写入系统日历'),
       -200,

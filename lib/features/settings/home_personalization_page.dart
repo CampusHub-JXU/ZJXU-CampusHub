@@ -1,82 +1,93 @@
-import 'package:prism_ui/campus.dart';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/theme/app_design_tokens.dart';
-import '../../core/theme/widgets/app_wallpaper_backdrop.dart';
-import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/plain_list.dart';
 import 'widgets/personalization_background_section.dart';
 import 'widgets/personalization_home_section.dart';
 
-class HomePersonalizationPage extends StatelessWidget {
-  const HomePersonalizationPage({super.key, this.homeSceneBuilder});
-
+class HomePersonalizationSection extends StatelessWidget {
+  const HomePersonalizationSection({super.key, this.homeSceneBuilder});
   final WidgetBuilder? homeSceneBuilder;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const GlassTopBar(title: Text('首页个性化')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: AppLayout.contentMaxWidth,
-          ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              key: const Key('personalization_scroll'),
-              padding: AppLayout.contentPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (homeSceneBuilder case final builder?) ...[
-                    _HomePreview(scene: builder),
-                    const SizedBox(height: kPlainListGroupGap),
-                  ],
-                  const PersonalizationBackgroundSection(),
-                  const SizedBox(height: kPlainListGroupGap),
-                  const PersonalizationHomeSection(),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    const controls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PersonalizationBackgroundSection(),
+        SizedBox(height: kPlainListGroupGap),
+        PersonalizationHomeSection(),
+      ],
+    );
+    final scene = homeSceneBuilder;
+    if (scene == null) return controls;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final preview = _HomePreview(scene: scene);
+        if (box.maxWidth >= 560 &&
+            MediaQuery.textScalerOf(context).scale(16) <= 20) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 2, child: preview),
+              const SizedBox(width: AppSpacing.roomy),
+              const Expanded(flex: 3, child: controls),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            preview,
+            const SizedBox(height: AppSpacing.md),
+            controls,
+          ],
+        );
+      },
     );
   }
 }
 
 class _HomePreview extends StatelessWidget {
   const _HomePreview({required this.scene});
-
   final WidgetBuilder scene;
 
-  Widget _scene(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const AppWallpaperBackdrop(),
-        SingleChildScrollView(
-          primary: false,
-          child: ExcludeSemantics(child: IgnorePointer(child: scene(context))),
+  Widget _scene(BuildContext context) => Material(
+    color: Theme.of(context).scaffoldBackgroundColor,
+    child: MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(padding: MediaQueryData.fromView(View.of(context)).padding),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: BackdropGroup(
+          child: SingleChildScrollView(
+            primary: false,
+            child: ExcludeSemantics(
+              child: IgnorePointer(child: Builder(builder: scene)),
+            ),
+          ),
         ),
-      ],
-    );
-  }
+      ),
+    ),
+  );
 
   void _expand(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (context) => Material(
-          child: SafeArea(
-            child: Column(
-              children: [
-                Expanded(child: _scene(context)),
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
+        builder: (context) => Stack(
+          fit: StackFit.expand,
+          children: [
+            _scene(context),
+            SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
                   child: CampusButton.icon(
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.fullscreen_exit_rounded),
@@ -84,9 +95,9 @@ class _HomePreview extends StatelessWidget {
                     variant: CampusButtonVariant.secondary,
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -94,84 +105,70 @@ class _HomePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final viewport = MediaQuery.sizeOf(context);
+    if (viewport.isEmpty) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
-    const frameWidth = 3.0;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.sheet),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.primaryContainer.withValues(alpha: .72),
-            colors.surfaceContainerLow,
-          ],
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              label: '放大首页预览',
+    final radius = BorderRadius.circular(AppRadius.card);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final maxHeight = (viewport.height * .35).clamp(180.0, 380.0);
+        final width = math.min(box.maxWidth, maxHeight * viewport.aspectRatio);
+        return Center(
+          child: Semantics(
+            button: true,
+            label: '放大首页预览',
+            child: GestureDetector(
+              key: const Key('personalization_preview_expand'),
+              onTap: () => _expand(context),
               child: Container(
+                width: width,
+                height: width / viewport.aspectRatio,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  borderRadius: radius,
                   boxShadow: [
                     BoxShadow(
-                      color: colors.shadow.withValues(alpha: .13),
-                      blurRadius: 18,
+                      color: colors.shadow.withValues(alpha: .12),
+                      blurRadius: 20,
                       offset: const Offset(0, 6),
                     ),
                   ],
-                  border: Border.all(color: colors.surface, width: frameWidth),
                 ),
-                child: Material(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  borderRadius: BorderRadius.circular(
-                    AppRadius.card - frameWidth,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const Key('personalization_preview_expand'),
-                    onTap: () => _expand(context),
-                    child: AspectRatio(
-                      aspectRatio: 390 / 560,
-                      child: FittedBox(
-                        child: SizedBox(
-                          width: 390,
-                          height: 560,
-                          child: _scene(context),
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FittedBox(
+                      child: SizedBox.fromSize(
+                        size: viewport,
+                        child: _scene(context),
+                      ),
+                    ),
+                    Positioned(
+                      right: AppSpacing.sm,
+                      bottom: AppSpacing.sm,
+                      child: IgnorePointer(
+                        child: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: colors.surface,
+                          child: Icon(
+                            Icons.open_in_full_rounded,
+                            size: 15,
+                            color: colors.onSurface,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '首页预览',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 18),
-                CampusButton.icon(
-                  onPressed: () => _expand(context),
-                  icon: const Icon(Icons.fullscreen_rounded),
-                  label: const Text('放大'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

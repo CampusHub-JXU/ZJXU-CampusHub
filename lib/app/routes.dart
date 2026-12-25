@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:prism_ui/campus_gallery.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -7,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'ai_export_sources.dart';
 import 'app_route_observer.dart';
 import 'app_shell_page.dart';
-import 'profile_overview_loader.dart';
 import '../core/theme/app_preferences_controller.dart';
 import '../features/home/home_page.dart';
 import '../features/my/my_page.dart';
@@ -36,15 +36,13 @@ import '../features/settings/feedback_page.dart';
 import '../features/settings/feedback_hub_page.dart';
 import '../features/settings/performance_diagnostics_page.dart';
 import '../features/settings/theme_material_page.dart';
-import '../features/settings/home_personalization_page.dart';
 import '../features/settings/background_editor_page.dart';
 import '../features/settings/desktop_background_page.dart';
 import '../features/settings/permissions_page.dart';
 import '../features/update/mandatory_update_page.dart';
 import '../features/welcome/welcome_page.dart';
 import '../core/update/mandatory_update_controller.dart';
-import '../features/home/home_surface_scene.dart';
-import '../features/home/models/example_campus_snapshot.dart';
+import '../features/home/home_zone_controller.dart';
 import '../features/dorm_electricity/dorm_electricity_page.dart';
 import '../features/dorm_electricity/dorm_electricity_settings_page.dart';
 import '../features/qzxy_bath/qzxy_bath_page.dart';
@@ -138,11 +136,7 @@ final GoRouter appRouter = GoRouter(
             GoRoute(
               path: '/my',
               name: 'my',
-              builder: (context, state) => const MyPage(
-                overviewLoader: restoreProfileOverview,
-                overviewRefresher: refreshProfileOverview,
-                overviewNeedsAutoRefresh: profileOverviewNeedsRefresh,
-              ),
+              builder: (context, state) => const MyPage(),
             ),
           ],
         ),
@@ -287,31 +281,34 @@ final GoRouter appRouter = GoRouter(
         onAiShortcut: (_) => unawaited(context.pushNamed('ai-settings')),
       ),
     ),
-    _appRoute(
-      path: '/ui-gallery',
-      name: 'ui-gallery',
-      builder: (context, state) {
-        final prefs = AppPreferencesController.instance.state;
-        return CampusUiGalleryPage(
-          seedColor: prefs.seedColor,
-          themeMode: prefs.materialThemeMode,
-          pureBlack: prefs.pureBlack,
-          reduceMotion: prefs.reduceMotion,
-        );
-      },
-    ),
+    // 与设置入口一起在非调试构建中裁剪，避免路由表保留整个样板页。
+    if (kDebugMode)
+      _appRoute(
+        path: '/ui-gallery',
+        name: 'ui-gallery',
+        builder: (context, state) {
+          final prefs = AppPreferencesController.instance.state;
+          return CampusUiGalleryPage(
+            seedColor: prefs.seedColor,
+            themeMode: prefs.materialThemeMode,
+            pureBlack: prefs.pureBlack,
+            reduceMotion: prefs.reduceMotion,
+          );
+        },
+      ),
     _appRoute(
       path: '/appearance/theme',
       name: 'appearance-theme',
-      builder: (context, state) => const ThemeMaterialPage(),
+      builder: (context, state) => ThemeMaterialPage(
+        homeSceneBuilder: HomeZoneController.instance.preview,
+      ),
     ),
     _appRoute(
       path: '/appearance/personalization',
       name: 'appearance-personalization',
-      builder: (context, state) => HomePersonalizationPage(
-        homeSceneBuilder: (context) => const HomeSurfaceScene(
-          presentation: ExampleCampusSnapshot.presentation,
-        ),
+      builder: (context, state) => ThemeMaterialPage(
+        initialHome: true,
+        homeSceneBuilder: HomeZoneController.instance.preview,
       ),
     ),
     _appRoute(
