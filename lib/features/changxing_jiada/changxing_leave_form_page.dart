@@ -7,6 +7,7 @@ import 'changxing_jiada_model.dart';
 import 'changxing_jiada_service.dart';
 import 'changxing_jiada_widgets.dart';
 import '../../core/theme/app_design_tokens.dart';
+import '../../shared/widgets/app_date_time_picker_sheet.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/plain_list.dart';
 
@@ -132,8 +133,9 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
         ? (_startTime ?? DateTime.now())
         : (_endTime ?? _startTime ?? DateTime.now());
 
-    final date = await showDatePicker(
-      context: context,
+    final date = await showAppDatePicker(
+      context,
+      title: isStart ? '选择开始日期' : '选择结束日期',
       initialDate: initial,
       firstDate: DateTime(2020, 1, 1),
       lastDate: DateTime(2100, 12, 31),
@@ -141,8 +143,9 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
     if (date == null) return;
     if (!mounted) return;
 
-    final time = await showTimePicker(
-      context: context,
+    final time = await showAppTimePicker(
+      context,
+      title: isStart ? '选择开始时间' : '选择结束时间',
       initialTime: TimeOfDay.fromDateTime(initial),
     );
     if (time == null) return;
@@ -321,21 +324,21 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('联系方式'),
-                TextField(
+                CampusTextField(
                   controller: _userPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: '本人联系方式'),
+                  label: '本人联系方式',
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                CampusTextField(
                   controller: _emergencyContactController,
-                  decoration: const InputDecoration(labelText: '紧急联系人'),
+                  label: '紧急联系人',
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                CampusTextField(
                   controller: _emergencyPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: '联系人电话'),
+                  label: '联系人电话',
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('出行交通方式'),
@@ -363,14 +366,12 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 PlainSectionHeader(_isLeaveRequest ? '请假事由' : '离校事由'),
-                TextField(
+                CampusTextField(
                   controller: _reasonController,
                   minLines: 3,
                   maxLines: 5,
                   maxLength: 200,
-                  decoration: InputDecoration(
-                    labelText: _isLeaveRequest ? '请假事由' : '离校事由',
-                  ),
+                  label: _isLeaveRequest ? '请假事由' : '离校事由',
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('目的地'),
@@ -384,11 +385,11 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                CampusTextField(
                   controller: _detailAddressController,
                   minLines: 2,
                   maxLines: 3,
-                  decoration: const InputDecoration(labelText: '详细地址'),
+                  label: '详细地址',
                 ),
                 if (_isLeaveRequest) ...[
                   const SizedBox(height: AppSpacing.listGroupGap),

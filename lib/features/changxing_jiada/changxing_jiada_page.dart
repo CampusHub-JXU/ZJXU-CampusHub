@@ -476,17 +476,20 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
         title: const Text(ChangxingJiadaPage.titleText),
         actions: loggedIn
             ? [
-                IconButton(
-                  tooltip: '刷新',
-                  onPressed: _loadingContent
-                      ? null
-                      : () => _loadDashboard(showGlobalLoading: true),
-                  icon: const Icon(Icons.refresh, size: 20),
+                CampusGlassIconButton(
+                  label: '刷新',
+                  onPressed: () {
+                    if (!_loadingContent) {
+                      unawaited(_loadDashboard(showGlobalLoading: true));
+                    }
+                  },
+                  icon: Icons.refresh,
                 ),
-                IconButton(
-                  tooltip: '退出登录',
-                  onPressed: _logout,
-                  icon: const Icon(Icons.logout, size: 20),
+                const SizedBox(width: AppSpacing.sm),
+                CampusGlassIconButton(
+                  label: '退出登录',
+                  onPressed: () => unawaited(_logout()),
+                  icon: Icons.logout,
                 ),
               ]
             : null,

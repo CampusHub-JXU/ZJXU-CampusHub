@@ -333,9 +333,9 @@ void main() {
       for (final row in ['开始时间', '结束时间']) {
         await tester.tap(find.text(row));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('OK'));
+        await tester.tap(find.text('确定'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('OK'));
+        await tester.tap(find.text('确定'));
         await tester.pumpAndSettle();
       }
       await _tapSubmit(tester, '提交');

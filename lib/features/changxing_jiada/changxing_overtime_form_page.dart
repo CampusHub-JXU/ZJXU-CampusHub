@@ -98,15 +98,13 @@ class _ChangxingOvertimeFormPageState extends State<ChangxingOvertimeFormPage> {
           : ListView(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
               children: [
-                TextField(
+                CampusTextField(
                   controller: _reasonController,
                   minLines: 5,
                   maxLines: 7,
                   maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: '超时事由',
-                    hintText: '请输入超时事由',
-                  ),
+                  label: '超时事由',
+                  hint: '请输入超时事由',
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 CampusButton(

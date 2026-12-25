@@ -1,5 +1,4 @@
 import 'package:prism_ui/campus.dart';
-import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import 'changxing_form_support.dart';
@@ -9,6 +8,7 @@ import 'changxing_jiada_service.dart';
 import 'changxing_jiada_widgets.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/glass_top_bar.dart';
+import '../../shared/widgets/app_date_time_picker_sheet.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/plain_list.dart';
 
@@ -140,8 +140,9 @@ class _ChangxingBackSchoolFormPageState
 
   Future<void> _pickReportDate() async {
     final initial = _reportDate ?? DateTime.now();
-    final date = await showDatePicker(
-      context: context,
+    final date = await showAppDatePicker(
+      context,
+      title: '选择返校日期',
       initialDate: initial,
       firstDate: DateTime(2020, 1, 1),
       lastDate: DateTime(2100, 12, 31),
@@ -275,10 +276,10 @@ class _ChangxingBackSchoolFormPageState
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
               children: [
                 const PlainSectionHeader('报到'),
-                TextField(
+                CampusTextField(
                   controller: _userPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: '手机号'),
+                  label: '手机号',
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('报到状态'),
@@ -304,38 +305,29 @@ class _ChangxingBackSchoolFormPageState
                   ],
                 ),
                 if (_isNormalBack)
-                  CampusListTile(
-                    title: '承诺：本人已熟悉开学报到要求',
-                    showChevron: false,
-                    onTap: () =>
-                        setState(() => _promiseChecked = !_promiseChecked),
-                    leading: CampusPrismTheme(
-                      child: prism.Checkbox(
-                        value: _promiseChecked,
-                        onChanged: (value) {
-                          setState(() => _promiseChecked = value ?? false);
-                        },
-                      ),
-                    ),
+                  CampusCheckboxTile(
+                    label: '承诺：本人已熟悉开学报到要求',
+                    value: _promiseChecked,
+                    onChanged: (value) {
+                      setState(() => _promiseChecked = value);
+                    },
                   ),
                 if (!_isNormalBack) ...[
                   const SizedBox(height: 8),
-                  TextField(
+                  CampusTextField(
                     controller: _notBackReasonController,
                     minLines: 3,
                     maxLines: 5,
                     maxLength: 1000,
-                    decoration: const InputDecoration(
-                      labelText: '无法正常报到原因',
-                      helperText: '不少于10个字',
-                    ),
+                    label: '无法正常报到原因',
+                    helperText: '不少于10个字',
                   ),
                 ],
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('籍贯与生源地'),
-                TextField(
+                CampusTextField(
                   controller: _nativePlaceController,
-                  decoration: const InputDecoration(labelText: '籍贯'),
+                  label: '籍贯',
                 ),
                 const SizedBox(height: 12),
                 PlainListGroup(
@@ -349,15 +341,15 @@ class _ChangxingBackSchoolFormPageState
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('紧急联系人'),
-                TextField(
+                CampusTextField(
                   controller: _emergencyContactController,
-                  decoration: const InputDecoration(labelText: '紧急联系人'),
+                  label: '紧急联系人',
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                CampusTextField(
                   controller: _emergencyPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: '联系人电话'),
+                  label: '联系人电话',
                 ),
                 if (_isNormalBack) ...[
                   const SizedBox(height: AppSpacing.listGroupGap),
@@ -385,11 +377,11 @@ class _ChangxingBackSchoolFormPageState
                     },
                   ),
                   const SizedBox(height: 12),
-                  TextField(
+                  CampusTextField(
                     controller: _trafficDetailController,
                     minLines: 2,
                     maxLines: 3,
-                    decoration: const InputDecoration(labelText: '交通信息详情'),
+                    label: '交通信息详情',
                   ),
                 ],
                 const SizedBox(height: AppSpacing.listGroupGap),
