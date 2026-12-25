@@ -117,6 +117,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('课前提醒'), findsNothing);
     expect(find.text('写入系统日历'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byType(EditableText),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.enterText(find.byType(EditableText), '日历 导出');
     await tester.pumpAndSettle();
     expect(find.text('写入系统日历'), findsOneWidget);

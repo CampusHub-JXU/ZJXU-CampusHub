@@ -152,13 +152,12 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
 
     final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(CampusRadius.lg);
-    final latestAt = overview == null ? null : _latestTimestamp(overview);
 
     return AppHardTileShell(
       radius: CampusRadius.lg,
       child: AppTileSurface(
         borderRadius: radius,
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         blurred: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -167,17 +166,21 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  '学习概览',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appText.group,
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    '学习概览',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.appText.group,
+                  ),
                 ),
                 if (overview != null &&
                     !overview.isEmpty &&
                     overview.termLabel != null) ...[
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
+                    flex: 3,
                     child: Text(
                       overview.termLabel!,
                       textAlign: TextAlign.end,
@@ -188,21 +191,36 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                   ),
                 ] else
                   const Spacer(),
-                if (overview != null &&
-                    (widget.refresher != null || _failure != null)) ...[
+                if (widget.refresher != null || _failure != null) ...[
                   const SizedBox(width: AppSpacing.xs),
-                  _RefreshButton(
-                    refreshing: _refreshing,
-                    onPressed: widget.refresher == null ? _load : _refresh,
-                  ),
+                  if (overview == null)
+                    const SizedBox.square(dimension: 48)
+                  else
+                    _RefreshButton(
+                      refreshing: _refreshing,
+                      onPressed: widget.refresher == null ? _load : _refresh,
+                    ),
                 ],
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
             if (overview == null || (overview.isEmpty && _refreshing))
-              const Column(
-                spacing: AppSpacing.md,
-                children: [SkeletonBox(height: 44), SkeletonBox(height: 44)],
+              const Row(
+                spacing: 16,
+                children: [
+                  Expanded(flex: 2, child: SkeletonBox(height: 56)),
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      spacing: 8,
+                      children: [
+                        SkeletonBox(height: 20),
+                        SkeletonBox(height: 20),
+                        SkeletonBox(height: 20),
+                      ],
+                    ),
+                  ),
+                ],
               )
             else if (overview.isEmpty)
               Text(
@@ -212,19 +230,19 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                 ),
               )
             else ...[
-              _buildStatGrid(cs, overview),
-              if (latestAt != null || _failure != null) ...[
-                const SizedBox(height: AppSpacing.lg),
-                if (latestAt == null)
-                  Text(
-                    _failure!,
-                    style: context.appText.meta.copyWith(color: cs.error),
-                  )
-                else
+              _buildMetrics(cs, overview),
+              if (_failure != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                if (_latestTimestamp(overview) case final latestAt?)
                   RefreshStatusLine(
                     updatedAt: latestAt,
                     now: widget.now?.call(),
-                    failed: _failure != null,
+                    failed: true,
+                  )
+                else
+                  Text(
+                    _failure!,
+                    style: context.appText.meta.copyWith(color: cs.error),
                   ),
               ],
             ],
@@ -234,7 +252,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     );
   }
 
-  Widget _buildStatGrid(ColorScheme cs, ProfileOverview overview) {
+  Widget _buildMetrics(ColorScheme cs, ProfileOverview overview) {
     final gpa = overview.gpa;
     final avg = overview.averageScore;
     final earned = overview.earnedCredits;
@@ -250,42 +268,73 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
         : '--';
     final balanceText = balance != null ? _formatBalance(balance) : '--';
 
+    final type = context.appText;
     final metrics = [
-      (
-        'GPA',
-        gpaText,
-        cs.brightness == Brightness.dark ? cs.onSurface : cs.primary,
-      ),
-      ('均分', avgText, cs.onSurface),
-      ('已获学分', creditsText, cs.onSurface),
-      ('一卡通余额', balanceText, cs.onSurface),
+      ('均分', avgText),
+      ('已获学分', creditsText),
+      ('一卡通余额', balanceText),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns =
-            constraints.maxWidth >=
-                MediaQuery.textScalerOf(context).scale(128) * 4 +
-                    AppSpacing.md * 3
-            ? 4
-            : 2;
-        final width =
-            (constraints.maxWidth - AppSpacing.md * (columns - 1)) / columns;
-        return Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.md,
-          children: [
-            for (final (label, value, color) in metrics)
-              SizedBox(
-                width: width,
-                child: _OverviewStatCell(
-                  label: label,
-                  value: value,
-                  valueColor: value == '--' ? cs.onSurfaceVariant : color,
+    return Row(
+      spacing: AppSpacing.lg,
+      children: [
+        Expanded(
+          flex: 2,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AppSpacing.xs,
+            children: [
+              Text('GPA', style: type.meta),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  gpaText,
+                  maxLines: 1,
+                  style: AppHeroType.short.copyWith(
+                    color: gpa == null ? cs.onSurfaceVariant : cs.onSurface,
+                  ),
                 ),
               ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+        Expanded(
+          flex: 3,
+          child: Column(
+            spacing: AppSpacing.sm,
+            children: [
+              for (final (label, value) in metrics)
+                Row(
+                  spacing: AppSpacing.sm,
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: Text(label, style: type.meta),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 1,
+                      child: FittedBox(
+                        alignment: Alignment.centerRight,
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          style: type.rowTitleStrong.copyWith(
+                            color: value == '--'
+                                ? cs.onSurfaceVariant
+                                : cs.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -348,44 +397,6 @@ class _RefreshButton extends StatelessWidget {
         foregroundColor: cs.onSurfaceVariant,
         minimumSize: const Size.square(48),
       ),
-    );
-  }
-}
-
-class _OverviewStatCell extends StatelessWidget {
-  const _OverviewStatCell({
-    required this.label,
-    required this.value,
-    required this.valueColor,
-  });
-
-  final String label;
-  final String value;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: context.appText.meta,
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            maxLines: 1,
-            style: AppCompactMetricType.value.copyWith(color: valueColor),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -11,6 +11,8 @@ import 'app_theme_controller.dart';
 import 'app_theme_palette.dart';
 import 'text_scale_controller.dart';
 
+enum LiquidGlassMode { off, standard, ultra }
+
 enum AppThemePreference { system, light, dark }
 
 enum AppColorPreference { preset, custom }
@@ -25,6 +27,7 @@ class AppPreferences {
   final Color customSeedColor;
   final bool pureBlack;
   final bool reduceMotion;
+  final LiquidGlassMode liquidGlassMode;
   final CampusGlassLevel glassLevel;
   final double textScale;
   final HomeTextColorPreference homeTextColor;
@@ -38,6 +41,7 @@ class AppPreferences {
     this.customSeedColor = AppThemeController.defaultCustomSeedColor,
     this.pureBlack = false,
     this.reduceMotion = false,
+    this.liquidGlassMode = LiquidGlassMode.standard,
     this.glassLevel = AppThemeController.defaultGlassLevel,
     this.textScale = 0.9,
     this.homeTextColor = HomeTextColorPreference.system,
@@ -52,6 +56,7 @@ class AppPreferences {
     Color? customSeedColor,
     bool? pureBlack,
     bool? reduceMotion,
+    LiquidGlassMode? liquidGlassMode,
     CampusGlassLevel? glassLevel,
     double? textScale,
     HomeTextColorPreference? homeTextColor,
@@ -65,6 +70,7 @@ class AppPreferences {
       customSeedColor: customSeedColor ?? this.customSeedColor,
       pureBlack: pureBlack ?? this.pureBlack,
       reduceMotion: reduceMotion ?? this.reduceMotion,
+      liquidGlassMode: liquidGlassMode ?? this.liquidGlassMode,
       glassLevel: glassLevel ?? this.glassLevel,
       textScale: textScale ?? this.textScale,
       homeTextColor: homeTextColor ?? this.homeTextColor,
@@ -166,6 +172,13 @@ class AppPreferencesController extends ChangeNotifier {
     notifyListeners();
 
     await AppPreferencesStore.instance.savePureBlack(value);
+  }
+
+  Future<void> setLiquidGlassMode(LiquidGlassMode value) async {
+    if (_state.liquidGlassMode == value) return;
+    _state = _state.copyWith(liquidGlassMode: value);
+    notifyListeners();
+    await AppPreferencesStore.instance.saveLiquidGlassMode(value);
   }
 
   Future<void> setGlassLevel(CampusGlassLevel value) async {

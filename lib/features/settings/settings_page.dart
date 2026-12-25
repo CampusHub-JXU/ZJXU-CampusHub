@@ -587,35 +587,7 @@ class _SettingsPageState extends State<SettingsPage>
       MediaQuery.textScalerOf(context).scale(16) * 1.5 + 24,
     );
     return Scaffold(
-      appBar: GlassTopBar(
-        title: const Text('设置'),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(searchHeight + 8),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppLayout.contentMaxWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.lg,
-                  8,
-                ),
-                child: SizedBox(
-                  height: searchHeight,
-                  child: _SettingsSearchField(
-                    controller: _searchController,
-                    onChanged: (value) => setState(() => _searchQuery = value),
-                    onClear: _clearSearch,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      appBar: const GlassTopBar(title: Text('设置')),
       body: SafeArea(
         top: false,
         child: Center(
@@ -625,6 +597,25 @@ class _SettingsPageState extends State<SettingsPage>
             ),
             child: CustomScrollView(
               slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      0,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                    ),
+                    child: SizedBox(
+                      height: searchHeight,
+                      child: _SettingsSearchField(
+                        controller: _searchController,
+                        onChanged: (value) =>
+                            setState(() => _searchQuery = value),
+                        onClear: _clearSearch,
+                      ),
+                    ),
+                  ),
+                ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,

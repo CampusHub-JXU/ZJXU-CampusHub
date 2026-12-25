@@ -60,7 +60,7 @@ void main() {
   });
 
   testWidgets(
-    'full data renders GPA, average, credits, zero balance, term, and freshness',
+    'full data renders GPA, average, credits, zero balance, term without a timestamp',
     (tester) async {
       final now = DateTime(2026, 12, 6, 14, 30);
       final overview = ProfileOverview(
@@ -91,7 +91,7 @@ void main() {
       expect(find.text('88.6'), findsOneWidget);
       expect(find.text('92/160'), findsOneWidget);
       expect(find.text('0 元'), findsOneWidget);
-      expect(find.text('14:20 更新'), findsOneWidget);
+      expect(find.text('14:20 更新'), findsNothing);
       expect(find.text('--'), findsNothing);
     },
   );
@@ -119,7 +119,7 @@ void main() {
       expect(find.text('45.5'), findsOneWidget);
       expect(find.text('18.50 元'), findsOneWidget);
       expect(find.text('--'), findsNWidgets(2));
-      expect(find.text('12月5日 10:00 更新'), findsOneWidget);
+      expect(find.text('12月5日 10:00 更新'), findsNothing);
 
       final context = tester.element(find.byType(ProfileOverviewSection));
       final expectedColor = Theme.of(context).colorScheme.onSurfaceVariant;
@@ -164,57 +164,70 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('360dp width with textScaler 2.0 renders without overflow', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  for (final (width, scale) in [(360.0, 2.0), (400.0, 1.0), (440.0, 1.3)]) {
+    testWidgets(
+      '${width}dp width with textScaler $scale renders without overflow',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-    final now = DateTime(2026, 12, 6, 14, 30);
-    final overview = ProfileOverview(
-      termLabel: '2025-2026 第一学期',
-      gpa: 3.92,
-      averageScore: 91.5,
-      earnedCredits: 128.5,
-      requiredCredits: 160.5,
-      cardBalance: 1234.56,
-      gradesUpdatedAt: DateTime(2026, 12, 6, 11, 30),
-    );
+        final now = DateTime(2026, 12, 6, 14, 30);
+        final overview = ProfileOverview(
+          termLabel: '2025-2026 第一学期',
+          gpa: 3.92,
+          averageScore: 91.5,
+          earnedCredits: 128.5,
+          requiredCredits: 160.5,
+          cardBalance: 1234.56,
+          gradesUpdatedAt: DateTime(2026, 12, 6, 11, 30),
+        );
 
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(
-          size: Size(360, 800),
-          textScaler: TextScaler.linear(2.0),
-        ),
-        child: MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: kPlainListGutter,
-                vertical: AppSpacing.xl,
-              ),
-              child: ProfileOverviewSection(
-                enabled: true,
-                loader: () async => overview,
-                now: () => now,
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 800),
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: kPlainListGutter,
+                    vertical: AppSpacing.xl,
+                  ),
+                  child: ProfileOverviewSection(
+                    enabled: true,
+                    loader: () async => overview,
+                    refresher: () async => overview,
+                    now: () => now,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-    expect(find.text('学习概览'), findsOneWidget);
-    expect(find.text('3.92'), findsOneWidget);
-    expect(find.text('128.5/160.5'), findsOneWidget);
-    expect(find.text('1234.56 元'), findsOneWidget);
-    expect(find.text('11:30 更新'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+        expect(find.text('学习概览'), findsOneWidget);
+        expect(find.text('3.92'), findsOneWidget);
+        expect(find.text('128.5/160.5'), findsOneWidget);
+        expect(find.text('1234.56 元'), findsOneWidget);
+        expect(find.text('11:30 更新'), findsNothing);
+        final gpa = tester.getCenter(find.text('3.92'));
+        final rows = [
+          '均分',
+          '已获学分',
+          '一卡通余额',
+        ].map((s) => tester.getCenter(find.text(s))).toList();
+        expect(rows.every((p) => p.dx > gpa.dx), isTrue);
+        expect(rows[0].dy, lessThan(rows[1].dy));
+        expect(rows[1].dy, lessThan(rows[2].dy));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('empty cache auto-refreshes once and shows remote data', (
     tester,
@@ -295,6 +308,7 @@ void main() {
 
     expect(refreshes, 0);
     expect(find.text('3.10'), findsOneWidget);
+    expect(find.text('刷新失败'), findsNothing);
     expect(find.byKey(const Key('profile_overview_refresh')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('profile_overview_refresh')));
@@ -350,6 +364,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('3.10'), findsOneWidget);
+    expect(find.text('刷新失败'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

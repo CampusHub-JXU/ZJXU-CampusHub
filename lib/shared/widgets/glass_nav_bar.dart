@@ -17,44 +17,22 @@ class GlassNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onDestinationSelected;
 
-  static const double _barHeight = 74;
-
   @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
-    const margin = 16.0;
-    return Center(
-      heightFactor: 1,
-      child: Container(
-        margin: EdgeInsets.fromLTRB(margin, 0, margin, bottomInset + 8),
-        width: double.infinity,
-        height: _barHeight,
-        child: AppTextScaleGuard.chrome(
-          child: CampusGlassDock(
-            key: const Key('glass_nav_bar_surface'),
-            index: currentIndex,
-            onChanged: onDestinationSelected,
-            destinations: [
-              for (final d in destinations)
-                prism.NavigationDestination(
-                  label: d.label,
-                  icon: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Icon(d.icon, size: 28),
-                  ),
-                  selectedIcon: Padding(
-                    key: const Key('glass_nav_lens'),
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Icon(d.selectedIcon, size: 28),
-                  ),
-                ),
-            ],
+  Widget build(BuildContext context) => AppTextScaleGuard.chrome(
+    child: CampusGlassDock(
+      key: const Key('glass_nav_bar_surface'),
+      index: currentIndex,
+      onChanged: onDestinationSelected,
+      destinations: [
+        for (final d in destinations)
+          prism.NavigationDestination(
+            label: d.label,
+            icon: Icon(d.icon),
+            selectedIcon: Icon(d.selectedIcon),
           ),
-        ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class GlassNavBarDestination {

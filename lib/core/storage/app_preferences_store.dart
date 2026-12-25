@@ -20,6 +20,7 @@ class AppPreferencesStore {
   static const _customSeedColorKey = 'app_theme_custom_seed_color';
   static const _pureBlackKey = 'app_theme_pure_black_mode';
   static const _reduceMotionKey = 'app_reduce_motion';
+  static const _glassModeKey = 'app_theme_liquid_glass_mode';
   static const _glassLevelKey = 'app_theme_glass_level';
   static const _textScaleKey = 'text_scale_factor';
   static const _homeTextColorModeKey = 'app_theme_home_text_color_mode';
@@ -89,6 +90,9 @@ class AppPreferencesStore {
       customSeedColor: customSeedColor,
       pureBlack: pureBlack,
       reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
+      liquidGlassMode:
+          LiquidGlassMode.values.asNameMap()[prefs.getString(_glassModeKey)] ??
+          LiquidGlassMode.standard,
       glassLevel:
           CampusGlassLevel.values.asNameMap()[prefs.getString(
             _glassLevelKey,
@@ -136,6 +140,11 @@ class AppPreferencesStore {
   Future<void> savePureBlack(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_pureBlackKey, value);
+  }
+
+  Future<void> saveLiquidGlassMode(LiquidGlassMode value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_glassModeKey, value.name);
   }
 
   Future<void> saveGlassLevel(CampusGlassLevel value) async {

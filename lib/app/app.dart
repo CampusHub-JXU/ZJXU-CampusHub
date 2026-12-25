@@ -218,6 +218,10 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
         final media = MediaQuery.of(context);
+        final glass =
+            !media.disableAnimations &&
+            !prefs.reduceMotion &&
+            prefs.liquidGlassMode != LiquidGlassMode.off;
         // Relative to the ambient system textScaler: AppTextScaleScope
         // multiplies the system scale by the user factor and passes the
         // system scale through untouched at the default factor (0.9).
@@ -236,9 +240,17 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
                   reduceMotion: prefs.reduceMotion,
                   child: CampusGlassScope(
                     level: prefs.glassLevel,
-                    child: prism.LiquidGlassHost(
-                      enabled: !media.disableAnimations && !prefs.reduceMotion,
-                      child: child,
+                    child: prism.LiquidGlassScope(
+                      enabled: glass,
+                      quality:
+                          glass &&
+                              prefs.liquidGlassMode == LiquidGlassMode.ultra
+                          ? prism.LiquidGlassQuality.ultra
+                          : prism.LiquidGlassQuality.standard,
+                      child: prism.LiquidGlassHost(
+                        enabled: glass,
+                        child: child,
+                      ),
                     ),
                   ),
                 ),

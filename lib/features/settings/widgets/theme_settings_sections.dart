@@ -50,16 +50,42 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
               onChanged: _ctrl.setThemeMode,
             ),
             const SizedBox(height: kPlainListGroupGap),
-            const PlainSectionHeader('玻璃通透度'),
-            CampusGlassSegmentedControl<CampusGlassLevel>(
+            const PlainSectionHeader('液态玻璃'),
+            CampusGlassSegmentedControl<LiquidGlassMode>(
               items: const {
-                CampusGlassLevel.clear: '清透',
-                CampusGlassLevel.balanced: '均衡',
-                CampusGlassLevel.frosted: '磨砂',
+                LiquidGlassMode.off: '无',
+                LiquidGlassMode.standard: '标准',
+                LiquidGlassMode.ultra: '极致',
               },
-              value: prefs.glassLevel,
-              onChanged: _ctrl.setGlassLevel,
+              value: prefs.liquidGlassMode,
+              onChanged: _ctrl.setLiquidGlassMode,
             ),
+            const SizedBox(height: 8),
+            Text(
+              prefs.reduceMotion || MediaQuery.disableAnimationsOf(context)
+                  ? '已减弱动态效果，暂用实底'
+                  : switch (prefs.liquidGlassMode) {
+                      LiquidGlassMode.off => '实底，菜单即时打开',
+                      LiquidGlassMode.standard => '柔和玻璃，菜单轻盈展开',
+                      LiquidGlassMode.ultra => '折射透镜，水滴展开与弹性回落',
+                    },
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (prefs.liquidGlassMode != LiquidGlassMode.off &&
+                !prefs.reduceMotion &&
+                !MediaQuery.disableAnimationsOf(context)) ...[
+              const SizedBox(height: kPlainListGroupGap),
+              const PlainSectionHeader('玻璃通透度'),
+              CampusGlassSegmentedControl<CampusGlassLevel>(
+                items: const {
+                  CampusGlassLevel.clear: '清透',
+                  CampusGlassLevel.balanced: '均衡',
+                  CampusGlassLevel.frosted: '磨砂',
+                },
+                value: prefs.glassLevel,
+                onChanged: _ctrl.setGlassLevel,
+              ),
+            ],
             const SizedBox(height: kPlainListGroupGap),
             const PlainSectionHeader('主题色彩'),
             ThemeColorList(
@@ -82,7 +108,7 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                 ),
                 CampusSwitchTile(
                   title: '减弱动态效果',
-                  subtitle: '关闭液态玻璃弹性与高折射动效，改为轻量过渡',
+                  subtitle: '暂时关闭液态玻璃，简化动效',
                   value: prefs.reduceMotion,
                   onChanged: _ctrl.setReduceMotion,
                 ),

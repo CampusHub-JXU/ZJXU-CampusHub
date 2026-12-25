@@ -39,6 +39,33 @@ void main() {
     }
   });
 
+  testWidgets('液态玻璃默认标准，关闭隐藏通透度，减弱动态保留选择', (tester) async {
+    await pumpPage(tester, const ThemeMaterialPage());
+    final controller = AppPreferencesController.instance;
+    expect(controller.state.liquidGlassMode, LiquidGlassMode.standard);
+    for (final (label, mode) in [
+      ('无', LiquidGlassMode.off),
+      ('标准', LiquidGlassMode.standard),
+      ('极致', LiquidGlassMode.ultra),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(controller.state.liquidGlassMode, mode);
+      expect((await AppPreferencesStore.instance.load()).liquidGlassMode, mode);
+      expect(
+        find.text('玻璃通透度'),
+        mode == LiquidGlassMode.off ? findsNothing : findsOneWidget,
+      );
+    }
+    await controller.setReduceMotion(true);
+    await tester.pumpAndSettle();
+    expect(find.text('玻璃通透度'), findsNothing);
+    expect(
+      (await AppPreferencesStore.instance.load()).liquidGlassMode,
+      LiquidGlassMode.ultra,
+    );
+  });
+
   testWidgets('玻璃通透度默认均衡，三档选择立即生效并持久化', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());
     final controller = AppPreferencesController.instance;

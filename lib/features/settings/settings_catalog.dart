@@ -215,6 +215,12 @@ const settingsCatalog = <SettingsItem>[
     routeName: 'appearance-theme',
   ),
   SettingsItem(
+    title: '液态玻璃',
+    keywords: '通透度 标准 极致 清透 均衡 磨砂 折射 glass',
+    breadcrumb: '主题与材质',
+    routeName: 'appearance-theme',
+  ),
+  SettingsItem(
     title: '主题色彩',
     keywords:
         '嘉大红 嘉大蓝 湖青 紫罗兰 樱粉 暖橙 松绿 石墨 自定义主题色 配色 颜色 种子色 色卡 color palette seed',

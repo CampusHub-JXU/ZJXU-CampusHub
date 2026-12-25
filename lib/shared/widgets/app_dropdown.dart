@@ -140,7 +140,6 @@ class _AppDropdownState<T> extends State<AppDropdown<T>>
     final picked = await showCampusGlassMenu<AppDropdownItem<T>>(
       anchor,
       menuKey: const ValueKey('app-dropdown-menu'),
-      expressive: false,
       anchorGap: 4,
       width: math.max(anchor.size!.width + 80, 168),
       maxHeight: 320,

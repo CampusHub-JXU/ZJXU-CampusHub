@@ -30,7 +30,7 @@ void main() {
     await resetTestEnvironment();
   });
 
-  /// 只滚动正文，避开常驻搜索框的横向滚动容器。
+  /// 只滚动正文，避开搜索框的横向滚动容器。
   Future<void> scrollSettingsTo(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(
       finder,
@@ -507,7 +507,7 @@ void main() {
     expect(find.byType(WelcomePage), findsNothing);
   });
 
-  testWidgets('滚动正文时标题和搜索栏保持常驻', (tester) async {
+  testWidgets('滚动时保留标题，搜索框随正文离开并在回顶后恢复检索', (tester) async {
     await pumpPage(tester, const SettingsPage());
 
     final searchField = find.byType(EditableText);
@@ -518,12 +518,15 @@ void main() {
 
     expect(
       find.ancestor(of: searchField, matching: find.byType(GlassTopBar)),
-      findsOneWidget,
+      findsNothing,
     );
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
 
-    expect(searchField, findsOneWidget);
+    expect(searchField.hitTestable(), findsNothing);
+    expect(find.text('设置').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
     final afterTopLeft = tester.getTopLeft(searchField);
     expect(afterTopLeft, beforeTopLeft);
     expect(find.text('设置'), findsOneWidget);
