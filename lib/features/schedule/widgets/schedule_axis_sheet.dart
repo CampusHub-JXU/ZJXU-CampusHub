@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/theme/app_design_tokens.dart';
@@ -43,16 +44,6 @@ class _ScheduleAxisSheetState extends State<ScheduleAxisSheet> {
   Widget build(BuildContext context) {
     final surfaces = context.appSurfaces;
     final text = context.appText;
-    final density = switch (_value) {
-      <= 56 => '紧凑',
-      >= 88 => '特大',
-      >= 76 => '宽松',
-      _ => '标准',
-    };
-    final divisions =
-        ((scheduleAxisHeightMax - scheduleAxisHeightMin) /
-                scheduleAxisHeightStep)
-            .round();
     return SafeArea(
       top: false,
       child: Padding(
@@ -79,41 +70,26 @@ class _ScheduleAxisSheetState extends State<ScheduleAxisSheet> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xxs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: surfaces.brandTint,
-                    borderRadius: BorderRadius.circular(AppRadius.tag),
-                  ),
-                  child: Text(
-                    '${_value.round()} dp · $density',
-                    key: const ValueKey('schedule-axis-value'),
-                    style: text.tag.copyWith(color: surfaces.brand),
+                Text(
+                  '${_value.round()} dp',
+                  key: const ValueKey('schedule-axis-value'),
+                  style: text.secondary.copyWith(
+                    color: surfaces.ink2,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text('紧凑', style: text.meta.copyWith(color: surfaces.ink3)),
-                Expanded(
-                  child: Slider(
-                    key: const ValueKey('schedule-axis-slider'),
-                    value: _value,
-                    min: scheduleAxisHeightMin,
-                    max: scheduleAxisHeightMax,
-                    divisions: divisions,
-                    label: '${_value.round()} dp',
-                    onChanged: _update,
-                  ),
-                ),
-                Text('宽松', style: text.meta.copyWith(color: surfaces.ink3)),
-              ],
+            const SizedBox(height: 10),
+            CampusSlider(
+              key: const ValueKey('schedule-axis-slider'),
+              value: _value,
+              min: scheduleAxisHeightMin,
+              max: scheduleAxisHeightMax,
+              onChanged: (value) => _update(
+                (value / scheduleAxisHeightStep).round() *
+                    scheduleAxisHeightStep,
+              ),
             ),
             const SizedBox(height: 6),
             Row(

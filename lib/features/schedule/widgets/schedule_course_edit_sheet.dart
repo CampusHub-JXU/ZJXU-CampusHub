@@ -258,23 +258,22 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
               _buildLabeledField(
                 context,
                 label: '上课地点',
-                child: TextField(
+                child: CampusTextField(
                   controller: _classroomController,
-                  decoration: const InputDecoration(
-                    hintText: '教室 / 教学楼',
-                    prefixIcon: Icon(Icons.location_on_outlined, size: 18),
-                  ),
+                  hint: '教室 / 教学楼',
+                  prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               _buildLabeledField(
                 context,
                 label: '任课教师',
-                child: TextField(
+                child: CampusTextField(
                   controller: _teacherController,
-                  decoration: const InputDecoration(
-                    hintText: '教师姓名',
-                    prefixIcon: Icon(Icons.person_outline_rounded, size: 18),
+                  hint: '教师姓名',
+                  prefixIcon: const Icon(
+                    Icons.person_outline_rounded,
+                    size: 18,
                   ),
                 ),
               ),

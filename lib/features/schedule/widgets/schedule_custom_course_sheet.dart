@@ -249,22 +249,30 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                     _buildLabeledField(
                       context,
                       label: '课程名称',
-                      child: TextField(
+                      child: CampusTextField(
                         key: const ValueKey('custom-course-name-field'),
                         controller: _nameController,
                         textInputAction: TextInputAction.next,
+                        hint: '如：体育实践 / 体能测试',
+                        prefixIcon: const Icon(Icons.book_outlined, size: 18),
                         onChanged: (_) {
                           if (_nameError != null) {
                             setState(() => _nameError = null);
                           }
                         },
-                        decoration: InputDecoration(
-                          hintText: '如：体育实践 / 体能测试',
-                          errorText: _nameError,
-                          prefixIcon: const Icon(Icons.book_outlined, size: 18),
-                        ),
                       ),
                     ),
+                    if (_nameError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, top: 4),
+                        child: Text(
+                          _nameError!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: AppSpacing.md),
                     AppDropdown<int>(
                       label: '星期',
@@ -386,16 +394,14 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                     _buildLabeledField(
                       context,
                       label: '上课地点（可选）',
-                      child: TextField(
+                      child: CampusTextField(
                         key: const ValueKey('custom-course-room-field'),
                         controller: _classroomController,
                         textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                          hintText: '如：梁林操场 / 1号楼201',
-                          prefixIcon: Icon(
-                            Icons.location_on_outlined,
-                            size: 18,
-                          ),
+                        hint: '如：梁林操场 / 1号楼201',
+                        prefixIcon: const Icon(
+                          Icons.location_on_outlined,
+                          size: 18,
                         ),
                       ),
                     ),
@@ -403,15 +409,13 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                     _buildLabeledField(
                       context,
                       label: '任课教师（可选）',
-                      child: TextField(
+                      child: CampusTextField(
                         key: const ValueKey('custom-course-teacher-field'),
                         controller: _teacherController,
-                        decoration: const InputDecoration(
-                          hintText: '教师姓名',
-                          prefixIcon: Icon(
-                            Icons.person_outline_rounded,
-                            size: 18,
-                          ),
+                        hint: '教师姓名',
+                        prefixIcon: const Icon(
+                          Icons.person_outline_rounded,
+                          size: 18,
                         ),
                       ),
                     ),

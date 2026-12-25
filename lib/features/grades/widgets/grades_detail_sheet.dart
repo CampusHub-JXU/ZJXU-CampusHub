@@ -167,27 +167,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                 ],
               ),
               if (tags.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tag in tags)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest.withValues(
-                            alpha: 0.6,
-                          ),
-                          borderRadius: BorderRadius.circular(AppRadius.tag),
-                        ),
-                        child: Text(tag, style: text.meta),
-                      ),
-                  ],
-                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(tags.join(' · '), style: text.meta),
               ],
               const SizedBox(height: AppSpacing.lg),
               Text(
@@ -309,18 +290,12 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                         ),
                       ),
                       if (items[i].weight.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: AppSpacing.xxs,
+                        Text(
+                          items[i].weight,
+                          style: text.meta.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest.withValues(
-                              alpha: 0.7,
-                            ),
-                            borderRadius: BorderRadius.circular(AppRadius.tag),
-                          ),
-                          child: Text(items[i].weight, style: text.meta),
                         ),
                         const SizedBox(width: AppSpacing.md),
                       ],

@@ -206,12 +206,20 @@ void main() {
     await advance(tester);
     await tester.tap(find.byKey(const ValueKey('schedule-axis-preset-76')));
     await advance(tester);
-    expect(find.text('76 dp · 宽松'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('schedule-axis-value')))
+          .data,
+      '76 dp',
+    );
     expect(tester.getSize(find.byType(ScheduleCourseCell).first).height, 152);
     await tester.tap(find.text('恢复默认'));
     await advance(tester);
     expect(tester.getSize(find.byType(ScheduleCourseCell).first).height, 112);
-    await tester.drag(find.byType(Slider), const Offset(500, 0));
+    await tester.drag(
+      find.byKey(const ValueKey('schedule-axis-slider')),
+      const Offset(500, 0),
+    );
     await advance(tester);
     final course = tester.getRect(find.byType(ScheduleCourseCell).first);
     expect(course.height, 176);

@@ -1,5 +1,4 @@
 import 'package:prism_ui/campus.dart';
-import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,7 +146,7 @@ void main() {
       find.byKey(Key('ai_export_check_${m.key}'));
 
   bool isChecked(WidgetTester tester, ExportModule m) =>
-      tester.widget<prism.Checkbox>(checkbox(m)).value!;
+      tester.widget<CampusCheckbox>(checkbox(m)).value;
 
   Future<void> setChecked(
     WidgetTester tester,
@@ -288,7 +287,7 @@ void main() {
       expect(isChecked(tester, ExportModule.progress), isTrue);
       expect(
         tester
-            .widget<prism.Checkbox>(checkbox(ExportModule.progress))
+            .widget<CampusCheckbox>(checkbox(ExportModule.progress))
             .onChanged,
         isNull,
         reason: '最后一个不能取消',

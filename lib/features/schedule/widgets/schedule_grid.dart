@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../../core/academic/exam_schedule_block.dart';
 import '../../../core/academic/schedule_constants.dart';
@@ -426,8 +427,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       Positioned(
                         right: AppSpacing.sm,
                         bottom: widget.bottomInset + AppSpacing.sm,
-                        child: FilledButton.tonalIcon(
+                        child: CampusButton.icon(
                           key: const ValueKey('schedule-scroll-hint'),
+                          variant: CampusButtonVariant.glass,
                           onPressed: _scrollHintTapped,
                           icon: const Icon(
                             Icons.arrow_downward_rounded,

@@ -421,18 +421,15 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              TextField(
+              CampusTextField(
                 controller: _titleController,
                 enabled: !_submitting && _draftReady,
                 maxLength: 100,
                 textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: _type == FeedbackType.bug ? '问题标题' : '建议标题',
-                  hintText: _type == FeedbackType.bug
-                      ? '例如：实验课表无法导入'
-                      : '例如：希望支持自定义首页卡片顺序',
-                  counterText: '',
-                ),
+                label: _type == FeedbackType.bug ? '问题标题' : '建议标题',
+                hint: _type == FeedbackType.bug
+                    ? '例如：实验课表无法导入'
+                    : '例如：希望支持自定义首页卡片顺序',
               ),
               const SizedBox(height: 14),
               AppDropdown<FeedbackCampus>(
@@ -454,31 +451,25 @@ class _FeedbackPageState extends State<FeedbackPage> {
                       },
               ),
               const SizedBox(height: 14),
-              TextField(
+              CampusTextField(
                 controller: _descriptionController,
                 enabled: !_submitting && _draftReady,
                 minLines: 5,
                 maxLines: 10,
                 maxLength: 4000,
-                decoration: InputDecoration(
-                  labelText: _type == FeedbackType.bug ? '问题描述与复现步骤' : '功能描述',
-                  hintText: _type == FeedbackType.bug
-                      ? '请简述触发路径、预期结果和实际现象'
-                      : '简述使用场景和期望效果',
-                  alignLabelWithHint: true,
-                ),
+                label: _type == FeedbackType.bug ? '问题描述与复现步骤' : '功能描述',
+                hint: _type == FeedbackType.bug
+                    ? '请简述触发路径、预期结果和实际现象'
+                    : '简述使用场景和期望效果',
               ),
               const SizedBox(height: 10),
-              TextField(
+              CampusTextField(
                 controller: _contactController,
                 enabled: !_submitting && _draftReady,
                 maxLength: 80,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: '联系方式（可选）',
-                  hintText: 'QQ 或邮箱（将公开，任何人可见）',
-                  counterText: '',
-                ),
+                label: '联系方式（可选）',
+                hint: 'QQ 或邮箱（将公开，任何人可见）',
               ),
               const SizedBox(height: 16),
               Text(

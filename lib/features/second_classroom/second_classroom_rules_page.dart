@@ -239,38 +239,15 @@ class _AddRuleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
-          child: TextField(
+          child: CampusTextField(
             controller: controller,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => onAdd(),
-            decoration: InputDecoration(
-              hintText: '输入关键词，如「经院 开跑」',
-              filled: true,
-              fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-              border: OutlineInputBorder(
-                borderRadius: AppRadius.inputBorder,
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputBorder,
-                borderSide: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.45),
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputBorder,
-                borderSide: BorderSide(color: cs.primary, width: 1.4),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
-              ),
-            ),
+            hint: '输入关键词，如「经院 开跑」',
           ),
         ),
         const SizedBox(width: AppSpacing.sm),

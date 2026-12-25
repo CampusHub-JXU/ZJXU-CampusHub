@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:prism_ui/campus.dart';
-import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -315,14 +314,10 @@ class _AiExportPageState extends State<AiExportPage> {
       valueKey: Key('ai_export_status_${module.key}'),
       showChevron: false,
       titleColor: checked ? null : cs.onSurfaceVariant,
-      leading: CampusPrismTheme(
-        child: prism.Checkbox(
-          key: Key('ai_export_check_${module.key}'),
-          value: checked,
-          onChanged: toggleable
-              ? (_) => _controller.toggleModule(module)
-              : null,
-        ),
+      leading: CampusCheckbox(
+        key: Key('ai_export_check_${module.key}'),
+        value: checked,
+        onChanged: toggleable ? (_) => _controller.toggleModule(module) : null,
       ),
       onTap: toggleable ? () => _controller.toggleModule(module) : null,
       trailing: Row(
