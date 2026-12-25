@@ -172,7 +172,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
 
   // ── 原生调用 ──────────────────────────────────────────────────────────────
 
-  /// 下载线路由「设置 → 更新下载线路」决定（默认自动），弹窗只在点击时读取，
+  /// 下载线路由「我的 → 关于 → 更新下载线路」决定（默认自动），弹窗只在点击时读取，
   /// 自己不提供选线入口。
   ///
   /// 成功发起下载后**自动关闭弹窗转入后台**：下载由原生执行，前台轮询与停滞
@@ -402,7 +402,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     );
   }
 
-  // ── 线路说明（只读；线路在「设置 → 更新下载线路」调整）──
+  // ── 线路说明（只读；线路在「我的 → 关于 → 更新下载线路」调整）──
 
   String _sourceLabel(ApkDownloadSource? source) => switch (source) {
     ApkDownloadSource.r2 => 'Cloudflare R2',
@@ -450,7 +450,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
     }
     if (phase == ApkUpdatePhase.failed &&
         state.mode == ApkDownloadMode.manual) {
-      return '可在「设置 → 更新下载线路」更换线路后重试。';
+      return '可在「我的 → 关于 → 更新下载线路」更换线路后重试。';
     }
     if (!phase.isActive) return null;
     final from = state.fellBackFrom;

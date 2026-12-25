@@ -18,6 +18,7 @@ import '../../core/notification/background_task_service.dart';
 import '../../core/perf/frame_timing_collector.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/update/apk_download_route.dart';
 import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_checker.dart';
 import '../../core/update/update_progress_text.dart';
@@ -627,7 +628,13 @@ class _AboutPageState extends State<AboutPage> {
               _buildHeader(context),
               Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
               const SizedBox(height: kPlainListGroupGap),
-              PlainListGroup(children: [_buildUpdateRow()]),
+              PlainListGroup(
+                children: [
+                  _buildUpdateRow(),
+                  if (Theme.of(context).platform == TargetPlatform.android)
+                    const _UpdateRouteRow(),
+                ],
+              ),
               const SizedBox(height: kPlainListGroupGap),
               const PlainSectionHeader('开发者'),
               _buildAuthor(context),
@@ -689,6 +696,63 @@ class _AboutPageState extends State<AboutPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 「更新下载线路」：自动（默认，先 R2、卡住 / 失败 / 低速时回退 EdgeOne）/
+/// Cloudflare R2 / EdgeOne。只读写 [ApkDownloadRoutePreference] 的单个枚举名，
+/// 更新弹窗在点「更新」时读取，自身不再展示选线。
+class _UpdateRouteRow extends StatefulWidget {
+  const _UpdateRouteRow();
+
+  @override
+  State<_UpdateRouteRow> createState() => _UpdateRouteRowState();
+}
+
+class _UpdateRouteRowState extends State<_UpdateRouteRow> {
+  ApkDownloadRoute _route = ApkDownloadRoute.auto;
+
+  static String _label(ApkDownloadRoute route) => switch (route) {
+    ApkDownloadRoute.auto => '自动',
+    ApkDownloadRoute.r2 => 'Cloudflare R2',
+    ApkDownloadRoute.edgeone => 'EdgeOne',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final route = await ApkDownloadRoutePreference.load();
+    if (!mounted || route == _route) return;
+    setState(() => _route = route);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PlainListRow(
+      title: '更新下载线路',
+      trailing: AppDropdown<ApkDownloadRoute>(
+        key: const Key('update_route_dropdown'),
+        inline: true,
+        hint: _label(_route),
+        value: _route,
+        items: <AppDropdownItem<ApkDownloadRoute>>[
+          for (final route in ApkDownloadRoute.values)
+            AppDropdownItem<ApkDownloadRoute>(
+              value: route,
+              label: _label(route),
+            ),
+        ],
+        onChanged: (value) {
+          if (value == null || value == _route) return;
+          setState(() => _route = value);
+          unawaited(ApkDownloadRoutePreference.save(value));
+        },
       ),
     );
   }

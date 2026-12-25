@@ -392,7 +392,7 @@ void main() {
       );
       await controller.refreshActiveUpdate();
       await tester.pump();
-      expect(find.textContaining('更新下载线路'), findsOneWidget);
+      expect(find.textContaining('我的 → 关于 → 更新下载线路'), findsOneWidget);
       await disposeDialog(tester);
     });
 

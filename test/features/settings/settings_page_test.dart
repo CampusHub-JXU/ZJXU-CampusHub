@@ -10,7 +10,6 @@ import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/core/theme/app_colors.dart';
-import 'package:jxu_campus_hub/core/update/apk_download_route.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
 import 'package:jxu_campus_hub/features/settings/settings_page.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
@@ -52,7 +51,8 @@ void main() {
     expect(find.text('外观与个性化'), findsNothing);
     expect(find.text('主题与色彩'), findsNothing);
 
-    await scrollSettingsTo(tester, find.text('更新下载线路'));
+    await scrollSettingsTo(tester, find.text('匿名活跃统计'));
+    expect(find.text('更新下载线路'), findsNothing);
     expect(find.text('检查更新'), findsNothing);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 1600));
     await tester.pumpAndSettle();
@@ -60,6 +60,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(PlainListRow, '检查更新'), findsOneWidget);
     expect(find.text('我的 › 关于'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'EdgeOne');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PlainListRow, '更新下载线路'), findsOneWidget);
+    expect(find.text('我的 › 关于'), findsOneWidget);
+    expect(find.byKey(const Key('update_route_dropdown')), findsNothing);
   });
 
   testWidgets('可搜索所在校区、更换并清除保存的选择', (tester) async {
@@ -81,26 +86,6 @@ void main() {
         campus,
       );
     }
-  });
-
-  testWidgets('「更新下载线路」默认自动，选择后持久化', (tester) async {
-    await pumpPage(tester, const SettingsPage());
-    // 该下拉在屏外、行文本可能被遮：先对行做滚动定位，再对组件本身 ensureVisible。
-    await scrollSettingsTo(
-      tester,
-      find.byKey(const Key('update_route_dropdown')),
-    );
-    await tester.ensureVisible(find.byKey(const Key('update_route_dropdown')));
-    await tester.pumpAndSettle();
-    expect(find.text('更新下载线路'), findsOneWidget);
-    expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.auto);
-
-    await tester.tap(find.byKey(const Key('update_route_dropdown')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('EdgeOne').last);
-    await tester.pumpAndSettle();
-
-    expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.edgeone);
   });
 
   testWidgets('学期与日历、外观、应用与维护依次分组，关键入口齐备', (tester) async {

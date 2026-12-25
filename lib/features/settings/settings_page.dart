@@ -24,7 +24,6 @@ import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
-import '../../core/update/apk_download_route.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
@@ -392,8 +391,6 @@ class _SettingsPageState extends State<SettingsPage>
         );
       case SettingsAction.campus:
         return const PreferredCampusRow();
-      case SettingsAction.route:
-        return _UpdateRouteRow(title);
       case SettingsAction.telemetry:
         return _buildDauTelemetryRow(title);
       case SettingsAction.cache:
@@ -1218,64 +1215,6 @@ class _SettingsBentoTile extends StatelessWidget {
           onTap: onTap,
           child: child,
         ),
-      ),
-    );
-  }
-}
-
-/// 「更新下载线路」：自动（默认，先 R2、卡住 / 失败 / 低速时回退 EdgeOne）/
-/// Cloudflare R2 / EdgeOne。只读写 [ApkDownloadRoutePreference] 的单个枚举名，
-/// 更新弹窗在点「更新」时读取，自身不再展示选线。
-class _UpdateRouteRow extends StatefulWidget {
-  const _UpdateRouteRow(this.title);
-  final String title;
-
-  @override
-  State<_UpdateRouteRow> createState() => _UpdateRouteRowState();
-}
-
-class _UpdateRouteRowState extends State<_UpdateRouteRow> {
-  ApkDownloadRoute _route = ApkDownloadRoute.auto;
-
-  static String _label(ApkDownloadRoute route) => switch (route) {
-    ApkDownloadRoute.auto => '自动',
-    ApkDownloadRoute.r2 => 'Cloudflare R2',
-    ApkDownloadRoute.edgeone => 'EdgeOne',
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    final route = await ApkDownloadRoutePreference.load();
-    if (!mounted || route == _route) return;
-    setState(() => _route = route);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PlainListRow(
-      title: widget.title,
-      trailing: AppDropdown<ApkDownloadRoute>(
-        key: const Key('update_route_dropdown'),
-        inline: true,
-        hint: _label(_route),
-        value: _route,
-        items: <AppDropdownItem<ApkDownloadRoute>>[
-          for (final route in ApkDownloadRoute.values)
-            AppDropdownItem<ApkDownloadRoute>(
-              value: route,
-              label: _label(route),
-            ),
-        ],
-        onChanged: (value) {
-          if (value == null || value == _route) return;
-          setState(() => _route = value);
-          unawaited(ApkDownloadRoutePreference.save(value));
-        },
       ),
     );
   }

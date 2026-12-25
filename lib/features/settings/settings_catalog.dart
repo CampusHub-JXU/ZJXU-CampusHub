@@ -35,7 +35,6 @@ enum SettingsAction {
   promoted,
   alarm,
   campus,
-  route,
   telemetry,
   cache,
   welcome,
@@ -174,10 +173,10 @@ const settingsCatalog = <SettingsItem>[
     routeName: 'about',
   ),
   SettingsItem(
-    block: SettingsBlock.maintenance,
     title: '更新下载线路',
     keywords: '更新 下载 线路 节点 自动 r2 cloudflare edgeone',
-    action: SettingsAction.route,
+    breadcrumb: '我的 › 关于',
+    routeName: 'about',
     androidOnly: true,
   ),
   SettingsItem(

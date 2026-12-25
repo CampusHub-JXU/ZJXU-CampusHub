@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
+import 'package:jxu_campus_hub/core/update/apk_download_route.dart';
 import 'package:jxu_campus_hub/features/settings/about_page.dart';
+import 'package:jxu_campus_hub/shared/widgets/plain_list.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/test_setup.dart';
@@ -43,6 +46,42 @@ void main() {
       ),
     );
   }
+
+  testWidgets('Android 线路与检查更新同组，默认自动，重新打开保留选择', (tester) async {
+    await pumpPage(tester, const AboutPage());
+    final group = find.widgetWithText(PlainListGroup, '检查更新');
+    final picker = find.byKey(const Key('update_route_dropdown'));
+    expect(find.descendant(of: group, matching: picker), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('检查更新')).dy,
+      lessThan(tester.getTopLeft(picker).dy),
+    );
+    expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.auto);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('EdgeOne').last);
+    await tester.pumpAndSettle();
+    expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.edgeone);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpPage(tester, const AboutPage());
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: group, matching: find.text('EdgeOne')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('iOS 关于页保留检查更新，不展示 APK 线路', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        home: const AboutPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('检查更新'), findsOneWidget);
+    expect(find.text('更新下载线路'), findsNothing);
+  });
 
   testWidgets('关于页可导出 Markdown 诊断日志并包含认证轨迹', (tester) async {
     mockPathProvider(tester);
