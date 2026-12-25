@@ -362,6 +362,7 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
+      maxHeight: 480,
       anchorGap: 8,
     );
     if (mounted && action != null) _handleMenuAction(action);

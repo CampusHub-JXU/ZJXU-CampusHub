@@ -157,7 +157,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
       radius: CampusRadius.lg,
       child: AppTileSurface(
         borderRadius: radius,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 0, 16),
         blurred: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,7 +166,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Flexible(
+                Expanded(
                   flex: 2,
                   child: Text(
                     '学习概览',
@@ -192,7 +192,6 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                 ] else
                   const Spacer(),
                 if (widget.refresher != null || _failure != null) ...[
-                  const SizedBox(width: AppSpacing.xs),
                   if (overview == null)
                     const SizedBox.square(dimension: 48)
                   else
@@ -200,52 +199,63 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                       refreshing: _refreshing,
                       onPressed: widget.refresher == null ? _load : _refresh,
                     ),
-                ],
+                ] else
+                  const SizedBox(width: AppSpacing.lg),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            if (overview == null || (overview.isEmpty && _refreshing))
-              const Row(
-                spacing: 16,
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(flex: 2, child: SkeletonBox(height: 56)),
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      spacing: 8,
+                  if (overview == null || (overview.isEmpty && _refreshing))
+                    const Row(
+                      spacing: 16,
                       children: [
-                        SkeletonBox(height: 20),
-                        SkeletonBox(height: 20),
-                        SkeletonBox(height: 20),
+                        Expanded(flex: 2, child: SkeletonBox(height: 56)),
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            spacing: 8,
+                            children: [
+                              SkeletonBox(height: 20),
+                              SkeletonBox(height: 20),
+                              SkeletonBox(height: 20),
+                            ],
+                          ),
+                        ),
                       ],
-                    ),
-                  ),
+                    )
+                  else if (overview.isEmpty)
+                    Text(
+                      _failure ?? '暂无数据',
+                      style: context.appText.meta.copyWith(
+                        color: _failure == null
+                            ? cs.onSurfaceVariant
+                            : cs.error,
+                      ),
+                    )
+                  else ...[
+                    _buildMetrics(cs, overview),
+                    if (_failure != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      if (_latestTimestamp(overview) case final latestAt?)
+                        RefreshStatusLine(
+                          updatedAt: latestAt,
+                          now: widget.now?.call(),
+                          failed: true,
+                        )
+                      else
+                        Text(
+                          _failure!,
+                          style: context.appText.meta.copyWith(color: cs.error),
+                        ),
+                    ],
+                  ],
                 ],
-              )
-            else if (overview.isEmpty)
-              Text(
-                _failure ?? '暂无数据',
-                style: context.appText.meta.copyWith(
-                  color: _failure == null ? cs.onSurfaceVariant : cs.error,
-                ),
-              )
-            else ...[
-              _buildMetrics(cs, overview),
-              if (_failure != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                if (_latestTimestamp(overview) case final latestAt?)
-                  RefreshStatusLine(
-                    updatedAt: latestAt,
-                    now: widget.now?.call(),
-                    failed: true,
-                  )
-                else
-                  Text(
-                    _failure!,
-                    style: context.appText.meta.copyWith(color: cs.error),
-                  ),
-              ],
-            ],
+              ),
+            ),
           ],
         ),
       ),
@@ -391,7 +401,8 @@ class _RefreshButton extends StatelessWidget {
     return IconButton(
       key: const Key('profile_overview_refresh'),
       onPressed: () => unawaited(onPressed()),
-      icon: const Icon(Icons.refresh_rounded, size: 18),
+      // 48dp 热区内 24dp 图标的可见笔画宽 16dp，右侧留白与数值列同为 16dp。
+      icon: const Icon(Icons.refresh_rounded, size: 24),
       tooltip: '刷新概览',
       style: IconButton.styleFrom(
         foregroundColor: cs.onSurfaceVariant,

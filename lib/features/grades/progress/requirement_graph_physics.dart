@@ -15,7 +15,7 @@ class RequirementGraphPhysics {
     final angles = [0.0];
     final sectors = [0.0];
     for (var i = 0; i < n; i++) {
-      final angle = 2 * math.pi * i / n;
+      final angle = 2 * math.pi * i / n + .12;
       angles.add(angle);
       sectors.add(2 * math.pi / n);
       points.add(Offset(rx * math.sin(angle), -ry * math.cos(angle)));
@@ -39,11 +39,13 @@ class RequirementGraphPhysics {
         if (counts[p] > 1) ring = math.max(ring, 55 / math.sin(step / 2));
       }
       for (var j = start; j < i; j++) {
-        final point = Offset(math.sin(angles[j]), -math.cos(angles[j])) * ring;
+        final point =
+            Offset(math.sin(angles[j]), -math.cos(angles[j])) *
+            (ring + (j.isEven ? 0 : 12));
         points.add(point);
         bounds = bounds.expandToInclude(point & Size.zero);
       }
-      outer = ring;
+      outer = ring + 12;
       end = i;
     }
     bounds = bounds.inflate(62);
@@ -119,13 +121,25 @@ class RequirementGraphPhysics {
     return false;
   }
 
-  void _separate() {
+  // During branching, coordinates may extend beyond the fitted scene as the
+  // old and new layouts have different scales. Only the sprouts may overlap
+  // their source while crossing its rim.
+  void separateBranch(List<double> scales, int source, Set<int> sprouts) =>
+      _separate(scales: scales, source: source, sprouts: sprouts);
+
+  void _separate({List<double>? scales, int? source, Set<int>? sprouts}) {
     for (var pass = 0; pass < 8; pass++) {
       var touching = false;
       for (var i = 0; i < rest.length; i++) {
         for (var j = i + 1; j < rest.length; j++) {
+          if (scales != null && (scales[i] == 0 || scales[j] == 0)) continue;
           final d = positions[i] - positions[j];
-          final clearance = (diameter(i) + diameter(j)) / 2 + 3;
+          if (sprouts != null && i == source && sprouts.contains(j)) continue;
+          final clearance =
+              (diameter(i) * (scales?[i] ?? 1) +
+                      diameter(j) * (scales?[j] ?? 1)) /
+                  2 +
+              3;
           if (d.distanceSquared >= clearance * clearance) continue;
           touching = true;
           final axis = d.distance < .001 ? rest[i] - rest[j] : d;
@@ -135,8 +149,10 @@ class RequirementGraphPhysics {
               : j == held
               ? .85
               : .5;
-          positions[i] = _bounded(i, positions[i] + push * share);
-          positions[j] = _bounded(j, positions[j] - push * (1 - share));
+          final a = positions[i] + push * share;
+          final b = positions[j] - push * (1 - share);
+          positions[i] = scales == null ? _bounded(i, a) : a;
+          positions[j] = scales == null ? _bounded(j, b) : b;
         }
       }
       if (!touching) break;

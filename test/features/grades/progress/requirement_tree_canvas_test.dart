@@ -78,13 +78,26 @@ void main() {
     final hub = roots.first;
     await tester.tap(find.text(hub.name));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('必修课合计'), findsOneWidget);
+    final midway = tester.getCenter(find.text('必修课合计'));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.getCenter(find.text('必修课合计')), isNot(midway));
+    await tester.pumpAndSettle();
     expect(find.text('必修课合计'), findsNothing);
     expect(find.text('其他课程'), findsOneWidget);
     await tester.tap(find.text(hub.name));
     await tester.pump();
+    expect(
+      (tester.getCenter(find.text('必修课合计')) -
+              tester.getCenter(find.byKey(ValueKey(hub.id))))
+          .distance,
+      lessThan(1),
+    );
+    await tester.pumpAndSettle();
     for (final branch in hub.children) {
       await tester.tap(find.text(branch.name));
-      await tester.pump();
+      await tester.pumpAndSettle();
     }
     expect(tapped, isNull);
     final visible = [...roots, ...hub.children, ...hub.leaves];
@@ -104,7 +117,7 @@ void main() {
     }
     expect(tapped!.name, '自然科学类');
     await tester.tap(find.text('校通识课合计'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('自然科学类'), findsNothing);
     expect(find.text('实践环节'), findsOneWidget);
     expect(find.text('70/120 学分'), findsOneWidget);
