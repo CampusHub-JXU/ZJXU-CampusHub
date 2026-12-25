@@ -588,7 +588,93 @@ void main() {
       expect(service.snapshot.bleState?.deviceState, 1);
     });
 
-    test('水表状态匹配但消费账号不同时，正常结算和手动清除都不得处理', () async {
+    test('水表留着上一位记录时，开始用水先自动补结算并清除旧记录再开阀', () async {
+      final api = _FakeApi();
+      var deviceState = 3;
+      final transport = _FakeTransport()
+        ..onExchange = (code, payload) async {
+          switch (code) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(code, _statePayload(deviceState));
+            case QzxyBathCommand.collectConsume:
+              final foreign = _consumptionPayload();
+              foreign[18] = 10;
+              return _wrappedResponse(code, foreign);
+            case QzxyBathCommand.clearConsume:
+              deviceState = 0;
+              return _wrappedResponse(code, [0x80]);
+            case QzxyBathCommand.downRate:
+              deviceState = 1;
+              return _wrappedResponse(code, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.startWater();
+      expect(api.uploadCalls, 1);
+      expect(service.snapshot.inUse, isTrue);
+      final clearIndex = transport.sent.indexWhere(
+        (item) => item.$1 == QzxyBathCommand.clearConsume,
+      );
+      final openIndex = transport.sent.indexWhere(
+        (item) => item.$1 == QzxyBathCommand.downRate,
+      );
+      expect(clearIndex, isNonNegative);
+      expect(openIndex, greaterThan(clearIndex));
+      expect(service.snapshot.lastConsumeYuan, isNull);
+      await service.refresh();
+    });
+
+    test('旧记录消费账号不同时，结束用水仍上传结算并清除，但不记为本账号消费', () async {
+      final api = _FakeApi();
+      var deviceState = 3;
+      final transport = _FakeTransport()
+        ..onExchange = (code, payload) async {
+          switch (code) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(code, _statePayload(deviceState));
+            case QzxyBathCommand.collectConsume:
+              final foreign = _consumptionPayload();
+              foreign[18] = 10;
+              return _wrappedResponse(code, foreign);
+            case QzxyBathCommand.clearConsume:
+              deviceState = 0;
+              return _wrappedResponse(code, [0x80]);
+          }
+          fail('旧记录应走采集上报清除，不发送其他水表指令');
+        };
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      final report = await service.stopWater();
+      expect(report.uploaded, isTrue);
+      expect(report.cleared, isTrue);
+      expect(report.foreignRecord, isTrue);
+      expect(api.uploadCalls, 1);
+      expect(
+        transport.sent
+            .where((r) => r.$1 == QzxyBathCommand.clearConsume)
+            .length,
+        1,
+      );
+      expect(service.snapshot.lastConsumeYuan, isNull);
+      expect(service.snapshot.bleState?.deviceState, 0);
+      await service.refresh();
+    });
+
+    test('手动清除仍要求记录归属，消费账号不同时不处理', () async {
       final api = _FakeApi();
       final transport = _FakeTransport()
         ..onExchange = (code, payload) async {
@@ -600,7 +686,7 @@ void main() {
             foreign[18] = 10;
             return _wrappedResponse(code, foreign);
           }
-          fail('禁止向水表发起其他操作');
+          fail('归属不符时不能清除或上传');
         };
       final service = _boundService(
         api: api,
@@ -611,12 +697,14 @@ void main() {
       );
       await service.restore();
       await expectLater(
-        service.stopWater(),
-        throwsA(isA<QzxyBathApiException>()),
-      );
-      await expectLater(
         service.clearDeviceRecord(),
-        throwsA(isA<QzxyBathApiException>()),
+        throwsA(
+          isA<QzxyBathApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('归属未核实'),
+          ),
+        ),
       );
       expect(api.uploadCalls, 0);
       expect(

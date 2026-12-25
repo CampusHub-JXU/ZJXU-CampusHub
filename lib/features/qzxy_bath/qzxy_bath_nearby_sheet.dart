@@ -93,7 +93,7 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
       final info = await widget.service.bindByMac(
         mac,
         confirm: (info) async =>
-            mounted && await confirmBathMeter(context, info, mac),
+            mounted && await confirmBathMeter(context, info),
       );
       if (!mounted || info == null) return;
       Navigator.of(context).pop(info);
@@ -237,15 +237,10 @@ String bathDeviceLabel(String name) {
   return label.isEmpty ? '宿舍热水器' : label;
 }
 
-Future<bool> confirmBathMeter(
-  BuildContext context,
-  QzxyBathDeviceInfo info,
-  String address,
-) {
+Future<bool> confirmBathMeter(BuildContext context, QzxyBathDeviceInfo info) {
   final lines = [
-    bathDeviceLabel(info.title),
-    if (info.locationText case final String location) bathDeviceLabel(location),
-    macSuffix(address),
+    info.title,
+    if (info.locationText case final String location) location,
   ];
   return AppFeedback.confirm(
     context,

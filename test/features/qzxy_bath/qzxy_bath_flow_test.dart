@@ -111,40 +111,104 @@ class _FakeGateway implements QzxyBathGateway {
 }
 
 void main() {
-  for (final scenario in ['未知账号', '其他用户', '不同项目', '不同水表', '账单不符', '重试换账单']) {
-    test('待结算保护：$scenario 不上报不匹配的账单、不清除记录', () async {
+  group('共享水表待结算旧记录', () {
+    test('状态 3 旧记录账号不匹配时仍自动上传结算并清除', () async {
+      var deviceState = 3;
+      final link = _FakeLink()
+        ..onRequest = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(
+                functionCode,
+                _statePayload(state: deviceState),
+              );
+            case QzxyBathCommand.collectConsume:
+              final record = _consumptionPayload();
+              record[18] = 10; // 上一位使用者的账号，不是当前登录账号 9。
+              return _wrappedResponse(functionCode, record);
+            case QzxyBathCommand.clearConsume:
+              deviceState = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
       final gateway = _FakeGateway();
-      final link = _FakeLink();
-      if (scenario == '未知账号') gateway.owner = null;
-      var reads = 0;
-      link.onRequest = (code, _) async {
-        if (code == QzxyBathCommand.queryDevice) {
-          final state = _statePayload(state: 3);
-          if (scenario == '其他用户') state[12]++;
-          if (scenario == '不同项目') state[4]++;
-          if (scenario == '不同水表') state[8]++;
-          return _wrappedResponse(code, state);
-        }
-        if (code == QzxyBathCommand.collectConsume) {
-          final record = _consumptionPayload();
-          if (scenario == '账单不符') record[18]++;
-          if (++reads > 1) record[6]++;
-          return _wrappedResponse(code, record);
-        }
-        fail('未核实的消费不能触发其他水表操作');
-      };
-      gateway.onUpload = (_) async =>
-          const QzxyBathUpload(error: 'retry', errorCode: 226);
       final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
-      expect(await flow.stop(delay: (_) async {}), isA<QzxyBathBlocked>());
-      expect(gateway.uploadedXfData.length, scenario == '重试换账单' ? 1 : 0);
-      expect(link.wires, isEmpty);
+      final outcome = await flow.stop(delay: (_) async {});
+      final settled = outcome as QzxyBathSettled;
+      expect(settled.uploaded, isTrue);
+      expect(settled.cleared, isTrue);
+      expect(settled.foreignRecord, isTrue);
+      expect(settled.consumeMoney, '1234');
+      expect(gateway.uploadedXfData.length, 1);
+      expect(link.wires.where((w) => w.$1 == QzxyBathCommand.endRate), isEmpty);
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume).length,
+        1,
+      );
+      expect(deviceState, 0);
+    });
+
+    test('归属无法确认的旧记录上传失败时保留设备记录且不清除', () async {
+      final link = _FakeLink()
+        ..onRequest = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(functionCode, _statePayload(state: 3));
+            case QzxyBathCommand.collectConsume:
+              final record = _consumptionPayload();
+              record[18] = 10;
+              return _wrappedResponse(functionCode, record);
+          }
+          fail('上传失败不能清除或停阀');
+        };
+      final gateway = _FakeGateway()
+        ..owner = null
+        ..onUpload = (_) async => const QzxyBathUpload(error: '结算失败');
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      final outcome = await flow.stop(delay: (_) async {});
+      final settled = outcome as QzxyBathSettled;
+      expect(settled.uploaded, isFalse);
+      expect(settled.cleared, isFalse);
+      expect(settled.foreignRecord, isTrue);
+      expect(settled.uploadError, '结算失败');
+      expect(gateway.uploadedXfData.length, 1);
       expect(
         link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume),
         isEmpty,
       );
+      expect(link.wires, isEmpty);
     });
-  }
+
+    test('226 重试后换成另一条账单时拒绝上传并保留设备记录', () async {
+      final link = _FakeLink();
+      var reads = 0;
+      link.onRequest = (code, _) async {
+        if (code == QzxyBathCommand.queryDevice) {
+          return _wrappedResponse(code, _statePayload(state: 3));
+        }
+        if (code == QzxyBathCommand.collectConsume) {
+          final record = _consumptionPayload();
+          if (++reads > 1) record[6]++;
+          return _wrappedResponse(code, record);
+        }
+        fail('账单变化不能触发其他水表操作');
+      };
+      final gateway = _FakeGateway()
+        ..onUpload = (_) async =>
+            const QzxyBathUpload(error: 'retry', errorCode: 226);
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      final outcome = await flow.stop(delay: (_) async {});
+      final blocked = outcome as QzxyBathBlocked;
+      expect(blocked.reason, '无法核实消费归属');
+      expect(gateway.uploadedXfData.length, 1);
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume),
+        isEmpty,
+      );
+      expect(link.wires, isEmpty);
+    });
+  });
 
   group('开阀', () {
     test('设备空闲时下单并写入完整开阀帧', () async {
@@ -175,26 +239,83 @@ void main() {
       expect(link.wires.single.$2, orderedEquals(downWire));
     });
 
-    test('设备有待结算记录时不重复下单', () async {
+    test('设备有待结算旧记录时先补结算清除，再下单开阀', () async {
+      var deviceState = 3;
       final link = _FakeLink()
-        ..onRequest = (_, _) async => _wrappedResponse(
-          QzxyBathCommand.queryDevice,
-          _statePayload(state: 3),
-        );
-      final flow = QzxyBathWaterFlow(link: link, gateway: _FakeGateway());
+        ..onRequest = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(
+                functionCode,
+                _statePayload(state: deviceState),
+              );
+            case QzxyBathCommand.collectConsume:
+              final record = _consumptionPayload();
+              record[18] = 10;
+              return _wrappedResponse(functionCode, record);
+            case QzxyBathCommand.clearConsume:
+              deviceState = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        }
+        ..onWire = (functionCode, wire) async =>
+            _wrappedResponse(functionCode, [0x80]);
+      final gateway = _FakeGateway();
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      final downWire = Uint8List.fromList([0x60, 0x81, 0x82, 0x16]);
+      var orderedState = -1;
+      final outcome = await flow.open(
+        order: (state) async {
+          orderedState = state.deviceState;
+          return downWire;
+        },
+        delay: (_) async {},
+      );
+      expect(outcome, isA<QzxyBathOpened>());
+      expect(orderedState, 0);
+      expect(gateway.uploadedXfData.length, 1);
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume).length,
+        1,
+      );
+      expect(link.wires.single.$1, QzxyBathCommand.downRate);
+      expect(link.wires.single.$2, orderedEquals(downWire));
+    });
+
+    test('旧记录结算未通过时不下单也不开阀', () async {
+      final link = _FakeLink()
+        ..onRequest = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(functionCode, _statePayload(state: 3));
+            case QzxyBathCommand.collectConsume:
+              final record = _consumptionPayload();
+              record[18] = 10;
+              return _wrappedResponse(functionCode, record);
+          }
+          fail('结算失败时不能清除设备记录');
+        };
+      final gateway = _FakeGateway()
+        ..onUpload = (_) async => const QzxyBathUpload(error: '结算未通过');
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
       var orderCalled = false;
       final outcome = await flow.open(
         order: (_) async {
           orderCalled = true;
           return Uint8List(0);
         },
+        delay: (_) async {},
       );
-      expect(outcome, isA<QzxyBathBlocked>());
       final blocked = outcome as QzxyBathBlocked;
-      expect(blocked.kind, QzxyBathBlockedKind.deviceBusy);
-      expect(blocked.detail, contains('未结算'));
+      expect(blocked.reason, '上一条用水记录还没结算');
       expect(orderCalled, isFalse);
+      expect(gateway.uploadedXfData.length, 1);
       expect(link.wires, isEmpty);
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume),
+        isEmpty,
+      );
     });
 
     test('读不到设备状态时返回 noState', () async {
@@ -233,6 +354,7 @@ void main() {
       expect(settled.uploaded, isTrue);
       expect(settled.cleared, isTrue);
       expect(settled.consumeMoney, '1234');
+      expect(settled.foreignRecord, isFalse);
       expect(
         link.requests.where((r) => r.$1 == QzxyBathCommand.endRate),
         isEmpty,
@@ -387,6 +509,42 @@ void main() {
         link.requests.where((r) => r.$1 == QzxyBathCommand.collectConsume),
         isEmpty,
       );
+    });
+
+    test('别人正在用水时不替对方停阀或结算', () async {
+      final link = _FakeLink()
+        ..onRequest = (functionCode, payload) async =>
+            _wrappedResponse(functionCode, _statePayload(state: 1));
+      final gateway = _FakeGateway()
+        ..owner = (project: 42, device: 7, account: 10);
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      final outcome = await flow.stop(delay: (_) async {});
+      final blocked = outcome as QzxyBathBlocked;
+      expect(blocked.reason, '无法核实消费归属');
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.endRate),
+        isEmpty,
+      );
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.collectConsume),
+        isEmpty,
+      );
+      expect(gateway.uploadedXfData, isEmpty);
+    });
+
+    test('显式清除仍要求记录归属，未结算旧记录不能无账清除', () async {
+      final link = _FakeLink();
+      final gateway = _FakeGateway()..owner = null;
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      final record = _consumptionPayload()..[18] = 10;
+      final denied = await flow.clearRecord(
+        record: record,
+        delay: (_) async {},
+      );
+      expect(denied.cleared, isFalse);
+      expect(denied.detail, '归属未核实，记录已保留');
+      expect(link.requests, isEmpty);
+      expect(link.wires, isEmpty);
     });
   });
 }
