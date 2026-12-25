@@ -118,7 +118,7 @@ void main() {
     expect(find.byType(PageView), findsNothing);
     expect(find.text('欢迎使用嘉兴大学'), findsOneWidget);
     expect(find.text('CampusHub'), findsOneWidget);
-    expect(find.text('跳过'), findsOneWidget);
+    expect(find.text('暂不设置'), findsOneWidget);
     expect(find.text('核心权限'), findsOneWidget);
     expect(find.text('通知提醒'), findsOneWidget);
     expect(find.text('日历同步权限'), findsOneWidget);
@@ -159,6 +159,8 @@ void main() {
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
+    // 避免顶部「跳过」按钮被 GKD 全局开屏广告规则误点关闭。
+    expect(find.text('跳过'), findsNothing);
 
     expect(DauTelemetryService.instance.enabled, isTrue);
     await tester.ensureVisible(
@@ -187,7 +189,7 @@ void main() {
     unawaited(WelcomeFlow.show(context));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('暂不设置'));
     await tester.pumpAndSettle();
 
     expect(find.byType(WelcomePage), findsNothing);
@@ -213,6 +215,8 @@ void main() {
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
+    // 避免顶部「跳过」按钮被 GKD 全局开屏广告规则误点关闭。
+    expect(find.text('跳过'), findsNothing);
 
     expect(DauTelemetryService.instance.enabled, isTrue);
     await tester.ensureVisible(
@@ -278,6 +282,8 @@ void main() {
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
+    // 避免顶部「跳过」按钮被 GKD 全局开屏广告规则误点关闭。
+    expect(find.text('跳过'), findsNothing);
 
     expect(DauTelemetryService.instance.enabled, isTrue);
     await tester.ensureVisible(
@@ -633,7 +639,7 @@ void main() {
     expect(find.text('根提示消息'), findsNothing);
     expect(find.text('根提示消息', skipOffstage: false), findsOneWidget);
 
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('暂不设置'));
     await tester.pumpAndSettle();
 
     expect(find.text('根提示消息'), findsOneWidget);
@@ -711,7 +717,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('暂不设置'));
     await tester.pumpAndSettle();
 
     final prefs = await SharedPreferences.getInstance();

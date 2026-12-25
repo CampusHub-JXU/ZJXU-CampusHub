@@ -121,7 +121,7 @@ void main() {
     // 首屏标题随引导页改版更新；断言首屏真实文案而非历史占位文案。
     expect(find.text('欢迎使用嘉兴大学'), findsOneWidget);
 
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('暂不设置'));
     await tester.pumpAndSettle();
     expect(find.byType(WelcomePage), findsNothing);
     expect(find.text('首页内容'), findsOneWidget);

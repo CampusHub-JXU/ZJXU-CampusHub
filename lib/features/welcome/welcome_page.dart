@@ -645,28 +645,32 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 顶部栏：仅保留右上角「跳过」，不设死高度以适配大字号缩放。
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.listGutter,
-                          AppSpacing.xs,
-                          AppSpacing.md,
-                          0,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Row(
-                            children: [
-                              const Spacer(),
-                              CampusButton(
-                                onPressed: _finish,
-                                variant: CampusButtonVariant.ghost,
-                                child: const Text('跳过'),
-                              ),
-                            ],
+                      // 顶部栏：避免使用「跳过」文案触发 GKD 全局开屏误触。
+                      // 版本更新模式仅保留底部「继续使用」与系统返回；首次引导提供「暂不设置」。
+                      if (isWhatsNew)
+                        const SizedBox(height: AppSpacing.lg)
+                      else
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.listGutter,
+                            AppSpacing.xs,
+                            AppSpacing.md,
+                            0,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Row(
+                              children: [
+                                const Spacer(),
+                                CampusButton(
+                                  onPressed: _finish,
+                                  variant: CampusButtonVariant.ghost,
+                                  child: const Text('暂不设置'),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                       Expanded(
                         child: AppStateViewTransition(
                           child: SingleChildScrollView(

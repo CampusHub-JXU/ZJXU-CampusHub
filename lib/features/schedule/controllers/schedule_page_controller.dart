@@ -19,6 +19,7 @@ import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
 import '../../../core/storage/app_preferences_store.dart';
 import '../../../core/network/refresh_failure_message.dart';
+import '../../../core/notification/feature_notification_inbox.dart';
 import '../schedule_service.dart';
 import '../../../core/semester/schedule_term_context.dart';
 import '../schedule_week_view_model.dart';
@@ -216,27 +217,94 @@ class SchedulePageController extends ChangeNotifier {
   // 弹层打开时固定账号和学期，旧弹层不能确认新账号的提醒。
   Future<void> Function(CourseChangeNotice) changeAcknowledger() {
     final key = _seenKey;
-    return (notice) {
-      final task = _preferenceWriteChain.then((_) async {
-        final prefs = _changePrefs;
-        if (_disposed || key == null || key != _seenKey || prefs == null) {
-          return;
-        }
-        final ids = {...?prefs.getStringList(key), _changeId(notice)};
-        try {
-          if (!await prefs.setStringList(key, ids.toList())) {
-            throw StateError('调课提醒未保存');
-          }
-        } catch (_) {
-          // SharedPreferences 先更新内存，落盘失败时不能让红点消失。
-          await prefs.reload();
-          rethrow;
-        }
-        if (!_disposed) notifyListeners();
-      });
-      _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
-      return task;
+    return (notice) => _acknowledgeWithKey(key, [notice]);
+  }
+
+  /// 一键标为已读（同样固定弹层打开时的账号与学期）。
+  Future<void> Function(Iterable<CourseChangeNotice>) changeAllAcknowledger() {
+    final key = _seenKey;
+    return (notices) => _acknowledgeWithKey(key, notices);
+  }
+
+  String _changeInboxId(CourseChangeNotice notice) =>
+      'schedule_change:${_changeId(notice)}';
+
+  Future<void> _syncChangesToInbox() async {
+    if (_disposed || _changePrefs == null || _courseChangeRules.isEmpty) {
+      return;
+    }
+    final notices = courseChangeNotices;
+    if (notices.isEmpty) return;
+    await FeatureNotificationInbox.instance.load();
+    if (_disposed) return;
+    final existingIds = {
+      for (final item in FeatureNotificationInbox.instance.items.value) item.id,
     };
+    for (final notice in notices) {
+      if (!isChangeUnread(notice)) continue;
+      final dedupeKey = _changeInboxId(notice);
+      if (existingIds.contains(dedupeKey)) continue;
+      final rule = notice.rule;
+      final typeLabel = switch (rule.type) {
+        CourseChangeType.reschedule => '调课',
+        CourseChangeType.cancel => '停课',
+        CourseChangeType.makeup => '补课',
+      };
+      final courseName = (rule.courseName ?? '').trim();
+      final title = courseName.isEmpty
+          ? typeLabel
+          : '$typeLabel：$courseName';
+      final raw = (notice.rawMessage ?? '').trim();
+      final room = (rule.classroom ?? rule.originalClassroom ?? '').trim();
+      final body = raw.isNotEmpty
+          ? raw
+          : room.isNotEmpty
+          ? room
+          : '点击查看详情';
+      await FeatureNotificationInbox.instance.record(
+        featureId: 'schedule_change',
+        featureLabel: '调课提醒',
+        title: title,
+        body: body,
+        routeName: 'schedule',
+        dedupeKey: dedupeKey,
+      );
+      existingIds.add(dedupeKey);
+    }
+  }
+
+  Future<void> _acknowledgeWithKey(
+    String? key,
+    Iterable<CourseChangeNotice> notices,
+  ) {
+    final noticeList = notices.toList();
+    final task = _preferenceWriteChain.then((_) async {
+      final prefs = _changePrefs;
+      if (_disposed || key == null || key != _seenKey || prefs == null) {
+        return;
+      }
+      final ids = {
+        ...?prefs.getStringList(key),
+        for (final notice in noticeList) _changeId(notice),
+      };
+      try {
+        if (!await prefs.setStringList(key, ids.toList())) {
+          throw StateError('调课提醒未保存');
+        }
+      } catch (_) {
+        // SharedPreferences 先更新内存，落盘失败时不能让红点消失。
+        await prefs.reload();
+        rethrow;
+      }
+      for (final notice in noticeList) {
+        unawaited(
+          FeatureNotificationInbox.instance.markRead(_changeInboxId(notice)),
+        );
+      }
+      if (!_disposed) notifyListeners();
+    });
+    _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
   }
 
   int get term => _term;
@@ -362,6 +430,7 @@ class SchedulePageController extends ChangeNotifier {
     if (_disposed) return;
     var changed = _changePrefs == null && _courseChangeRules.isNotEmpty;
     _changePrefs = prefs;
+    unawaited(_syncChangesToInbox());
     if (version == _nonCurrentVersion && _showNonCurrentWeekCourses != show) {
       _showNonCurrentWeekCourses = show;
       changed = true;
@@ -659,6 +728,7 @@ class SchedulePageController extends ChangeNotifier {
     _scheduleUpdatedAt = snapshot.lastUpdatedAt;
     _weekViewModels.clear();
     _primeNearbyWeekViewModels(_displayWeek);
+    unawaited(_syncChangesToInbox());
   }
 
   void _primeWeekViewModel(int week) {

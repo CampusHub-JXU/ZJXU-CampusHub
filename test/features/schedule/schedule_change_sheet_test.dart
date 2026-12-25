@@ -189,6 +189,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('change-unread')), findsNothing);
     expect(find.text('宏观经济学'), findsOneWidget);
+    expect(find.text('全部已读'), findsNothing);
+  });
+
+  testWidgets('全部已读一键勾销所有未读并保留原文', (tester) async {
+    final unread = {reflectedNotice, unappliedNotice};
+    var batchCalls = 0;
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleChangeSheet(
+            notices: [reflectedNotice, unappliedNotice],
+            displayWeek: 2,
+            scrollController: scroll,
+            isUnread: unread.contains,
+            onAcknowledge: (notice) async {
+              unread.remove(notice);
+            },
+            onAcknowledgeAll: (notices) async {
+              batchCalls += 1;
+              unread.removeAll(notices);
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('change-unread')), findsNWidgets(2));
+    expect(find.text('全部已读'), findsOneWidget);
+    await tester.tap(find.text('全部已读'));
+    await tester.pumpAndSettle();
+    expect(batchCalls, 1);
+    expect(unread, isEmpty);
+    expect(find.byKey(const ValueKey('change-unread')), findsNothing);
+    expect(find.text('全部已读'), findsNothing);
+    expect(find.text('数字经济概论'), findsOneWidget);
+    expect(find.text('宏观经济学'), findsOneWidget);
+    expect(find.text('查看原文'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('current week shows 本周 header and omits this week in slots', (

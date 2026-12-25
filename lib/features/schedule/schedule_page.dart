@@ -435,6 +435,7 @@ class _SchedulePageState extends State<SchedulePage>
     if (notices.isEmpty) return;
 
     final acknowledge = _controller.changeAcknowledger();
+    final acknowledgeAll = _controller.changeAllAcknowledger();
     await showCampusBottomSheet<void>(
       context,
       scrollable: false,
@@ -451,6 +452,7 @@ class _SchedulePageState extends State<SchedulePage>
               notices: notices,
               isUnread: _controller.isChangeUnread,
               onAcknowledge: acknowledge,
+              onAcknowledgeAll: acknowledgeAll,
               displayWeek: _controller.displayWeek,
               currentWeek: _controller.hasCurrentWeek
                   ? _controller.currentWeek

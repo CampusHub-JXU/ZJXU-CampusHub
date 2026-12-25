@@ -35,6 +35,7 @@ class ScheduleChangeSheet extends StatefulWidget {
     this.notices = const [],
     this.isUnread,
     this.onAcknowledge,
+    this.onAcknowledgeAll,
     this.changeRules = const [],
     required this.displayWeek,
     required this.scrollController,
@@ -44,6 +45,7 @@ class ScheduleChangeSheet extends StatefulWidget {
   final List<CourseChangeNotice> notices;
   final bool Function(CourseChangeNotice)? isUnread;
   final Future<void> Function(CourseChangeNotice)? onAcknowledge;
+  final Future<void> Function(Iterable<CourseChangeNotice>)? onAcknowledgeAll;
   final List<CourseChangeRule> changeRules;
   final int displayWeek;
   final ScrollController scrollController;
@@ -56,6 +58,8 @@ class ScheduleChangeSheet extends StatefulWidget {
 }
 
 class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
+  bool _acknowledgingAll = false;
+
   List<CourseChangeNotice> get _effectiveNotices {
     if (widget.notices.isNotEmpty) return widget.notices;
     return widget.changeRules
@@ -77,6 +81,24 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     }
   }
 
+  Future<void> _acknowledgeAll(List<CourseChangeNotice> unreadNotices) async {
+    if (_acknowledgingAll || unreadNotices.isEmpty) return;
+    setState(() => _acknowledgingAll = true);
+    try {
+      if (widget.onAcknowledgeAll != null) {
+        await widget.onAcknowledgeAll!(unreadNotices);
+      } else if (widget.onAcknowledge != null) {
+        for (final notice in unreadNotices) {
+          await widget.onAcknowledge!(notice);
+        }
+      }
+    } catch (_) {
+      if (mounted) AppFeedback.toast(context, '保存失败，请重试');
+    } finally {
+      if (mounted) setState(() => _acknowledgingAll = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final notices = _effectiveNotices.toList()
@@ -85,6 +107,11 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     final headerTrailing = currentWeek != null
         ? '本周（第 $currentWeek 周）'
         : '共 ${notices.length} 条';
+    final canAcknowledge =
+        widget.onAcknowledgeAll != null || widget.onAcknowledge != null;
+    final unreadNotices = canAcknowledge
+        ? notices.where((n) => widget.isUnread?.call(n) ?? false).toList()
+        : const <CourseChangeNotice>[];
 
     return Column(
       children: [
@@ -93,19 +120,45 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
             horizontal: AppSpacing.roomy,
             vertical: AppSpacing.md,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(
-                child: Text(
-                  '调课提醒',
-                  style: Theme.of(context).textTheme.titleLarge,
+          child: unreadNotices.isNotEmpty
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '调课提醒',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(headerTrailing, style: context.appText.secondary),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    CampusButton(
+                      onPressed: _acknowledgingAll
+                          ? null
+                          : () => _acknowledgeAll(unreadNotices),
+                      variant: CampusButtonVariant.ghost,
+                      child: const Text('全部已读'),
+                    ),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '调课提醒',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    Text(headerTrailing, style: context.appText.secondary),
+                  ],
                 ),
-              ),
-              Text(headerTrailing, style: context.appText.secondary),
-            ],
-          ),
         ),
         Expanded(
           child: ListView.separated(

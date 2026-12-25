@@ -460,7 +460,7 @@ void main() {
     expect(find.byType(WelcomePage), findsOneWidget);
     expect(find.text('欢迎使用嘉兴大学'), findsOneWidget);
 
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('暂不设置'));
     await tester.pumpAndSettle();
     expect(find.byType(WelcomePage), findsNothing);
   });
