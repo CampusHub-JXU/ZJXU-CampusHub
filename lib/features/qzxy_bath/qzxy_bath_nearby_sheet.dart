@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -144,14 +145,7 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
                   ),
                   child: Row(
                     children: [
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.primary,
-                        ),
-                      ),
+                      CampusSpinner(size: 18, color: cs.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text('正在搜索附近的水表…', style: text.secondary),
@@ -200,19 +194,17 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
               Row(
                 children: [
                   Expanded(
-                    child: TextField(
+                    child: CampusTextField(
                       controller: _manualController,
                       enabled: _bindingAddress == null,
                       textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(
-                        hintText: '水表上的 12 位编号',
-                        isDense: true,
-                      ),
+                      hint: '水表上的 12 位编号',
                       onSubmitted: _bind,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  FilledButton.tonal(
+                  CampusButton(
+                    variant: CampusButtonVariant.secondary,
                     onPressed: _bindingAddress == null
                         ? () => _bind(_manualController.text)
                         : null,

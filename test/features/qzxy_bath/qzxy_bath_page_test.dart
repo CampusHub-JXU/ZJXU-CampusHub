@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_api.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_ble.dart';
@@ -254,7 +255,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), '13800138000');
     await tester.enterText(find.byType(TextField).at(1), 'password');
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.tap(find.widgetWithText(CampusButton, '登录'));
     await tester.pumpAndSettle();
 
     expect(api.loginCalls, 1);

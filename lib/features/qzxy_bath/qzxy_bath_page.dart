@@ -244,9 +244,8 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
             children: [
               Text('更换热水器', style: sheetContext.appText.rowTitleStrong),
               if (device != null)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('设备详情'),
+                _CollapsibleDeviceDetails(
+                  title: '设备详情',
                   children: [
                     if (device.info?.deviceId case final String id)
                       SelectableText('设备 ID  $id'),
@@ -310,21 +309,19 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           children: [
             Text('手动输入水表编号', style: sheetContext.appText.rowTitleStrong),
             const SizedBox(height: AppSpacing.md),
-            TextField(
+            CampusTextField(
               controller: controller,
               autofocus: true,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                hintText: '12 位水表编号',
-                prefixIcon: Icon(Icons.tag_rounded),
-              ),
+              hint: '12 位水表编号',
+              prefixIcon: const Icon(Icons.tag_rounded),
               onSubmitted: (value) =>
                   Navigator.of(sheetContext).pop(value.trim()),
             ),
             const SizedBox(height: AppSpacing.md),
             SizedBox(
               width: double.infinity,
-              child: FilledButton(
+              child: CampusButton(
                 onPressed: () =>
                     Navigator.of(sheetContext).pop(controller.text.trim()),
                 child: const Text('查询并绑定'),
@@ -531,7 +528,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         ],
       ),
       body: snapshot.initializing
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CampusSpinner())
           : !snapshot.isLoggedIn
           ? _buildLogin(context, snapshot)
           : RefreshIndicator(
@@ -575,58 +572,46 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        TextField(
+        CampusTextField(
           controller: _phoneController,
           enabled: !snapshot.busy,
           keyboardType: TextInputType.phone,
           maxLength: 11,
           autofillHints: const [AutofillHints.telephoneNumber],
-          decoration: const InputDecoration(
-            labelText: '手机号',
-            hintText: '趣智校园绑定的手机号',
-            prefixIcon: Icon(Icons.phone_android_outlined),
-            counterText: '',
-          ),
+          hint: '趣智校园绑定的手机号',
+          prefixIcon: const Icon(Icons.phone_android_outlined),
         ),
         const SizedBox(height: AppSpacing.md),
         if (!_smsMode)
-          TextField(
+          CampusPasswordField(
             controller: _passwordController,
             enabled: !snapshot.busy,
-            obscureText: true,
             autofillHints: const [AutofillHints.password],
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => unawaited(_login()),
-            decoration: const InputDecoration(
-              labelText: '密码',
-              hintText: '趣智校园登录密码',
-              prefixIcon: Icon(Icons.lock_outline_rounded),
-            ),
+            hint: '趣智校园登录密码',
           )
         else
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: TextField(
+                child: CampusTextField(
                   controller: _smsController,
                   enabled: !snapshot.busy,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => unawaited(_login()),
-                  decoration: const InputDecoration(
-                    labelText: '验证码',
-                    hintText: '短信验证码',
-                    prefixIcon: Icon(Icons.sms_outlined),
-                    counterText: '',
-                  ),
+                  hint: '短信验证码',
+                  prefixIcon: const Icon(Icons.sms_outlined),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
               SizedBox(
-                height: 56,
-                child: FilledButton.tonal(
+                height: 48,
+                child: CampusButton(
+                  variant: CampusButtonVariant.secondary,
                   onPressed: snapshot.busy || _sendingSms || _smsCountdown > 0
                       ? null
                       : _sendSmsCode,
@@ -641,14 +626,14 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         const SizedBox(height: AppSpacing.xl),
         SizedBox(
+          width: double.infinity,
           height: 48,
-          child: FilledButton(
+          child: CampusButton(
             onPressed: snapshot.busy ? null : _login,
             child: snapshot.busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? CampusSpinner(
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onPrimary,
                   )
                 : Text(_smsMode ? '验证码登录' : '登录'),
           ),
@@ -704,7 +689,8 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: [
-            FilledButton.tonalIcon(
+            CampusButton.icon(
+              variant: CampusButtonVariant.secondary,
               onPressed: snapshot.busy ? null : _bindQr,
               icon: const Icon(Icons.qr_code_scanner_rounded),
               label: const Text('扫描水表码'),
@@ -1012,13 +998,7 @@ class _BathRow extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: loading
-                ? SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: color,
-                    ),
-                  )
+                ? CampusSpinner(size: 20, color: color)
                 : Icon(icon, size: 22, color: color),
           ),
           const SizedBox(width: AppSpacing.md),
@@ -1040,6 +1020,65 @@ class _BathRow extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _CollapsibleDeviceDetails extends StatefulWidget {
+  const _CollapsibleDeviceDetails({
+    required this.title,
+    required this.children,
+  });
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  State<_CollapsibleDeviceDetails> createState() =>
+      _CollapsibleDeviceDetailsState();
+}
+
+class _CollapsibleDeviceDetailsState extends State<_CollapsibleDeviceDetails> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = context.appText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          borderRadius: BorderRadius.circular(AppRadius.control),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Row(
+              children: [
+                Expanded(child: Text(widget.title, style: text.rowTitle)),
+                AnimatedRotation(
+                  turns: _expanded ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: widget.children,
+            ),
+          ),
+      ],
     );
   }
 }
