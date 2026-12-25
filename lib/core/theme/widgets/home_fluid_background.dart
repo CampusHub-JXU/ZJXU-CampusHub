@@ -45,10 +45,15 @@ class HomeFluidBackground extends StatefulWidget {
     this.targetFps = 60,
     this.scrollController,
     this.idleFps = 30,
+    this.downsample = true,
   });
 
   /// 着色器渲染尺寸相对逻辑尺寸的缩放（0.3 ≈ 像素数 9%，低频液态渐变双线性放大无损）。
   static const double renderScale = 0.3;
+
+  /// Disable for glass atlases that capture only a cropped region of the
+  /// background. The matrix filter needs pixels outside that region.
+  final bool downsample;
 
   /// 单帧时间步长上限：超过视为暂停 / 卡顿后的恢复，丢弃这次增量避免动画跳变。
   static const Duration maxFrameDelta = Duration(milliseconds: 120);
@@ -589,6 +594,11 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
         if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
           return widget.fallback;
         }
+        final paint = CustomPaint(
+          painter: _FluidPainter(owner: this, shader: shader, repaint: _signal),
+          size: Size.infinite,
+        );
+        if (!widget.downsample) return RepaintBoundary(child: paint);
         const scale = HomeFluidBackground.renderScale;
         final small = Size(
           constraints.maxWidth * scale,
@@ -606,13 +616,7 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
               child: SizedBox(
                 width: small.width,
                 height: small.height,
-                child: CustomPaint(
-                  painter: _FluidPainter(
-                    owner: this,
-                    shader: shader,
-                    repaint: _signal,
-                  ),
-                ),
+                child: paint,
               ),
             ),
           ),
