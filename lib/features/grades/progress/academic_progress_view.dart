@@ -347,30 +347,36 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final compact =
             constraints.maxHeight < _compactHeaderMaxHeight || textScale > 1.3;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        return Stack(
+          fit: StackFit.expand,
           children: [
-            AcademicProgressOverview(
-              summary: report.summary,
-              compact: compact,
-              statusLine: RefreshStatusLine(
-                updatedAt: _updatedAt,
-                refreshing: _refreshing,
-                failed: _refreshFailed,
-                failureMessage: _refreshFailureMessage,
-                prefix: report.summary.statTime.isNotEmpty
-                    ? '统计截至 ${report.summary.statTime}'
-                    : null,
-                loadingLabel: '正在获取学业情况…',
-              ),
-            ),
-            Expanded(
-              child: ClipRect(
-                child: RequirementTreeCanvas(
-                  roots: report.roots,
-                  onLeafTap: _showCourses,
+            const IgnorePointer(child: GraphAuroraBackground()),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AcademicProgressOverview(
+                  summary: report.summary,
+                  compact: compact,
+                  statusLine: _refreshing || _refreshFailed
+                      ? RefreshStatusLine(
+                          updatedAt: _updatedAt,
+                          refreshing: _refreshing,
+                          failed: _refreshFailed,
+                          failureMessage: _refreshFailureMessage,
+                          loadingLabel: '正在获取学业情况…',
+                        )
+                      : null,
                 ),
-              ),
+                Expanded(
+                  child: ClipRect(
+                    child: RequirementTreeCanvas(
+                      roots: report.roots,
+                      showBackground: false,
+                      onLeafTap: _showCourses,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -534,7 +540,7 @@ class AcademicProgressOverview extends StatelessWidget {
   static const String sourceNote =
       '这是教务培养方案统计的主修 GPA；「课程成绩」里的绩点按所选学期（选「全部」则跨学期）在本地计算，两者可能不同。';
 
-  static void _showSourceNote(BuildContext context) {
+  static void _showSourceNote(BuildContext context, {String statTime = ''}) {
     AppFeedback.sheet<void>(
       context,
       builder: (context) => Padding(
@@ -550,6 +556,10 @@ class AcademicProgressOverview extends StatelessWidget {
           children: [
             const PlainSectionHeader('GPA 口径'),
             Text(sourceNote, style: context.appText.secondary),
+            if (statTime.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text('统计截至 $statTime', style: context.appText.meta),
+            ],
           ],
         ),
       ),
@@ -563,9 +573,7 @@ class AcademicProgressOverview extends StatelessWidget {
     final s = summary;
     final gpa = s?.gpa;
     final gpaColor = gpa == null ? cs.onSurfaceVariant : cs.primary;
-    final statTime = s != null && s.statTime.isNotEmpty
-        ? '统计截至 ${s.statTime}'
-        : '';
+    final statTime = s != null && s.statTime.isNotEmpty ? s.statTime : '';
     final info = s == null
         ? null
         : IconButton(
@@ -578,127 +586,8 @@ class AcademicProgressOverview extends StatelessWidget {
               foregroundColor: cs.onSurfaceVariant,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            onPressed: () => _showSourceNote(context),
+            onPressed: () => _showSourceNote(context, statTime: statTime),
           );
-
-    final Widget content;
-    if (compact) {
-      content = Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.pageMargin,
-          vertical: AppSpacing.xs,
-        ),
-        child: Row(
-          children: [
-            Flexible(
-              flex: 3,
-              child: Text(
-                '主修平均学分绩点',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.meta,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              flex: 2,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  gpa ?? '--',
-                  maxLines: 1,
-                  style: gpaTextStyle(context, color: gpaColor),
-                ),
-              ),
-            ),
-            ?info,
-          ],
-        ),
-      );
-    } else {
-      final hasPrefixInStatus =
-          statusLine is RefreshStatusLine &&
-          ((statusLine as RefreshStatusLine).prefix?.isNotEmpty ?? false);
-      final showSeparateStatTime = statTime.isNotEmpty && !hasPrefixInStatus;
-      content = Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.pageMargin,
-          10,
-          AppSpacing.pageMargin,
-          10,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            gpa ?? '--',
-                            maxLines: 1,
-                            style: gpaTextStyle(context, color: gpaColor),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Text(
-                            '主修平均学分绩点',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.meta,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ?info,
-              ],
-            ),
-            if (statusLine != null || showSeparateStatTime) ...[
-              const SizedBox(height: AppSpacing.xs),
-              if (statusLine != null && showSeparateStatTime)
-                Row(
-                  children: [
-                    Expanded(child: statusLine!),
-                    const SizedBox(width: AppSpacing.sm),
-                    Flexible(
-                      child: Text(
-                        statTime,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: text.meta,
-                      ),
-                    ),
-                  ],
-                )
-              else if (statusLine != null)
-                statusLine!
-              else
-                Text(
-                  statTime,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.meta,
-                ),
-            ],
-          ],
-        ),
-      );
-    }
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -707,7 +596,58 @@ class AcademicProgressOverview extends StatelessWidget {
         AppSpacing.pageMargin,
         0,
       ),
-      child: CampusCard(padding: EdgeInsets.zero, child: content),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: CampusGlassCard(
+          radius: CampusRadius.pill,
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        gpa ?? '--',
+                        maxLines: 1,
+                        style: text.numValue.copyWith(
+                          fontSize: 20,
+                          height: 1.15,
+                          letterSpacing: -0.4,
+                          color: gpaColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      '主修平均学分绩点',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.meta,
+                    ),
+                  ),
+                  if (info != null) ...[
+                    const SizedBox(width: AppSpacing.xs),
+                    info,
+                  ],
+                ],
+              ),
+              if (statusLine != null) ...[
+                const SizedBox(height: 2),
+                statusLine!,
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

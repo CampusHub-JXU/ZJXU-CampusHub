@@ -24,10 +24,14 @@ class RequirementTreeCanvas extends StatelessWidget {
     super.key,
     required this.roots,
     required this.onLeafTap,
+    this.showBackground = true,
   });
 
   final List<RequirementNode> roots;
   final ValueChanged<RequirementNode> onLeafTap;
+
+  /// 当外层页面已统一铺设 [GraphAuroraBackground] 时设为 false，避免双层叠加和接缝。
+  final bool showBackground;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +50,8 @@ class RequirementTreeCanvas extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            const IgnorePointer(child: _GraphBackground()),
+            if (showBackground)
+              const IgnorePointer(child: GraphAuroraBackground()),
             RepaintBoundary(
               child: LiquidGlassGroup(
                 child: _Graph(
@@ -65,8 +70,9 @@ class RequirementTreeCanvas extends StatelessWidget {
   }
 }
 
-class _GraphBackground extends StatelessWidget {
-  const _GraphBackground();
+/// 浅/深色学业进度极光背景（顶部柔和渐隐，无水平硬接缝）。
+class GraphAuroraBackground extends StatelessWidget {
+  const GraphAuroraBackground({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -103,11 +109,11 @@ class _GraphBackground extends StatelessWidget {
             idleFps: 12,
             fallback: fallback,
           ),
-          // 顶部柔和渐隐，消除与上方绩点卡片区域之间的水平硬接缝。
+          // 顶部柔和渐隐，消除浅/深色下与上方顶栏区域的水平硬接缝。
           Align(
             alignment: Alignment.topCenter,
             child: SizedBox(
-              height: 96,
+              height: dark ? 112 : 96,
               width: double.infinity,
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -116,10 +122,10 @@ class _GraphBackground extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       cs.surface,
-                      cs.surface.withValues(alpha: dark ? .35 : .52),
+                      cs.surface.withValues(alpha: dark ? .62 : .52),
                       cs.surface.withValues(alpha: 0),
                     ],
-                    stops: const [0, .40, 1],
+                    stops: const [0, .42, 1],
                   ),
                 ),
               ),
