@@ -24,6 +24,7 @@ import '../features/service_hall/service_hall_page.dart';
 import '../features/service_hall/service_hall_card_records_page.dart';
 import '../features/notification_center/notification_center_page.dart';
 import '../features/exam/exam_page.dart';
+import '../features/exam/exam_service.dart';
 import '../features/ai_export/ai_export_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/ai_settings_page.dart';
@@ -146,7 +147,10 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/schedule',
       name: 'schedule',
-      builder: (context, state) => const SchedulePage(),
+      // 课表只读取考试缓存（不新增网络请求）；组合层负责把两个 feature 连起来。
+      builder: (context, state) => SchedulePage(
+        examEntriesProvider: () => ExamService.instance.cachedExams,
+      ),
     ),
     _appRoute(
       path: '/grades',

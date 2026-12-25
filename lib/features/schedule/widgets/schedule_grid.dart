@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
+import '../../../core/academic/exam_schedule_block.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
@@ -13,6 +14,7 @@ import 'schedule_course_cell.dart';
 import 'schedule_day_headers.dart';
 import 'schedule_date_override_editing.dart';
 import 'schedule_edit_wiggle.dart';
+import 'schedule_exam_cell.dart';
 import 'schedule_slot_column.dart';
 
 class ScheduleGrid extends StatefulWidget {
@@ -20,6 +22,7 @@ class ScheduleGrid extends StatefulWidget {
     super.key,
     required this.weekViewModel,
     required this.actualCurrentWeek,
+    this.slotHeight = scheduleGridSlotHeight,
     this.showNonCurrentWeekCourses = true,
     this.isEditing = false,
     this.editReduced = false,
@@ -36,6 +39,9 @@ class ScheduleGrid extends StatefulWidget {
 
   /// 真实当前周；null 表示当前不存在"本周"（未开学或学期已结束）。
   final int? actualCurrentWeek;
+
+  /// 纵向时间轴缩放（每节课行高，dp）；默认标准 64dp，可由右上角设置调节。
+  final double slotHeight;
 
   /// 是否展示非本周课程（关闭时仅渲染当前周课程）。
   final bool showNonCurrentWeekCourses;
@@ -172,11 +178,88 @@ class ScheduleGrid extends StatefulWidget {
 
 class _ScheduleGridState extends State<ScheduleGrid> {
   final GlobalKey _scrollAreaKey = GlobalKey();
+  late final ScrollController _scrollController;
   _CourseDragState? _drag;
   double _dayColumnWidth = 0;
+  _ScrollHintKind _scrollHint = _ScrollHintKind.none;
+  bool _hintRefreshScheduled = false;
 
   bool get _gesturesEnabled =>
       widget.editableWeek && widget.isEditing && widget.onCourseMoved != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController()..addListener(_scheduleHintRefresh);
+    _scheduleHintRefresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScheduleGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.weekViewModel != widget.weekViewModel ||
+        oldWidget.showNonCurrentWeekCourses !=
+            widget.showNonCurrentWeekCourses) {
+      _scheduleHintRefresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_scheduleHintRefresh);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// 首帧 / 滚动 / 数据变化后重新评估「下方还有内容」的滚动提示。
+  void _scheduleHintRefresh() {
+    if (_hintRefreshScheduled) return;
+    _hintRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _hintRefreshScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final next = _computeScrollHint(_scrollController.position);
+      if (next == _scrollHint) return;
+      setState(() => _scrollHint = next);
+    });
+  }
+
+  /// 只有折叠线以下确实存在**本周**课程或考试块时才提示：
+  /// 下方有考试 → exam；否则下方有本周课程 → course；只剩空行 / 非本周
+  /// 课程或已经滚到底 → none。
+  _ScrollHintKind _computeScrollHint(ScrollPosition position) {
+    final visibleBottom = position.pixels + position.viewportDimension;
+    final examScale = widget.slotHeight / scheduleGridSlotHeight;
+    for (var day = 1; day <= 7; day++) {
+      for (final block in widget.weekViewModel.coursesForDay(day).exams) {
+        final bottom = (block.topOffset + block.height) * examScale;
+        if (bottom > visibleBottom + 2) {
+          return _ScrollHintKind.exam;
+        }
+      }
+    }
+    for (var day = 1; day <= 7; day++) {
+      final courses = ScheduleGrid.mergeAdjacentCourses(
+        widget.weekViewModel.coursesForDay(day).currentWeekCourses,
+      );
+      for (final course in courses) {
+        final bottom = course.endLesson * widget.slotHeight;
+        if (bottom > visibleBottom + 2) return _ScrollHintKind.course;
+      }
+    }
+    return _ScrollHintKind.none;
+  }
+
+  void _scrollHintTapped() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent <= position.pixels) return;
+    _scrollController.animateTo(
+      position.maxScrollExtent,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   /// 手指全局坐标 → 网格内容区坐标（节次列右侧、纵向已含滚动偏移）。
   Offset? _scrollLocalOf(Offset global) {
@@ -188,7 +271,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   void _beginDrag(_PlacedCourse placement, LongPressStartDetails details) {
     final entry = placement.entry;
-    if (!_gesturesEnabled || !entry.isCurrentWeek) return;
+    final course = entry.course;
+    if (!_gesturesEnabled || !entry.isCurrentWeek || course == null) return;
     // 手指在课程块内的抓点（保持按住位置 → 目标左上角 = 手指 - 抓点）。
     setState(() {
       _drag = _CourseDragState(
@@ -197,8 +281,8 @@ class _ScheduleGridState extends State<ScheduleGrid> {
         cellWidth: placement.width,
         grabOffset: details.localPosition,
         fingerLocal: details.localPosition,
-        targetWeekday: entry.course.weekday,
-        targetStartLesson: entry.course.startLesson,
+        targetWeekday: course.weekday,
+        targetStartLesson: course.startLesson,
       );
     });
   }
@@ -219,7 +303,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
           (((cellLeft + _dayColumnWidth / 2) / _dayColumnWidth).floor() + 1)
               .clamp(1, 7);
       drag.targetStartLesson =
-          (((cellTop / scheduleGridSlotHeight) + 0.5).floor() + 1).clamp(
+          (((cellTop / widget.slotHeight) + 0.5).floor() + 1).clamp(
             1,
             maxStart,
           );
@@ -230,6 +314,10 @@ class _ScheduleGridState extends State<ScheduleGrid> {
     final drag = _drag;
     if (drag == null) return;
     final course = drag.entry.course;
+    if (course == null) {
+      setState(() => _drag = null);
+      return;
+    }
     final targetWeekday = drag.targetWeekday;
     final targetStartLesson = drag.targetStartLesson;
     final moved =
@@ -270,107 +358,150 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 isCurrentWeek: editableWeek,
               ),
               Expanded(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: CustomPaint(
-                    // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
-                    // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
-                    // 二维时间 × 星期矩阵没有坐标线就读不出行列关系。
-                    painter: _SlotGridLinePainter(color: surfaces.matrixLine),
-                    child: Stack(
-                      key: _scrollAreaKey,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ScheduleSlotColumn(
-                              slotColumnWidth: scheduleGridSlotColumnWidth,
-                            ),
-                            for (int day = 1; day <= 7; day++)
-                              RepaintBoundary(
-                                child: _DayColumn(
-                                  currentWeekCourses: widget.weekViewModel
-                                      .coursesForDay(day)
-                                      .currentWeekCourses,
-                                  otherWeekCourses:
-                                      widget.showNonCurrentWeekCourses
-                                      ? widget.weekViewModel
+                child: Stack(
+                  children: [
+                    NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (_) {
+                        _scheduleHintRefresh();
+                        return false;
+                      },
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        physics: const ClampingScrollPhysics(),
+                        child: CustomPaint(
+                          // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
+                          // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
+                          // 二维时间 × 星期矩阵没有坐标线就读不出行列关系。
+                          painter: _SlotGridLinePainter(
+                            color: surfaces.matrixLine,
+                            slotHeight: widget.slotHeight,
+                          ),
+                          child: Stack(
+                            key: _scrollAreaKey,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ScheduleSlotColumn(
+                                    slotColumnWidth:
+                                        scheduleGridSlotColumnWidth,
+                                    slotHeight: widget.slotHeight,
+                                  ),
+                                  for (int day = 1; day <= 7; day++)
+                                    RepaintBoundary(
+                                      child: _DayColumn(
+                                        currentWeekCourses: widget.weekViewModel
                                             .coursesForDay(day)
-                                            .otherWeekCourses
-                                      : const [],
-                                  dayColumnWidth: dayColumnWidth,
-                                  displayWeek: widget.currentWeek,
-                                  isEditing: widget.isEditing,
-                                  editEligibleWeek: editableWeek,
-                                  editReduced: widget.editReduced,
-                                  wiggleListenable: widget.wiggleListenable,
-                                  overrideForCourse: widget.overrideForCourse,
-                                  draggingEntry: _drag?.entry,
-                                  onCourseLongPress: widget.onCourseLongPress,
-                                  onCourseEditRequested:
-                                      widget.onCourseEditRequested,
-                                  onCourseRevertRequested:
-                                      widget.onCourseRevertRequested,
-                                  onCustomCourseDeleteRequested:
-                                      widget.onCustomCourseDeleteRequested,
-                                  onDragStart: _gesturesEnabled
-                                      ? _beginDrag
-                                      : null,
-                                  onDragUpdate: _gesturesEnabled
-                                      ? _updateDrag
-                                      : null,
-                                  onDragEnd: _gesturesEnabled
-                                      ? () => _commitDrag()
-                                      : null,
-                                  onDragCancel: _gesturesEnabled
-                                      ? () => _cancelDrag()
-                                      : null,
+                                            .currentWeekCourses,
+                                        slotHeight: widget.slotHeight,
+                                        otherWeekCourses:
+                                            widget.showNonCurrentWeekCourses
+                                            ? widget.weekViewModel
+                                                  .coursesForDay(day)
+                                                  .otherWeekCourses
+                                            : const [],
+                                        exams: widget.weekViewModel
+                                            .coursesForDay(day)
+                                            .exams,
+                                        dayColumnWidth: dayColumnWidth,
+                                        displayWeek: widget.currentWeek,
+                                        isEditing: widget.isEditing,
+                                        editEligibleWeek: editableWeek,
+                                        editReduced: widget.editReduced,
+                                        wiggleListenable:
+                                            widget.wiggleListenable,
+                                        overrideForCourse:
+                                            widget.overrideForCourse,
+                                        draggingEntry: _drag?.entry,
+                                        onCourseLongPress:
+                                            widget.onCourseLongPress,
+                                        onCourseEditRequested:
+                                            widget.onCourseEditRequested,
+                                        onCourseRevertRequested:
+                                            widget.onCourseRevertRequested,
+                                        onCustomCourseDeleteRequested: widget
+                                            .onCustomCourseDeleteRequested,
+                                        onDragStart: _gesturesEnabled
+                                            ? _beginDrag
+                                            : null,
+                                        onDragUpdate: _gesturesEnabled
+                                            ? _updateDrag
+                                            : null,
+                                        onDragEnd: _gesturesEnabled
+                                            ? () => _commitDrag()
+                                            : null,
+                                        onDragCancel: _gesturesEnabled
+                                            ? () => _cancelDrag()
+                                            : null,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (_drag != null) ...[
+                                Positioned(
+                                  left:
+                                      (_drag!.targetWeekday - 1) *
+                                          dayColumnWidth +
+                                      scheduleGridSlotColumnWidth,
+                                  top:
+                                      (_drag!.targetStartLesson - 1) *
+                                      widget.slotHeight,
+                                  width: dayColumnWidth,
+                                  height:
+                                      widget.slotHeight *
+                                      (_drag!.entry.endLesson -
+                                              _drag!.entry.startLesson +
+                                              1)
+                                          .clamp(1, scheduleSlotCount),
+                                  child: IgnorePointer(
+                                    child: _DropTargetPreview(
+                                      weekday: _drag!.targetWeekday,
+                                      startLesson: _drag!.targetStartLesson,
+                                      endLesson:
+                                          _drag!.targetStartLesson +
+                                          _drag!.span -
+                                          1,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                          ],
+                                Positioned(
+                                  left:
+                                      _drag!.fingerLocal.dx -
+                                      _drag!.grabOffset.dx +
+                                      scheduleGridSlotColumnWidth,
+                                  top:
+                                      _drag!.fingerLocal.dy -
+                                      _drag!.grabOffset.dy,
+                                  width: _drag!.cellWidth,
+                                  height: widget.slotHeight * _drag!.span,
+                                  child: IgnorePointer(
+                                    child: ExcludeSemantics(
+                                      child: _DragGhostCard(
+                                        drag: _drag!,
+                                        slotHeight: widget.slotHeight,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                        if (_drag != null) ...[
-                          Positioned(
-                            left:
-                                (_drag!.targetWeekday - 1) * dayColumnWidth +
-                                scheduleGridSlotColumnWidth,
-                            top:
-                                (_drag!.targetStartLesson - 1) *
-                                scheduleGridSlotHeight,
-                            width: dayColumnWidth,
-                            height:
-                                scheduleGridSlotHeight *
-                                (_drag!.entry.course.endLesson -
-                                        _drag!.entry.course.startLesson +
-                                        1)
-                                    .clamp(1, scheduleSlotCount),
-                            child: IgnorePointer(
-                              child: _DropTargetPreview(
-                                weekday: _drag!.targetWeekday,
-                                startLesson: _drag!.targetStartLesson,
-                                endLesson:
-                                    _drag!.targetStartLesson + _drag!.span - 1,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left:
-                                _drag!.fingerLocal.dx -
-                                _drag!.grabOffset.dx +
-                                scheduleGridSlotColumnWidth,
-                            top: _drag!.fingerLocal.dy - _drag!.grabOffset.dy,
-                            width: _drag!.cellWidth,
-                            height: scheduleGridSlotHeight * _drag!.span,
-                            child: IgnorePointer(
-                              child: ExcludeSemantics(
-                                child: _DragGhostCard(drag: _drag!),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
+                    if (_scrollHint != _ScrollHintKind.none)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 6,
+                        child: Center(
+                          child: _ScrollHintPill(
+                            examBelow: _scrollHint == _ScrollHintKind.exam,
+                            onTap: _scrollHintTapped,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -382,6 +513,71 @@ class _ScheduleGridState extends State<ScheduleGrid> {
 
   void _commitDrag() => _finishDrag(cancelled: false);
   void _cancelDrag() => _finishDrag(cancelled: true);
+}
+
+enum _ScrollHintKind { none, course, exam }
+
+/// 底部「下方还有内容」提示胶囊：课表可纵向滚动时悬浮在网格底部，
+/// 若折叠线以下还有考试则用 danger 语义色强调；点击直接滚到底部。
+class _ScrollHintPill extends StatelessWidget {
+  const _ScrollHintPill({required this.examBelow, required this.onTap});
+
+  final bool examBelow;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final surfaces = context.appSurfaces;
+    final background = examBelow ? surfaces.dangerTint : surfaces.card;
+    final foreground = examBelow ? surfaces.danger : surfaces.ink2;
+    final borderRadius = BorderRadius.circular(999);
+    final label = examBelow ? '下方还有考试，向下滑动查看' : '下方有课程，向下滑动查看';
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: label,
+      onTap: onTap,
+      child: Material(
+        color: background,
+        elevation: 2,
+        shadowColor: surfaces.ink1.withValues(alpha: 0.24),
+        borderRadius: borderRadius,
+        child: InkWell(
+          key: const ValueKey('schedule-scroll-hint'),
+          onTap: onTap,
+          borderRadius: borderRadius,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: Border.all(
+                color: examBelow ? surfaces.danger : surfaces.matrixLine,
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 15,
+                  color: foreground,
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  label,
+                  style: AppScheduleType.cellRoom.copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 拖拽会话：抓点 / 手指位置 / 目标槽位。手指与目标都以「节次列右侧为
@@ -459,9 +655,10 @@ class _DropTargetPreview extends StatelessWidget {
 
 /// 手指处浮起跟随的课程卡片。
 class _DragGhostCard extends StatelessWidget {
-  const _DragGhostCard({required this.drag});
+  const _DragGhostCard({required this.drag, required this.slotHeight});
 
   final _CourseDragState drag;
+  final double slotHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -470,9 +667,10 @@ class _DragGhostCard extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadius.cell),
       child: ScheduleCourseCell(
-        course: drag.entry.course,
+        course: drag.entry.course!,
         span: drag.span,
         dayColumnWidth: drag.cellWidth,
+        slotHeight: slotHeight,
         isCurrentWeek: true,
         isEditing: false,
         dateOverride: null,
@@ -485,7 +683,9 @@ class _DayColumn extends StatelessWidget {
   const _DayColumn({
     required this.currentWeekCourses,
     required this.otherWeekCourses,
+    required this.exams,
     required this.dayColumnWidth,
+    required this.slotHeight,
     required this.displayWeek,
     required this.isEditing,
     required this.editEligibleWeek,
@@ -505,7 +705,9 @@ class _DayColumn extends StatelessWidget {
 
   final List<CourseEntry> currentWeekCourses;
   final List<CourseEntry> otherWeekCourses;
+  final List<ScheduleExamBlock> exams;
   final double dayColumnWidth;
+  final double slotHeight;
   final int displayWeek;
   final bool isEditing;
   final bool editEligibleWeek;
@@ -535,23 +737,24 @@ class _DayColumn extends StatelessWidget {
       ...otherWeekCourses.map(
         (course) => _DisplayCourseEntry(course: course, isCurrentWeek: false),
       ),
+      ...exams.map(
+        (block) => _DisplayCourseEntry(exam: block, isCurrentWeek: true),
+      ),
     ];
 
     final placements = _buildCoursePlacements(displayCourses);
 
     return SizedBox(
       width: dayColumnWidth,
-      height: scheduleGridSlotHeight * scheduleSlotCount,
+      height: slotHeight * scheduleSlotCount,
       child: Stack(
         children: [
           for (final placement in placements)
             Positioned(
               left: placement.left,
-              top:
-                  (placement.entry.course.startLesson - 1) *
-                  scheduleGridSlotHeight,
+              top: placement.top,
               width: placement.width,
-              height: scheduleGridSlotHeight * placement.span,
+              height: placement.height,
               child: RepaintBoundary(child: _buildCell(context, placement)),
             ),
         ],
@@ -561,7 +764,17 @@ class _DayColumn extends StatelessWidget {
 
   Widget _buildCell(BuildContext context, _PlacedCourse placement) {
     final entry = placement.entry;
-    final course = entry.course;
+    final exam = entry.exam;
+    if (exam != null) {
+      // 考试块独立渲染：不进入课程编辑 / 调课 / override 链路。
+      return ScheduleExamCell(
+        block: exam,
+        height: placement.height,
+        dayColumnWidth: placement.width,
+        slotHeight: slotHeight,
+      );
+    }
+    final course = entry.course!;
     final editable = entry.isCurrentWeek && editEligibleWeek;
     final override = entry.isCurrentWeek
         ? overrideForCourse?.call(displayWeek, course)
@@ -570,6 +783,7 @@ class _DayColumn extends StatelessWidget {
       course: course,
       span: placement.span,
       dayColumnWidth: placement.width,
+      slotHeight: slotHeight,
       isCurrentWeek: entry.isCurrentWeek,
       isEditing: isEditing && editable,
       editEligible: editable,
@@ -612,17 +826,17 @@ class _DayColumn extends StatelessWidget {
 
     final sortedCourses = [...displayCourses]
       ..sort((a, b) {
-        final byStart = a.course.startLesson.compareTo(b.course.startLesson);
+        final byStart = a.startLesson.compareTo(b.startLesson);
         if (byStart != 0) return byStart;
 
         if (a.isCurrentWeek != b.isCurrentWeek) {
           return a.isCurrentWeek ? -1 : 1;
         }
 
-        final byEnd = a.course.endLesson.compareTo(b.course.endLesson);
+        final byEnd = a.endLesson.compareTo(b.endLesson);
         if (byEnd != 0) return byEnd;
 
-        return a.course.courseName.compareTo(b.course.courseName);
+        return a.courseName.compareTo(b.courseName);
       });
 
     final placements = <_PlacedCourse>[];
@@ -631,16 +845,16 @@ class _DayColumn extends StatelessWidget {
     var clusterEnd = 0;
 
     for (final course in sortedCourses) {
-      if (currentCluster.isEmpty || course.course.startLesson > clusterEnd) {
+      if (currentCluster.isEmpty || course.startLesson > clusterEnd) {
         if (currentCluster.isNotEmpty) clusters.add(currentCluster);
         currentCluster = [course];
-        clusterEnd = course.course.endLesson;
+        clusterEnd = course.endLesson;
         continue;
       }
 
       currentCluster.add(course);
-      if (course.course.endLesson > clusterEnd) {
-        clusterEnd = course.course.endLesson;
+      if (course.endLesson > clusterEnd) {
+        clusterEnd = course.endLesson;
       }
     }
 
@@ -673,9 +887,9 @@ class _DayColumn extends StatelessWidget {
     if (otherEntries.isEmpty) return const [];
 
     var closest = otherEntries.first;
-    var closestDistance = closest.course.weekDistanceTo(displayWeek);
+    var closestDistance = closest.weekDistanceTo(displayWeek);
     for (final entry in otherEntries.skip(1)) {
-      final distance = entry.course.weekDistanceTo(displayWeek);
+      final distance = entry.weekDistanceTo(displayWeek);
       if (distance < closestDistance) {
         closest = entry;
         closestDistance = distance;
@@ -702,20 +916,19 @@ class _DayColumn extends StatelessWidget {
     final columnWidth = availableWidth / totalColumns;
 
     return assignments.map((assignment) {
-      final span =
-          (assignment.entry.course.endLesson -
-                  assignment.entry.course.startLesson +
-                  1)
-              .clamp(
-                1,
-                scheduleSlotCount - assignment.entry.course.startLesson + 1,
-              );
+      final entry = assignment.entry;
+      final span = (entry.endLesson - entry.startLesson + 1).clamp(
+        1,
+        scheduleSlotCount - entry.startLesson + 1,
+      );
 
       return _PlacedCourse(
-        entry: assignment.entry,
+        entry: entry,
         left: assignment.column * columnWidth,
         width: columnWidth,
         span: span,
+        top: entry.topOffsetFor(slotHeight),
+        height: entry.pixelHeightFor(slotHeight),
       );
     }).toList();
   }
@@ -728,7 +941,7 @@ class _DayColumn extends StatelessWidget {
       var targetColumn = -1;
 
       for (var i = 0; i < columnEndLessons.length; i++) {
-        if (columnEndLessons[i] < entry.course.startLesson) {
+        if (columnEndLessons[i] < entry.startLesson) {
           targetColumn = i;
           break;
         }
@@ -736,9 +949,9 @@ class _DayColumn extends StatelessWidget {
 
       if (targetColumn == -1) {
         targetColumn = columnEndLessons.length;
-        columnEndLessons.add(entry.course.endLesson);
+        columnEndLessons.add(entry.endLesson);
       } else {
-        columnEndLessons[targetColumn] = entry.course.endLesson;
+        columnEndLessons[targetColumn] = entry.endLesson;
       }
 
       assignments.add(_ColumnAssignment(entry: entry, column: targetColumn));
@@ -750,12 +963,35 @@ class _DayColumn extends StatelessWidget {
 
 class _DisplayCourseEntry {
   const _DisplayCourseEntry({
-    required this.course,
+    this.course,
+    this.exam,
     required this.isCurrentWeek,
-  });
+  }) : assert(course != null || exam != null, '课程或考试必须提供一个');
 
-  final CourseEntry course;
+  /// 普通课程（与 [exam] 互斥）。
+  final CourseEntry? course;
+
+  /// 考试块（与 [course] 互斥）。
+  final ScheduleExamBlock? exam;
+
   final bool isCurrentWeek;
+
+  bool get isExam => exam != null;
+
+  int get startLesson => course?.startLesson ?? exam!.startLesson;
+  int get endLesson => course?.endLesson ?? exam!.endLesson;
+  String get courseName => course?.courseName ?? exam!.exam.courseName;
+
+  /// 网格内的纵向像素位置与高度：考试按连续时间轴等比换算（随 [slotHeight]
+  /// 等比缩放），课程按整节。
+  double topOffsetFor(double slotHeight) => exam != null
+      ? exam!.topOffset * slotHeight / scheduleGridSlotHeight
+      : (startLesson - 1) * slotHeight;
+  double pixelHeightFor(double slotHeight) => exam != null
+      ? exam!.height * slotHeight / scheduleGridSlotHeight
+      : (endLesson - startLesson + 1) * slotHeight;
+
+  int weekDistanceTo(int week) => course?.weekDistanceTo(week) ?? 0;
 }
 
 class _ColumnAssignment {
@@ -771,20 +1007,25 @@ class _PlacedCourse {
     required this.left,
     required this.width,
     required this.span,
+    required this.top,
+    required this.height,
   });
 
   final _DisplayCourseEntry entry;
   final double left;
   final double width;
   final int span;
+  final double top;
+  final double height;
 }
 
 /// 课表网格底层的节次分隔线：每节一条横线 + 节次列右侧一条竖线。
 /// 纯装饰、不参与布局，透明度取 outlineVariant 低值，避免与课程块抢层级。
 class _SlotGridLinePainter extends CustomPainter {
-  const _SlotGridLinePainter({required this.color});
+  const _SlotGridLinePainter({required this.color, required this.slotHeight});
 
   final Color color;
+  final double slotHeight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -792,7 +1033,7 @@ class _SlotGridLinePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 0.6;
     for (var i = 1; i < scheduleSlotCount; i++) {
-      final y = i * scheduleGridSlotHeight;
+      final y = i * slotHeight;
       if (y >= size.height) break;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
@@ -805,5 +1046,5 @@ class _SlotGridLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SlotGridLinePainter oldDelegate) =>
-      oldDelegate.color != color;
+      oldDelegate.color != color || oldDelegate.slotHeight != slotHeight;
 }

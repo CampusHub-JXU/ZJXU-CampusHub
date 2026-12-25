@@ -5,12 +5,15 @@ import 'package:flutter/widgets.dart';
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/semester/semester_calendar.dart';
 import '../../../core/academic/effective_week_courses.dart';
+import '../../../core/academic/exam_model.dart';
+import '../../../core/academic/exam_schedule_block.dart';
 import '../../../core/academic/schedule_cache_snapshot.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/academic/schedule_date_override.dart';
 import '../../../core/academic/schedule_model.dart';
 import '../../../core/storage/app_preferences_store.dart';
 import '../../../core/network/refresh_failure_message.dart';
+import '../../../core/system_surface/domain_event_bus.dart';
 import '../schedule_service.dart';
 import '../../../core/semester/schedule_term_context.dart';
 import '../schedule_week_view_model.dart';
@@ -22,12 +25,16 @@ typedef ScheduleSnapshotLoader = Future<ScheduleLoadResult> Function({
   bool forceRefresh,
 });
 
+/// 考试缓存读取器：由 app 层把考试模块连接到课表（feature 之间不横向 import）。
+typedef ScheduleExamEntriesProvider = List<ExamEntry>? Function();
+
 class SchedulePageController extends ChangeNotifier {
   SchedulePageController({
     required this._loggedIn,
     String? studentId,
     @visibleForTesting this._loader,
     @visibleForTesting ScheduleService? service,
+    this._examEntriesProvider,
   }) : _service = service ?? ScheduleService.instance,
        _termContext = ScheduleService.instance.getCurrentTermContext(),
        _displayWeek = ScheduleService.instance.getCurrentWeek() {
@@ -36,9 +43,15 @@ class SchedulePageController extends ChangeNotifier {
     if (_studentId != null) {
       _activeAuthRevision = ZhengfangAuth.instance.sessionRevision;
     }
+    DomainEventBus.instance
+        .revision(CampusDomain.exam)
+        .addListener(_handleExamDomainChanged);
   }
 
   final ScheduleSnapshotLoader? _loader;
+
+  /// 考试缓存读取器；null 时课表不叠加任何考试（测试默认、未接线时）。
+  final ScheduleExamEntriesProvider? _examEntriesProvider;
 
   /// 特定日期课程编辑的持久化服务；测试可注入，生产走单例。
   final ScheduleService _service;
@@ -90,14 +103,26 @@ class SchedulePageController extends ChangeNotifier {
 
   final Map<int, ScheduleWeekViewModel> _weekViewModels = {};
   bool _showNonCurrentWeekCourses = true;
+  double _axisHeight = scheduleAxisHeightDefault;
   int _displayPreferenceVersion = 0;
   Future<void> _preferenceWriteChain = Future<void>.value();
   bool _disposed = false;
 
   @override
   void dispose() {
+    DomainEventBus.instance
+        .revision(CampusDomain.exam)
+        .removeListener(_handleExamDomainChanged);
     _disposed = true;
     super.dispose();
+  }
+
+  /// 考试缓存刷新/恢复后重建周视图（仅重新读内存缓存，不发起网络请求）。
+  void _handleExamDomainChanged() {
+    if (_disposed) return;
+    _weekViewModels.clear();
+    _primeNearbyWeekViewModels(_displayWeek);
+    notifyListeners();
   }
 
   bool get loggedIn => _loggedIn;
@@ -106,6 +131,9 @@ class SchedulePageController extends ChangeNotifier {
   String? get infoMessage => _infoMessage;
   bool get automaticLoginPaused => _automaticLoginPaused;
   bool get showNonCurrentWeekCourses => _showNonCurrentWeekCourses;
+
+  /// 纵向时间轴缩放（dp/节），默认 [scheduleAxisHeightDefault]。
+  double get axisHeight => _axisHeight;
   List<CourseEntry> get courses => _courses;
   List<ScheduleDateOverride> get dateOverrides =>
       List.unmodifiable(_dateOverrides);
@@ -224,17 +252,28 @@ class SchedulePageController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 加载课表视图偏好（是否显示非本周课程）。
+  /// 加载课表视图偏好（是否显示非本周课程、纵向时间轴缩放）。
   ///
   /// 若加载途中用户已显式切换开关或控制器已释放，丢弃迟到的读盘结果。
   Future<void> loadDisplayPreferences() async {
     final version = _displayPreferenceVersion;
-    final show = await AppPreferencesStore.instance
-        .loadShowNonCurrentWeekCourses();
+    final results = await Future.wait<Object>([
+      AppPreferencesStore.instance.loadShowNonCurrentWeekCourses(),
+      AppPreferencesStore.instance.loadScheduleAxisHeight(),
+    ]);
     if (_disposed || version != _displayPreferenceVersion) return;
-    if (_showNonCurrentWeekCourses == show) return;
-    _showNonCurrentWeekCourses = show;
-    notifyListeners();
+    final show = results[0] as bool;
+    final axisHeight = results[1] as double;
+    var changed = false;
+    if (_showNonCurrentWeekCourses != show) {
+      _showNonCurrentWeekCourses = show;
+      changed = true;
+    }
+    if (_axisHeight != axisHeight) {
+      _axisHeight = axisHeight;
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   /// 切换并持久化「显示非本周课程」开关。
@@ -259,6 +298,35 @@ class SchedulePageController extends ChangeNotifier {
             version == _displayPreferenceVersion &&
             _showNonCurrentWeekCourses != previous) {
           _showNonCurrentWeekCourses = previous;
+          notifyListeners();
+        }
+      }
+    });
+    _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
+  }
+
+  /// 调整并持久化纵向时间轴缩放（dp/节，4dp 一档，超出范围自动吸附）。
+  ///
+  /// 与「显示非本周课程」共用同一套乐观更新 + 串行写盘 + 失败回滚机制。
+  Future<void> setAxisHeight(double value) {
+    final next = clampScheduleAxisHeight(value);
+    final previous = _axisHeight;
+    if (next == previous) return Future<void>.value();
+    final version = ++_displayPreferenceVersion;
+    _axisHeight = next;
+    if (!_disposed) {
+      notifyListeners();
+    }
+    final task = _preferenceWriteChain.then((_) async {
+      if (version != _displayPreferenceVersion) return;
+      try {
+        await AppPreferencesStore.instance.saveScheduleAxisHeight(next);
+      } catch (_) {
+        if (!_disposed &&
+            version == _displayPreferenceVersion &&
+            _axisHeight == next) {
+          _axisHeight = previous;
           notifyListeners();
         }
       }
@@ -537,6 +605,7 @@ class SchedulePageController extends ChangeNotifier {
       otherWeekCoursesByDay[course.weekday]?.add(course);
     }
 
+    final examBlocksByDay = _examBlocksForWeek(week);
     final days = <int, ScheduleDayCourses>{};
     for (int day = 1; day <= 7; day++) {
       final dayCurrent = ScheduleGrid.mergeAdjacentCourses(
@@ -549,9 +618,30 @@ class SchedulePageController extends ChangeNotifier {
       days[day] = ScheduleDayCourses(
         currentWeekCourses: dayCurrent,
         otherWeekCourses: dayOther,
+        exams: examBlocksByDay[day] ?? const [],
       );
     }
     return ScheduleWeekViewModel(week: week, days: days);
+  }
+
+  /// 当前学期视图下，把考试缓存映射到 [week] 的各星期；切到别的学期时不叠加。
+  Map<int, List<ScheduleExamBlock>> _examBlocksForWeek(int week) {
+    // 考试缓存按当前学期作用域保存；手动切学期后 _termContext.term 仍是
+    // 原（当前）学期，仅当视图学期与之一致时才叠加，切回后恢复展示。
+    if (_term != _termContext.term) return const {};
+    final exams = _examEntriesProvider?.call();
+    if (exams == null || exams.isEmpty) return const {};
+    final blocks = buildWeekExamBlocks(
+      exams: exams,
+      week: week,
+      weekOneStartDate: SemesterCalendar.instance.weekOneStartDate,
+    );
+    if (blocks.isEmpty) return const {};
+    final byDay = <int, List<ScheduleExamBlock>>{};
+    for (final block in blocks) {
+      (byDay[block.weekday] ??= []).add(block);
+    }
+    return byDay;
   }
 
   /// 找到覆盖 [course]（源周的原课程或目标周的合成课程）的那条编辑；

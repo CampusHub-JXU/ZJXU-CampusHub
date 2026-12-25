@@ -32,6 +32,7 @@ class ScheduleCourseCell extends StatelessWidget {
     required this.span,
     required this.dayColumnWidth,
     required this.isCurrentWeek,
+    this.slotHeight = scheduleGridSlotHeight,
     this.isEditing = false,
     this.editEligible = false,
     this.editReduced = false,
@@ -49,6 +50,9 @@ class ScheduleCourseCell extends StatelessWidget {
   final int span;
   final double dayColumnWidth;
   final bool isCurrentWeek;
+
+  /// 当前纵向时间轴缩放（每节课行高，dp）；随右上角设置实时变化。
+  final double slotHeight;
 
   /// 页面级编辑模式开关。
   final bool isEditing;
@@ -272,24 +276,36 @@ class ScheduleCourseCell extends StatelessWidget {
     // 中性卡面，七列网格才不会变成一块花布。
     final accentColor = hue.foreground;
     final cellFillColor = isCurrentWeek ? surfaces.card : surfaces.tile;
-    final cellHeight = scheduleGridSlotHeight * span;
+    final cellHeight = slotHeight * span;
     final narrow = dayColumnWidth < 24;
-    // 列宽 ≈44dp 时一行仅 3~4 个汉字，场地 / 教师行易折行成一团；
-    // 把元信息门槛从 88dp（2 节）抬到 120dp，矮块只留课名，密度立刻松下来。
-    final hasRoom = !narrow && cellHeight >= 120;
-    final hasExtraRoom = hasRoom && cellHeight >= 120;
-    // 课名最多 7 行：一节 68dp 的竖向空间本来就够，没必要提前截断。
-    final titleLines = cellHeight >= 204
-        ? 7
-        : cellHeight >= 136
+    // 2 节起显示教室 / 教师；1 节只留课名（阈值随行高缩放）。
+    final hasRoom = !narrow && cellHeight >= slotHeight * 1.75;
+    final hasExtraRoom = hasRoom;
+    // 课名行数上限：只防超长课名把教室 / 教师完全挤出卡片，正常课名
+    // 用不满；剩余高度全部留给教室自动换行，不再写死 2 行截断。
+    final titleLines = cellHeight >= slotHeight * 3
         ? 6
-        : cellHeight >= 88
+        : cellHeight >= slotHeight * 2
         ? 4
         : 2;
-    final classroomMaxLines = cellHeight >= 200 ? 4 : 2;
     final room = PreferredCampusScope.location(context, course.classroom);
-    final teacherMaxLines = cellHeight >= 160 ? 2 : 1;
     final showWeekTag = !isCurrentWeek && hasExtraRoom;
+    // 课名固定左上角；教室 / 教师固定右下角，且最后一行正好贴在右下角，
+    // 中间剩余空间留在课名与元信息之间，而不是把空白挪到底部。
+    // 按可用高度计算教室最多可换多少行，保证文字完整且不撑爆卡片。
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    const titleLineHeight = 11 * 1.2;
+    const metaLineHeight = 9.5 * 1.16;
+    final contentHeight = cellHeight - 4 - 7; // 外层上下 2+2，内层上 4 + 下 3
+    final titleMinHeight = 2 * titleLineHeight * textScale;
+    final metaLine = metaLineHeight * textScale;
+    final teacherLinesHeight = 2 * metaLine;
+    final weekTagHeight = showWeekTag ? metaLine + 2 : 0.0;
+    final fixedMetaHeight = teacherLinesHeight + 2 + 2 + weekTagHeight;
+    final roomMaxLines =
+        ((contentHeight - titleMinHeight - fixedMetaHeight) / metaLine)
+            .floor()
+            .clamp(1, 8);
     // 「已调」徽标纯悬浮在右上角（半透明底、允许与课名重叠），
     // 不再给课名区预留空间——预留会把本就狭窄的课名再挤窄一截。
     final showOverrideBadge = dateOverride != null;
@@ -332,7 +348,10 @@ class ScheduleCourseCell extends StatelessWidget {
                   ),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(3, 5, 3, 5),
+                      padding: const EdgeInsets.fromLTRB(3, 4, 3, 3),
+                      // 课名贴左上角（Expanded 占满其余高度，不把元信息
+                      // 往上推）；教室 / 教师 / 非本周作为整体贴右下角，
+                      // 最后一个字正好落在卡片右下角。
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -350,62 +369,49 @@ class ScheduleCourseCell extends StatelessWidget {
                             ),
                           ),
                           if (hasRoom || showWeekTag)
-                            // 元信息块高度有界 + 不滚动裁剪：大字号下宁可省略，
-                            // 也不让固定高度的课程块出现 RenderFlex 溢出。
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: cellHeight - 34,
-                              ),
-                              child: SingleChildScrollView(
-                                physics: const NeverScrollableScrollPhysics(),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (hasRoom && room.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Align(
-                                        alignment: Alignment.bottomRight,
-                                        child: Text(
-                                          room,
-                                          style: AppScheduleType.cellRoom
-                                              .copyWith(color: metaColor),
-                                          maxLines: classroomMaxLines,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.right,
-                                        ),
+                            Align(
+                              alignment: Alignment.bottomRight,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (hasRoom && room.isNotEmpty)
+                                    Text(
+                                      room,
+                                      style: AppScheduleType.cellRoom.copyWith(
+                                        color: metaColor,
                                       ),
-                                    ],
-                                    if (hasRoom &&
-                                        course.teacherName.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Align(
-                                        alignment: Alignment.bottomRight,
-                                        child: Text(
-                                          course.teacherName,
-                                          style: AppScheduleType.cellRoom
-                                              .copyWith(color: metaColor),
-                                          maxLines: teacherMaxLines,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                      maxLines: roomMaxLines,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                    ),
+                                  if (hasRoom &&
+                                      course.teacherName.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      course.teacherName,
+                                      style: AppScheduleType.cellRoom.copyWith(
+                                        color: metaColor,
                                       ),
-                                    ],
-                                    if (showWeekTag) ...[
-                                      const SizedBox(height: 2),
-                                      Align(
-                                        alignment: Alignment.bottomRight,
-                                        child: Text(
-                                          scheduleInactiveWeekTag,
-                                          style: AppScheduleType.cellRoom
-                                              .copyWith(color: surfaces.ink3),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          softWrap: false,
-                                        ),
-                                      ),
-                                    ],
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                    ),
                                   ],
-                                ),
+                                  if (showWeekTag) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      scheduleInactiveWeekTag,
+                                      style: AppScheduleType.cellRoom.copyWith(
+                                        color: surfaces.ink3,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      softWrap: false,
+                                      textAlign: TextAlign.right,
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                         ],

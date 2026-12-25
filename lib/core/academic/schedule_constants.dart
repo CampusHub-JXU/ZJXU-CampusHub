@@ -9,7 +9,42 @@ const scheduleSlotCount = 13;
 /// 宽度——`11sp` 刚好排下 3 个汉字，这正是 `O1` 微字阶成立的前提。
 /// 再宽（48dp）就只能排 2 个汉字，课名与教室号必然截断。
 const scheduleGridSlotColumnWidth = 30.0;
-const scheduleGridSlotHeight = 68.0;
+
+/// 单节课的行高（纵向时间轴刻度）。
+///
+/// 48dp 会把两行字的课程名、教室、教师挤成一团甚至截断；68dp 又会在
+/// 卡片里留下大片空白。64dp 配合单元格「内容自顶向下铺满、教室按剩余
+/// 高度自动换行」的排版：13 节共 832dp（比 68dp 刻度短 52dp），2 节
+/// 课程 128dp 可完整放下课名 + 4~5 行教室 + 教师，1 小时考试 88dp 可
+/// 放下「考试」徽标 + 完整课名 + 时间 + 考场；仍超出屏幕时由底部
+/// 「下方还有考试 / 课程，向下滑动查看」提示胶囊兜底。
+const scheduleGridSlotHeight = 64.0;
+
+/// 纵向时间轴缩放（每节课行高）可调范围：4dp 一档，默认标准 64dp。
+///
+/// 右上角「时间轴缩放」入口读写并持久化该值；紧凑档可在一屏塞下更多节次，
+/// 宽松档让文字空间更充裕。考试块位置按同一比例等比缩放，始终贴合时间轴。
+const double scheduleAxisHeightMin = 52.0;
+const double scheduleAxisHeightMax = 88.0;
+const double scheduleAxisHeightStep = 4.0;
+const double scheduleAxisHeightDefault = scheduleGridSlotHeight;
+
+double clampScheduleAxisHeight(double? value) {
+  final raw = value != null && value.isFinite
+      ? value
+      : scheduleAxisHeightDefault;
+  final clamped = raw.clamp(scheduleAxisHeightMin, scheduleAxisHeightMax);
+  final snapped =
+      (clamped / scheduleAxisHeightStep).round() * scheduleAxisHeightStep;
+  return snapped.clamp(scheduleAxisHeightMin, scheduleAxisHeightMax).toDouble();
+}
+
+String scheduleAxisHeightDensityLabel(double height) {
+  if (height <= 56) return '紧凑';
+  if (height >= 76) return '宽松';
+  return '标准';
+}
+
 const scheduleUnknownText = '待定';
 const scheduleUnknownTimeText = '??';
 const scheduleInactiveWeekTag = '非本周';

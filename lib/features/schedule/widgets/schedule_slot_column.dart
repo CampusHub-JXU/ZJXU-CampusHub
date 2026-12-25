@@ -11,9 +11,16 @@ import '../../../core/theme/app_typography.dart';
 /// 列宽只有 `30dp`，所以时刻整体走 [FittedBox] 等比缩小，
 /// 既不换行也不撑破节次列。
 class ScheduleSlotColumn extends StatelessWidget {
-  const ScheduleSlotColumn({super.key, required this.slotColumnWidth});
+  const ScheduleSlotColumn({
+    super.key,
+    required this.slotColumnWidth,
+    this.slotHeight = scheduleGridSlotHeight,
+  });
 
   final double slotColumnWidth;
+
+  /// 当前时间轴缩放（每节课行高，dp）。
+  final double slotHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +30,7 @@ class ScheduleSlotColumn extends StatelessWidget {
         for (int i = 0; i < scheduleSlotCount; i++)
           Container(
             width: slotColumnWidth,
-            height: scheduleGridSlotHeight,
+            height: slotHeight,
             alignment: Alignment.center,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

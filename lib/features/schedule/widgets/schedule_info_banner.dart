@@ -27,38 +27,29 @@ class ScheduleInfoBanner extends StatelessWidget {
 
     if (parts.isEmpty) return const SizedBox.shrink();
 
-    // 与课表编辑条一致的克制秩序条：全宽中性底面 + 细分割线衔接，
-    // 不再用外层留白的圆角提示岛。课表页模糊预算已满（顶栏 + 底栏）。
+    // 与课表编辑条一致的克制秩序条：保留细条，但不再在它与下方星期表头
+    // 之间画分隔线；文字略向下移一点并留出上下呼吸空间，紧贴顶栏也不局促。
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        border: Border(
-          bottom: BorderSide(color: surfaces.matrixLine, width: 0.7),
-        ),
-      ),
+      decoration: BoxDecoration(color: surfaces.card),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.pageMargin,
-          vertical: 10,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.pageMargin,
+          6,
+          AppSpacing.pageMargin,
+          4,
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(
-                Icons.info_outline_rounded,
-                size: 15,
-                color: surfaces.ink2,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
+            Icon(Icons.info_outline_rounded, size: 13, color: surfaces.ink2),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 parts.join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: context.appText.meta.copyWith(
                   color: surfaces.ink2,
-                  height: 1.4,
+                  height: 1.2,
                 ),
               ),
             ),

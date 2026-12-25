@@ -13,6 +13,9 @@ import 'package:jxu_campus_hub/core/academic/schedule_model.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_page.dart';
 import 'package:jxu_campus_hub/features/schedule/schedule_service.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_grid.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_info_banner.dart';
+import 'package:jxu_campus_hub/features/schedule/widgets/schedule_day_headers.dart';
 import 'package:jxu_campus_hub/core/semester/schedule_term_context.dart';
 
 import '../../helpers/mock_http_client_adapter.dart';
@@ -146,7 +149,7 @@ void main() {
   });
 
   testWidgets(
-    'top-right bar keeps at most two direct actions with the rest in overflow',
+    'top-right bar keeps at most three direct actions with the rest in overflow',
     (tester) async {
       final termContext = ScheduleTermContext.current();
       ZhengfangAuth.instance.debugSetSession(
@@ -161,7 +164,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // 直达动作 = 刷新 + 更多（≤2），其余低频入口全部收进溢出菜单。
+      // 直达动作 = 时间轴缩放 + 刷新 + 更多（≤3），其余低频入口全部收进溢出菜单。
       final directButtons = find.descendant(
         of: find.byType(AppBar),
         matching: find.byType(IconButton),
@@ -175,7 +178,8 @@ void main() {
       final popupCount = tester.widgetList(directMenus).length;
       final standaloneButtons =
           tester.widgetList(directButtons).length - popupCount;
-      expect(standaloneButtons + popupCount, lessThanOrEqualTo(2));
+      expect(standaloneButtons + popupCount, lessThanOrEqualTo(3));
+      expect(find.byTooltip('时间轴缩放'), findsOneWidget);
       expect(find.byTooltip('刷新课表'), findsOneWidget);
       expect(find.byTooltip('更多操作'), findsOneWidget);
 
@@ -745,4 +749,90 @@ void main() {
       );
     },
   );
+
+  testWidgets('top-right axis scale sheet resizes the grid and persists', (
+    tester,
+  ) async {
+    final termContext = ScheduleTermContext.current();
+    ZhengfangAuth.instance.debugSetSession(
+      active: true,
+      studentId: '2025000001',
+    );
+    ScheduleService.instance.debugSetSnapshot(
+      cachedSnapshotFor('2025000001', '时间轴缩放测试', termContext),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: SchedulePage()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      tester.widget<ScheduleGrid>(find.byType(ScheduleGrid).first).slotHeight,
+      64,
+    );
+
+    await tester.tap(find.byTooltip('时间轴缩放'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('时间轴缩放'), findsWidgets);
+    expect(find.byKey(const ValueKey('schedule-axis-slider')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('schedule-axis-preset-76')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+
+    expect(
+      tester.widget<ScheduleGrid>(find.byType(ScheduleGrid).first).slotHeight,
+      76,
+    );
+    expect(find.text('76 dp · 宽松'), findsOneWidget);
+    expect(
+      await tester.runAsync(
+        () => AppPreferencesStore.instance.loadScheduleAxisHeight(),
+      ),
+      76,
+    );
+  });
+
+  testWidgets('top chrome stays compact (appbar, info banner, day header)', (
+    tester,
+  ) async {
+    final termContext = ScheduleTermContext.current();
+    ZhengfangAuth.instance.debugSetSession(
+      active: true,
+      studentId: '2025000001',
+    );
+    ScheduleService.instance.debugSetSnapshot(
+      cachedSnapshotFor('2025000001', '顶部压缩测试', termContext),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: SchedulePage()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(46));
+
+    final bannerFinder = find.byType(ScheduleInfoBanner);
+    expect(bannerFinder, findsOneWidget);
+    expect(find.textContaining('最近更新'), findsOneWidget);
+    expect(tester.getSize(bannerFinder).height, lessThanOrEqualTo(30));
+    // 「最近更新」细条与下方星期表头之间不再画分隔线。
+    final bannerBox = tester.widget<DecoratedBox>(
+      find
+          .descendant(of: bannerFinder, matching: find.byType(DecoratedBox))
+          .first,
+    );
+    expect((bannerBox.decoration as BoxDecoration).border, isNull);
+
+    final headerFinder = find.byType(ScheduleDayHeaders);
+    expect(headerFinder, findsWidgets);
+    expect(tester.getSize(headerFinder.first).height, lessThanOrEqualTo(48));
+
+    // 网格起点紧贴紧凑表头，不再被大标题栏 + 厚横幅推低。
+    final gridTop = tester.getTopLeft(find.byType(ScheduleGrid).first).dy;
+    expect(gridTop, lessThanOrEqualTo(125));
+  });
 }

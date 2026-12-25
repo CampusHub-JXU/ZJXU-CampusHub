@@ -18,6 +18,7 @@ import '../../shared/widgets/glass_dialog_route.dart';
 import '../../shared/widgets/login_shell.dart';
 import 'controllers/schedule_page_controller.dart';
 import '../../core/academic/schedule_constants.dart';
+import 'widgets/schedule_axis_sheet.dart';
 import 'widgets/schedule_change_sheet.dart';
 import 'widgets/schedule_course_edit_sheet.dart';
 import 'widgets/schedule_custom_course_sheet.dart';
@@ -47,12 +48,19 @@ enum _ScheduleMenuAction {
 }
 
 class SchedulePage extends StatefulWidget {
-  const SchedulePage({super.key, @visibleForTesting this.loginPromptPresenter});
+  const SchedulePage({
+    super.key,
+    @visibleForTesting this.loginPromptPresenter,
+    this.examEntriesProvider,
+  });
 
   /// 测试注入点：替换教务登录弹层（默认走 shared 的
   /// `showAcademicSystemLoginModal`）。生产路由不传该参数。
   @visibleForTesting
   final ScheduleLoginPromptPresenter? loginPromptPresenter;
+
+  /// 考试缓存读取器（由路由层连接考试模块注入）；为 null 时不叠加考试块。
+  final ScheduleExamEntriesProvider? examEntriesProvider;
 
   @override
   State<SchedulePage> createState() => _SchedulePageState();
@@ -76,6 +84,7 @@ class _SchedulePageState extends State<SchedulePage>
     _controller = SchedulePageController(
       loggedIn: auth.isLoggedIn,
       studentId: auth.currentStudentId,
+      examEntriesProvider: widget.examEntriesProvider,
     );
     _weekPageController = PageController(
       initialPage: _controller.displayWeek - 1,
@@ -315,6 +324,17 @@ class _SchedulePageState extends State<SchedulePage>
     _loginPromptInFlight = false;
     if (!mounted || !loggedIn) return;
     _onLoginSuccess();
+  }
+
+  /// 右上角「时间轴缩放」设置：滑杆与快捷档位调节课表每节行高，立即生效并持久化。
+  Future<void> _openAxisScaleSheet() async {
+    await AppFeedback.sheet<void>(
+      context,
+      builder: (sheetContext) => ScheduleAxisSheet(
+        initialHeight: _controller.axisHeight,
+        onChanged: (value) => unawaited(_controller.setAxisHeight(value)),
+      ),
+    );
   }
 
   Future<void> _showCourseChangeSheet() async {
@@ -619,6 +639,7 @@ class _SchedulePageState extends State<SchedulePage>
           child: ScheduleGrid(
             key: ValueKey('week-grid-$week'),
             weekViewModel: weekViewModel,
+            slotHeight: _controller.axisHeight,
             actualCurrentWeek: _controller.hasCurrentWeek
                 ? _controller.currentWeek
                 : null,
@@ -654,8 +675,16 @@ class _SchedulePageState extends State<SchedulePage>
           child: Scaffold(
             appBar: AppAppBar(
               title: const Text('课表'),
+              // 紧凑顶栏（对照星链课表的顶部占用）：44dp 仍保留返回与右侧直达动作。
+              toolbarHeight: 44,
               actions: (_controller.loggedIn || _controller.courses.isNotEmpty)
                   ? [
+                      IconButton(
+                        key: const ValueKey('schedule-axis-scale'),
+                        tooltip: '时间轴缩放',
+                        icon: const Icon(Icons.height_rounded),
+                        onPressed: _openAxisScaleSheet,
+                      ),
                       IconButton(
                         key: const ValueKey('schedule-refresh'),
                         tooltip: '刷新课表',
