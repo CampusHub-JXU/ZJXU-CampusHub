@@ -72,6 +72,13 @@ List<String> added(List<String> before, List<String> after) {
 }
 
 void main(List<String> args) {
+  if (args.length != 2) {
+    stderr.writeln(
+      'Usage: dart tool/check_ui_delta.dart <base-dir> <head-dir>',
+    );
+    exitCode = 2;
+    return;
+  }
   final [base, head] = args;
   var inherited = 0;
   var failures = 0;

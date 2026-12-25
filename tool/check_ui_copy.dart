@@ -50,21 +50,28 @@ bool _collapsed(AstNode node) {
   for (var p = node.parent; p != null; p = p.parent) {
     if (p is NamedArgument &&
         p.name.lexeme == 'children' &&
-        p.parent is ArgumentList &&
-        _callee(p.parent?.parent) == 'ExpansionTile') {
-      final args = (p.parent! as ArgumentList).arguments
-          .whereType<NamedArgument>();
-      return !args.any(
-        (a) =>
-            a.name.lexeme == 'initiallyExpanded' &&
-            a.argumentExpression.toSource() != 'false',
-      );
+        p.parent is ArgumentList) {
+      final host = _callee(p.parent?.parent);
+      if (host == '_CollapsibleDeviceDetails') {
+        return true;
+      }
+      if (host == 'ExpansionTile') {
+        final args = (p.parent! as ArgumentList).arguments
+            .whereType<NamedArgument>();
+        return !args.any(
+          (a) =>
+              a.name.lexeme == 'initiallyExpanded' &&
+              a.argumentExpression.toSource() != 'false',
+        );
+      }
     }
   }
   return false;
 }
 
 class _CopyVisitor extends RecursiveAstVisitor<void> {
+  _CopyVisitor(this.checkMaterialControls);
+  final bool checkMaterialControls;
   final findings = <int, String>{};
   final constants = <String, StringLiteral>{};
   final uses = <(SimpleIdentifier, _Slot)>[];
@@ -165,7 +172,106 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
     }.contains(name)) {
       findings[node.offset] = '禁止使用 Material Chip，状态使用普通文字，筛选使用共享控件';
     }
+    if (checkMaterialControls) {
+      final target = switch (node.parent) {
+        MethodInvocation m => m.target?.toSource(),
+        InstanceCreationExpression c => c.constructorName.type.name.lexeme,
+        _ => null,
+      };
+      final rawName = switch (node.parent) {
+        MethodInvocation m => m.methodName.name,
+        InstanceCreationExpression c => c.constructorName.type.name.lexeme,
+        _ => null,
+      };
+      if (target == 'FilledButton' ||
+          const {
+            'FilledButton',
+            'ElevatedButton',
+            'OutlinedButton',
+          }.contains(rawName)) {
+        findings[node.offset] = '按钮请使用 CampusButton，禁止直接手写 MD3 按钮';
+      } else if (rawName == 'CircularProgressIndicator') {
+        findings[node.offset] =
+            '加载指示器请使用 CampusSpinner，禁止直接手写 CircularProgressIndicator';
+      } else if (rawName == 'ExpansionTile') {
+        findings[node.offset] = '折叠详情请使用自定义折叠行，禁止直接手写 ExpansionTile';
+      } else if (rawName == 'Slider') {
+        findings[node.offset] = '滑杆请使用 CampusSlider，禁止直接手写 MD3 Slider';
+      } else if (const {
+        'showDatePicker',
+        'showTimePicker',
+        'showDateRangePicker',
+      }.contains(rawName)) {
+        findings[node.offset] =
+            '日期/时间选择请使用 showAppDatePicker / showAppTimePicker';
+      }
+    }
+    if (checkMaterialControls &&
+        const {'Container', 'DecoratedBox'}.contains(name)) {
+      _checkTintedTextPill(node);
+    }
     super.visitArgumentList(node);
+  }
+
+  static final _tintedColor = RegExp(
+    r'brandTint|primaryContainer|secondaryContainer|tertiaryContainer|errorContainer|withValues\s*\(\s*alpha\s*:',
+  );
+
+  bool _isInteractiveBox(AstNode node) {
+    for (var p = node.parent; p != null; p = p.parent) {
+      if (p is MethodDeclaration || p is FunctionDeclaration) break;
+      final host = _callee(p);
+      if (const {'InkWell', 'GestureDetector', 'PressEffect'}.contains(host)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _isAllowedTagClass(AstNode node) {
+    final cls = node.thisOrAncestorOfType<ClassDeclaration>();
+    return cls != null &&
+        const {
+          '_NewFeatureTag',
+          'AppStatusTag',
+        }.contains(cls.namePart.typeName.lexeme);
+  }
+
+  void _checkTintedTextPill(ArgumentList args) {
+    final width = args.arguments
+        .whereType<NamedArgument>()
+        .where((a) => a.name.lexeme == 'width')
+        .firstOrNull
+        ?.argumentExpression;
+    if (width?.toSource() == 'double.infinity') return;
+
+    final child = args.arguments
+        .whereType<NamedArgument>()
+        .where((a) => a.name.lexeme == 'child')
+        .firstOrNull
+        ?.argumentExpression;
+    if (child == null || _callee(child) != 'Text') return;
+
+    final decoration = args.arguments
+        .whereType<NamedArgument>()
+        .where((a) => a.name.lexeme == 'decoration')
+        .firstOrNull
+        ?.argumentExpression;
+    final decSource = decoration?.toSource() ?? '';
+    final hasRoundedTintedBox =
+        decoration != null &&
+        decSource.contains('borderRadius') &&
+        _tintedColor.hasMatch(decSource);
+    if (!hasRoundedTintedBox) return;
+
+    final childSource = child.toSource();
+    if (childSource.contains('·')) {
+      findings[args.offset] = '禁止纯色/半透明药丸徽章拼接复合读数（如 "56 dp · 紧凑"），请去掉底框并用纯文本读数';
+      return;
+    }
+    if (!_isInteractiveBox(args) && !_isAllowedTagClass(args)) {
+      findings[args.offset] = '禁止非交互纯色/半透明圆角文字胶囊，请直接用纯文本或共享状态组件';
+    }
   }
 
   @override
@@ -281,7 +387,7 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
         (mode == _Slot.subtitle && literal.stringValue != null) ||
         _explanation.hasMatch(value)) {
       final preview = raw.replaceAll('\n', ' ');
-      findings[offset] = 'UI 说明文字请移到 website/docs/faq/features.md — $preview';
+      findings[offset] = 'UI 说明文字请移到文档站（campushub-web/docs/faq/features.md） — $preview';
     }
   }
 
@@ -360,7 +466,10 @@ List<String> checkUiCopy(String source, String path) {
     path: path,
     throwIfDiagnostics: false,
   );
-  final visitor = _CopyVisitor();
+  final checkMaterialControls =
+      path.startsWith('lib/features/') ||
+      path.startsWith('lib/shared/widgets/');
+  final visitor = _CopyVisitor(checkMaterialControls);
   unit.unit.accept(visitor);
   for (final scope in visitor._segmentScopes) {
     final offset = visitor._filterScopes[scope];

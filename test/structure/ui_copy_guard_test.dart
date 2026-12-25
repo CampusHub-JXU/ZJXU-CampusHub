@@ -51,13 +51,17 @@ void main() {
         'void build() { $body; }',
         'lib/features/demo.dart',
       );
-      expect(errors.single, contains('完整 MAC'), reason: body);
-      expect(errors.single, isNot(contains('02:00:00:00:00:01')));
+      expect(errors.any((e) => e.contains('完整 MAC')), isTrue, reason: body);
+      expect(
+        errors.every((e) => !e.contains('02:00:00:00:00:01')),
+        isTrue,
+        reason: body,
+      );
     }
     expect(
       checkUiCopy("""
       void build(){
-        ExpansionTile(title:Text('设备详情'),children:[SelectableText(device.macAddress)]);
+        _CollapsibleDeviceDetails(title:'设备详情',children:[SelectableText(device.macAddress)]);
         Text(maskMacAddress(device.macAddress));
         Tile(onTap:()=>bind(device.address));
         send(device.macAddress);
@@ -67,6 +71,70 @@ void main() {
     );
   });
   const path = 'lib/features/demo.dart';
+  test('业务页禁止直接手写原生 MD3 按钮、加载圈、折叠栏、滑杆和日期时间选择器', () {
+    for (final example in [
+      "FilledButton(onPressed: () {}, child: Text('ok'))",
+      "FilledButton.tonal(onPressed: () {}, child: Text('ok'))",
+      "FilledButton.tonalIcon(onPressed: () {}, icon: Icon(Icons.add), label: Text('ok'))",
+      "ElevatedButton(onPressed: () {}, child: Text('ok'))",
+      "OutlinedButton(onPressed: () {}, child: Text('ok'))",
+      "CircularProgressIndicator()",
+      "ExpansionTile(title: Text('详情'), children: [])",
+      "Slider(value: 1, min: 0, max: 2, onChanged: (_) {})",
+      "showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now)",
+      "showTimePicker(context: context, initialTime: time)",
+      "showDateRangePicker(context: context, firstDate: now, lastDate: now)",
+    ]) {
+      expect(
+        checkUiCopy('void f() { $example; }', path),
+        isNotEmpty,
+        reason: example,
+      );
+    }
+    expect(
+      checkUiCopy(
+        "void f() { CampusButton(onPressed: () {}, child: Text('ok')); CampusSpinner(); CampusSlider(value: 1, onChanged: (_) {}); }",
+        path,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('禁止非交互纯色药丸文字胶囊和拼接复合读数胶囊', () {
+    for (final example in [
+      r"""Container(
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: sf.brandTint, borderRadius: BorderRadius.circular(6)),
+        child: Text('$v dp · 紧凑'),
+      )""",
+      """Container(
+        decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(6)),
+        child: Text('56 dp'),
+      )""",
+      """DecoratedBox(
+        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+        child: Text('已开启'),
+      )""",
+    ]) {
+      expect(
+        checkUiCopy('Widget f() => $example;', path),
+        isNotEmpty,
+        reason: example,
+      );
+    }
+    // 纯文本读数和可交互筛选按钮允许保留。
+    expect(
+      checkUiCopy(r"""Widget f() => Column(children: [
+          Text('$v dp'),
+          InkWell(child: Container(
+            decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(8)),
+            child: Text('选项'),
+          )),
+        ]);""", path),
+      isEmpty,
+    );
+  });
+
   test('分段不能拼入计数、强制宽度或降级为旧选择器', () {
     for (final example in [
       r"CampusGlassSegmentedControl(items: {0: '通知 · $unread', 1:'首页'})",

@@ -106,6 +106,8 @@ flutter run
 | 反馈 | CI 检查 | 复现位置 |
 | --- | --- | --- |
 | 未读数或字号变化导致分段退回旧样式 | 玻璃分段使用固定标签或枚举，未读数放在列表或操作入口。宽度由父布局和组件决定，禁止手写宽度、按字数估宽或切回筛选条。窄屏双倍字号下验证标签、点击和滑动 | `tool/check_ui_copy.dart`、`test/features/notification_center/notification_center_page_test.dart`、`packages/prism_ui/test/campus/interactions_test.dart` |
+| 业务页残留手写原生 MD3 控件与日期选择器 | 业务页和共享组件禁止直接使用 `FilledButton` / `ElevatedButton` / `OutlinedButton` / `CircularProgressIndicator` / `ExpansionTile` / `Slider` / `showDatePicker` / `showTimePicker` / `showDateRangePicker`，统一用 `CampusButton` / `CampusSpinner` / `CampusSlider` / `showAppDatePicker` / `showAppTimePicker` | `tool/check_ui_copy.dart`、`test/structure/ui_copy_guard_test.dart` |
+| 非交互纯色药丸徽章与重复复合文案（如 `56 dp · 紧凑`） | 禁止用带 `borderRadius` + 浅底色的 `Container`/`DecoratedBox` 包裹非交互 `Text` 或拼接 `·` 复合读数；改用无底纯文本读数并去掉滑杆两侧/标题重复文案 | `tool/check_ui_copy.dart`、`test/structure/ui_copy_guard_test.dart`、`test/features/schedule/schedule_page_test.dart` |
 | 更新入口迁移丢失下载进度 | 「我的 → 关于」显示新版红点，检查更新优先恢复原生下载，Android 下载线路与检查更新同组。设置搜索保留直达入口 | `test/features/settings/update_flow_test.dart`、`test/features/settings/settings_page_test.dart` |
 | 调试样板页混入非调试包 | Dev 验证入口和路由。Profile、Release 编译 Android ARM64 并检查 AOT 库与快照，正常外观页必须保留 | `tool/check_gallery_aot.py` |
 | 首页主区过小偏上、校徽过小 | 在 390 × 844 视口测量日期栏与主区间距、短标题字号和校徽实际宽度，另测窄屏大字号 | `test/features/home/home_primary_status_hero_test.dart` |
