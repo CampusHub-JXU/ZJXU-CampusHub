@@ -159,12 +159,6 @@ const settingsCatalog = <SettingsItem>[
     androidOnly: true,
   ),
   SettingsItem(
-    block: SettingsBlock.app,
-    title: 'AI 模型与接口',
-    keywords: '模型 接口 大模型 api 密钥 key',
-    routeName: 'ai-settings',
-  ),
-  SettingsItem(
     title: '检查更新',
     keywords: '检查 更新 版本 升级 新版本',
     breadcrumb: '我的 › 关于',
@@ -332,15 +326,5 @@ const settingsCatalog = <SettingsItem>[
     breadcrumb: '权限与后台 › 后台运行',
     routeName: 'permissions',
     androidOnly: true,
-  ),
-
-  // ── AI 模型与接口（ai-settings）───────────────────────────────────────
-  SettingsItem(
-    title: 'AI 服务配置',
-    keywords:
-        'deepseek openai 兼容 base url 模型 api key 密钥 温度 测试连接 '
-        '大模型 接口 配置 服务 llm provider apikey temperature',
-    breadcrumb: 'AI 模型与接口',
-    routeName: 'ai-settings',
   ),
 ];

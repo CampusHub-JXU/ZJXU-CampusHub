@@ -127,7 +127,7 @@ void main() {
     expect(find.text('添加桌面课表组件'), findsOneWidget);
     expect(find.text('账号与进阶'), findsOneWidget);
     expect(find.text('校园账号登录'), findsOneWidget);
-    expect(find.text('AI 助手配置'), findsOneWidget);
+    expect(find.text('AI 助手配置'), findsNothing);
     expect(find.text('隐私与体验'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('开始使用'), findsOneWidget);
@@ -544,7 +544,7 @@ void main() {
     expect(find.text('不支持一键添加。若桌面有小组件列表，可手动添加'), findsOneWidget);
   });
 
-  testWidgets('校园账号登录与 AI 助手配置入口正常回调并写完成标记', (tester) async {
+  testWidgets('校园账号登录入口正常回调并写完成标记', (tester) async {
     await pumpHost(tester);
 
     var loginCalled = false;
@@ -553,13 +553,6 @@ void main() {
       WelcomeFlow.show(
         context,
         onLoginShortcut: (_) => loginCalled = true,
-        onAiShortcut: (navigator) => unawaited(
-          navigator.push(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('AI 模型与接口')),
-            ),
-          ),
-        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -576,36 +569,6 @@ void main() {
     expect(find.byType(WelcomePage), findsNothing);
     expect(loginCalled, isTrue);
     expect(await completedFlag(), isTrue);
-
-    // 重新打开验证 AI 入口。
-    WelcomeFlow.debugReset();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(welcomeCompletedPrefsKey);
-
-    unawaited(
-      WelcomeFlow.show(
-        context,
-        onAiShortcut: (navigator) => unawaited(
-          navigator.push(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('AI 模型与接口')),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(find.text('AI 助手配置'), 120);
-    await tester.tap(find.text('AI 助手配置'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('AI 模型与接口'), findsOneWidget);
-    expect(await completedFlag(), isTrue);
-
-    Navigator.of(context).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('宿主页面'), findsOneWidget);
   });
 
   testWidgets('通道异常时降级不崩溃', (tester) async {

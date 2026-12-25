@@ -105,14 +105,13 @@ class WelcomeFlow {
   /// 持有 WelcomePage 与动作落点），本入口保留给需要当前导航栈的调用方；
   /// 首启见 [showOnNavigator]，直接把根导航传进来，避免依赖 overlay 内建
   /// 上下文。[onLoginShortcut] / [onNotificationsShortcut] /
-  /// [onCalendarShortcut] / [onAiShortcut] 为可选的外部跳转落点。
+  /// [onCalendarShortcut] 为可选的外部跳转落点。
   static Future<void> show(
     BuildContext context, {
     WelcomePresentationMode mode = WelcomePresentationMode.onboarding,
     WelcomeAction? onLoginShortcut,
     WelcomeAction? onNotificationsShortcut,
     WelcomeAction? onCalendarShortcut,
-    WelcomeAction? onAiShortcut,
   }) {
     return showOnNavigator(
       Navigator.of(context),
@@ -120,7 +119,6 @@ class WelcomeFlow {
       onLoginShortcut: onLoginShortcut,
       onNotificationsShortcut: onNotificationsShortcut,
       onCalendarShortcut: onCalendarShortcut,
-      onAiShortcut: onAiShortcut,
     );
   }
 
@@ -131,7 +129,6 @@ class WelcomeFlow {
     WelcomeAction? onLoginShortcut,
     WelcomeAction? onNotificationsShortcut,
     WelcomeAction? onCalendarShortcut,
-    WelcomeAction? onAiShortcut,
   }) {
     final existing = _activeFlow;
     if (existing != null) return existing;
@@ -143,7 +140,6 @@ class WelcomeFlow {
         onLoginShortcut: onLoginShortcut,
         onNotificationsShortcut: onNotificationsShortcut,
         onCalendarShortcut: onCalendarShortcut,
-        onAiShortcut: onAiShortcut,
       ),
     );
     final flow = navigator
@@ -172,7 +168,6 @@ class WelcomePage extends StatefulWidget {
     this.onLoginShortcut,
     this.onNotificationsShortcut,
     this.onCalendarShortcut,
-    this.onAiShortcut,
     this.checkNotificationsEnabled,
     this.requestNotificationPermission,
     this.calendarChannel,
@@ -193,9 +188,6 @@ class WelcomePage extends StatefulWidget {
 
   /// 保留参数以兼容既有路由/调用方；当前页优先就地请求日历读写权限。
   final WelcomeAction? onCalendarShortcut;
-
-  /// 「AI 助手配置」行点击落点：关闭迎新页后导航到 AI 设置页。
-  final WelcomeAction? onAiShortcut;
 
   /// 测试/注入用：查询系统通知权限是否开启。
   final Future<bool> Function()? checkNotificationsEnabled;
@@ -920,19 +912,6 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                               )
                                             : () => unawaited(
                                                 _handleCasLoginInPlace(),
-                                              ),
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.auto_awesome_outlined,
-                                          accentColor: cs.tertiary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: 'AI 助手配置',
-                                        onTap: widget.onAiShortcut == null
-                                            ? null
-                                            : () => _runAction(
-                                                widget.onAiShortcut!,
                                               ),
                                       ),
                                     ],

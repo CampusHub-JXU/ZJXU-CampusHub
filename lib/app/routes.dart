@@ -30,7 +30,6 @@ import '../features/exam/exam_service.dart';
 import '../core/auth/zhengfang_auth.dart';
 import '../features/ai_export/ai_export_page.dart';
 import '../features/settings/settings_page.dart';
-import '../features/settings/ai_settings_page.dart';
 import '../features/settings/about_page.dart';
 import '../features/settings/feedback_page.dart';
 import '../features/settings/feedback_hub_page.dart';
@@ -262,11 +261,6 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const SettingsPage(),
     ),
     _appRoute(
-      path: '/settings/ai',
-      name: 'ai-settings',
-      builder: (context, state) => const AiSettingsPage(),
-    ),
-    _appRoute(
       path: '/welcome',
       name: 'welcome',
       // 「设置 → 重放新手引导」的注册路由：动作落点与首启
@@ -278,7 +272,6 @@ final GoRouter appRouter = GoRouter(
         // 日历页主动作：向导关闭后自然回到设置页，无需额外导航
         // （与重放调用方原行为一致）。
         onCalendarShortcut: (_) {},
-        onAiShortcut: (_) => unawaited(context.pushNamed('ai-settings')),
       ),
     ),
     // 与设置入口一起在非调试构建中裁剪，避免路由表保留整个样板页。

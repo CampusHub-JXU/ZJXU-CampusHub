@@ -116,9 +116,7 @@ void main() {
     );
     expect(find.text('桌面组件'), findsOneWidget);
     expect(find.text('权限与后台'), findsOneWidget);
-
-    await scrollSettingsTo(tester, find.text('AI 模型与接口'));
-    expect(find.text('AI 模型与接口'), findsOneWidget);
+    expect(find.text('AI 模型与接口'), findsNothing);
     // 旧分组名已并入新分组，不再存在。
     expect(find.text('课表与后台'), findsNothing);
     expect(find.text('其他'), findsNothing);
