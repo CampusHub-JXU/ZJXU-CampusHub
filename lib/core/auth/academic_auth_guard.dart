@@ -13,6 +13,7 @@ import '../network/webvpn_compat.dart';
 import 'academic_cas_sso_adapter.dart';
 import 'academic_request_identity.dart';
 import 'auth_failure.dart';
+import 'auth_expiry_notifier.dart';
 import 'auth_recovery_state_store.dart';
 import 'auth_session_persistence.dart';
 import 'connect_mode_resolver.dart';
@@ -179,6 +180,76 @@ class AcademicAuthGuard {
       if (data is String && looksLikeZhengfangLoginHtml(data)) return true;
     }
     return false;
+  }
+
+  /// 主动验证当前教务会话；服务端明确拒绝时复用既有恢复链静默重建。
+  ///
+  /// 返回 true 表示会话当前健康或已在本次调用中恢复；false 表示网络/协议
+  /// 无法下结论，或恢复仍在退避/需要用户处理。网络不确定绝不撤销会话。
+  static Future<bool> ensureSessionHealthy({
+    String caller = 'session_continuity',
+  }) async {
+    final auth = ZhengfangAuth.instance;
+    if (!auth.isLoggedIn) return true;
+
+    final network = CampusNetworkController.instance.operationEpoch;
+    network.check();
+    final revision = auth.sessionRevision;
+    final account = auth.currentStudentId;
+    final epoch = await _knownEpoch(account);
+    final start = _RecoveryLease(account, revision, epoch);
+
+    bool? validated;
+    try {
+      validated = await auth.validateSession(
+        revokeOnInvalid: false,
+        caller: caller,
+        propagateBackpressure: true,
+      );
+    } catch (error, stackTrace) {
+      network.allowFailureTranslation(error, stackTrace);
+      if (AuthFailureClassifier.fromTransport(error) ==
+          AuthFailureKind.localBackpressure) {
+        return false;
+      }
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '教务会话主动校验异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+    if (!await _leaseIsCurrent(start)) return false;
+    if (validated != false) return validated == true;
+
+    final key = (
+      account,
+      revision,
+      epoch,
+      UnifiedAuthService.instance.sessionRevision,
+      _stickyNetworkKey(),
+    );
+    final pending = _recoveries.putIfAbsent(
+      key,
+      () => network.run(
+        () => _recover(
+          start,
+          const AcademicAuthExpiredException(),
+          skipInitialValidation: true,
+        ),
+      ),
+    );
+    try {
+      final recovered = await pending;
+      return await _leaseIsCurrent(recovered);
+    } on AcademicAuthRecoveryPendingException {
+      return false;
+    } on AcademicAuthExpiredException {
+      return false;
+    } finally {
+      if (identical(_recoveries[key], pending)) _recoveries.remove(key);
+    }
   }
 
   /// 检查教务接口响应是否包含服务异常或非预期的外部重定向（不做 WebVPN 改道）。
@@ -572,18 +643,27 @@ class AcademicAuthGuard {
 
   static Future<_RecoveryLease> _recover(
     _RecoveryLease start,
-    Object expired,
-  ) async {
+    Object expired, {
+    bool skipInitialValidation = false,
+  }) async {
     final network = CampusNetworkController.instance.operationEpoch;
     network.check();
     final auth = ZhengfangAuth.instance;
     // 1. 若已有有效教务 cookie（如并发刚刷新完成），不发登录直接复核放行。
-    final validated = await _validateDirectSession();
-    if (!await _leaseIsCurrent(start)) throw expired;
-    if (validated) return start;
+    if (!skipInitialValidation) {
+      final validated = await _validateDirectSession();
+      if (!await _leaseIsCurrent(start)) throw expired;
+      if (validated) return start;
+    }
 
     var casUnavailable = false;
     final unified = UnifiedAuthService.instance;
+    final casRevision = unified.sessionRevision;
+    final casAccount = unified.verifiedAccount;
+    final casEpoch = unified.isLoggedIn
+        ? await unified.durableUnifiedEpochOrUnknown()
+        : -1;
+    var casSessionExpired = false;
     if (unified.isLoggedIn) {
       var sso = await auth.establishSessionViaCas(
         automatic: true,
@@ -591,6 +671,7 @@ class AcademicAuthGuard {
       );
       if (sso is AcademicCasSsoFailure &&
           sso.kind == AuthFailureKind.casSessionExpired) {
+        casSessionExpired = true;
         if (!await _leaseIsCurrent(start)) throw expired;
         // CAS 会话确实过期：仅当用户开启 CAS 自动恢复时重建 CAS 后再静默换票。
         final casRecovery = await _attemptSilentDomainLogin(
@@ -611,11 +692,25 @@ class AcademicAuthGuard {
           );
         } else if (casRecovery.outcome ==
             AutomaticLoginOutcome.manualRequired) {
+          final casSettled = await _settleCasExpired(
+            unified,
+            revision: casRevision,
+            account: casAccount,
+            expectedEpoch: casEpoch,
+            automaticLoginPaused: true,
+          );
+          if (!casSettled) {
+            await _reportAcademicExpired(
+              account: start.account,
+              automaticRecoveryPaused: true,
+            );
+          }
           throw _expiredExceptionFor(expired, casRecovery.outcome);
         }
       }
       network.check();
       if (sso is AcademicCasSsoSuccess) {
+        casSessionExpired = false;
         return _leaseFromCasSuccess(sso, start: start, expired: expired);
       }
       if (sso is AcademicCasSsoFailure) {
@@ -658,6 +753,15 @@ class AcademicAuthGuard {
         throw expired;
       }
       if (auth.sessionRevision != committedRevision) throw expired;
+      if (casSessionExpired) {
+        await _settleCasExpired(
+          unified,
+          revision: casRevision,
+          account: casAccount,
+          expectedEpoch: casEpoch,
+          automaticLoginPaused: false,
+        );
+      }
       return _RecoveryLease(receipt.account, committedRevision, receipt.epoch);
     }
     if (!_isSessionCurrent(auth, start.revision)) throw expired;
@@ -670,12 +774,95 @@ class AcademicAuthGuard {
         reason: 'academic_recovery_${attempt.outcome.name}',
       );
     }
+    var casSettled = false;
+    if (casSessionExpired) {
+      casSettled = await _settleCasExpired(
+        unified,
+        revision: casRevision,
+        account: casAccount,
+        expectedEpoch: casEpoch,
+        automaticLoginPaused:
+            attempt.outcome == AutomaticLoginOutcome.manualRequired,
+      );
+    }
     await auth.revokeExpiredSessionIfCurrent(
       revision: start.revision,
       account: start.account,
       expectedEpoch: start.epoch ?? -1,
     );
+    if (!casSettled) {
+      unawaited(
+        _reportAcademicExpired(
+          account: start.account,
+          automaticRecoveryPaused:
+              attempt.outcome == AutomaticLoginOutcome.manualRequired,
+        ),
+      );
+    }
     throw _expiredExceptionFor(expired, attempt.outcome);
+  }
+
+  static Future<void> _reportAcademicExpired({
+    required String? account,
+    required bool automaticRecoveryPaused,
+  }) => AuthExpiryNotifier.instance.report(
+    domain: AuthExpiryDomain.academic,
+    account: account,
+    automaticRecoveryPaused: automaticRecoveryPaused,
+    message: automaticRecoveryPaused ? '自动登录已暂停，请手动登录一次' : '教务登录已过期，请重新登录',
+  );
+
+  /// 收敛教务侧确认过期的统一认证会话；只有旧会话确实被收敛时才返回 true。
+  ///
+  /// 会话已被显式登出、换号或新登录取代，或撤销调用暂时失败时返回 false，
+  /// 由调用方决定是否改报教务失效，绝不误撤销或误报新会话。
+  static Future<bool> _settleCasExpired(
+    UnifiedAuthService unified, {
+    required int revision,
+    required String? account,
+    required int expectedEpoch,
+    required bool automaticLoginPaused,
+  }) async {
+    final owner = account?.trim() ?? '';
+    if (owner.isEmpty ||
+        unified.sessionRevision != revision ||
+        (unified.currentAccount?.trim() ?? '') != owner) {
+      return false;
+    }
+    ExpiredSessionRevocation settlement;
+    try {
+      settlement = await unified.revokeExpiredSessionIfCurrent(
+        revision: revision,
+        account: account,
+        expectedEpoch: expectedEpoch,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '教务确认 CAS 过期后收敛统一认证状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+    switch (settlement) {
+      case ExpiredSessionRevocation.superseded:
+      case ExpiredSessionRevocation.failed:
+        return false;
+      case ExpiredSessionRevocation.revoked:
+      case ExpiredSessionRevocation.clearedInMemoryOnly:
+        break;
+    }
+    if (unified.isLoggedIn) return false;
+    unawaited(
+      AuthExpiryNotifier.instance.report(
+        domain: AuthExpiryDomain.unified,
+        account: account,
+        automaticRecoveryPaused: automaticLoginPaused,
+        message: automaticLoginPaused ? '自动登录已暂停，请手动登录一次' : '统一认证登录已过期，请重新登录',
+      ),
+    );
+    return true;
   }
 
   static Future<_RecoveryLease> _leaseFromCasSuccess(

@@ -1062,6 +1062,42 @@ void main() {
       );
     });
 
+    test('主动巡检发现教务登录页后静默恢复一次且无需业务请求触发', () async {
+      final adapter = MockHttpClientAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        _loginHtml,
+      );
+      DioClient.instance.debugUseMemoryCookieStorage = true;
+      DioClient.instance.debugCookieDirectoryPathProvider = (
+        folderName,
+      ) async => 'jxuc_academic_guard_test/$folderName/';
+      await DioClient.instance.ensureInitialized();
+      DioClient.instance.dio.httpClientAdapter = adapter;
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      ConnectModeResolver.instance.directReachabilityChecker = () async => true;
+
+      var autoLoginCalls = 0;
+      AcademicAuthGuard.debugAutomaticLoginReceiptOverride =
+          (domain, {String? expectedAccount}) async {
+            autoLoginCalls++;
+            expect(domain, AuthRecoveryDomain.academic);
+            expect(expectedAccount, 'A');
+            return _commitAcademicSession('A');
+          };
+
+      expect(await AcademicAuthGuard.ensureSessionHealthy(), isTrue);
+      expect(autoLoginCalls, 1);
+      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+      expect(ZhengfangAuth.instance.currentStudentId, 'A');
+      expect(
+        adapter.requestLog.where((r) => r.contains('index_initMenu')).length,
+        1,
+        reason: '主动巡检只发一次无副作用会话探测',
+      );
+    });
+
     test('receipt 后被外部换号 B：fail closed，不重试、不撤销 B，envelope 保留', () async {
       ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
       var autoLoginCalls = 0;

@@ -370,6 +370,35 @@ void main() {
     expect(ZhengfangAuth.instance.isLoggedIn, isFalse);
   });
 
+  test('本地身份仍 active 时，CASTGC 缺失后的 CAS 登录页也判为过期', () async {
+    await seedActiveCas();
+    await DioClient.instance.unifiedAuthCookieJar.delete(
+      Uri.parse('https://newca.zjxu.edu.cn/cas/login'),
+    );
+    final casAdapter = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (options) async {
+        return ResponseBody.fromString(
+          '<form id="fm1" action="/cas/login">'
+          '<input name="username"/><input name="password"/>'
+          '<input name="lt" value="L1"/></form>',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+          },
+        );
+      });
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = casAdapter;
+
+    final result = await AcademicCasSsoAdapter.instance
+        .establishAcademicSession(syncWebViewCookies: false);
+
+    expect(result, isA<AcademicCasSsoFailure>());
+    expect(
+      (result as AcademicCasSsoFailure).kind,
+      AuthFailureKind.casSessionExpired,
+    );
+  });
+
   test('拒绝非受信重定向域且不提交会话', () async {
     await seedActiveCas();
     final casAdapter = MockHttpClientAdapter()

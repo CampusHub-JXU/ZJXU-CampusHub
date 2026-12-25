@@ -293,6 +293,28 @@ void main() {
     expect(auth.sessionRevision, greaterThan(afterLogin));
   });
 
+  test('successful same-account submit advances sessionRevision', () async {
+    DioClient.instance.unifiedAuthDio.httpClientAdapter =
+        _ChallengeCasAdapter();
+    auth.debugSetSession(active: true, account: 'A');
+    final revisionBefore = auth.sessionRevision;
+
+    final challenge = await auth.prepareCaptchaChallenge(
+      account: 'A',
+      automatic: true,
+    );
+    final result = await auth.submitCaptchaChallenge(
+      challengeId: challenge.id,
+      username: 'A',
+      password: 'pw',
+      captcha: '1',
+      syncWebViewCookies: false,
+    );
+
+    expect(result, isA<UnifiedAuthLoginSuccess>());
+    expect(auth.sessionRevision, greaterThan(revisionBefore));
+  });
+
   test('prepare then submit succeeds once', () async {
     DioClient.instance.unifiedAuthDio.httpClientAdapter =
         _ChallengeCasAdapter();

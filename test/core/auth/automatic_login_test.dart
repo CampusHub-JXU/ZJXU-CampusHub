@@ -282,6 +282,24 @@ void main() {
     );
   });
 
+  test('人工登录持有窗口内自动恢复让位且不发起交换', () async {
+    final adapter = _FakeCasAdapter();
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;
+    await CredentialStore.instance.saveUnifiedAuthCredentials('A', 'pw');
+    await enableCasOptIn();
+    final release = AuthOperationCoordinator.instance.acquireManualAttempt(
+      AuthRecoveryDomain.cas,
+    );
+    addTearDown(release);
+
+    final result = await service.attemptWithReceipt(AuthRecoveryDomain.cas);
+
+    expect(result.outcome, AutomaticLoginOutcome.busy);
+    expect(result.receipt, isNull);
+    expect(adapter.loginPosts, 0);
+    expect(recognizer.lengths, isEmpty);
+  });
+
   test('后台本轮自己判失效撤销 CAS 后，同账号恢复仍可提交', () async {
     final adapter = _FakeCasAdapter();
     DioClient.instance.unifiedAuthDio.httpClientAdapter = adapter;

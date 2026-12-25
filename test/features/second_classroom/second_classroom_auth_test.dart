@@ -8,6 +8,7 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/cas_auth_broker.dart';
+import 'package:jxu_campus_hub/core/auth/automatic_login.dart';
 import 'package:jxu_campus_hub/core/auth/unified_auth.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_auth.dart';
 import 'package:jxu_campus_hub/features/second_classroom/second_classroom_route.dart';
@@ -140,6 +141,7 @@ void main() {
       cookieJar: jar,
       accountProvider: () => '00213544',
       casLoggedInProvider: () => true,
+      automaticLogin: _noAutomaticLogin,
       nowProvider: () => now,
       bindAuthListener: false,
     );
@@ -184,6 +186,7 @@ void main() {
         cookieJar: jar,
         accountProvider: () => account,
         casLoggedInProvider: () => true,
+        automaticLogin: _noAutomaticLogin,
         bindAuthListener: false,
       );
       final pending = auth.ensureSession();
@@ -309,6 +312,42 @@ void main() {
   });
 
   test(
+    'CAS rejection triggers one automatic login and retries ticket exchange',
+    () async {
+      addTearDown(UnifiedAuthService.instance.debugReset);
+      final adapter = _AuthAdapter(casLoginPagesRemaining: 1);
+      final jar = CookieJar();
+      var recoveryCalls = 0;
+      final auth = SecondClassroomAuth(
+        dio: _dio(adapter, jar),
+        cookieJar: jar,
+        accountProvider: () => '00213544',
+        casLoggedInProvider: () => true,
+        automaticLogin: ({required expectedAccount}) async {
+          recoveryCalls += 1;
+          expect(expectedAccount, '00213544');
+          UnifiedAuthService.instance.debugSetSession(
+            active: true,
+            account: '00213544',
+          );
+          return const AutomaticLoginAttemptResult(
+            outcome: AutomaticLoginOutcome.committed,
+          );
+        },
+        bindAuthListener: false,
+      );
+
+      expect(
+        await auth.ensureSession(),
+        SecondClassroomAuthState.authenticated,
+      );
+      expect(recoveryCalls, 1);
+      expect(adapter.paths.where((path) => path == '/cas/login'), hasLength(2));
+      expect(adapter.paths, contains('/dekt/'));
+    },
+  );
+
+  test(
     'treats login:false as needsLogin and clears the twdekt cookie',
     () async {
       final adapter = _AuthAdapter(probeLogin: false);
@@ -380,9 +419,16 @@ SecondClassroomAuth _auth(_AuthAdapter adapter, CookieJar jar, {Dio? dio}) {
     cookieJar: jar,
     accountProvider: () => '00213544',
     casLoggedInProvider: () => true,
+    automaticLogin: _noAutomaticLogin,
     bindAuthListener: false,
   );
 }
+
+Future<AutomaticLoginAttemptResult> _noAutomaticLogin({
+  required String expectedAccount,
+}) async => const AutomaticLoginAttemptResult(
+  outcome: AutomaticLoginOutcome.notEligible,
+);
 
 Dio _dio(_AuthAdapter adapter, CookieJar jar) {
   final dio = Dio(
@@ -408,6 +454,7 @@ class _AuthAdapter implements HttpClientAdapter {
     this.ticketRedirect,
     this.redirectDirectProbe = false,
     this.gatewayUnavailable = false,
+    this.casLoginPagesRemaining = 0,
   });
 
   final _CasMode casMode;
@@ -418,6 +465,7 @@ class _AuthAdapter implements HttpClientAdapter {
   final String? ticketRedirect;
   final bool redirectDirectProbe;
   final bool gatewayUnavailable;
+  int casLoginPagesRemaining;
   final requests = <RequestOptions>[];
   Future<void> Function(RequestOptions)? beforeRequest;
   List<String> get paths =>
@@ -438,7 +486,8 @@ class _AuthAdapter implements HttpClientAdapter {
           reason: 'offline',
         );
       }
-      if (casMode == _CasMode.loginPage) {
+      if (casMode == _CasMode.loginPage || casLoginPagesRemaining > 0) {
+        if (casLoginPagesRemaining > 0) casLoginPagesRemaining -= 1;
         return ResponseBody.fromString(
           '<html><body><form id="fm1"><input name="execution" value="x"></form></body></html>',
           200,

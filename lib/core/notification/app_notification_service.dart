@@ -288,6 +288,14 @@ class AppNotificationService {
     channel: AppNotificationChannel.secondClassroom,
   );
 
+  /// 会话已恢复时撤销旧的登录失效提醒，避免通知栏继续显示过期状态。
+  Future<void> cancelAppNotification(int id) async {
+    if (!_initialized) {
+      await initialize(requestNotificationPermission: false);
+    }
+    await _plugin.cancel(id);
+  }
+
   /// 业务渠道独立保留；priority 与指定渠道的重要性必须一致。
   Future<void> showAppNotification({
     required int id,
