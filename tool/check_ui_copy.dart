@@ -70,6 +70,22 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
   final uses = <(SimpleIdentifier, _Slot)>[];
 
   @override
+  void visitArgumentList(ArgumentList node) {
+    final name = _callee(node.parent);
+    if (const {
+      'Chip',
+      'RawChip',
+      'ChoiceChip',
+      'InputChip',
+      'FilterChip',
+      'ActionChip',
+    }.contains(name)) {
+      findings[node.offset] = '禁止使用 Material Chip，状态使用普通文字，筛选使用共享控件';
+    }
+    super.visitArgumentList(node);
+  }
+
+  @override
   void visitVariableDeclaration(VariableDeclaration node) {
     if (node.initializer case final StringLiteral literal) {
       constants[node.name.lexeme] = literal;
@@ -134,6 +150,11 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
           'Text',
           'SelectableText',
           'TextSpan',
+          'AppStatusTag',
+          'PlainTag',
+          'CampusChip',
+          'CampusGlassSegmentedControl',
+          'Badge',
           'RichText',
           'AppBanner',
           '_InfoNote',
@@ -160,6 +181,10 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
     final raw = literal.stringValue ?? literal.toSource();
     final value = raw.replaceAll(RegExp(r'''[\s'"\u200b]+'''), '');
     if (value.isEmpty || _status.contains(raw)) return;
+    if (RegExp(r'(^|[·•])(待确认|已确认|已显示)(?:[0-9]+|\$.*)?$').hasMatch(value)) {
+      findings[offset] = '禁止确认状态胶囊，请使用未读红点和逐条确认';
+      return;
+    }
     if (_mac.hasMatch(raw) && !_collapsed(literal)) {
       findings[offset] = _addressError;
       return;

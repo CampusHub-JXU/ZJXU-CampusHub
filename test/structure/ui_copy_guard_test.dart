@@ -3,6 +3,30 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/check_ui_copy.dart';
 
 void main() {
+  test('拦截状态胶囊、拼接状态和 Material Chip，保留红点和操作确认', () {
+    for (final body in [
+      "Chip(label: Text('同步'))",
+      "const FilterChip(label: Text('课程'), onSelected: null)",
+      "AppStatusTag('待确认')",
+      "PlainTag('已确认')",
+      "Container(child: Text('换教室 · 待确认'))",
+      r"CampusGlassSegmentedControl(items: {0: '已显示 ${items.length}'})",
+    ]) {
+      expect(
+        checkUiCopy('void f() { $body; }', 'demo.dart'),
+        isNotEmpty,
+        reason: body,
+      );
+    }
+    expect(
+      checkUiCopy(
+        "void f(){ Badge(smallSize: 8); Text('确认绑定'); Text('已确认报名成功'); }",
+        'demo.dart',
+      ),
+      isEmpty,
+    );
+  });
+
   test('说明列表和状态提示不能变成常驻教程', () {
     final results = checkUiCopy("""
       void build(){

@@ -108,15 +108,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('reflected room change: segment, single room line, raw folded', (
+  testWidgets('reflected room change: single room line, raw folded', (
     tester,
   ) async {
     await pumpSheet(tester, [reflectedNotice]);
 
     expect(find.text('调课提醒'), findsOneWidget);
     expect(find.text('共 1 条'), findsOneWidget);
-    expect(find.text('已显示 1'), findsOneWidget);
-    expect(find.text('待确认 0'), findsOneWidget);
+    expect(find.textContaining('已显示'), findsNothing);
+    expect(find.textContaining('待确认'), findsNothing);
 
     expect(find.text('数字经济概论'), findsOneWidget);
     expect(find.text('换教室'), findsOneWidget);
@@ -135,40 +135,60 @@ void main() {
     expect(find.text('收起原文'), findsOneWidget);
   });
 
-  testWidgets('segments show one group at a time, pending cards explain why', (
-    tester,
-  ) async {
+  testWidgets('同一列表展示调课，不用确认分段或状态胶囊', (tester) async {
     await pumpSheet(tester, [reflectedNotice, unappliedNotice]);
-
     expect(find.text('共 2 条'), findsOneWidget);
-    // 有已显示项时默认看已显示。
     expect(find.text('数字经济概论'), findsOneWidget);
-    expect(find.text('宏观经济学'), findsNothing);
-
-    await tester.tap(find.text('待确认 1'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('数字经济概论'), findsNothing);
     expect(find.text('宏观经济学'), findsOneWidget);
-    expect(find.text('换教室 · 待确认'), findsOneWidget);
-    expect(find.text('学期未标注，请核对原文'), findsOneWidget);
-
-    await tester.tap(find.text('查看原文'));
+    expect(find.text('换教室'), findsNWidgets(2));
+    expect(find.text('学期未标注'), findsOneWidget);
+    expect(find.byType(AppStatusTag), findsNothing);
+    expect(
+      find.byType(CampusGlassSegmentedControl<CourseChangeNoticeStatus>),
+      findsNothing,
+    );
+    expect(find.byType(Chip), findsNothing);
+    for (final text in ['待确认', '已确认', '已显示']) {
+      expect(find.textContaining(text), findsNothing);
+    }
+    await tester.tap(find.text('查看原文').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('往期4月调课提醒'), findsOneWidget);
   });
 
-  testWidgets('only pending notices selects the pending segment by default', (
-    tester,
-  ) async {
-    await pumpSheet(tester, [unappliedNotice]);
-
+  testWidgets('右滑只确认该条，保留原文和其他未读项', (tester) async {
+    final unread = {reflectedNotice, unappliedNotice};
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleChangeSheet(
+            notices: [reflectedNotice, unappliedNotice],
+            displayWeek: 2,
+            scrollController: scroll,
+            isUnread: unread.contains,
+            onAcknowledge: (notice) async {
+              unread.remove(notice);
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('change-unread')), findsNWidgets(2));
+    await tester.drag(find.text('数字经济概论'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(unread, hasLength(2));
+    await tester.drag(find.text('数字经济概论'), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(unread, {unappliedNotice});
+    expect(find.byKey(const ValueKey('change-unread')), findsOneWidget);
+    expect(find.text('数字经济概论'), findsOneWidget);
+    expect(find.text('查看原文'), findsNWidgets(2));
+    await tester.drag(find.text('宏观经济学'), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('change-unread')), findsNothing);
     expect(find.text('宏观经济学'), findsOneWidget);
-    final segments = tester
-        .widget<CampusGlassSegmentedControl<CourseChangeNoticeStatus>>(
-          find.byKey(const Key('schedule_change_segments')),
-        );
-    expect(segments.value, CourseChangeNoticeStatus.unapplied);
   });
 
   testWidgets('current week shows 本周 header and omits this week in slots', (
@@ -213,7 +233,7 @@ void main() {
     await pumpSheet(tester, [multiWeekNotice], displayWeek: 1, currentWeek: 1);
 
     // 16 周换教室通知仅聚合为 1 张卡片；跨周范围不等于本周，保留周次前缀。
-    expect(find.text('已显示 1'), findsOneWidget);
+    expect(find.textContaining('已显示'), findsNothing);
     expect(find.text('数字经济概论'), findsOneWidget);
     expect(
       find.textContaining('第1-16周 周一 1–2 节  教A-101 → 博学楼8号楼501'),
@@ -246,8 +266,8 @@ void main() {
     await pumpSheet(tester, [unreflectedNotice], displayWeek: 1);
 
     expect(find.text('课表未显示'), findsOneWidget);
-    expect(find.text('换教室 · 待确认'), findsOneWidget);
-    expect(find.text('换教室'), findsNothing);
+    expect(find.text('换教室'), findsOneWidget);
+    expect(find.textContaining('待确认'), findsNothing);
     expect(find.textContaining('第3周 周二 3–4 节  改到 教D-404'), findsOneWidget);
     expect(find.text('已根据这些提醒自动修正课表显示'), findsNothing);
   });
@@ -412,11 +432,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     await pumpSheet(tester, [reflectedNotice, unappliedNotice]);
-    await tester.tap(find.text('查看原文'));
+    await tester.tap(find.text('查看原文').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待确认 1'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('查看原文'));
+    await tester.ensureVisible(find.text('查看原文').first);
+    await tester.tap(find.text('查看原文').first);
     await tester.pumpAndSettle();
 
     expect(find.text('宏观经济学'), findsOneWidget);
@@ -436,14 +455,16 @@ void main() {
       currentWeek: 2,
       textScaler: const TextScaler.linear(1.5),
     );
-    await tester.tap(find.text('查看原文'));
+    await tester.tap(find.text('查看原文').first);
     await tester.pumpAndSettle();
 
     expect(find.text('数字经济概论'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dark mode uses scheme containers for tags', (tester) async {
+  testWidgets('dark mode uses theme text colors without filled tags', (
+    tester,
+  ) async {
     final theme = ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFF8B1A2D),
@@ -453,25 +474,12 @@ void main() {
     await pumpSheet(tester, [reflectedNotice, unappliedNotice], theme: theme);
 
     final cs = theme.colorScheme;
-    // 标签已改用共享的 AppStatusTag（DecoratedBox + ShapeDecoration）。
-    ShapeDecoration tagDecoration(String label) =>
-        tester
-                .widget<DecoratedBox>(
-                  find.descendant(
-                    of: find.ancestor(
-                      of: find.text(label),
-                      matching: find.byType(AppStatusTag),
-                    ),
-                    matching: find.byType(DecoratedBox),
-                  ),
-                )
-                .decoration
-            as ShapeDecoration;
-
-    expect(tagDecoration('换教室').color, cs.secondaryContainer);
-    await tester.tap(find.text('待确认 1'));
-    await tester.pumpAndSettle();
-    expect(tagDecoration('换教室 · 待确认').color, cs.tertiaryContainer);
+    final labels = tester.widgetList<Text>(find.text('换教室'));
+    expect(
+      labels.map((w) => w.style?.color),
+      unorderedEquals([cs.primary, cs.tertiary]),
+    );
+    expect(find.byType(AppStatusTag), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

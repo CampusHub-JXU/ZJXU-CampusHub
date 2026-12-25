@@ -383,26 +383,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    // 调课提醒已收进 ⋮ 溢出菜单：顶栏不再有直达图标，菜单项带计数尾注。
-    expect(find.byTooltip('调课提醒'), findsNothing);
     bool hasDot() => tester
-        .widget<Badge>(find.byKey(const ValueKey('schedule-more-dot')))
+        .widget<Badge>(
+          find.byKey(
+            const ValueKey('schedule-notice-dot'),
+            skipOffstage: false,
+          ),
+        )
         .isLabelVisible;
     expect(hasDot(), isTrue);
-    expect(find.text('已根据这些提醒自动修正课表显示'), findsNothing);
-
-    // 页面在登录态下会保留一个后台刷新（顶部线性进度条持续动画），
-    // 因此用固定时长 pump 完成弹层入场，而不是 pumpAndSettle。
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('调课提醒 · 1'), findsOneWidget);
-    expect(find.byKey(const ValueKey('schedule-change-dot')), findsOneWidget);
-
-    await tester.tap(find.text('调课提醒 · 1'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
+    expect(find.byTooltip('调课提醒'), findsOneWidget);
+    await tester.tap(find.byTooltip('调课提醒'));
+    await advance(tester);
+    expect(hasDot(), isTrue);
+    expect(find.byKey(const ValueKey('change-unread')), findsOneWidget);
     expect(find.text('调课提醒'), findsOneWidget);
     expect(find.text('AI+创新创业基础'), findsWidgets);
     // 调课为「原 / 改」对照，时段统一「周X a–b 节」。
@@ -410,6 +404,13 @@ void main() {
     expect(find.textContaining('周五 8–9 节 · 铭德楼468'), findsOneWidget);
     expect(find.textContaining(' -> '), findsNothing);
     expect(find.text('胡亚楠'), findsWidgets);
+    await tester.drag(
+      find.byKey(const ValueKey('change-unread')),
+      const Offset(450, 0),
+    );
+    await advance(tester);
+    await advance(tester);
+    expect(find.byKey(const ValueKey('change-unread')), findsNothing);
     await tester.binding.handlePopRoute();
     await advance(tester);
     expect(hasDot(), isFalse);

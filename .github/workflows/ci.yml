@@ -126,6 +126,13 @@ jobs:
           test/features/home/home_surface_scene_test.dart
           test/features/home/home_page_test.dart
           test/shared/widgets/glass_top_bar_test.dart
+      - name: Schedule bell, swipe acknowledgements and no status pills
+        if: ${{ !cancelled() }}
+        run: >-
+          flutter test --no-pub --concurrency=1
+          test/features/schedule/schedule_change_sheet_test.dart
+          test/shared/widgets/app_list_tile_test.dart
+          test/structure/ui_copy_guard_test.dart
       - name: Schedule badges, exam layout and meter actions by ownership
         if: ${{ !cancelled() }}
         run: >-

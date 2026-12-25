@@ -350,14 +350,14 @@ void main() {
         tester,
         SegmentedButton<int>(
           segments: const <ButtonSegment<int>>[
-            ButtonSegment<int>(value: 0, label: Text('已显示 0'), enabled: false),
-            ButtonSegment<int>(value: 1, label: Text('待确认 2')),
+            ButtonSegment<int>(value: 0, label: Text('周视图'), enabled: false),
+            ButtonSegment<int>(value: 1, label: Text('日视图')),
           ],
           selected: const <int>{1},
           onSelectionChanged: (_) => calls++,
         ),
       );
-      await tester.tap(find.text('已显示 0'), warnIfMissed: false);
+      await tester.tap(find.text('周视图'), warnIfMissed: false);
       await tester.pump();
       expect(calls, 0);
       expect(tester.takeException(), isNull);
@@ -413,17 +413,6 @@ List<Widget> _callerConfigs() => <Widget>[
       ButtonSegment<bool>(value: true, label: Text('历史借阅')),
     ],
     selected: const <bool>{false},
-    onSelectionChanged: (_) {},
-  ),
-  // schedule_change_sheet.dart:145
-  SegmentedButton<int>(
-    key: const Key('schedule_change_segments'),
-    showSelectedIcon: false,
-    segments: const <ButtonSegment<int>>[
-      ButtonSegment<int>(value: 0, label: Text('已显示 2'), enabled: false),
-      ButtonSegment<int>(value: 1, label: Text('待确认 3')),
-    ],
-    selected: const <int>{1},
     onSelectionChanged: (_) {},
   ),
   // theme_settings_sections.dart:77

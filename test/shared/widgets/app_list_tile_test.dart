@@ -62,10 +62,24 @@ void main() {
     final cs = Theme.of(tester.element(find.text('中性'))).colorScheme;
     Color? fg(String label) =>
         tester.widget<Text>(find.text(label)).style?.color;
+    expect(
+      find.descendant(
+        of: find.byType(AppStatusTag),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox ||
+              w is Chip ||
+              w is Material ||
+              w is ColoredBox,
+        ),
+      ),
+      findsNothing,
+      reason: '状态文字不得带胶囊背景',
+    );
     expect(fg('中性'), cs.onSurfaceVariant);
-    expect(fg('正常'), cs.onSecondaryContainer);
-    expect(fg('提醒'), cs.onTertiaryContainer);
-    expect(fg('异常'), cs.onErrorContainer);
+    expect(fg('正常'), cs.secondary);
+    expect(fg('提醒'), cs.tertiary);
+    expect(fg('异常'), cs.error);
     expect(tester.widget<Text>(find.text('正常')).style?.fontSize, 11);
   });
 }

@@ -44,7 +44,6 @@ enum _ScheduleMenuAction {
   today,
   exams,
   height,
-  courseChangeNotices,
   addCustomCourse,
   termMenu,
   displayMenu,
@@ -364,13 +363,6 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
-      trailing: {
-        if (_controller.hasUnreadChanges)
-          _ScheduleMenuAction.courseChangeNotices: const Badge(
-            key: ValueKey('schedule-change-dot'),
-            smallSize: 8,
-          ),
-      },
       compact: true,
       width: 192,
       submenus: {
@@ -442,7 +434,7 @@ class _SchedulePageState extends State<SchedulePage>
     final notices = _controller.courseChangeNotices;
     if (notices.isEmpty) return;
 
-    unawaited(_controller.markChangesSeen(notices));
+    final acknowledge = _controller.changeAcknowledger();
     await showCampusBottomSheet<void>(
       context,
       scrollable: false,
@@ -457,6 +449,8 @@ class _SchedulePageState extends State<SchedulePage>
           builder: (context, scrollController) {
             return ScheduleChangeSheet(
               notices: notices,
+              isUnread: _controller.isChangeUnread,
+              onAcknowledge: acknowledge,
               displayWeek: _controller.displayWeek,
               currentWeek: _controller.hasCurrentWeek
                   ? _controller.currentWeek
@@ -482,8 +476,6 @@ class _SchedulePageState extends State<SchedulePage>
         context.pushNamed('exam');
       case _ScheduleMenuAction.height:
         _adjustHeight();
-      case _ScheduleMenuAction.courseChangeNotices:
-        unawaited(_showCourseChangeSheet());
       case _ScheduleMenuAction.addCustomCourse:
         unawaited(_openAddCustomCourse());
       case _ScheduleMenuAction.switchTermFirst:
@@ -506,13 +498,9 @@ class _SchedulePageState extends State<SchedulePage>
   }
 
   Map<_ScheduleMenuAction, String> _buildMenuItems() {
-    final count = _controller.courseChangeNotices.length;
     return {
       if (_controller.hasCurrentWeek) _ScheduleMenuAction.today: '回到今天',
       _ScheduleMenuAction.exams: '查看考试安排',
-      if (count > 0)
-        _ScheduleMenuAction.courseChangeNotices:
-            '调课提醒 · ${count > 99 ? '99+' : count}',
       if (_controller.loggedIn) _ScheduleMenuAction.addCustomCourse: '添加自定义课程',
       _ScheduleMenuAction.termMenu: '切换学期',
       _ScheduleMenuAction.displayMenu: '显示设置',
@@ -820,7 +808,9 @@ class _SchedulePageState extends State<SchedulePage>
               actions: available
                   ? [
                       if (_controller.hasCurrentWeek &&
-                          _controller.displayWeek != _controller.currentWeek)
+                          _controller.displayWeek != _controller.currentWeek &&
+                          (_controller.courseChangeNotices.isEmpty ||
+                              MediaQuery.sizeOf(context).width >= 410))
                         InkWell(
                           onTap: _today,
                           child: const Tooltip(
@@ -848,25 +838,25 @@ class _SchedulePageState extends State<SchedulePage>
                           ),
                         ),
                       ),
+                      if (_controller.courseChangeNotices.isNotEmpty)
+                        Badge(
+                          key: const ValueKey('schedule-notice-dot'),
+                          isLabelVisible: _controller.hasUnreadChanges,
+                          smallSize: 8,
+                          alignment: const Alignment(.64, -.64),
+                          child: CampusGlassIconButton(
+                            label: '调课提醒',
+                            icon: Icons.notifications_outlined,
+                            onPressed: _showCourseChangeSheet,
+                          ),
+                        ),
                       Builder(
-                        builder: (anchor) {
-                          final unread = _controller.hasUnreadChanges;
-                          return Semantics(
-                            hint: unread ? '有未读调课提醒' : null,
-                            child: Badge(
-                              key: const ValueKey('schedule-more-dot'),
-                              isLabelVisible: unread,
-                              smallSize: 8,
-                              alignment: const Alignment(.64, -.64),
-                              child: CampusGlassIconButton(
-                                key: const ValueKey('schedule-more-menu'),
-                                label: '更多操作',
-                                icon: Icons.more_horiz_rounded,
-                                onPressed: () => _tools(anchor),
-                              ),
-                            ),
-                          );
-                        },
+                        builder: (anchor) => CampusGlassIconButton(
+                          key: const ValueKey('schedule-more-menu'),
+                          label: '更多操作',
+                          icon: Icons.more_horiz_rounded,
+                          onPressed: () => _tools(anchor),
+                        ),
                       ),
                     ]
                   : null,

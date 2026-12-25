@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,7 +6,7 @@ import '../../../core/academic/schedule_change_rule.dart';
 import '../../../core/academic/schedule_constants.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/widgets/app_status_tag.dart';
+import '../../../shared/widgets/app_feedback.dart';
 import '../../../shared/widgets/preferred_campus_scope.dart';
 
 /// 纯展示层判定「只换教室」：调课且原/新时段相同（或缺一方），
@@ -27,20 +28,13 @@ bool _sameSlot(CourseLessonSlot a, CourseLessonSlot b) =>
     a.startLesson == b.startLesson &&
     a.endLesson == b.endLesson;
 
-/// 调课提醒底部抽屉。
-///
-/// - 分段控件「已显示 N / 待确认 N」一次只看一组：分段本身即状态，
-///   不误称待确认提醒已自动应用到课表。
-/// - 卡片：类型 tag + 课程名 + 教师；调课/补课为「原 / 改」对照，
-///   换教室单行「时段 旧教室 → 新教室」，停课单行删除线 +「停课」；
-///   原文默认收起在「查看原文」里。
-/// - 待确认卡与已显示卡共用中性底面，由 [AppStatusTag] 区分状态，副行说明原因
-///   （学期未标注 / 课表未显示）。
-/// - 颜色全部来自 [ColorScheme]，无硬编码色。
+/// 右滑只确认本机提醒，不变更教务课表或删除原文。
 class ScheduleChangeSheet extends StatefulWidget {
   const ScheduleChangeSheet({
     super.key,
     this.notices = const [],
+    this.isUnread,
+    this.onAcknowledge,
     this.changeRules = const [],
     required this.displayWeek,
     required this.scrollController,
@@ -48,6 +42,8 @@ class ScheduleChangeSheet extends StatefulWidget {
   });
 
   final List<CourseChangeNotice> notices;
+  final bool Function(CourseChangeNotice)? isUnread;
+  final Future<void> Function(CourseChangeNotice)? onAcknowledge;
   final List<CourseChangeRule> changeRules;
   final int displayWeek;
   final ScrollController scrollController;
@@ -60,8 +56,6 @@ class ScheduleChangeSheet extends StatefulWidget {
 }
 
 class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
-  CourseChangeNoticeStatus? _selected;
-
   List<CourseChangeNotice> get _effectiveNotices {
     if (widget.notices.isNotEmpty) return widget.notices;
     return widget.changeRules
@@ -74,40 +68,19 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
         .toList();
   }
 
-  void _select(CourseChangeNoticeStatus status) {
-    if (status == _selected) return;
-    setState(() => _selected = status);
-    if (widget.scrollController.hasClients) {
-      widget.scrollController.jumpTo(0);
+  Future<void> _acknowledge(CourseChangeNotice notice) async {
+    try {
+      await widget.onAcknowledge?.call(notice);
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) AppFeedback.toast(context, '保存失败，请重试');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final notices = _effectiveNotices;
-
-    final reflected = notices.where((n) => n.isReflected).toList()
+    final notices = _effectiveNotices.toList()
       ..sort((a, b) => _compareRuleOrder(a.rule, b.rule));
-    final unapplied = notices.where((n) => n.isUnapplied).toList()
-      ..sort((a, b) => _compareRuleOrder(a.rule, b.rule));
-
-    // 有已显示项默认看已显示，否则看待确认；选中组被清空时回退到另一组。
-    var selected =
-        _selected ??
-        (reflected.isNotEmpty
-            ? CourseChangeNoticeStatus.reflected
-            : CourseChangeNoticeStatus.unapplied);
-    if (selected == CourseChangeNoticeStatus.reflected && reflected.isEmpty) {
-      selected = CourseChangeNoticeStatus.unapplied;
-    } else if (selected == CourseChangeNoticeStatus.unapplied &&
-        unapplied.isEmpty &&
-        reflected.isNotEmpty) {
-      selected = CourseChangeNoticeStatus.reflected;
-    }
-    final visible = selected == CourseChangeNoticeStatus.reflected
-        ? reflected
-        : unapplied;
-
     final currentWeek = widget.currentWeek;
     final headerTrailing = currentWeek != null
         ? '本周 · 第 $currentWeek 周'
@@ -134,29 +107,6 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.sm,
-          ),
-          child: SizedBox(
-            width: double.infinity,
-            child: IgnorePointer(
-              ignoring: reflected.isEmpty || unapplied.isEmpty,
-              child: CampusGlassSegmentedControl<CourseChangeNoticeStatus>(
-                key: const Key('schedule_change_segments'),
-                items: {
-                  CourseChangeNoticeStatus.reflected: '已显示 ${reflected.length}',
-                  CourseChangeNoticeStatus.unapplied: '待确认 ${unapplied.length}',
-                },
-                value: selected,
-                onChanged: _select,
-              ),
-            ),
-          ),
-        ),
         Expanded(
           child: ListView.separated(
             controller: widget.scrollController,
@@ -167,10 +117,9 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
               AppSpacing.xl,
             ),
             physics: const ClampingScrollPhysics(),
-            itemCount: visible.length,
+            itemCount: notices.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) =>
-                _buildNoticeCard(context, visible[index]),
+            itemBuilder: (context, index) => _buildRow(context, notices[index]),
           ),
         ),
       ],
@@ -212,7 +161,39 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
         99;
   }
 
-  Widget _buildNoticeCard(BuildContext context, CourseChangeNotice notice) {
+  Widget _buildRow(BuildContext context, CourseChangeNotice notice) {
+    final unread = widget.isUnread?.call(notice) ?? false;
+    final card = _buildNoticeCard(context, notice, unread);
+    if (!unread || widget.onAcknowledge == null) return card;
+    return Semantics(
+      label: '未读调课提醒',
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: '标为已读'): () => _acknowledge(notice),
+      },
+      child: Dismissible(
+        key: ObjectKey(notice.rule),
+        direction: DismissDirection.startToEnd,
+        background: Align(
+          alignment: Alignment.centerLeft,
+          child: Icon(
+            Icons.done_rounded,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        confirmDismiss: (_) async {
+          await _acknowledge(notice);
+          return false;
+        },
+        child: card,
+      ),
+    );
+  }
+
+  Widget _buildNoticeCard(
+    BuildContext context,
+    CourseChangeNotice notice,
+    bool unread,
+  ) {
     final rule = notice.rule;
     final pending = notice.isUnapplied;
     final roomOnly = isRoomOnlyChange(rule);
@@ -230,7 +211,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     final rawMessage = (notice.rawMessage ?? '').trim();
 
     return CampusCard(
-      // 按提醒对象区分，切换分段时「查看原文」的展开态不串到另一组卡片。
+      // 保持每条原文的展开状态。
       key: ObjectKey(notice),
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
@@ -242,13 +223,20 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
         children: [
           Row(
             children: [
-              AppStatusTag(
-                pending ? '$typeLabel · 待确认' : typeLabel,
-                tone: pending
-                    ? AppStatusTone.attention
-                    : AppStatusTone.positive,
+              if (unread) ...[
+                const Badge(smallSize: 8, key: ValueKey('change-unread')),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+              Text(
+                typeLabel,
+                style: context.appText.meta.copyWith(
+                  color: pending
+                      ? Theme.of(context).colorScheme.tertiary
+                      : Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   courseName.isEmpty ? '课程调整' : courseName,
@@ -268,7 +256,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
           if (pending) ...[
             const SizedBox(height: 6),
             Text(
-              rule.termContext == null ? '学期未标注，请核对原文' : '课表未显示',
+              rule.termContext == null ? '学期未标注' : '课表未显示',
               style: context.appText.meta,
             ),
           ],
@@ -398,7 +386,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
 
   /// 「周X a–b 节」；非本周（或未知当前周）时前缀周次「第N周 周X a–b 节」。
   String _formatSlot(CourseLessonSlot? slot, String weekText) {
-    if (slot == null) return '时间待确认';
+    if (slot == null) return '时间未定';
     final lessonRange = slot.startLesson == slot.endLesson
         ? '${slot.startLesson}'
         : '${slot.startLesson}–${slot.endLesson}';

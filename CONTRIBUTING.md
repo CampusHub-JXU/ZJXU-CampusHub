@@ -113,7 +113,7 @@ flutter run
 | 通知铃不跟随玻璃档位、菜单收起残留 | 切换档位检查按钮、菜单和导航栏，验证菜单退出和玻璃采样 | `test/features/home/home_primary_status_hero_test.dart` 和 `packages/prism_ui/test/` |
 | 今日全部课程开关无效、下拉误刷新 | 用已结束的课验证筛选，验证下拉阈值、缓存保留和课表二级菜单 | `test/features/home/` 和 `test/features/schedule/schedule_page_test.dart` |
 | 数据页只有刷新按钮，短列表拉不动 | 使用 `RefreshIndicator` 和 `AlwaysScrollableScrollPhysics`，手势与按钮共用加载方法。测试短拉不触发、越过阈值只请求一次，不触发付款或开水 | `test/structure/pull_refresh_test.dart`、`test/features/qzxy_bath/` |
-| 调课记录难发现、水表项目码误绑 | 新调课出现红点，读后消失。项目码不得连接或下单，实际水表必须确认后再保存 | `test/features/schedule/schedule_page_test.dart`、`test/features/qzxy_bath/` |
+| 调课记录难发现、水表项目码误绑 | 顶栏铃铛直达调课列表，打开不消点，右滑逐条确认，全部确认后顶栏消点。禁止状态胶囊和 Material Chip。项目码不得连接或下单，实际水表必须确认后再保存 | `test/features/schedule/schedule_page_test.dart`、`test/features/qzxy_bath/` |
 | 空态提示下拉、重复点击发出两次请求 | 空态提供刷新按钮，连续点击只发一次请求 | `test/features/notification_center/` |
 | 剩余电量出现浅主色底 | 检查读数所在组件的实际底色 | `test/features/dorm_electricity/dorm_electricity_page_test.dart` |
 

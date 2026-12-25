@@ -197,29 +197,46 @@ class SchedulePageController extends ChangeNotifier {
     final owner = _verifiedOwner;
     return owner == null
         ? null
-        : 'schedule.seen.${_digest(owner)}.${activeTermContext.key}';
+        : 'schedule.ack.${_digest(owner)}.${activeTermContext.key}';
   }
 
   String _changeId(CourseChangeNotice notice) =>
       _digest(jsonEncode(notice.rule.toJson()));
 
-  bool get hasUnreadChanges {
+  bool isChangeUnread(CourseChangeNotice notice) {
     final key = _seenKey;
-    if (key == null || _changePrefs == null || _courseChangeRules.isEmpty) {
-      return false;
-    }
-    final seen = _changePrefs!.getStringList(key)?.toSet() ?? const <String>{};
-    return courseChangeNotices.any(
-      (notice) => !seen.contains(_changeId(notice)),
-    );
+    if (key == null || _changePrefs == null) return false;
+    return !(_changePrefs!.getStringList(key)?.contains(_changeId(notice)) ??
+        false);
   }
 
-  Future<void> markChangesSeen(List<CourseChangeNotice> notices) async {
+  bool get hasUnreadChanges =>
+      _courseChangeRules.isNotEmpty && courseChangeNotices.any(isChangeUnread);
+
+  // 弹层打开时固定账号和学期，旧弹层不能确认新账号的提醒。
+  Future<void> Function(CourseChangeNotice) changeAcknowledger() {
     final key = _seenKey;
-    if (key == null || notices.isEmpty) return;
-    final prefs = _changePrefs ?? await SharedPreferences.getInstance();
-    await prefs.setStringList(key, notices.map(_changeId).toList());
-    if (!_disposed) notifyListeners();
+    return (notice) {
+      final task = _preferenceWriteChain.then((_) async {
+        final prefs = _changePrefs;
+        if (_disposed || key == null || key != _seenKey || prefs == null) {
+          return;
+        }
+        final ids = {...?prefs.getStringList(key), _changeId(notice)};
+        try {
+          if (!await prefs.setStringList(key, ids.toList())) {
+            throw StateError('调课提醒未保存');
+          }
+        } catch (_) {
+          // SharedPreferences 先更新内存，落盘失败时不能让红点消失。
+          await prefs.reload();
+          rethrow;
+        }
+        if (!_disposed) notifyListeners();
+      });
+      _preferenceWriteChain = task.then<void>((_) {}, onError: (Object _) {});
+      return task;
+    };
   }
 
   int get term => _term;
