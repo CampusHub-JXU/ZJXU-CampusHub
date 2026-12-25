@@ -3,6 +3,7 @@ import 'package:prism_ui/campus.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -35,13 +36,56 @@ const String kAppAuthor = 'FHfanshu';
 const String kAppAuthorEmail = 'fhfanshu@outlook.com';
 const String kAppAuthorProfileUrl = 'https://github.com/FHfanshu';
 const String kAppProjectUrl = 'https://github.com/CampusHub-JXU/ZJXU-CampusHub';
+const String kAppWebsiteUrl = 'https://campushub-jxu.github.io/campushub-web/';
 
 /// 关于页头像资源：应用图标（由 `tools/brand/app_icon_master.png` 缩放）与
 /// 作者 GitHub 头像（随包分发，不在运行时联网拉取）。
 const String kAppIconAsset = 'assets/brand/app_icon.png';
 const String kAppAuthorAvatarAsset = 'assets/brand/author_avatar.jpg';
 
-/// 「关于与诊断」页：版本、作者联系方式、APK 分发地址与登录诊断日志；
+/// 项目贡献者信息。
+class AppContributor {
+  const AppContributor({
+    required this.login,
+    required this.profileUrl,
+    this.avatarUrl,
+    this.localAvatarAsset,
+  });
+
+  final String login;
+  final String profileUrl;
+  final String? avatarUrl;
+  final String? localAvatarAsset;
+}
+
+const List<AppContributor> kDefaultContributors = [
+  AppContributor(
+    login: kAppAuthor,
+    profileUrl: kAppAuthorProfileUrl,
+    localAvatarAsset: kAppAuthorAvatarAsset,
+  ),
+  AppContributor(
+    login: 'ctliao123',
+    profileUrl: 'https://github.com/ctliao123',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/361122708?v=4',
+  ),
+  AppContributor(
+    login: 'liangzhixin67-tech',
+    profileUrl: 'https://github.com/liangzhixin67-tech',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/354536370?v=4',
+  ),
+  AppContributor(
+    login: 'naix-1337',
+    profileUrl: 'https://github.com/naix-1337',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/264750094?v=4',
+  ),
+];
+
+const Set<String> _ignoredContributorLogins = {'claude'};
+const String kContributorsApiUrl =
+    'https://api.github.com/repos/CampusHub-JXU/ZJXU-CampusHub/contributors';
+
+/// 「关于与诊断」页：版本、贡献者、更新检查、官网下载与诊断日志；
 /// 连续点按顶栏「关于」标题 5 次可展开隐藏的调试日志控制项。
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
@@ -57,6 +101,55 @@ class _AboutPageState extends State<AboutPage> {
   int _titleTapCount = 0;
   DateTime? _lastTitleTapAt;
   bool _debugToolsUnlocked = false;
+  List<AppContributor> _contributors = kDefaultContributors;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadContributors());
+  }
+
+  Future<void> _loadContributors() async {
+    try {
+      final response = await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      ).get<List<dynamic>>(kContributorsApiUrl);
+      final items = response.data;
+      if (items == null || items.isEmpty) return;
+      final loaded = <AppContributor>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final login = raw['login'] as String?;
+        final type = raw['type'] as String?;
+        final profileUrl = raw['html_url'] as String?;
+        final avatarUrl = raw['avatar_url'] as String?;
+        if (login == null ||
+            profileUrl == null ||
+            type == 'Bot' ||
+            _ignoredContributorLogins.contains(login.toLowerCase())) {
+          continue;
+        }
+        loaded.add(
+          AppContributor(
+            login: login,
+            profileUrl: profileUrl,
+            avatarUrl: avatarUrl,
+            localAvatarAsset: login == kAppAuthor
+                ? kAppAuthorAvatarAsset
+                : null,
+          ),
+        );
+      }
+      if (loaded.isNotEmpty && mounted) {
+        setState(() => _contributors = loaded);
+      }
+    } catch (_) {
+      // 网络不可用时保留内置贡献者列表。
+    }
+  }
 
   void _onTitleTap() {
     if (_debugToolsUnlocked) return;
@@ -457,31 +550,45 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
-  Widget _buildAuthor(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Semantics(
-        button: true,
-        label: '开发者 $kAppAuthor',
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          onTap: () => _open(kAppAuthorProfileUrl),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.xs),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircleAvatar(
-                  radius: 30,
-                  backgroundImage: AssetImage(kAppAuthorAvatarAsset),
+  Widget _buildContributors(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.md,
+      children: [
+        for (final contributor in _contributors)
+          Semantics(
+            button: true,
+            label: '贡献者 ${contributor.login}',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              onTap: () => _open(contributor.profileUrl),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _ContributorAvatar(
+                      contributor: contributor,
+                      fallbackColor: cs.surfaceContainerHighest,
+                      textColor: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 80),
+                      child: Text(
+                        contributor.login,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.appText.meta,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(kAppAuthor, style: context.appText.secondary),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 
@@ -628,16 +735,8 @@ class _AboutPageState extends State<AboutPage> {
               _buildHeader(context),
               Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
               const SizedBox(height: kPlainListGroupGap),
-              PlainListGroup(
-                children: [
-                  _buildUpdateRow(),
-                  if (Theme.of(context).platform == TargetPlatform.android)
-                    const _UpdateRouteRow(),
-                ],
-              ),
-              const SizedBox(height: kPlainListGroupGap),
-              const PlainSectionHeader('开发者'),
-              _buildAuthor(context),
+              const PlainSectionHeader('贡献者'),
+              _buildContributors(context),
               const SizedBox(height: kPlainListGroupGap),
               PlainListGroup(
                 children: [
@@ -647,9 +746,21 @@ class _AboutPageState extends State<AboutPage> {
                     onTap: () => _open('mailto:$kAppAuthorEmail'),
                   ),
                   PlainListRow(
+                    title: '官网与下载',
+                    onTap: () => _open(kAppWebsiteUrl),
+                  ),
+                  PlainListRow(
                     title: '发布页',
                     onTap: () => _open(kAppProjectUrl),
                   ),
+                ],
+              ),
+              const SizedBox(height: kPlainListGroupGap),
+              PlainListGroup(
+                children: [
+                  _buildUpdateRow(),
+                  if (Theme.of(context).platform == TargetPlatform.android)
+                    const _UpdateRouteRow(),
                 ],
               ),
               const SizedBox(height: kPlainListGroupGap),
@@ -753,6 +864,45 @@ class _UpdateRouteRowState extends State<_UpdateRouteRow> {
           setState(() => _route = value);
           unawaited(ApkDownloadRoutePreference.save(value));
         },
+      ),
+    );
+  }
+}
+
+class _ContributorAvatar extends StatelessWidget {
+  const _ContributorAvatar({
+    required this.contributor,
+    required this.fallbackColor,
+    required this.textColor,
+  });
+
+  final AppContributor contributor;
+  final Color fallbackColor;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      radius: 26,
+      backgroundColor: fallbackColor,
+      child: Text(
+        contributor.login.isNotEmpty ? contributor.login[0].toUpperCase() : '?',
+        style: context.appText.rowTitleStrong.copyWith(color: textColor),
+      ),
+    );
+    if (contributor.localAvatarAsset case final String asset) {
+      return CircleAvatar(radius: 26, backgroundImage: AssetImage(asset));
+    }
+    final url = contributor.avatarUrl;
+    if (url == null || url.isEmpty) return fallback;
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 52,
+        child: Image.network(
+          url,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => fallback,
+        ),
       ),
     );
   }

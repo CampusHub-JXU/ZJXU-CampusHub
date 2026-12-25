@@ -7,18 +7,16 @@ enum SettingsGroup {
   final String title;
 }
 
-/// 同一节中的双列磁贴和列表分别排版。子页条目没有正文分组。
+/// 同一节中的列表分块。子页条目没有正文分组。
 enum SettingsBlock {
   appearance(SettingsGroup.appearance),
-  semester(SettingsGroup.semesterCalendar, bento: true),
   calendar(SettingsGroup.semesterCalendar),
   reminders(SettingsGroup.semesterCalendar),
   app(SettingsGroup.appMaintenance),
   maintenance(SettingsGroup.appMaintenance);
 
-  const SettingsBlock(this.group, {this.bento = false});
+  const SettingsBlock(this.group);
   final SettingsGroup group;
-  final bool bento;
 }
 
 enum SettingsAction {
@@ -62,13 +60,13 @@ class SettingsItem {
 
 const settingsCatalog = <SettingsItem>[
   SettingsItem(
-    block: SettingsBlock.semester,
+    block: SettingsBlock.calendar,
     title: '开学日',
     keywords: '开学 学期 日期 校历 恢复默认',
     action: SettingsAction.semester,
   ),
   SettingsItem(
-    block: SettingsBlock.semester,
+    block: SettingsBlock.calendar,
     title: '写入系统日历',
     keywords: '写入 系统 日历 同步 课表 导出',
     action: SettingsAction.calendar,

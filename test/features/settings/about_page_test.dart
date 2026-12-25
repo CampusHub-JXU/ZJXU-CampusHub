@@ -47,14 +47,27 @@ void main() {
     );
   }
 
-  testWidgets('Android 线路与检查更新同组，默认自动，重新打开保留选择', (tester) async {
+  testWidgets('Android 线路与检查更新同组，位于贡献者下方、诊断上方，默认自动并保留选择', (tester) async {
     await pumpPage(tester, const AboutPage());
+    expect(find.text('官网与下载'), findsOneWidget);
+    expect(find.text('FHfanshu'), findsOneWidget);
+    expect(find.text('ctliao123'), findsOneWidget);
+    final contributorsY = tester.getTopLeft(find.text('贡献者')).dy;
+    final updateY = tester.getTopLeft(find.text('检查更新')).dy;
+    expect(contributorsY, lessThan(updateY));
+    await tester.scrollUntilVisible(find.text('更新下载线路'), 200);
+    await tester.ensureVisible(find.text('更新下载线路'));
+    await tester.pumpAndSettle();
     final group = find.widgetWithText(PlainListGroup, '检查更新');
     final picker = find.byKey(const Key('update_route_dropdown'));
     expect(find.descendant(of: group, matching: picker), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('检查更新')).dy,
       lessThan(tester.getTopLeft(picker).dy),
+    );
+    expect(
+      tester.getTopLeft(picker).dy,
+      lessThan(tester.getTopLeft(find.text('诊断')).dy),
     );
     expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.auto);
     await tester.tap(picker);
@@ -64,6 +77,7 @@ void main() {
     expect(await ApkDownloadRoutePreference.load(), ApkDownloadRoute.edgeone);
     await tester.pumpWidget(const SizedBox.shrink());
     await pumpPage(tester, const AboutPage());
+    await tester.scrollUntilVisible(find.text('更新下载线路'), 200);
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: group, matching: find.text('EdgeOne')),

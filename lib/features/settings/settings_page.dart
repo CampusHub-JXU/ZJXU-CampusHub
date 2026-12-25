@@ -28,8 +28,6 @@ import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_search_field.dart';
-import '../../shared/widgets/app_surface_style.dart';
-import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/plain_list.dart';
@@ -310,9 +308,9 @@ class _SettingsPageState extends State<SettingsPage>
           ),
         );
       case SettingsAction.semester:
-        return _buildSemesterBentoTile(context, title, searching);
+        return _buildSemesterRow(context, title, searching);
       case SettingsAction.calendar:
-        return _buildCalendarBentoTile(context, title, searching);
+        return _buildCalendarRow(context, title, searching);
       case SettingsAction.status:
         final notice = _calendarDetailNotice;
         return notice == null
@@ -476,21 +474,7 @@ class _SettingsPageState extends State<SettingsPage>
           ),
         );
       }
-      results.add(
-        block.bento
-            ? IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, tile) in rows.indexed) ...[
-                      if (i > 0) const SizedBox(width: AppSpacing.sm),
-                      Expanded(child: tile),
-                    ],
-                  ],
-                ),
-              )
-            : PlainListGroup(children: rows),
-      );
+      results.add(PlainListGroup(children: rows));
     }
     return results;
   }
@@ -543,11 +527,7 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  Widget _buildSemesterBentoTile(
-    BuildContext context,
-    String title,
-    bool searching,
-  ) {
+  Widget _buildSemesterRow(BuildContext context, String title, bool searching) {
     final cs = Theme.of(context).colorScheme;
     final term = _resolved ?? ScheduleTermContext.current();
     final termText = _compactTermLabel(term);
@@ -555,10 +535,11 @@ class _SettingsPageState extends State<SettingsPage>
     return ValueListenableBuilder<DateTime>(
       valueListenable: SemesterCalendar.instance.semesterStartDate,
       builder: (context, semesterStartDate, _) {
+        final formattedDate = _formatDotDate(semesterStartDate);
         if (searching) {
           return PlainListRow(
             title: title,
-            value: '${_formatDotDate(semesterStartDate)} · $termText',
+            value: '$formattedDate · $termText',
             onTap: () => _pickSemesterStartDate(context, semesterStartDate),
           );
         }
@@ -569,81 +550,48 @@ class _SettingsPageState extends State<SettingsPage>
           semesterStartDate,
           defaultStart,
         );
-        return _SettingsBentoTile(
-          semanticsLabel:
-              '$title ${semesterStartDate.month}月${semesterStartDate.day}日，$termText',
-
+        return PlainListRow(
+          title: title,
+          subtitle: termText,
           onTap: () => _pickSemesterStartDate(context, semesterStartDate),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(title, style: context.appText.group),
-
-                    if (isModified)
-                      InkWell(
-                        onTap: () => unawaited(
-                          SemesterCalendar.instance.resetSemesterStartDate(),
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadius.tag),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxs,
-                          ),
-                          child: Text(
-                            '恢复默认',
-                            style: context.appText.tag.copyWith(
-                              color: cs.primary,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        size: 15,
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                _formatDotDate(semesterStartDate),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.appText.numValue,
-              ),
-              const SizedBox(height: 6),
-              const Spacer(),
-              Row(
-                children: [
-                  Flexible(
+              if (isModified) ...[
+                InkWell(
+                  onTap: () => unawaited(
+                    SemesterCalendar.instance.resetSemesterStartDate(),
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadius.tag),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                      vertical: AppSpacing.xxs,
+                    ),
                     child: Text(
-                      termText,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.meta,
+                      '恢复默认',
+                      style: context.appText.tag.copyWith(color: cs.primary),
                     ),
                   ),
-                  if (_termLoading) ...[
-                    const SizedBox(width: 6),
-                    const SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CampusSpinner(),
-                    ),
-                  ],
-                ],
+                ),
+                const SizedBox(width: AppSpacing.xs),
+              ],
+              if (_termLoading) ...[
+                const CampusSpinner(size: 12),
+                const SizedBox(width: AppSpacing.xs),
+              ],
+              Text(
+                formattedDate,
+                style: context.appText.secondary.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.45),
               ),
             ],
           ),
@@ -652,28 +600,19 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
-  Widget _buildCalendarBentoTile(
-    BuildContext context,
-    String title,
-    bool searching,
-  ) {
-    final cs = Theme.of(context).colorScheme;
+  Widget _buildCalendarRow(BuildContext context, String title, bool searching) {
     final state = _control.state;
     final isEnabled = state == CalendarSyncControlState.enabled;
 
-    final (String statusText, Color statusColor) = switch (state) {
+    final String? statusText = switch (state) {
       CalendarSyncControlState.enabled =>
-        _control.isWaitingForIdentity
-            ? ('需重新登录', cs.tertiary)
-            : ('已开启', cs.primary),
-      CalendarSyncControlState.off => ('未开启', cs.onSurfaceVariant),
-      CalendarSyncControlState.paused => (
+        _control.isWaitingForIdentity ? '需重新登录' : null,
+      CalendarSyncControlState.off => null,
+      CalendarSyncControlState.paused =>
         ZhengfangAuth.instance.verifiedStudentId == null
             ? '已暂停 · 待登录'
             : '已暂停 · 账号不符',
-        cs.tertiary,
-      ),
-      CalendarSyncControlState.cleanupPending => ('待清理遗留日程', cs.error),
+      CalendarSyncControlState.cleanupPending => '待清理遗留日程',
     };
 
     void handleToggle(bool nextValue) {
@@ -681,55 +620,12 @@ class _SettingsPageState extends State<SettingsPage>
       unawaited(nextValue ? _requestEnable() : _startScan());
     }
 
-    if (searching) {
-      return PlainSwitchRow(
-        title: title,
-        subtitle: state == CalendarSyncControlState.off ? null : statusText,
-        value: isEnabled,
-        enabled: !_busy,
-        onChanged: handleToggle,
-      );
-    }
-    return _SettingsBentoTile(
-      semanticsLabel: title,
-      semanticsToggled: isEnabled,
-      onTap: _busy ? null : () => handleToggle(!isEnabled),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              AppIconBadge(
-                icon: Icons.event_repeat_outlined,
-                accentColor: isEnabled ? cs.primary : cs.onSurfaceVariant,
-                semantic: !isEnabled,
-                size: AppIconBadgeSize.small,
-              ),
-              const Spacer(),
-              CampusSwitch(
-                value: isEnabled,
-                onChanged: _busy ? null : handleToggle,
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Spacer(),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.appText.rowTitleStrong.copyWith(height: 1.2),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            statusText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.appText.meta.copyWith(color: statusColor),
-          ),
-        ],
-      ),
+    return PlainSwitchRow(
+      title: title,
+      subtitle: statusText,
+      value: isEnabled,
+      enabled: !_busy,
+      onChanged: handleToggle,
     );
   }
 
@@ -1181,40 +1077,6 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
         hintText: '搜索设置',
         onChanged: widget.onChanged,
         onClear: widget.onClear,
-      ),
-    );
-  }
-}
-
-/// 设置页磁贴共用的实底外框。
-class _SettingsBentoTile extends StatelessWidget {
-  const _SettingsBentoTile({
-    required this.semanticsLabel,
-    this.semanticsToggled,
-    required this.onTap,
-    required this.child,
-  });
-
-  final String semanticsLabel;
-  final bool? semanticsToggled;
-  final VoidCallback? onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      toggled: semanticsToggled,
-      label: semanticsLabel,
-      child: AppHardTileShell(
-        radius: AppRadius.card,
-        child: AppTileSurface(
-          borderRadius: AppRadius.cardBorder,
-          padding: const EdgeInsets.all(AppSpacing.md),
-          blurred: false,
-          onTap: onTap,
-          child: child,
-        ),
       ),
     );
   }
