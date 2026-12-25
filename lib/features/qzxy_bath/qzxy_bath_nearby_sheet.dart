@@ -12,7 +12,7 @@ import 'qzxy_bath_ble.dart';
 import 'qzxy_bath_protocol.dart';
 import 'qzxy_bath_service.dart';
 
-/// 附近水表搜索弹层：扫描 KLCXKJ 前缀的低功耗蓝牙水表，选中即绑定。
+/// 附近水表搜索弹层：扫描 KLCXKJ 前缀的低功耗蓝牙水表，确认房间后绑定。
 class QzxyBathNearbySheet extends StatefulWidget {
   const QzxyBathNearbySheet({
     super.key,
@@ -89,8 +89,12 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
     }
     setState(() => _bindingAddress = mac);
     try {
-      final info = await widget.service.bindByMac(mac);
-      if (!mounted) return;
+      final info = await widget.service.bindByMac(
+        mac,
+        confirm: (info) async =>
+            mounted && await confirmBathMeter(context, info, mac),
+      );
+      if (!mounted || info == null) return;
       Navigator.of(context).pop(info);
     } catch (error) {
       if (!mounted) return;
@@ -177,10 +181,10 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
                         for (final device in _devices)
                           PlainListRow(
                             title: bathDeviceLabel(device.name),
-                            subtitle: _bindingAddress == device.address
-                                ? '正在查询并绑定…'
-                                : macSuffix(device.address),
-                            value: '${device.rssi} dBm',
+                            subtitle: macSuffix(device.address),
+                            value: _bindingAddress == device.address
+                                ? '正在查询…'
+                                : '${device.rssi} dBm',
                             showChevron: false,
                             onTap: _bindingAddress == null
                                 ? () => _bind(device.address)
@@ -239,4 +243,22 @@ String bathDeviceLabel(String name) {
       )
       .trim();
   return label.isEmpty ? '宿舍热水器' : label;
+}
+
+Future<bool> confirmBathMeter(
+  BuildContext context,
+  QzxyBathDeviceInfo info,
+  String address,
+) {
+  final lines = [
+    bathDeviceLabel(info.title),
+    if (info.locationText case final String location) bathDeviceLabel(location),
+    macSuffix(address),
+  ];
+  return AppFeedback.confirm(
+    context,
+    title: '确认宿舍水表',
+    message: lines.join('\n'),
+    confirmLabel: '确认绑定',
+  );
 }

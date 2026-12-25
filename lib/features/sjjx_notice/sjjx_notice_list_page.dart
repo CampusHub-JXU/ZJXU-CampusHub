@@ -147,12 +147,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: GlassTopBar(
-        title: const Text('实践通知'),
-        actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadNotices),
-        ],
-      ),
+      appBar: GlassTopBar(title: const Text('实践通知')),
       body: _loading
           ? _buildSkeleton()
           : _authRequired
@@ -166,7 +161,23 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
           : _error != null
           ? AppErrorView(message: '无法连接实践教学管理平台', onRetry: _loadNotices)
           : _allNotices.isEmpty
-          ? const AppEmptyView(title: '暂无通知', icon: Icons.article_outlined)
+          ? RefreshIndicator(
+              onRefresh: _loadNotices,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AppEmptyView(
+                      title: '暂无通知',
+                      icon: Icons.article_outlined,
+                      actionLabel: '刷新',
+                      onAction: _loadNotices,
+                    ),
+                  ),
+                ],
+              ),
+            )
           : Column(
               children: [
                 Padding(
@@ -186,6 +197,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
                     child: _filteredNotices.isEmpty
                         ? ListView(
                             controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               SizedBox(
                                 height:
@@ -204,6 +216,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
                           )
                         : ListView.builder(
                             controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(
                               AppSpacing.pageMargin,
                               0,

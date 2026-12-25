@@ -96,6 +96,9 @@ class MyPage extends StatefulWidget {
 }
 
 class _MyPageState extends State<MyPage> {
+  late String _overviewOwner;
+  GlobalKey<ProfileOverviewSectionState> _overviewKey =
+      GlobalKey<ProfileOverviewSectionState>();
   bool _campusLoggedIn = false;
   bool _academicLoggedIn = false;
   bool _syncingAcademic = false;
@@ -120,6 +123,7 @@ class _MyPageState extends State<MyPage> {
   void initState() {
     super.initState();
     _logoutStepGate = widget.logoutStepGate;
+    _overviewOwner = _overviewIdentityKey;
     _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
     _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
     UnifiedAuthService.instance.addListener(_onAuthChanged);
@@ -139,6 +143,10 @@ class _MyPageState extends State<MyPage> {
   void _onAuthChanged() {
     if (!mounted) return;
     setState(() {
+      if (_overviewOwner != _overviewIdentityKey) {
+        _overviewOwner = _overviewIdentityKey;
+        _overviewKey = GlobalKey<ProfileOverviewSectionState>();
+      }
       _campusLoggedIn = UnifiedAuthService.instance.isLoggedIn;
       _academicLoggedIn = ZhengfangAuth.instance.isLoggedIn;
     });
@@ -636,101 +644,110 @@ class _MyPageState extends State<MyPage> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.xl,
-            AppSpacing.lg,
-            MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _MyHeader(
-                onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: RefreshIndicator(
+          notificationPredicate: (n) =>
+              loggedIn && widget.overviewRefresher != null && n.depth == 0,
+          onRefresh: () async {
+            await _overviewKey.currentState?.refresh();
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.xl,
+              AppSpacing.lg,
+              MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MyHeader(
+                  onLogout: loggedIn ? () => unawaited(_promptLogout()) : null,
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      accountCard(
+                        id: 'campus',
+                        symbol: Icons.badge_outlined,
+                        signedIn: _campusLoggedIn,
+                        onLongPress: _campusLoggedIn
+                            ? () => unawaited(_openCampusCardSheet())
+                            : null,
+                        title: '一卡通',
+                        titleBadge: campusId == null ? null : badge,
+                        subtitle: campusId == null ? null : '学号 $campusId',
+                        onTap: () => unawaited(_openCampusCardAction()),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      accountCard(
+                        id: 'academic',
+                        symbol: Icons.school_outlined,
+                        signedIn: _academicLoggedIn,
+                        onLongPress: () => unawaited(_openAcademicSheet()),
+                        title: '教务系统',
+                        titleBadge: campusId == null ? badge : null,
+                        subtitle: campusId == null && studentId != null
+                            ? '学号 $studentId'
+                            : null,
+                        onTap: () => unawaited(_openAcademicAction()),
+                      ),
+                    ],
+                  ),
+                ),
+                if (loggedIn) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  ProfileOverviewSection(
+                    // 按当前已验证身份重建：换号时新 State 会重新读缓存、
+                    // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
+                    key: _overviewKey,
+                    enabled: loggedIn,
+                    loader: widget.overviewLoader,
+                    refresher: widget.overviewRefresher,
+                    needsAutoRefresh: widget.overviewNeedsAutoRefresh,
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.xl),
+                PlainListGroup(
                   children: [
-                    accountCard(
-                      id: 'campus',
-                      symbol: Icons.badge_outlined,
-                      signedIn: _campusLoggedIn,
-                      onLongPress: _campusLoggedIn
-                          ? () => unawaited(_openCampusCardSheet())
-                          : null,
-                      title: '一卡通',
-                      titleBadge: campusId == null ? null : badge,
-                      subtitle: campusId == null ? null : '学号 $campusId',
-                      onTap: () => unawaited(_openCampusCardAction()),
+                    PlainListRow(
+                      key: const Key('my_settings'),
+                      leading: icon(Icons.settings_outlined),
+                      title: '设置',
+                      onTap: () async {
+                        await context.pushNamed('settings');
+                        await _refreshAfterReturn();
+                      },
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    accountCard(
-                      id: 'academic',
-                      symbol: Icons.school_outlined,
-                      signedIn: _academicLoggedIn,
-                      onLongPress: () => unawaited(_openAcademicSheet()),
-                      title: '教务系统',
-                      titleBadge: campusId == null ? badge : null,
-                      subtitle: campusId == null && studentId != null
-                          ? '学号 $studentId'
-                          : null,
-                      onTap: () => unawaited(_openAcademicAction()),
+                    PlainListRow(
+                      key: const Key('my_feedback'),
+                      leading: icon(Icons.feedback_outlined),
+                      title: '意见反馈',
+                      onTap: () => context.pushNamed('feedback'),
+                    ),
+                    FutureBuilder<PackageInfo>(
+                      future: _packageInfoFuture,
+                      builder: (context, snapshot) => PlainListRow(
+                        leading: icon(Icons.info_outline_rounded),
+                        title: '关于',
+                        value: snapshot.hasData
+                            ? 'v${snapshot.data!.version}'
+                            : null,
+                        onTap: () => context.pushNamed('about'),
+                      ),
+                    ),
+                    PlainListRow(
+                      leading: icon(Icons.favorite_border_rounded),
+                      title: '支持作者',
+                      onTap: () =>
+                          _openSheet(sheet: const _SupportAuthorSheet()),
                     ),
                   ],
                 ),
-              ),
-              if (loggedIn) ...[
-                const SizedBox(height: AppSpacing.md),
-                ProfileOverviewSection(
-                  // 按当前已验证身份重建：换号时新 State 会重新读缓存、
-                  // 重新判定自动刷新，旧账号的 GPA / 余额绝不残留。
-                  key: ValueKey('profile-overview-$_overviewIdentityKey'),
-                  enabled: loggedIn,
-                  loader: widget.overviewLoader,
-                  refresher: widget.overviewRefresher,
-                  needsAutoRefresh: widget.overviewNeedsAutoRefresh,
-                ),
               ],
-              const SizedBox(height: AppSpacing.xl),
-              PlainListGroup(
-                children: [
-                  PlainListRow(
-                    key: const Key('my_settings'),
-                    leading: icon(Icons.settings_outlined),
-                    title: '设置',
-                    onTap: () async {
-                      await context.pushNamed('settings');
-                      await _refreshAfterReturn();
-                    },
-                  ),
-                  PlainListRow(
-                    key: const Key('my_feedback'),
-                    leading: icon(Icons.feedback_outlined),
-                    title: '意见反馈',
-                    onTap: () => context.pushNamed('feedback'),
-                  ),
-                  FutureBuilder<PackageInfo>(
-                    future: _packageInfoFuture,
-                    builder: (context, snapshot) => PlainListRow(
-                      leading: icon(Icons.info_outline_rounded),
-                      title: '关于',
-                      value: snapshot.hasData
-                          ? 'v${snapshot.data!.version}'
-                          : null,
-                      onTap: () => context.pushNamed('about'),
-                    ),
-                  ),
-                  PlainListRow(
-                    leading: icon(Icons.favorite_border_rounded),
-                    title: '支持作者',
-                    onTap: () => _openSheet(sheet: const _SupportAuthorSheet()),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
       ),

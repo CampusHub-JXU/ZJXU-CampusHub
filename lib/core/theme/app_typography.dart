@@ -390,7 +390,7 @@ class AppCompactMetricType {
 class AppHeroType {
   AppHeroType._();
 
-  /// ≤ 6 字：34 w700。
+  /// 紧凑读数与短标题的基础字形。
   static const TextStyle short = TextStyle(
     fontSize: 34,
     fontWeight: FontWeight.w700,
@@ -398,17 +398,17 @@ class AppHeroType {
     letterSpacing: -0.7,
   );
 
-  /// 7–11 字：28 w700。
+  /// 7–11 字：31 w700。
   static const TextStyle medium = TextStyle(
-    fontSize: 28,
+    fontSize: 31,
     fontWeight: FontWeight.w700,
     height: 1.18,
     letterSpacing: -0.5,
   );
 
-  /// ≥ 12 字：22 w600，最多 2 行。
+  /// ≥ 12 字：24 w600，最多 2 行。
   static const TextStyle long = TextStyle(
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: FontWeight.w600,
     height: 1.24,
     letterSpacing: -0.2,
@@ -418,7 +418,7 @@ class AppHeroType {
   /// 按课名长度选档（按 Unicode 标量计数，中文 / 字母同权重）。
   static TextStyle forTitle(String title) {
     final length = title.runes.length;
-    if (length <= 6) return short;
+    if (length <= 6) return short.copyWith(fontSize: 39);
     if (length <= 11) return medium;
     return long;
   }

@@ -364,69 +364,77 @@ class _AppRemindersTab extends StatelessWidget {
           );
         }
         final cs = Theme.of(context).colorScheme;
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.pageMargin,
-            AppSpacing.xs,
-            AppSpacing.pageMargin,
-            AppSpacing.xl,
-          ),
-          itemCount: filtered.length,
-          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-          itemBuilder: (context, index) {
-            final item = filtered[index];
-            return CampusCard(
-              onTap: () {
-                unawaited(FeatureNotificationInbox.instance.markRead(item.id));
-                final route = item.routeName;
-                if (route != null && route.isNotEmpty) {
-                  context.pushNamed(route);
-                }
-              },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (!item.read) ...[
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: cs.error,
-                            shape: BoxShape.circle,
+        return RefreshIndicator(
+          onRefresh: () => FeatureNotificationInbox.instance.load(force: true),
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              AppSpacing.xs,
+              AppSpacing.pageMargin,
+              AppSpacing.xl,
+            ),
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+            itemBuilder: (context, index) {
+              final item = filtered[index];
+              return CampusCard(
+                onTap: () {
+                  unawaited(
+                    FeatureNotificationInbox.instance.markRead(item.id),
+                  );
+                  final route = item.routeName;
+                  if (route != null && route.isNotEmpty) {
+                    context.pushNamed(route);
+                  }
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (!item.read) ...[
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: cs.error,
+                              shape: BoxShape.circle,
+                            ),
                           ),
+                          const SizedBox(width: 6),
+                        ],
+                        AppStatusTag(item.featureLabel),
+                        const Spacer(),
+                        Text(
+                          _formatTime(item.createdAt),
+                          style: context.appText.meta,
                         ),
-                        const SizedBox(width: 6),
                       ],
-                      AppStatusTag(item.featureLabel),
-                      const Spacer(),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      item.title,
+                      style: context.appText.rowTitle.copyWith(
+                        fontWeight: item.read
+                            ? FontWeight.w500
+                            : FontWeight.w700,
+                      ),
+                    ),
+                    if (item.body.isNotEmpty) ...[
+                      const SizedBox(height: 4),
                       Text(
-                        _formatTime(item.createdAt),
-                        style: context.appText.meta,
+                        item.body,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.appText.secondary,
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    item.title,
-                    style: context.appText.rowTitle.copyWith(
-                      fontWeight: item.read ? FontWeight.w500 : FontWeight.w700,
-                    ),
-                  ),
-                  if (item.body.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      item.body,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.appText.secondary,
-                    ),
                   ],
-                ],
-              ),
-            );
-          },
+                ),
+              );
+            },
+          ),
         );
       },
     );

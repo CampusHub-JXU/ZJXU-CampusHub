@@ -428,7 +428,10 @@ class _CampusCardFallbackPaymentPageState
           ? const Center(child: CampusSpinner())
           : _error != null
           ? _buildError()
-          : _buildContent(theme, colorScheme),
+          : RefreshIndicator(
+              onRefresh: _refreshQRCode,
+              child: _buildContent(theme, colorScheme),
+            ),
     );
   }
 
@@ -449,6 +452,7 @@ class _CampusCardFallbackPaymentPageState
   Widget _buildContent(ThemeData theme, ColorScheme colorScheme) {
     return Center(
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.roomy,
           vertical: AppSpacing.xl,

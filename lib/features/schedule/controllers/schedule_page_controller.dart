@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -184,6 +188,40 @@ class SchedulePageController extends ChangeNotifier {
         changeRules: _courseChangeRules,
         termContext: activeTermContext,
       );
+  SharedPreferences? _changePrefs;
+
+  String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
+
+  // 只保存已看过的调课内容摘要，不保存学号、教室或通知正文。
+  String? get _seenKey {
+    final owner = _verifiedOwner;
+    return owner == null
+        ? null
+        : 'schedule.seen.${_digest(owner)}.${activeTermContext.key}';
+  }
+
+  String _changeId(CourseChangeNotice notice) =>
+      _digest(jsonEncode(notice.rule.toJson()));
+
+  bool get hasUnreadChanges {
+    final key = _seenKey;
+    if (key == null || _changePrefs == null || _courseChangeRules.isEmpty) {
+      return false;
+    }
+    final seen = _changePrefs!.getStringList(key)?.toSet() ?? const <String>{};
+    return courseChangeNotices.any(
+      (notice) => !seen.contains(_changeId(notice)),
+    );
+  }
+
+  Future<void> markChangesSeen(List<CourseChangeNotice> notices) async {
+    final key = _seenKey;
+    if (key == null || notices.isEmpty) return;
+    final prefs = _changePrefs ?? await SharedPreferences.getInstance();
+    await prefs.setStringList(key, notices.map(_changeId).toList());
+    if (!_disposed) notifyListeners();
+  }
+
   int get term => _term;
   int get displayWeek => _displayWeek;
   DateTime? get scheduleUpdatedAt => _scheduleUpdatedAt;
@@ -303,8 +341,10 @@ class SchedulePageController extends ChangeNotifier {
     final show = await AppPreferencesStore.instance
         .loadShowNonCurrentWeekCourses();
     final height = await AppPreferencesStore.instance.loadScheduleAxisHeight();
+    final prefs = await SharedPreferences.getInstance();
     if (_disposed) return;
-    var changed = false;
+    var changed = _changePrefs == null && _courseChangeRules.isNotEmpty;
+    _changePrefs = prefs;
     if (version == _nonCurrentVersion && _showNonCurrentWeekCourses != show) {
       _showNonCurrentWeekCourses = show;
       changed = true;

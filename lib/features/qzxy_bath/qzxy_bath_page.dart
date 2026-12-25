@@ -17,11 +17,12 @@ import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/qr_scanner_page.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import 'qzxy_bath_api.dart';
+import 'qzxy_bath_ble.dart';
 import 'qzxy_bath_nearby_sheet.dart';
 import 'qzxy_bath_protocol.dart';
 import 'qzxy_bath_service.dart';
 
-enum _QzxyBathMenuAction { refresh, unbind, logout }
+enum _QzxyBathMenuAction { unbind, logout }
 
 /// 洗澡（趣智校园）页面：账号登录、绑定宿舍水表、余额与开关水。
 ///
@@ -189,8 +190,12 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 
   Future<void> _bindMac(String rawMac) async {
     try {
-      final info = await _service.bindByMac(rawMac);
-      if (!mounted) return;
+      final info = await _service.bindByMac(
+        rawMac,
+        confirm: (info) async =>
+            mounted && await confirmBathMeter(context, info, rawMac),
+      );
+      if (!mounted || info == null) return;
       _toast('已绑定「${bathDeviceLabel(info.title)}」');
       unawaited(_service.refresh());
     } catch (error) {
@@ -242,7 +247,11 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   title: const Text('设备详情'),
-                  children: [SelectableText(device.macAddress)],
+                  children: [
+                    if (device.info?.deviceId case final String id)
+                      SelectableText('设备 ID  $id'),
+                    SelectableText(device.macAddress),
+                  ],
                 ),
               const SizedBox(height: AppSpacing.md),
               PlainListGroup(
@@ -357,14 +366,21 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
   // ── 开关水 ──
 
   Future<void> _startWater() async {
-    if (_service.snapshot.busy) return;
+    if (!_service.readyToStart) return;
+    final device = _service.snapshot.device!;
     final confirmed = await AppFeedback.confirm(
       context,
       title: '开始用水？',
-      message: '开始后服务端会先预扣费用，结束用水时按实际用量结算。请确认手机靠近这台热水器。',
+      message:
+          '${bathDeviceLabel(device.name)}（${macSuffix(device.macAddress)}）\n先预扣，结束后按实际用量结算。',
       confirmLabel: '开始用水',
     );
     if (!confirmed || !mounted) return;
+    if (!_service.readyToStart ||
+        _service.snapshot.device?.macAddress != device.macAddress) {
+      _toast('水表连接已变化，请重新确认');
+      return;
+    }
     await _attemptStartWater(allowBalanceRetry: true);
   }
 
@@ -407,6 +423,28 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 
   Future<void> _resendOpen() async {
     await _runAction(_service.resendOpen, successMessage: '开阀指令已送达，正在出水');
+  }
+
+  Future<void> _reviewSettlement() async {
+    final before = _service.snapshot;
+    if (before.busy || before.refreshing) return;
+    final confirmed = await AppFeedback.confirm(
+      context,
+      title: '确认是你的用水记录？',
+      message: '水表有一笔待结算记录。请先在趣智校园核对订单。确认后会提交结算。',
+      confirmLabel: '确认结算',
+    );
+    if (!mounted || !confirmed) return;
+    final current = _service.snapshot;
+    if (!identical(current.device, before.device) ||
+        !identical(current.bleState, before.bleState) ||
+        !_service.meterConnected ||
+        current.busy ||
+        current.refreshing) {
+      _toast('水表状态已变化，请刷新后核对');
+      return;
+    }
+    await _stopWater();
   }
 
   Future<void> _stopWater() async {
@@ -475,16 +513,13 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
                     anchor,
                     expressive: true,
                     items: {
-                      _QzxyBathMenuAction.refresh: '刷新',
-                      if (snapshot.device != null)
+                      if (!snapshot.needsMeter)
                         _QzxyBathMenuAction.unbind: '解绑当前水表',
                       _QzxyBathMenuAction.logout: '退出登录',
                     },
                   );
                   if (!mounted || action == null) return;
                   switch (action) {
-                    case _QzxyBathMenuAction.refresh:
-                      unawaited(_refresh());
                     case _QzxyBathMenuAction.unbind:
                       unawaited(_unbind());
                     case _QzxyBathMenuAction.logout:
@@ -499,9 +534,12 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ? const Center(child: CircularProgressIndicator())
           : !snapshot.isLoggedIn
           ? _buildLogin(context, snapshot)
-          : snapshot.device == null
-          ? _buildNoDevice(context, snapshot)
-          : _buildBound(context, snapshot),
+          : RefreshIndicator(
+              onRefresh: _refresh,
+              child: snapshot.needsMeter
+                  ? _buildNoDevice(context, snapshot)
+                  : _buildBound(context, snapshot),
+            ),
     );
   }
 
@@ -630,6 +668,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
   Widget _buildNoDevice(BuildContext context, QzxyBathSnapshot snapshot) {
     final text = context.appText;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.listGutter,
         AppSpacing.lg,
@@ -663,10 +702,10 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         const SizedBox(height: AppSpacing.lg),
         AppEmptyView(
-          title: '还没有绑定宿舍热水器',
+          title: snapshot.device == null ? '还没有绑定宿舍热水器' : '已绑定项目，待选择水表',
           icon: Icons.shower_outlined,
-          actionLabel: '扫码绑定',
-          onAction: snapshot.busy ? null : _bindQr,
+          actionLabel: '搜索附近水表',
+          onAction: snapshot.busy ? null : _openNearbySheet,
         ),
         Wrap(
           alignment: WrapAlignment.center,
@@ -674,9 +713,9 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           runSpacing: AppSpacing.sm,
           children: [
             FilledButton.tonalIcon(
-              onPressed: snapshot.busy ? null : _openNearbySheet,
-              icon: const Icon(Icons.bluetooth_searching_rounded),
-              label: const Text('搜索附近水表'),
+              onPressed: snapshot.busy ? null : _bindQr,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('扫描水表码'),
             ),
           ],
         ),
@@ -701,7 +740,16 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         bleState?.deviceState ==
             QzxyBathDeviceProtocol.stateFinishedUncollected;
     final actions = <DetailAction>[];
-    if (snapshot.hasPendingOpen) {
+    final blocked = (state3 || snapshot.inUse) && !snapshot.matchesMeterAccount;
+    if (blocked) {
+      actions.add(
+        DetailAction(
+          icon: Icons.refresh_rounded,
+          title: '刷新状态',
+          onTap: snapshot.busy ? () {} : _refresh,
+        ),
+      );
+    } else if (snapshot.hasPendingOpen) {
       actions.add(
         DetailAction(
           icon: Icons.send_rounded,
@@ -718,13 +766,19 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           onTap: snapshot.busy ? () {} : _refresh,
         ),
       );
-    } else if (snapshot.inUse) {
+    } else if (snapshot.inUse || state3) {
       actions.add(
         DetailAction(
-          icon: Icons.stop_circle_outlined,
-          title: '结束用水',
+          icon: state3
+              ? Icons.receipt_long_outlined
+              : Icons.stop_circle_outlined,
+          title: state3 ? '核对结算' : '结束用水',
           primary: true,
-          onTap: snapshot.busy ? () {} : _stopWater,
+          onTap: snapshot.busy
+              ? () {}
+              : state3
+              ? _reviewSettlement
+              : _stopWater,
         ),
       );
       actions.add(
@@ -735,12 +789,26 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         ),
       );
     } else {
+      final ready = _service.readyToStart;
+      final checking = snapshot.refreshing || snapshot.busy;
       actions.add(
         DetailAction(
-          icon: Icons.water_drop_outlined,
-          title: '开始用水',
+          icon: ready
+              ? Icons.water_drop_outlined
+              : Icons.bluetooth_searching_rounded,
+          title: ready
+              ? '开始用水'
+              : checking
+              ? '正在连接…'
+              : _service.meterConnected
+              ? '刷新状态'
+              : '连接水表',
           primary: true,
-          onTap: snapshot.busy ? () {} : _startWater,
+          onTap: checking
+              ? () {}
+              : ready
+              ? _startWater
+              : _refresh,
         ),
       );
       actions.add(
@@ -753,6 +821,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
     }
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.listGutter,
         AppSpacing.md,
@@ -785,62 +854,25 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
             ),
           ),
         const SizedBox(height: AppSpacing.lg),
-        AppTileSurface(
-          blurred: false,
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.shower_outlined,
-                  size: 22,
-                  color: Theme.of(context).colorScheme.onSecondaryContainer,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      bathDeviceLabel(device.name),
-                      style: text.rowTitleStrong,
-                    ),
-                    if (info?.locationText case final String location)
-                      if (!device.name.contains(location))
-                        Text(bathDeviceLabel(location), style: text.secondary),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: snapshot.busy ? null : _showDeviceOptions,
-                child: const Text('更换'),
-              ),
-            ],
+        _BathRow(
+          icon: Icons.shower_outlined,
+          color: Theme.of(context).colorScheme.primary,
+          title: bathDeviceLabel(device.name),
+          detail: switch (info?.locationText) {
+            final String location when !device.name.contains(location) =>
+              '已绑定 · ${bathDeviceLabel(location)}',
+            _ => '已绑定 · ${macSuffix(device.macAddress)}',
+          },
+          action: TextButton(
+            onPressed: snapshot.busy ? null : _showDeviceOptions,
+            child: const Text('更换'),
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        _StatusTile(snapshot: snapshot),
-        if (snapshot.bleError != null && !snapshot.busy && !snapshot.refreshing)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: AppBanner(
-              message: '热水器连接提示：${snapshot.bleError}',
-              icon: Icons.bluetooth_disabled_rounded,
-              actionLabel: '重连',
-              onAction: _refresh,
-            ),
-          ),
+        _StatusTile(snapshot: snapshot, connected: _service.meterConnected),
         const SizedBox(height: AppSpacing.lg),
         DetailActionGrid(actions: actions),
-        if (state3 && !snapshot.busy)
+        if (state3 && !blocked && !snapshot.busy)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Align(
@@ -868,15 +900,16 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 enum _DeviceOption { qr, nearby, unbind }
 
 class _StatusTile extends StatelessWidget {
-  const _StatusTile({required this.snapshot});
+  const _StatusTile({required this.snapshot, required this.connected});
+  final bool connected;
 
   final QzxyBathSnapshot snapshot;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = context.appText;
     final busy = snapshot.busy;
+    final failure = !busy && !snapshot.refreshing ? snapshot.bleError : null;
     final progressTitle = snapshot.progressTitle;
     final String label;
     String? hint;
@@ -888,19 +921,31 @@ class _StatusTile extends StatelessWidget {
       hint = snapshot.progressHint ?? '请保持手机靠近水表';
       icon = Icons.bluetooth_connected_rounded;
     } else if (snapshot.inUse) {
-      label = '用水中';
+      label = snapshot.matchesMeterAccount ? '用水中' : '设备正在使用中';
+      if (!snapshot.matchesMeterAccount) hint = '未核实用水账号';
       icon = Icons.water_drop_rounded;
       color = cs.primary;
-    } else if (snapshot.bleState != null) {
+    } else if (failure != null) {
+      label = connected ? '未读到水表状态' : '未连接热水器';
+      icon = Icons.bluetooth_disabled_rounded;
+      color = cs.error;
+    } else if (!snapshot.refreshing && connected && snapshot.bleState != null) {
       final state = snapshot.bleState!.deviceState;
       switch (state) {
         case QzxyBathDeviceProtocol.stateIdle:
           label = '设备空闲';
+          hint = '蓝牙已连接';
           icon = Icons.check_circle_outline_rounded;
           color = cs.primary;
         case QzxyBathDeviceProtocol.stateFinishedUncollected:
           label = '有待结算的消费记录';
-          hint = '请先结束用水并结算';
+          hint = snapshot.matchesMeterAccount
+              ? '水表账号匹配，账单待核对'
+              : snapshot.bleState!.accountId > 0 &&
+                    snapshot.owner != null &&
+                    snapshot.bleState!.accountId != snapshot.owner!.account
+              ? '水表账号不匹配，未提交结算'
+              : '归属未核实，未提交结算';
           icon = Icons.receipt_long_outlined;
           color = cs.error;
         case QzxyBathDeviceProtocol.stateInOrder:
@@ -925,54 +970,82 @@ class _StatusTile extends StatelessWidget {
       hint = '请靠近水表';
       icon = Icons.bluetooth_searching_rounded;
       color = cs.onSurfaceVariant;
-    } else if (snapshot.bleError != null) {
-      label = '未连接热水器';
-      hint = snapshot.bleError!;
-      icon = Icons.bluetooth_disabled_rounded;
-      color = cs.error;
     } else {
-      label = '状态未知';
+      label = connected ? '未读到水表状态' : '未连接热水器';
       icon = Icons.help_outline_rounded;
       color = cs.onSurfaceVariant;
     }
 
+    return _BathRow(
+      icon: icon,
+      color: color,
+      title: label,
+      detail: failure == null ? hint : bathConnectionMessage(failure),
+      loading: busy && progressTitle != null,
+    );
+  }
+}
+
+class _BathRow extends StatelessWidget {
+  const _BathRow({
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.detail,
+    this.action,
+    this.loading = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? detail;
+  final Widget? action;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.appText;
     return AppTileSurface(
       blurred: false,
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
-          if (busy && progressTitle != null)
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.compact),
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              ),
-            )
-          else
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 18, color: color),
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .12),
+              shape: BoxShape.circle,
             ),
+            child: loading
+                ? SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: color,
+                    ),
+                  )
+                : Icon(icon, size: 22, color: color),
+          ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: text.rowTitleStrong),
-                if (hint != null) ...[
+                Text(title, style: text.rowTitleStrong),
+                if (detail case final String value) ...[
                   const SizedBox(height: AppSpacing.xxs),
-                  Text(hint, style: text.secondary),
+                  Text(value, style: text.secondary),
                 ],
               ],
             ),
           ),
+          if (action != null) ...[
+            const SizedBox(width: AppSpacing.xs),
+            action!,
+          ],
         ],
       ),
     );

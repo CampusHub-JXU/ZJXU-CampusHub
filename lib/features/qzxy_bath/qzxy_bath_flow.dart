@@ -3,8 +3,12 @@ import 'dart:typed_data';
 import 'qzxy_bath_ble.dart';
 import 'qzxy_bath_protocol.dart';
 
+typedef BathOwner = ({int project, int device, int account});
+
 /// 服务端上报接口的最小抽象，真机实现包住 [QzxyBathApi.uploadConsume]。
 abstract interface class QzxyBathGateway {
+  BathOwner? get owner;
+
   Future<QzxyBathUpload> uploadConsume({
     required String xfData,
     required String randomNumber,
@@ -183,6 +187,27 @@ class QzxyBathWaterFlow {
     return QzxyBathOpened(downData);
   }
 
+  static const _unverified = QzxyBathBlocked('无法核实消费归属', '未提交结算，记录已保留');
+
+  bool _ownsState(QzxyBathDeviceState state) =>
+      gateway.owner ==
+      (
+        project: state.projectId,
+        device: state.deviceId,
+        account: state.accountId,
+      );
+
+  bool _ownsRecord(List<int> bytes) {
+    final record = QzxyBathDeviceProtocol.parseConsumption(bytes);
+    return record != null &&
+        gateway.owner ==
+            (
+              project: record.projectId,
+              device: record.deviceId,
+              account: record.accountId,
+            );
+  }
+
   /// 结束用水：停阀 → 轮询状态 3 → 读记录 0x85 → 上报 → 上报成功才清记录。
   Future<QzxyBathFlowOutcome> stop({
     int stopPollTimeoutMillis = 25000,
@@ -221,6 +246,7 @@ class QzxyBathWaterFlow {
     }
 
     if (ready.deviceState != QzxyBathDeviceProtocol.stateFinishedUncollected) {
+      if (!_ownsState(ready)) return _unverified;
       _step('正在关闭阀门', '正在停水，请稍等');
       // 停止指令被拒也不当场退出：设备可能已经结算完，继续读状态判断真实结果。
       await link.request(QzxyBathCommand.endRate, const [
@@ -270,6 +296,7 @@ class QzxyBathWaterFlow {
       );
     }
 
+    if (!_ownsState(ready)) return _unverified;
     _step('正在读取消费记录', '正在读取本次用量和金额');
     var collectRaw = await link.request(QzxyBathCommand.collectConsume, const [
       0x00,
@@ -285,6 +312,7 @@ class QzxyBathWaterFlow {
         kind: QzxyBathBlockedKind.noRecord,
       );
     }
+    if (!_ownsRecord(collectReply.payload)) return _unverified;
     var record = collectReply.payload;
     var xfData = QzxyBathFrame.uploadXfData(collectRaw);
     if (xfData == null) {
@@ -321,6 +349,17 @@ class QzxyBathWaterFlow {
               ? null
               : QzxyBathFrame.uploadXfData(retryRaw);
           if (retryReply != null && retryReply.success && retryXfData != null) {
+            if (!_ownsState(fresh) || !_ownsRecord(retryReply.payload)) {
+              return _unverified;
+            }
+            final prior = QzxyBathDeviceProtocol.parseConsumption(record)!;
+            final next = QzxyBathDeviceProtocol.parseConsumption(
+              retryReply.payload,
+            )!;
+            if (prior.timeId != next.timeId ||
+                prior.useCount != next.useCount) {
+              return _unverified;
+            }
             ready = fresh;
             record = retryReply.payload;
             xfData = retryXfData;
@@ -405,6 +444,13 @@ class QzxyBathWaterFlow {
     Future<void> Function(Duration)? delay,
   }) async {
     final wait = delay ?? (Duration duration) => Future<void>.delayed(duration);
+    if (!_ownsRecord(record)) {
+      return const QzxyBathClearResult(
+        cleared: false,
+        label: null,
+        detail: '归属未核实，记录已保留',
+      );
+    }
     final candidates = QzxyBathDeviceProtocol.clearCandidates(
       record: record,
       clDataPlain: clDataPlain,
@@ -412,6 +458,7 @@ class QzxyBathWaterFlow {
     ).take(maxAttempts);
     var last = '设备记录还没清掉';
     for (final candidate in candidates) {
+      if (!_ownsRecord(record)) break;
       _step('正在清理设备记录', '马上完成，请稍等');
       final raw = candidate.wire != null
           ? await link.sendWire(

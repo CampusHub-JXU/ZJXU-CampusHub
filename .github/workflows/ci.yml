@@ -109,21 +109,38 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - name: Reject new UI overrides and explanatory copy
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Enforce theme, radius and spacing across all screens
         run: |
-          set -euo pipefail
-          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=HEAD^; fi
-          mkdir -p .dart_tool/ui-base
-          git archive "$BASE" lib | tar -x -C .dart_tool/ui-base
-          dart tool/check_ui_delta.dart .dart_tool/ui-base .
+          baseline="$(mktemp -d)"
+          dart tool/check_ui_delta.dart "$baseline" .
+      - name: Home hero position, emblem scale and top bar shadow clipping
+        if: ${{ !cancelled() }}
+        run: >-
+          flutter test --no-pub --concurrency=1
+          test/features/home/home_primary_status_hero_test.dart
+          test/features/home/home_surface_scene_test.dart
+          test/features/home/home_page_test.dart
+          test/shared/widgets/glass_top_bar_test.dart
+      - name: Schedule badges, exam layout and meter actions by ownership
+        if: ${{ !cancelled() }}
+        run: >-
+          flutter test --no-pub --concurrency=1
+          test/features/schedule/schedule_page_test.dart
+          test/features/qzxy_bath/qzxy_bath_page_test.dart
+      - name: Pull gestures, graph zoom, inbox empty states and electricity balance
+        if: ${{ !cancelled() }}
+        run: >-
+          flutter test --no-pub --concurrency=1
+          test/structure/pull_refresh_test.dart
+          test/features/grades/progress/academic_progress_view_test.dart
+          test/features/notification_center/notification_center_practice_tab_test.dart
+          test/features/notification_center/notification_center_page_test.dart
+          test/features/dorm_electricity/dorm_electricity_page_test.dart
       - name: Reject explanatory UI copy and exposed device addresses
         if: ${{ !cancelled() }}
         run: dart tool/check_ui_copy.dart

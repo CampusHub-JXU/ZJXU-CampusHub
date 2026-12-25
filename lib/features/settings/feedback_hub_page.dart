@@ -77,97 +77,103 @@ class _FeedbackHubPageState extends State<FeedbackHubPage> {
           constraints: const BoxConstraints(
             maxWidth: AppLayout.contentMaxWidth,
           ),
-          child: ListView(
-            padding: AppLayout.contentPadding,
-            children: [
-              PlainListGroup(
-                children: [
-                  PlainListRow(
-                    leading: AppIconBadge(
-                      icon: Icons.edit_outlined,
-                      accentColor: cs.primary,
-                      size: AppIconBadgeSize.small,
-                    ),
-                    title: '提交新反馈',
-                    onTap: () async {
-                      await context.pushNamed('feedback-new');
-                      await _load();
-                    },
-                  ),
-                  PlainListRow(
-                    leading: AppIconBadge(
-                      icon: Icons.open_in_new_rounded,
-                      accentColor: cs.secondary,
-                      size: AppIconBadgeSize.small,
-                    ),
-                    title: '查看 GitHub 反馈列表',
-                    onTap: () => openInExternalBrowser(
-                      FeedbackService.githubIssuesUrl,
-                      logPrefix: '问题反馈',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: kPlainListGroupGap),
-              const PlainSectionHeader('本机提交记录'),
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: RefreshStatusLine(
-                    refreshing: true,
-                    loadingLabel: '正在读取本机记录…',
-                  ),
-                ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: AppBanner(
-                    message: error!,
-                    icon: Icons.info_outline_rounded,
-                    tone: AppBannerTone.neutral,
-                  ),
-                ),
-              PlainListGroup(
-                children: [
-                  if (items.isEmpty && !busy)
-                    const PlainListRow(title: '暂无提交记录', showChevron: false)
-                  else
-                    for (final item in items)
-                      PlainListRow(
-                        title: item['title'] as String,
-                        subtitle: '#${item['number']}',
-                        onTap: () => openInExternalBrowser(
-                          item['url'] as String,
-                          logPrefix: '问题反馈',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const AppStatusTag(
-                              '已提交',
-                              tone: AppStatusTone.positive,
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            CampusGlassIconButton(
-                              label: '复制 Issue 链接',
-                              icon: Icons.copy_outlined,
-                              onPressed: () =>
-                                  _copyIssueUrl(item['url'] as String),
-                            ),
-                          ],
-                        ),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: AppLayout.contentPadding,
+              children: [
+                PlainListGroup(
+                  children: [
+                    PlainListRow(
+                      leading: AppIconBadge(
+                        icon: Icons.edit_outlined,
+                        accentColor: cs.primary,
+                        size: AppIconBadgeSize.small,
                       ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-                child: Text(
-                  '仅保存提交成功的 Issue 链接；补充截图或评论需登录 GitHub。',
-                  style: text.meta,
+                      title: '提交新反馈',
+                      onTap: () async {
+                        await context.pushNamed('feedback-new');
+                        await _load();
+                      },
+                    ),
+                    PlainListRow(
+                      leading: AppIconBadge(
+                        icon: Icons.open_in_new_rounded,
+                        accentColor: cs.secondary,
+                        size: AppIconBadgeSize.small,
+                      ),
+                      title: '查看 GitHub 反馈列表',
+                      onTap: () => openInExternalBrowser(
+                        FeedbackService.githubIssuesUrl,
+                        logPrefix: '问题反馈',
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: kPlainListGroupGap),
+                const PlainSectionHeader('本机提交记录'),
+                if (busy)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: RefreshStatusLine(
+                      refreshing: true,
+                      loadingLabel: '正在读取本机记录…',
+                    ),
+                  ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: AppBanner(
+                      message: error!,
+                      icon: Icons.info_outline_rounded,
+                      tone: AppBannerTone.neutral,
+                    ),
+                  ),
+                PlainListGroup(
+                  children: [
+                    if (items.isEmpty && !busy)
+                      const PlainListRow(title: '暂无提交记录', showChevron: false)
+                    else
+                      for (final item in items)
+                        PlainListRow(
+                          title: item['title'] as String,
+                          subtitle: '#${item['number']}',
+                          onTap: () => openInExternalBrowser(
+                            item['url'] as String,
+                            logPrefix: '问题反馈',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const AppStatusTag(
+                                '已提交',
+                                tone: AppStatusTone.positive,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              CampusGlassIconButton(
+                                label: '复制 Issue 链接',
+                                icon: Icons.copy_outlined,
+                                onPressed: () =>
+                                    _copyIssueUrl(item['url'] as String),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                  ),
+                  child: Text(
+                    '仅保存提交成功的 Issue 链接；补充截图或评论需登录 GitHub。',
+                    style: text.meta,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

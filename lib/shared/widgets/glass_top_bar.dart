@@ -70,6 +70,8 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
         MediaQuery.paddingOf(context).horizontal;
     final startWidth = leadingWidth ?? 60;
     return AppBar(
+      // 玻璃按钮的阴影需要越过工具栏边界自然衰减。
+      clipBehavior: Clip.none,
       title: title,
       actionsPadding: const EdgeInsetsDirectional.only(end: 12),
       actions: buttons == null || buttons.isEmpty

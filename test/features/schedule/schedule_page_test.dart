@@ -385,6 +385,10 @@ void main() {
 
     // 调课提醒已收进 ⋮ 溢出菜单：顶栏不再有直达图标，菜单项带计数尾注。
     expect(find.byTooltip('调课提醒'), findsNothing);
+    bool hasDot() => tester
+        .widget<Badge>(find.byKey(const ValueKey('schedule-more-dot')))
+        .isLabelVisible;
+    expect(hasDot(), isTrue);
     expect(find.text('已根据这些提醒自动修正课表显示'), findsNothing);
 
     // 页面在登录态下会保留一个后台刷新（顶部线性进度条持续动画），
@@ -393,6 +397,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('调课提醒 · 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('schedule-change-dot')), findsOneWidget);
 
     await tester.tap(find.text('调课提醒 · 1'));
     await tester.pump();
@@ -405,6 +410,9 @@ void main() {
     expect(find.textContaining('周五 8–9 节 · 铭德楼468'), findsOneWidget);
     expect(find.textContaining(' -> '), findsNothing);
     expect(find.text('胡亚楠'), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await advance(tester);
+    expect(hasDot(), isFalse);
   });
 
   testWidgets(

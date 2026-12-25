@@ -446,6 +446,11 @@ void main() {
     await tester.pump();
     expect(calls, 2);
     expect(find.text('3.120'), findsOneWidget);
+    await tester.drag(find.text('3.120'), const Offset(0, 540));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(calls, 3);
   });
 
   testWidgets('360dp + 文字缩放 2.0 无溢出，画布仍有空间', (tester) async {

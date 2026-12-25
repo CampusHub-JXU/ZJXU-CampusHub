@@ -46,10 +46,10 @@ class ProfileOverviewSection extends StatefulWidget {
   final DateTime Function()? now;
 
   @override
-  State<ProfileOverviewSection> createState() => _ProfileOverviewSectionState();
+  State<ProfileOverviewSection> createState() => ProfileOverviewSectionState();
 }
 
-class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
+class ProfileOverviewSectionState extends State<ProfileOverviewSection> {
   ProfileOverview? _overview;
   int _loadGeneration = 0;
 
@@ -97,7 +97,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
     final needs = widget.needsAutoRefresh?.call(overview) ?? false;
     if (!needs || widget.refresher == null) return;
     _autoRefreshAttempted = true;
-    await _refresh();
+    await refresh();
   }
 
   Future<void> _load() async {
@@ -117,7 +117,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
   }
 
   /// 手动 / 自动共用的单飞刷新。失败时保留上一次概览，不伪造数据。
-  Future<void> _refresh() async {
+  Future<void> refresh() async {
     final refresher = widget.refresher;
     if (refresher == null || _refreshing) return;
     final generation = _loadGeneration;
@@ -202,7 +202,7 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
                   else
                     _RefreshButton(
                       refreshing: _refreshing,
-                      onPressed: widget.refresher == null ? _load : _refresh,
+                      onPressed: widget.refresher == null ? _load : refresh,
                     ),
                 ] else
                   const SizedBox(width: AppSpacing.lg),

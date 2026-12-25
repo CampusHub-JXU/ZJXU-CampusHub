@@ -5,6 +5,17 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'qzxy_bath_protocol.dart';
 
+String bathConnectionMessage(String error) {
+  if (RegExp(r'timed?\s*out', caseSensitive: false).hasMatch(error)) {
+    return '连接超时，请靠近水表';
+  }
+  if (error.contains('FlutterBluePlusException') ||
+      error.contains('PlatformException')) {
+    return '蓝牙连接失败，请重试';
+  }
+  return error;
+}
+
 class QzxyBathBleException implements Exception {
   const QzxyBathBleException(this.message);
 
@@ -28,6 +39,8 @@ class QzxyBathNearbyDevice {
 
 /// 低功耗蓝牙传输层抽象；单测用假实现，不触发系统蓝牙。
 abstract interface class QzxyBathBleTransport {
+  set onDisconnected(void Function()? callback);
+
   bool get isConnected;
 
   String? get connectedAddress;
@@ -69,8 +82,16 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
   static const String serviceUuid = '49535343-fe7d-4ae5-8fa9-9fafd205e455';
   static const String writeUuid = '49535343-8841-43f4-a8d4-ecbe34729bb3';
   static const String notifyUuid = '49535343-1e4d-4bd9-ba61-23c647249616';
-  static const String fallbackWriteUuid =
-      '0000ff02-0000-1000-8000-00805f9b34fb';
+  // 仅从同一个业务服务取配对通道。Android 也可能把 1801/2A05 标成可写。
+  static ({Guid write, Guid notify})? channelsFor(Guid service) {
+    if (service == Guid(serviceUuid)) {
+      return (write: Guid(writeUuid), notify: Guid(notifyUuid));
+    }
+    if (service == Guid('ff00')) {
+      return (write: Guid('ff02'), notify: Guid('ff01'));
+    }
+    return null;
+  }
 
   static const Duration _connectTimeout = Duration(seconds: 15);
   static const Duration _writeGap = Duration(milliseconds: 30);
@@ -84,6 +105,9 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
   final BytesBuilder _buffer = BytesBuilder(copy: false);
   _LineWaiter? _waiter;
   bool _linkAlive = false;
+
+  @override
+  void Function()? onDisconnected;
 
   @override
   bool get isConnected =>
@@ -119,48 +143,35 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
           mtu: null,
         );
       }
-      final services = await device.discoverServices();
-      final allCharacteristics = <BluetoothCharacteristic>[
-        for (final service in services) ...service.characteristics,
-      ];
-      final preferredService = services.where(
-        (service) => service.uuid.str.toLowerCase() == serviceUuid,
+      final services = await device.discoverServices(
+        subscribeToServicesChanged: false,
       );
-      final serviceScope = preferredService.isNotEmpty
-          ? preferredService.first.characteristics
-          : allCharacteristics;
-
-      BluetoothCharacteristic? writeChar = _findCharacteristic(
-        serviceScope,
-        writeUuid,
-      );
-      writeChar ??= _findCharacteristic(allCharacteristics, writeUuid);
-      if (writeChar == null) {
-        final writable = serviceScope
+      BluetoothCharacteristic? writeChar;
+      BluetoothCharacteristic? notifyChar;
+      for (final service in services) {
+        final pair = channelsFor(service.uuid);
+        if (pair == null) continue;
+        final writer = service.characteristics
             .where(
-              (c) => c.properties.write || c.properties.writeWithoutResponse,
+              (c) =>
+                  c.uuid == pair.write &&
+                  (c.properties.write || c.properties.writeWithoutResponse),
             )
-            .toList();
-        if (writable.isNotEmpty) {
-          writable.sort((a, b) {
-            final aFallback = a.uuid.str.toLowerCase() == fallbackWriteUuid;
-            final bFallback = b.uuid.str.toLowerCase() == fallbackWriteUuid;
-            return aFallback == bFallback ? 0 : (aFallback ? -1 : 1);
-          });
-          writeChar = writable.first;
-        }
+            .firstOrNull;
+        final reader = service.characteristics
+            .where(
+              (c) =>
+                  c.uuid == pair.notify &&
+                  (c.properties.notify || c.properties.indicate),
+            )
+            .firstOrNull;
+        if (writer == null || reader == null) continue;
+        writeChar = writer;
+        notifyChar = reader;
+        if (service.uuid == Guid(serviceUuid)) break;
       }
-      if (writeChar == null) {
-        throw const QzxyBathBleException('这台热水器没有可用的数据写入通道');
-      }
-
-      final notifyChar =
-          _findCharacteristic(serviceScope, notifyUuid) ??
-          _findCharacteristic(allCharacteristics, notifyUuid) ??
-          _findFirstNotifiable(serviceScope) ??
-          _findFirstNotifiable(allCharacteristics);
-      if (notifyChar == null) {
-        throw const QzxyBathBleException('这台热水器没有可用的数据回包通道');
+      if (writeChar == null || notifyChar == null) {
+        throw const QzxyBathBleException('蓝牙已连接，未找到水表数据通道');
       }
       await notifyChar.setNotifyValue(true, timeout: 2);
       _notifySubscription = notifyChar.onValueReceived.listen(_onNotification);
@@ -172,9 +183,12 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
       _buffer.clear();
       _waiter = null;
       _connectionSubscription = device.connectionState.listen((state) {
-        if (state == BluetoothConnectionState.disconnected) {
+        if (state == BluetoothConnectionState.disconnected &&
+            _linkAlive &&
+            identical(device, _device)) {
           _linkAlive = false;
           _completeWaiter(null);
+          onDisconnected?.call();
         }
       });
     } catch (error) {
@@ -186,12 +200,7 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
       if (_isBlePermissionError(error)) {
         throw const QzxyBathBleException('需要蓝牙/附近设备权限才能连接热水器，请在系统设置中允许后重试');
       }
-      final message = error.toString();
-      throw QzxyBathBleException(
-        message.contains('timeout')
-            ? '连接热水器超时，请靠近水表后重试；若官方趣智校园/小程序正占用蓝牙，请先退出'
-            : '连接热水器失败：$message',
-      );
+      throw QzxyBathBleException(bathConnectionMessage('连接热水器失败：$error'));
     }
   }
 
@@ -294,26 +303,6 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
     }
   }
 
-  BluetoothCharacteristic? _findCharacteristic(
-    List<BluetoothCharacteristic> items,
-    String uuid,
-  ) {
-    final target = uuid.toLowerCase();
-    for (final item in items) {
-      if (item.uuid.str.toLowerCase() == target) return item;
-    }
-    return null;
-  }
-
-  BluetoothCharacteristic? _findFirstNotifiable(
-    List<BluetoothCharacteristic> items,
-  ) {
-    for (final item in items) {
-      if (item.properties.notify || item.properties.indicate) return item;
-    }
-    return null;
-  }
-
   void _onNotification(List<int> chunk) {
     if (chunk.isEmpty) return;
     _buffer.add(chunk);
@@ -371,7 +360,11 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
             ? offset + chunkSize
             : payload.length;
         final chunk = payload.sublist(offset, end);
-        await characteristic.write(chunk, withoutResponse: false, timeout: 5);
+        await characteristic.write(
+          chunk,
+          withoutResponse: !characteristic.properties.write,
+          timeout: 5,
+        );
         offset = end;
         if (offset < payload.length) {
           await Future<void>.delayed(_writeGap);

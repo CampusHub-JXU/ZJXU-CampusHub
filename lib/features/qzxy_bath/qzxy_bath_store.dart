@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'qzxy_bath_api.dart';
+import 'qzxy_bath_protocol.dart';
 
 /// 已绑定的宿舍热水器（地址 + 展示名 + 最近一次服务端设备信息）。
 class QzxyBathBoundDevice {
@@ -17,6 +18,11 @@ class QzxyBathBoundDevice {
   final String name;
   final QzxyBathDeviceInfo? info;
   final int? boundAtMillis;
+
+  bool get projectOnly =>
+      isQzxyProjectCode(macAddress) ||
+      isQzxyProjectName(name) ||
+      info?.projectOnly == true;
 
   QzxyBathBoundDevice copyWith({String? name, QzxyBathDeviceInfo? info}) =>
       QzxyBathBoundDevice(

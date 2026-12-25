@@ -50,6 +50,34 @@ class QzxyBathSnapshot {
   final double? lastConsumeYuan;
 
   bool get isLoggedIn => session != null;
+  bool get needsMeter => device == null || device!.projectOnly;
+
+  BathOwner? get owner {
+    final project = int.tryParse(session?.projectId ?? '');
+    final account = int.tryParse(session?.accountId ?? '');
+    final meter = int.tryParse(device?.info?.deviceId ?? '');
+    if (project == null ||
+        project <= 0 ||
+        account == null ||
+        account <= 0 ||
+        meter == null ||
+        meter <= 0 ||
+        needsMeter) {
+      return null;
+    }
+    return (project: project, device: meter, account: account);
+  }
+
+  bool get matchesMeterAccount {
+    final state = bleState;
+    return state != null &&
+        owner ==
+            (
+              project: state.projectId,
+              device: state.deviceId,
+              account: state.accountId,
+            );
+  }
 
   QzxyBathSnapshot copyWith({
     bool? initializing,
@@ -159,7 +187,12 @@ class QzxyBathService extends ChangeNotifier {
        _store = store ?? const SecureQzxyBathStore(),
        _transport = transport ?? FlutterBluePlusTransport(),
        _permissionRequester =
-           permissionRequester ?? ensureQzxyBathBlePermissions;
+           permissionRequester ?? ensureQzxyBathBlePermissions {
+    _transport.onDisconnected = () {
+      if (_disposed || _snapshot.device == null) return;
+      _update(_snapshot.copyWith(bleState: null, bleError: '蓝牙已断开'));
+    };
+  }
 
   static final QzxyBathService instance = QzxyBathService();
 
@@ -170,6 +203,22 @@ class QzxyBathService extends ChangeNotifier {
 
   QzxyBathSnapshot _snapshot = const QzxyBathSnapshot();
   QzxyBathSnapshot get snapshot => _snapshot;
+
+  bool get meterConnected {
+    final device = _snapshot.device;
+    return device != null &&
+        _transport.isConnected &&
+        _transport.connectedAddress == _connectionAddress(device);
+  }
+
+  bool get readyToStart =>
+      meterConnected &&
+      !_snapshot.busy &&
+      !_snapshot.refreshing &&
+      !_snapshot.inUse &&
+      !_snapshot.hasPendingOpen &&
+      _snapshot.bleError == null &&
+      _snapshot.bleState?.deviceState == QzxyBathDeviceProtocol.stateIdle;
 
   _PendingOpen? _pendingOpen;
   String? _deviceInfoRefreshedKey;
@@ -185,6 +234,7 @@ class QzxyBathService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _transport.onDisconnected = null;
     unawaited(_transport.disconnect());
     super.dispose();
   }
@@ -255,7 +305,7 @@ class QzxyBathService extends ChangeNotifier {
 
   QzxyBathBoundDevice _requireDevice() {
     final device = _snapshot.device;
-    if (device == null) {
+    if (device == null || device.projectOnly) {
       throw const QzxyBathApiException('请先绑定宿舍热水器');
     }
     return device;
@@ -372,7 +422,7 @@ class QzxyBathService extends ChangeNotifier {
       }
 
       final device = _snapshot.device;
-      if (device == null || _disposed) return;
+      if (device == null || device.projectOnly || _disposed) return;
       QzxyBathBoundDevice activeDevice;
       try {
         activeDevice = await _refreshDeviceInfoIfNeeded(session, device);
@@ -480,18 +530,30 @@ class QzxyBathService extends ChangeNotifier {
 
   // ── 设备绑定 ──
 
-  Future<QzxyBathDeviceInfo> bindByMac(String rawMac) async {
+  Future<QzxyBathDeviceInfo?> bindByMac(
+    String rawMac, {
+    required Future<bool> Function(QzxyBathDeviceInfo info) confirm,
+  }) async {
     final session = _requireSession();
     final mac = normalizeQzxyBathMac(rawMac);
     if (mac == null) {
       throw const QzxyBathApiException('没有识别到有效的水表编号，请扫水表上的二维码或搜索附近水表');
     }
-    return _runBusy<QzxyBathDeviceInfo>(() async {
+    if (isQzxyProjectCode(mac)) {
+      throw const QzxyBathApiException('这是项目绑定码，请搜索附近水表');
+    }
+    if (_snapshot.inUse || _pendingOpen != null || _snapshot.refreshing) {
+      throw const QzxyBathApiException('请先完成当前操作');
+    }
+    return _runBusy<QzxyBathDeviceInfo?>(() async {
       final info = await _guard(() => _api.deviceInfo(session, mac));
-      if (info == null) {
-        throw const QzxyBathApiException(
-          '服务端找不到这台热水器，请确认二维码正确或改用「搜索附近水表」；本功能仅支持趣智校园登记的宿舍热水器',
-        );
+      if (info == null || !info.matchesMeter(mac)) {
+        throw const QzxyBathApiException('未找到匹配的宿舍水表，请核对编号');
+      }
+      if (!await confirm(info) ||
+          _disposed ||
+          !identical(session, _snapshot.session)) {
+        return null;
       }
       await _transport.disconnect();
       _pendingOpen = null;
@@ -834,6 +896,14 @@ class QzxyBathService extends ChangeNotifier {
           '设备当前没有待清除的消费记录（${QzxyBathDeviceProtocol.stateText(state.deviceState)}）',
         );
       }
+      if (_snapshot.owner !=
+          (
+            project: state.projectId,
+            device: state.deviceId,
+            account: state.accountId,
+          )) {
+        throw const QzxyBathApiException('归属未核实，记录已保留');
+      }
       final raw = await flow.link.request(
         QzxyBathCommand.collectConsume,
         const [0x00],
@@ -844,10 +914,19 @@ class QzxyBathService extends ChangeNotifier {
           : QzxyBathDeviceProtocol.decodeResponse(
               QzxyBathFrame.unwrap(raw) ?? raw,
             );
-      if (response == null ||
-          !response.success ||
-          QzxyBathDeviceProtocol.parseConsumption(response.payload) == null) {
+      final record = response == null || !response.success
+          ? null
+          : QzxyBathDeviceProtocol.parseConsumption(response.payload);
+      if (record == null || response == null) {
         throw const QzxyBathApiException('没读到设备上的消费记录，请重试');
+      }
+      if (_snapshot.owner !=
+          (
+            project: record.projectId,
+            device: record.deviceId,
+            account: record.accountId,
+          )) {
+        throw const QzxyBathApiException('归属未核实，记录已保留');
       }
       final result = await flow.clearRecord(record: response.payload);
       final latest = await flow.readState();
@@ -905,7 +984,23 @@ class QzxyBathService extends ChangeNotifier {
 }
 
 class _ServiceGateway implements QzxyBathGateway {
-  _ServiceGateway(this._service);
+  _ServiceGateway(this._service)
+    : _session = _service.snapshot.session,
+      _device = _service.snapshot.device;
+
+  final QzxyBathSession? _session;
+  final QzxyBathBoundDevice? _device;
+
+  @override
+  BathOwner? get owner {
+    final current = _service.snapshot;
+    if (_service._disposed ||
+        !identical(current.session, _session) ||
+        !identical(current.device, _device)) {
+      return null;
+    }
+    return current.owner;
+  }
 
   final QzxyBathService _service;
 
@@ -915,8 +1010,8 @@ class _ServiceGateway implements QzxyBathGateway {
     required String randomNumber,
     required String protocolType,
   }) async {
-    final session = _service.snapshot.session;
-    if (session == null) {
+    final session = _session;
+    if (session == null || owner == null) {
       return const QzxyBathUpload(error: '登录已失效，请重新登录', errorCode: 8);
     }
     try {

@@ -39,11 +39,11 @@ Tap or drag the chart to inspect local samples. Power estimates need two success
 
 ## Showers and hot water
 
-For dorms using QZXY Bluetooth meters, bind the meter by QR code, nearby search or manual entry. Nearby results show the last four address characters. Open Change device → Device details to verify the full address.
+The registration QR on the dorm poster joins the university project. It does not identify your room. Search for a nearby meter or scan the code on the meter itself. Check the room before confirming. Account balance alone does not prove a Bluetooth connection. Nearby results show the last four address characters. Open Change device → Device details to verify the full address.
 
 Signing in can end a session in the official app or WeChat mini program. Signing out clears the local session and meter binding. Use the official service for top-ups and other water systems. Provider changes can interrupt access.
 
-Enable Bluetooth and nearby device access. Stay close to the meter until settlement completes. The provider reserves funds at the start and charges for actual use at the end. Retry stopping the water if settlement fails. Clearing the meter record does not issue a refund.
+Enable Bluetooth and nearby device access. Stay close to the meter until settlement completes. The provider reserves funds at the start and charges for actual use at the end. Verify pending charges against your own orders in the official app. An idle meter cannot confirm a previous charge. The app blocks settlement and record removal if ownership cannot be verified.
 
 ## Second classroom
 

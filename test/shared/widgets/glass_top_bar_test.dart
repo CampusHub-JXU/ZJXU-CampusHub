@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +55,10 @@ void main() {
           ],
         ),
       );
+      expect(
+        tester.widget<AppBar>(find.byType(AppBar)).clipBehavior,
+        Clip.none,
+      );
       final buttons = find.byType(CampusGlassIconButton);
       final back = tester.getRect(buttons.first);
       final title = tester.getRect(find.text('成绩'));
@@ -63,6 +70,54 @@ void main() {
       expect(refresh.left - search.right, greaterThanOrEqualTo(8));
       expect(width - refresh.right, greaterThanOrEqualTo(12));
     }
+  });
+
+  testWidgets('玻璃按钮下沿阴影穿过顶栏边界，不留水平截断线', (tester) async {
+    final boundary = GlobalKey();
+    // 固定阴影探针，避免测试环境禁用系统投影后错误通过。
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: boundary,
+          child: Scaffold(
+            backgroundColor: Colors.white,
+            appBar: GlassTopBar(
+              automaticallyImplyLeading: false,
+              actions: [
+                Transform.translate(
+                  offset: const Offset(0, 8),
+                  child: const SizedBox.square(
+                    dimension: 48,
+                    child: ColoredBox(color: Colors.black),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(find.byType(AppBar));
+    final layer =
+        boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await layer.toImage();
+      try {
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        int red(int y) =>
+            bytes.getUint8(4 * (image.width * y + rect.right.round() - 36));
+        final edge = rect.bottom.round();
+        expect(red(edge - 1), 0);
+        expect(red(edge + 1), 0);
+        expect(red(edge + 10), 255);
+      } finally {
+        image.dispose();
+      }
+    });
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('顶栏使用透明画布，不绘制独立底色、模糊或阴影', (tester) async {

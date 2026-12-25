@@ -112,31 +112,39 @@ class HomePrimaryStatusHero extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildEnvRow(context, primaryTextColor),
-        const SizedBox(height: 26),
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .055).clamp(
+            AppSpacing.xxl,
+            52.0,
+          ),
+        ),
         ValueListenableBuilder<bool>(
           valueListenable:
               PersonalizationController.instance.emblemWatermarkEnabled,
           builder: (context, enabled, child) {
             if (!enabled) return child!;
             final (fraction, limit, alpha) = switch (hero.kind) {
-              HomeHeroKind.holiday => (.30, 118.0, .075),
-              _ when !_isCourseKind => (.32, 124.0, .085),
+              HomeHeroKind.holiday => (.42, 162.0, .075),
+              _ when !_isCourseKind => (.43, 166.0, .085),
               _
                   when showKicker ||
                       AppHeroType.forTitle(hero.courseName ?? hero.headline) ==
                           AppHeroType.long =>
-                (.26, 100.0, .065),
-              _ => (.30, 116.0, .08),
+                (.39, 150.0, .065),
+              _ => (.41, 158.0, .08),
             };
             return Stack(
               fit: StackFit.passthrough,
+              clipBehavior: Clip.none,
               children: [
                 Positioned.fill(
+                  top: -AppSpacing.md,
+                  bottom: -AppSpacing.sm,
                   child: IgnorePointer(
                     child: ExcludeSemantics(
                       child: LayoutBuilder(
                         builder: (context, constraints) => Align(
-                          alignment: Alignment.bottomRight,
+                          alignment: Alignment.centerRight,
                           child: Image.asset(
                             _emblemAsset,
                             width: (constraints.maxWidth * fraction).clamp(
@@ -144,7 +152,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
                               limit,
                             ),
                             fit: BoxFit.contain,
-                            alignment: Alignment.bottomRight,
+                            alignment: Alignment.centerRight,
                             filterQuality: FilterQuality.high,
                             color: accentColor.withValues(alpha: alpha),
                             colorBlendMode: BlendMode.srcIn,
@@ -398,15 +406,14 @@ class HomePrimaryStatusHero extends StatelessWidget {
           hero.kind == HomeHeroKind.holiday
               ? hero.headline.replaceFirst('，', '，\n')
               : hero.headline,
-          // 假期文案是整屏的主角，与课程 Hero 同档（headlineLarge 32）；
-          // 其余状态（未开学 / 学期结束 / 无课 / 未登录）保持 25 的状态档。
           style: hero.kind == HomeHeroKind.holiday
               ? textTheme.headlineLarge!.copyWith(
+                  fontSize: 36,
                   height: 1.3,
                   color: primaryTextColor,
                 )
               : textTheme.headlineSmall!.copyWith(
-                  fontSize: 25,
+                  fontSize: 29,
                   height: 1.2,
                   fontWeight: FontWeight.w700,
                   color: primaryTextColor,

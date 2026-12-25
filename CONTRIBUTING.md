@@ -105,16 +105,21 @@ flutter run
 
 | 反馈 | CI 检查 | 复现位置 |
 | --- | --- | --- |
+| 首页主区过小偏上、校徽过小 | 在 390 × 844 视口测量日期栏与主区间距、短标题字号和校徽实际宽度，另测窄屏大字号 | `test/features/home/home_primary_status_hero_test.dart` |
+| 玻璃顶栏与页面之间出现接缝 | 顶栏不能裁断两端按钮阴影。真机另查浅色、深色和滚动时的阴影 | `test/shared/widgets/glass_top_bar_test.dart` |
+| 共享水表残留消费 | 归属未知或不符时不展示结算、清除和开水按钮。提交、重试及清除另测账号、项目与设备一致性 | `test/features/qzxy_bath/` |
 | 页面堆满说明、列表直接显示 MAC | 常驻说明移到文档站，必要状态和恢复操作保留。列表用尾号，完整地址只在主动展开的详情中显示 | `test/structure/ui_copy_guard_test.dart` |
 | 同类控件颜色、圆角和间距不一致 | 业务页和共享组件使用主题、`AppRadius`、`AppSpacing`。检查新增的数字字面量和玻璃参数覆盖 | `test/structure/ui_delta_test.dart` |
 | 通知铃不跟随玻璃档位、菜单收起残留 | 切换档位检查按钮、菜单和导航栏，验证菜单退出和玻璃采样 | `test/features/home/home_primary_status_hero_test.dart` 和 `packages/prism_ui/test/` |
 | 今日全部课程开关无效、下拉误刷新 | 用已结束的课验证筛选，验证下拉阈值、缓存保留和课表二级菜单 | `test/features/home/` 和 `test/features/schedule/schedule_page_test.dart` |
+| 数据页只有刷新按钮，短列表拉不动 | 使用 `RefreshIndicator` 和 `AlwaysScrollableScrollPhysics`，手势与按钮共用加载方法。测试短拉不触发、越过阈值只请求一次，不触发付款或开水 | `test/structure/pull_refresh_test.dart`、`test/features/qzxy_bath/` |
+| 调课记录难发现、水表项目码误绑 | 新调课出现红点，读后消失。项目码不得连接或下单，实际水表必须确认后再保存 | `test/features/schedule/schedule_page_test.dart`、`test/features/qzxy_bath/` |
 | 空态提示下拉、重复点击发出两次请求 | 空态提供刷新按钮，连续点击只发一次请求 | `test/features/notification_center/` |
 | 剩余电量出现浅主色底 | 检查读数所在组件的实际底色 | `test/features/dorm_electricity/dorm_electricity_page_test.dart` |
 
 ### 本地复现 CI
 
-PR 按目标提交对比，推送按推送前的提交对比，手动运行默认对比上一提交。风格检查只拦新增项。文案和设备地址另有全量检查。升级引导的 What's Changed 必须与当前版本和构建号一致。以下命令在 Bash 中运行，目标分支为 main 时使用 origin/main。
+UI 分片对整个应用运行风格和文案检查，并按下列场景运行组件测试。升级引导的 What's Changed 必须与版本和构建号一致。以下命令在 Bash 中运行。
 
 ```bash
 git submodule update --init --recursive
@@ -123,9 +128,7 @@ dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
 dart tool/check_ui_copy.dart
 dart tool/whats_changed.dart
-git fetch origin main
 base=$(mktemp -d)
-git archive origin/main lib | tar -x -C "$base"
 dart tool/check_ui_delta.dart "$base" .
 flutter test --no-pub --concurrency=1
 flutter test --no-pub --concurrency=1 packages/prism_ui/test/campus/{tokens,menu,glass_level,interactions}_test.dart packages/prism_ui/test/widgets/liquid_glass_host_test.dart

@@ -156,6 +156,9 @@ class PracticeNoticeListViewState extends State<PracticeNoticeListView> {
     final visibleCount = math.min(_windowSize, widget.itemCount);
     final slivers = CustomScrollView(
       controller: _controller,
+      physics: widget.onRefresh == null
+          ? null
+          : const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(

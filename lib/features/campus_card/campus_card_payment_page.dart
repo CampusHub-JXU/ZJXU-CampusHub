@@ -418,7 +418,10 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
       );
     }
     if (_bindingRequired) {
-      return _buildBindingRequiredView(theme, colorScheme);
+      return RefreshIndicator(
+        onRefresh: _fetchCode,
+        child: _buildBindingRequiredView(theme, colorScheme),
+      );
     }
     if (_error != null) {
       return AppErrorView(message: _error, onRetry: _fetchCode);
@@ -458,13 +461,17 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
         ),
       );
     }
-    return _buildContent(theme, colorScheme);
+    return RefreshIndicator(
+      onRefresh: _fetchCode,
+      child: _buildContent(theme, colorScheme),
+    );
   }
 
   Widget _buildBindingRequiredView(ThemeData theme, ColorScheme colorScheme) {
     return AppStateViewTransition(
       child: Center(
         child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.roomy,
             vertical: AppSpacing.xl,
@@ -570,6 +577,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
       top: false,
       child: Center(
         child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(
             horizontal: CampusSpace.xl,
             vertical: AppSpacing.lg,

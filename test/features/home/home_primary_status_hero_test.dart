@@ -63,6 +63,29 @@ void main() {
     );
   }
 
+  testWidgets('常规手机首页主标题与日期栏之间留白，校徽使用实际可用空间', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpHero(
+      tester,
+      mediaQueryData: const MediaQueryData(size: Size(390, 844)),
+      hero: const HomeHeroPresentation(
+        kind: HomeHeroKind.currentCourse,
+        headline: '正在上课',
+        courseName: '大学英语',
+        timeText: '08:00',
+      ),
+    );
+    final bell = tester.getRect(
+      find.byKey(const Key('home_notification_glass')),
+    );
+    final kicker = tester.getRect(find.text('正在上课'));
+    expect(kicker.top - bell.bottom, inInclusiveRange(44, 52));
+    expect(tester.widget<Text>(find.text('大学英语')).style!.fontSize, 39);
+    final mark = find.image(const AssetImage('assets/brand/jxu_emblem.png'));
+    expect(tester.getSize(mark).width, greaterThan(128));
+  });
+
   testWidgets('校徽按 Hero 可用宽度与状态分档，宽屏限制最大尺寸', (tester) async {
     const course = HomeHeroPresentation(
       kind: HomeHeroKind.currentCourse,
@@ -78,10 +101,10 @@ void main() {
     final emblem = find.image(const AssetImage('assets/brand/jxu_emblem.png'));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     for (final (hero, env, fraction, limit, alpha) in const [
-      (holiday, '第 3 周', .30, 118.0, .075),
-      (sampleHero, '第 3 周', .32, 124.0, .085),
-      (course, '第 3 周', .26, 100.0, .065),
-      (course, '正在上课', .30, 116.0, .08),
+      (holiday, '第 3 周', .42, 162.0, .075),
+      (sampleHero, '第 3 周', .43, 166.0, .085),
+      (course, '第 3 周', .39, 150.0, .065),
+      (course, '正在上课', .41, 158.0, .08),
     ]) {
       await pumpHero(tester, hero: hero, envStatusText: env);
       final image = tester.widget<Image>(emblem);

@@ -364,6 +364,13 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
+      trailing: {
+        if (_controller.hasUnreadChanges)
+          _ScheduleMenuAction.courseChangeNotices: const Badge(
+            key: ValueKey('schedule-change-dot'),
+            smallSize: 8,
+          ),
+      },
       compact: true,
       width: 192,
       submenus: {
@@ -435,6 +442,7 @@ class _SchedulePageState extends State<SchedulePage>
     final notices = _controller.courseChangeNotices;
     if (notices.isEmpty) return;
 
+    unawaited(_controller.markChangesSeen(notices));
     await showCampusBottomSheet<void>(
       context,
       scrollable: false,
@@ -841,12 +849,24 @@ class _SchedulePageState extends State<SchedulePage>
                         ),
                       ),
                       Builder(
-                        builder: (anchor) => CampusGlassIconButton(
-                          key: const ValueKey('schedule-more-menu'),
-                          label: '更多操作',
-                          icon: Icons.more_horiz_rounded,
-                          onPressed: () => _tools(anchor),
-                        ),
+                        builder: (anchor) {
+                          final unread = _controller.hasUnreadChanges;
+                          return Semantics(
+                            hint: unread ? '有未读调课提醒' : null,
+                            child: Badge(
+                              key: const ValueKey('schedule-more-dot'),
+                              isLabelVisible: unread,
+                              smallSize: 8,
+                              alignment: const Alignment(.64, -.64),
+                              child: CampusGlassIconButton(
+                                key: const ValueKey('schedule-more-menu'),
+                                label: '更多操作',
+                                icon: Icons.more_horiz_rounded,
+                                onPressed: () => _tools(anchor),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ]
                   : null,

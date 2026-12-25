@@ -50,6 +50,10 @@ Uint8List _consumptionPayload() {
   for (var i = 1; i < payload.length; i++) {
     payload[i] = i & 0xff;
   }
+  ByteData.sublistView(payload)
+    ..setUint32(7, 42)
+    ..setUint32(11, 7)
+    ..setUint32(15, 9);
   return payload;
 }
 
@@ -89,6 +93,9 @@ class _FakeLink implements QzxyBathDeviceLink {
 }
 
 class _FakeGateway implements QzxyBathGateway {
+  @override
+  BathOwner? owner = (project: 42, device: 7, account: 9);
+
   final List<String> uploadedXfData = [];
   Future<QzxyBathUpload> Function(String xfData)? onUpload;
 
@@ -104,6 +111,41 @@ class _FakeGateway implements QzxyBathGateway {
 }
 
 void main() {
+  for (final scenario in ['未知账号', '其他用户', '不同项目', '不同水表', '账单不符', '重试换账单']) {
+    test('待结算保护：$scenario 不上报不匹配的账单、不清除记录', () async {
+      final gateway = _FakeGateway();
+      final link = _FakeLink();
+      if (scenario == '未知账号') gateway.owner = null;
+      var reads = 0;
+      link.onRequest = (code, _) async {
+        if (code == QzxyBathCommand.queryDevice) {
+          final state = _statePayload(state: 3);
+          if (scenario == '其他用户') state[12]++;
+          if (scenario == '不同项目') state[4]++;
+          if (scenario == '不同水表') state[8]++;
+          return _wrappedResponse(code, state);
+        }
+        if (code == QzxyBathCommand.collectConsume) {
+          final record = _consumptionPayload();
+          if (scenario == '账单不符') record[18]++;
+          if (++reads > 1) record[6]++;
+          return _wrappedResponse(code, record);
+        }
+        fail('未核实的消费不能触发其他水表操作');
+      };
+      gateway.onUpload = (_) async =>
+          const QzxyBathUpload(error: 'retry', errorCode: 226);
+      final flow = QzxyBathWaterFlow(link: link, gateway: gateway);
+      expect(await flow.stop(delay: (_) async {}), isA<QzxyBathBlocked>());
+      expect(gateway.uploadedXfData.length, scenario == '重试换账单' ? 1 : 0);
+      expect(link.wires, isEmpty);
+      expect(
+        link.requests.where((r) => r.$1 == QzxyBathCommand.clearConsume),
+        isEmpty,
+      );
+    });
+  }
+
   group('开阀', () {
     test('设备空闲时下单并写入完整开阀帧', () async {
       final link = _FakeLink()

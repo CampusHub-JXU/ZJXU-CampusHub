@@ -324,6 +324,18 @@ class QzxyBathDeviceInfo {
   String get title =>
       deviceName?.trim().isNotEmpty == true ? deviceName!.trim() : '宿舍热水器';
 
+  bool get projectOnly =>
+      isQzxyProjectName(title) || isQzxyProjectCode(macAddress ?? '');
+
+  bool matchesMeter(String address) {
+    if (projectOnly) return false;
+    final expected = qzxyBathBroadcastAddress(address);
+    return expected != null &&
+        [macAddress, realMac].whereType<String>().any(
+          (value) => qzxyBathBroadcastAddress(value) == expected,
+        );
+  }
+
   String? get locationText {
     final name = deviceName?.trim() ?? '';
     final parts = [buildingName, floorName, roomName]
@@ -652,7 +664,7 @@ class QzxyBathApi {
       }
       if (!envelope.success) continue;
       final info = QzxyBathDeviceInfo.fromJson(envelope.data);
-      if (info != null) return info;
+      if (info != null && info.matchesMeter(macAddress)) return info;
     }
     return null;
   }

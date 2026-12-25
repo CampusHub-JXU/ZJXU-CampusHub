@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart' show Guid;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_api.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_ble.dart';
@@ -12,14 +13,14 @@ import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_store.dart';
 const _session = QzxyBathSession(
   loginCode: 'LOGINCODE',
   userId: 'U1',
-  accountId: 'A1',
-  projectId: 'P1',
+  accountId: '9',
+  projectId: '42',
   telephone: '13800138000',
   name: '测试',
 );
 
 const _deviceInfo = QzxyBathDeviceInfo(
-  deviceId: '123',
+  deviceId: '7',
   deviceName: '热水-嘉兴大学-学生公寓HX6-1层-111房',
   macAddress: '001122334455',
   bigTypeId: '0',
@@ -79,6 +80,10 @@ Uint8List _consumptionPayload() {
   for (var i = 1; i < payload.length; i++) {
     payload[i] = i & 0xff;
   }
+  ByteData.sublistView(payload)
+    ..setUint32(7, 42)
+    ..setUint32(11, 7)
+    ..setUint32(15, 9);
   return payload;
 }
 
@@ -88,6 +93,8 @@ String _downDataHex() {
 }
 
 class _FakeTransport implements QzxyBathBleTransport {
+  @override
+  void Function()? onDisconnected;
   String? _address;
   bool _connected = false;
   int connectCalls = 0;
@@ -232,6 +239,21 @@ QzxyBathService _boundService({
 }
 
 void main() {
+  test('水表只接受明确的同服务通道，排除系统服务并兼容长短 UUID', () {
+    expect(FlutterBluePlusTransport.channelsFor(Guid('1801')), isNull);
+    expect(FlutterBluePlusTransport.channelsFor(Guid('1800')), isNull);
+    final pair = FlutterBluePlusTransport.channelsFor(
+      Guid('0000ff00-0000-1000-8000-00805f9b34fb'),
+    )!;
+    expect(pair.write, Guid('FF02'));
+    expect(pair.notify, Guid('FF01'));
+    final issc = FlutterBluePlusTransport.channelsFor(
+      Guid(FlutterBluePlusTransport.serviceUuid),
+    )!;
+    expect(issc.write, Guid(FlutterBluePlusTransport.writeUuid));
+    expect(issc.notify, Guid(FlutterBluePlusTransport.notifyUuid));
+  });
+
   group('会话与绑定', () {
     test('restore 恢复已保存的会话和绑定设备', () async {
       final store = MemoryQzxyBathStore(
@@ -278,8 +300,11 @@ void main() {
         store: store,
       );
       await service.restore();
-      final info = await service.bindByMac('C0:11:22:33:44:55');
-      expect(info.deviceName, _deviceInfo.deviceName);
+      final info = await service.bindByMac(
+        'C0:11:22:33:44:55',
+        confirm: (_) async => true,
+      );
+      expect(info?.deviceName, _deviceInfo.deviceName);
       expect(service.snapshot.device?.macAddress, 'C0:11:22:33:44:55');
       expect(service.snapshot.device?.info?.macAddress, '001122334455');
       expect(store.state?.device?.macAddress, 'C0:11:22:33:44:55');
@@ -297,7 +322,7 @@ void main() {
       );
       await service.restore();
       await expectLater(
-        service.bindByMac('C0:11:22:33:44:55'),
+        service.bindByMac('C0:11:22:33:44:55', confirm: (_) async => true),
         throwsA(isA<QzxyBathApiException>()),
       );
       expect(service.snapshot.device, isNull);
@@ -315,10 +340,76 @@ void main() {
       expect(info?.toJson()['realMac'], 'C0:AA:BB:CC:DD:EE');
     });
 
+    test('公寓项目码不能保存为水表，旧占位记录不连接、不下单', () async {
+      final project = parseQzxyBathQrMac('KLCXKJ-Water,G,000000000214')!;
+      final transport = _FakeTransport();
+      final api = _FakeApi();
+      final store = MemoryQzxyBathStore(
+        state: QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: project,
+            name: '热水-绑定项目专用-请勿登记',
+          ),
+        ),
+      );
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: store,
+      );
+      await service.restore();
+      await service.refresh();
+      expect(service.snapshot.needsMeter, isTrue);
+      expect(transport.connectedAddress, isNull);
+      expect(api.deviceInfoCalls, 0);
+      await expectLater(
+        service.bindByMac(project, confirm: (_) async => true),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      await expectLater(
+        service.startWater(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(transport.connectedAddress, isNull);
+      expect(store.state?.device?.macAddress, project);
+    });
+
+    test('拒绝不相干的设备，用户取消时不覆盖绑定', () async {
+      final store = MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(session: _session),
+      );
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: _FakeTransport(),
+        store: store,
+      );
+      await service.restore();
+      await expectLater(
+        service.bindByMac('AA:BB:CC:DD:EE:01', confirm: (_) async => true),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(
+        await service.bindByMac(
+          'C0:11:22:33:44:55',
+          confirm: (_) async => false,
+        ),
+        isNull,
+      );
+      expect(store.state?.device, isNull);
+      expect(
+        parseQzxyBathQrMac(
+          'https://example.org/?macAddress=AA%3ABB%3ACC%3ADD%3AEE%3AFF&other=123456789012',
+        ),
+        'AA:BB:CC:DD:EE:FF',
+      );
+      expect(parseQzxyBathQrMac('001122334455,112233445566'), isNull);
+    });
+
     test('台账 MAC 缺少 realMac 时换算为 C0 广播地址连接', () async {
       const info = QzxyBathDeviceInfo(
-        deviceName: '热水-绑定项目专用',
-        macAddress: '000000000214',
+        deviceName: '热水-学生公寓测试房间',
+        macAddress: '001122334455',
       );
       final transport = _FakeTransport()
         ..onExchange = (functionCode, payload) async {
@@ -331,8 +422,8 @@ void main() {
         state: const QzxyBathStoredState(
           session: _session,
           device: QzxyBathBoundDevice(
-            macAddress: '00:00:00:00:02:14',
-            name: '热水-绑定项目专用',
+            macAddress: '00:11:22:33:44:55',
+            name: '热水-学生公寓测试房间',
             info: info,
             boundAtMillis: 1,
           ),
@@ -345,18 +436,18 @@ void main() {
       );
       await service.restore();
       await service.refresh();
-      expect(transport.connectedAddress, 'C0:00:00:00:02:14');
+      expect(transport.connectedAddress, 'C0:11:22:33:44:55');
       expect(service.snapshot.bleState?.deviceState, 0);
     });
 
     test('旧绑定记录刷新时补查 realMac 并用于蓝牙连接', () async {
       const oldInfo = QzxyBathDeviceInfo(
         deviceName: '旧设备名',
-        macAddress: '000000000214',
+        macAddress: '001122334455',
       );
       const newInfo = QzxyBathDeviceInfo(
         deviceName: '热水-新设备名',
-        macAddress: '000000000214',
+        macAddress: '001122334455',
         realMac: 'C0:AA:BB:CC:DD:EE',
       );
       final transport = _FakeTransport()
@@ -370,7 +461,7 @@ void main() {
         state: const QzxyBathStoredState(
           session: _session,
           device: QzxyBathBoundDevice(
-            macAddress: '00:00:00:00:02:14',
+            macAddress: '00:11:22:33:44:55',
             name: '旧设备名',
             info: oldInfo,
             boundAtMillis: 1,
@@ -495,6 +586,43 @@ void main() {
       await service.refresh();
       expect(service.snapshot.inUse, isTrue);
       expect(service.snapshot.bleState?.deviceState, 1);
+    });
+
+    test('水表状态匹配但消费账号不同时，正常结算和手动清除都不得处理', () async {
+      final api = _FakeApi();
+      final transport = _FakeTransport()
+        ..onExchange = (code, payload) async {
+          if (code == QzxyBathCommand.queryDevice) {
+            return _wrappedResponse(code, _statePayload(3));
+          }
+          if (code == QzxyBathCommand.collectConsume) {
+            final foreign = _consumptionPayload();
+            foreign[18] = 10;
+            return _wrappedResponse(code, foreign);
+          }
+          fail('禁止向水表发起其他操作');
+        };
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await expectLater(
+        service.stopWater(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      await expectLater(
+        service.clearDeviceRecord(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(api.uploadCalls, 0);
+      expect(
+        transport.sent.where((r) => r.$1 == QzxyBathCommand.clearConsume),
+        isEmpty,
+      );
     });
 
     test('结束用水状态 3 直接采集上报并清记录', () async {

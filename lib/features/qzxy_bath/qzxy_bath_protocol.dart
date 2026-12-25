@@ -785,26 +785,40 @@ List<String> qzxyBathMacLookupCandidates(String raw) {
   return [hex];
 }
 
-/// 从趣智校园二维码/编号文本中提取 12 位水表编号（MAC 形态）。
-///
-/// 兼容 `KLCXKJ-Water,G,490067305242`、纯 12 位编号以及带查询参数的官方
-/// 小程序码（取最后一个 12 位十六进制片段）。解析失败时引导用户改用附近搜索，
-/// 不把疑似编号误当成已连接设备。
+/// 校方公寓操作指引的项目二维码。它不会对应某间宿舍的蓝牙水表。
+bool isQzxyProjectCode(String raw) =>
+    normalizeQzxyBathMac(raw) == '00:00:00:00:02:14';
+
+bool isQzxyProjectName(String name) =>
+    name.contains('绑定项目专用') || name.contains('请勿登记');
+
+/// 只读明确的 MAC 参数或唯一编号，不猜测多个候选中哪一个属于水表。
 String? parseQzxyBathQrMac(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return null;
-  // 先找带分隔符的 MAC（AA:BB:CC:DD:EE:FF / AA-BB-...），再找连续 12 位编号。
-  final separated = RegExp(
-    r'(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])',
-  ).allMatches(text).toList();
-  final compact = RegExp(r'(?<![0-9A-Fa-f])([0-9A-Fa-f]{12})(?![0-9A-Fa-f])')
-      .allMatches(text)
-      .toList();
-  final matches = [...separated, ...compact]
-    ..sort((a, b) => a.start.compareTo(b.start));
-  if (matches.isEmpty) return null;
-  // 官方码形如 KLCXKJ-Water,...,<12位>；取最后一段更稳妥。
-  return normalizeQzxyBathMac(matches.last.group(0)!);
+  final uri = Uri.tryParse(text);
+  final params = uri != null && uri.hasQuery
+      ? uri.queryParametersAll.entries
+            .where(
+              (e) => const {
+                'mac',
+                'macaddress',
+                'devicemac',
+              }.contains(e.key.toLowerCase()),
+            )
+            .expand((e) => e.value)
+            .toList()
+      : const <String>[];
+  final pattern = RegExp(
+    r'(?<![0-9a-f])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f])|(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])',
+    caseSensitive: false,
+  );
+  final ids = {
+    for (final value in params.isEmpty ? [text] : params)
+      for (final match in pattern.allMatches(value))
+        normalizeQzxyBathMac(match[0]!),
+  };
+  return ids.length == 1 ? ids.single : null;
 }
 
 /// 水表广播名是否是趣智校园/正蓝节能水控（KLCXKJ 前缀）。

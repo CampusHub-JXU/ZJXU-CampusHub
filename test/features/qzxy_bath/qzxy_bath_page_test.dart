@@ -16,14 +16,14 @@ import 'package:material_ui/material_ui.dart';
 const _session = QzxyBathSession(
   loginCode: 'LOGINCODE',
   userId: 'U1',
-  accountId: 'A1',
-  projectId: 'P1',
+  accountId: '9',
+  projectId: '42',
   telephone: '13800138000',
   name: '测试',
 );
 
 const _deviceInfo = QzxyBathDeviceInfo(
-  deviceId: '123',
+  deviceId: '7',
   deviceName: '热水-嘉兴大学-学生公寓HX6-1层-111房',
   macAddress: '001122334455',
   bigTypeId: '0',
@@ -59,8 +59,11 @@ class _PageFakeApi extends QzxyBathApi {
   Future<QzxyBathSession> loginWithSms(String phone, String smsCode) async =>
       _session;
 
+  int walletCalls = 0;
+
   @override
   Future<QzxyBathBalance> wallet(QzxyBathSession session) async {
+    walletCalls++;
     if (expireWallet) throw const QzxyBathSessionExpiredException();
     return balance;
   }
@@ -91,9 +94,14 @@ class _PageFakeApi extends QzxyBathApi {
 }
 
 class _PageFakeTransport implements QzxyBathBleTransport {
+  @override
+  void Function()? onDisconnected;
   String? _address;
   bool _connected = false;
   int? deviceState = 0;
+  int meterAccount = 9;
+  int exchanges = 0;
+  String? connectionFailure;
 
   @override
   bool get isConnected => _connected;
@@ -103,6 +111,9 @@ class _PageFakeTransport implements QzxyBathBleTransport {
 
   @override
   Future<void> connect(String address) async {
+    if (connectionFailure case final String failure) {
+      throw QzxyBathBleException(failure);
+    }
     _address = normalizeQzxyBathMac(address) ?? address;
     _connected = true;
   }
@@ -119,6 +130,7 @@ class _PageFakeTransport implements QzxyBathBleTransport {
     Duration timeout = const Duration(seconds: 5),
     bool Function(Uint8List line)? accept,
   }) async {
+    exchanges++;
     final text = ascii.decode(payload).trim();
     final frame = QzxyBathFrame.parseFrame(
       qzxyBathHexToBytes(text.startsWith('#') ? text.substring(1) : text)!,
@@ -140,7 +152,7 @@ class _PageFakeTransport implements QzxyBathBleTransport {
       0,
       0,
       0,
-      9,
+      meterAccount,
       0x10,
       0x11,
       0x12,
@@ -251,7 +263,15 @@ void main() {
     expect(find.text('热水余额'), findsOneWidget);
     expect(find.text('6.50'), findsOneWidget);
     expect(find.text('还没有绑定宿舍热水器'), findsOneWidget);
-    expect(find.text('扫码绑定'), findsOneWidget);
+    final before = api.walletCalls;
+    await tester.drag(find.text('热水余额'), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(api.walletCalls, before);
+    await tester.drag(find.text('热水余额'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(api.walletCalls, before + 1);
+    expect(api.rateOrderCalls, 0);
+    expect(find.text('扫描水表码'), findsOneWidget);
     expect(find.text('搜索附近水表'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('手动输入水表编号'),
@@ -263,6 +283,155 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('旧项目绑定进入选表页，下拉查询余额不连接占位设备', (tester) async {
+    final api = _PageFakeApi();
+    final transport = _PageFakeTransport();
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: '00:00:00:00:02:14',
+            name: '热水-绑定项目专用-请勿登记',
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    expect(find.text('已绑定项目，待选择水表'), findsOneWidget);
+    expect(find.text('搜索附近水表'), findsOneWidget);
+    expect(find.text('开始用水'), findsNothing);
+    final before = api.walletCalls;
+    await tester.drag(find.text('热水余额'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(api.walletCalls, before + 1);
+    expect(transport.connectedAddress, isNull);
+    expect(api.rateOrderCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('长设备名与连接状态对齐，蓝牙超时仅显示一次且可重连', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const name = '热水-嘉兴大学-学生公寓HX6-1层-111房';
+    final transport = _PageFakeTransport()
+      ..connectionFailure =
+          '连接热水器失败：FlutterBluePlusException | connect | fbp-code: 1 | Timed out after 15s';
+    final api = _PageFakeApi();
+    final service = _buildService(
+      transport: transport,
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: name,
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    expect(
+      tester.getTopLeft(find.text(name)).dx,
+      tester.getTopLeft(find.text('未连接热水器')).dx,
+    );
+    expect(
+      tester.getCenter(find.byIcon(Icons.shower_outlined)).dy,
+      closeTo(tester.getCenter(find.text('更换')).dy, 1),
+    );
+    expect(find.textContaining('已绑定'), findsOneWidget);
+    expect(find.text('开始用水'), findsNothing);
+    expect(find.text('连接水表'), findsOneWidget);
+    expect(find.textContaining('FlutterBluePlusException'), findsNothing);
+    expect(find.textContaining('超时'), findsOneWidget);
+    transport.connectionFailure = null;
+    await tester.tap(find.text('连接水表'));
+    await tester.pumpAndSettle();
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(find.text('蓝牙已连接'), findsOneWidget);
+    expect(find.text('开始用水'), findsOneWidget);
+    await transport.disconnect();
+    transport.onDisconnected!();
+    await tester.pump();
+    expect(find.text('连接水表'), findsOneWidget);
+    expect(find.text('开始用水'), findsNothing);
+    expect(find.text('蓝牙已断开'), findsOneWidget);
+    expect(api.rateOrderCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  for (final account in [0, 8]) {
+    testWidgets('待结算账号为 $account 时不显示结算和清除操作', (tester) async {
+      final transport = _PageFakeTransport()
+        ..deviceState = 3
+        ..meterAccount = account;
+      final api = _PageFakeApi();
+      final service = _buildService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: const QzxyBathStoredState(
+            session: _session,
+            device: QzxyBathBoundDevice(
+              macAddress: 'C0:11:22:33:44:55',
+              name: '测试水表',
+              info: _deviceInfo,
+            ),
+          ),
+        ),
+      );
+      await _pumpPage(tester, service);
+      expect(
+        find.textContaining(account == 0 ? '归属未核实' : '水表账号不匹配'),
+        findsOneWidget,
+      );
+      for (final action in ['核对结算', '结束用水', '开始用水', '清除设备记录']) {
+        expect(find.text(action), findsNothing);
+      }
+      expect(find.text('刷新状态'), findsOneWidget);
+      expect(api.rateOrderCalls, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('已有待结算记录只显示核对入口，取消后不发送结算指令', (tester) async {
+    final transport = _PageFakeTransport()..deviceState = 3;
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '测试水表',
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    expect(find.textContaining('水表账号匹配'), findsOneWidget);
+    expect(find.text('结束用水'), findsNothing);
+    expect(find.text('开始用水'), findsNothing);
+    final before = transport.exchanges;
+    await tester.ensureVisible(find.text('核对结算'));
+    await tester.tap(find.text('核对结算'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(transport.exchanges, before);
+    expect(api.rateOrderCalls, 0);
+    expect(find.text('有待结算的消费记录'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('已绑定设备时显示设备信息与开始用水，确认后取消不操作', (tester) async {

@@ -290,6 +290,15 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
   (bool, bool)? _notifiedChrome;
 
   /// 宿主 AppBar 上的按钮：仅刷新；未登录且无数据时为空。
+  Future<void> _refreshView() async {
+    if (_refreshing) return;
+    if (_loggedIn) {
+      await _fetch(forceRefresh: true);
+    } else {
+      await _presentLoginPrompt(force: true);
+    }
+  }
+
   List<Widget> buildAppBarActions() {
     final hasData = _report != null;
     if (!_loggedIn && !hasData) return const [];
@@ -297,9 +306,7 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
       CampusGlassIconButton(
         icon: Icons.refresh,
         label: '刷新',
-        onPressed: _loggedIn
-            ? () => _fetch(forceRefresh: true)
-            : () => _presentLoginPrompt(force: true),
+        onPressed: _refreshView,
       ),
     ];
   }
@@ -314,7 +321,15 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
         if (mounted) widget.onChromeChanged?.call();
       });
     }
-    return (_loggedIn || hasData) ? _buildBody() : _buildLoginBody();
+    if (!_loggedIn && !hasData) return _buildLoginBody();
+    if (hasData) return _buildBody();
+    return RefreshIndicator(
+      onRefresh: _refreshView,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [SliverFillRemaining(child: _buildBody())],
+      ),
+    );
   }
 
   Widget _buildLoginBody() => buildAcademicProgressLoginView(
@@ -354,18 +369,25 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AcademicProgressOverview(
-                  summary: report.summary,
-                  compact: compact,
-                  statusLine: _refreshing || _refreshFailed
-                      ? RefreshStatusLine(
-                          updatedAt: _updatedAt,
-                          refreshing: _refreshing,
-                          failed: _refreshFailed,
-                          failureMessage: _refreshFailureMessage,
-                          loadingLabel: '正在获取学业情况…',
-                        )
-                      : null,
+                // 下拉手势只覆盖概览，不抢占下方画布的拖动和双指缩放。
+                RefreshIndicator(
+                  onRefresh: _refreshView,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: AcademicProgressOverview(
+                      summary: report.summary,
+                      compact: compact,
+                      statusLine: _refreshing || _refreshFailed
+                          ? RefreshStatusLine(
+                              updatedAt: _updatedAt,
+                              refreshing: _refreshing,
+                              failed: _refreshFailed,
+                              failureMessage: _refreshFailureMessage,
+                              loadingLabel: '正在获取学业情况…',
+                            )
+                          : null,
+                    ),
+                  ),
                 ),
                 Expanded(
                   child: ClipRect(
