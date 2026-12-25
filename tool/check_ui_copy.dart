@@ -451,9 +451,23 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
     super.visitAdjacentStrings(node);
   }
 
+  bool _insideRegExp(AstNode node) {
+    for (var p = node.parent; p != null; p = p.parent) {
+      if (p is ArgumentList) return _callee(p.parent) == 'RegExp';
+      if (p is FunctionBody || p is Block) break;
+    }
+    return false;
+  }
+
   void inspect(StringLiteral node) {
     if (node.parent is AdjacentStrings || node.parent is IndexExpression) {
       return;
+    }
+    final raw = node.stringValue ?? node.toSource();
+    if (raw.contains('·') &&
+        node.parent is! InterpolationString &&
+        !_insideRegExp(node)) {
+      findings[node.offset] = '禁止使用「·」拼接 UI 文案，请改用独立组件、留白、空格、括号或冒号分隔';
     }
     final mode = slot(node);
     if (mode != null) check(node, mode, node.offset);

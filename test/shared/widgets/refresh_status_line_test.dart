@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(
       _host(RefreshStatusLine(updatedAt: updated, refreshing: true, now: now)),
     );
-    expect(find.text('10:32 更新 · 正在刷新'), findsOneWidget);
+    expect(find.text('10:32 更新 正在刷新'), findsOneWidget);
     expect(find.byType(CampusSpinner), findsOneWidget);
 
     await tester.pumpWidget(
@@ -38,7 +38,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('10:32 更新 · 登录失效，请重新登录'), findsOneWidget);
+    expect(find.text('10:32 更新 登录失效，请重新登录'), findsOneWidget);
     expect(find.byType(CampusSpinner), findsNothing);
 
     await tester.pumpWidget(
@@ -57,7 +57,7 @@ void main() {
         const RefreshStatusLine(failed: true, failureMessage: '请求超时，请检查网络后重试'),
       ),
     );
-    expect(find.text('获取失败 · 请求超时，请检查网络后重试'), findsOneWidget);
+    expect(find.text('获取失败：请求超时，请检查网络后重试'), findsOneWidget);
   });
 
   testWidgets('prefix is joined in front of the status text', (tester) async {
@@ -71,7 +71,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('67% · 满电 100 度 · 10:32 更新'), findsOneWidget);
+    expect(find.text('67% · 满电 100 度  10:32 更新'), findsOneWidget);
 
     await tester.pumpWidget(
       _host(RefreshStatusLine(updatedAt: updated, prefix: '', now: now)),

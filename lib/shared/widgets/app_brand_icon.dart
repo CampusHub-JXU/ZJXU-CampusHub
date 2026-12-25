@@ -27,7 +27,7 @@ class AppBrandIcon extends StatelessWidget {
         );
         return Semantics(
           image: true,
-          label: '嘉兴大学应用图标 · ${selected.label}',
+          label: '嘉兴大学应用图标 ${selected.label}',
           child: ClipRSuperellipse(
             borderRadius: BorderRadius.circular(size * 0.26),
             child: CustomPaint(

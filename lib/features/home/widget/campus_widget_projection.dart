@@ -303,7 +303,7 @@ List<Map<String, Object?>> buildCampusWidgetDays({
 
     result.add({
       'date': _dateText(date),
-      'weekLabel': inSemester ? '第 $week 周 · $weekday' : weekday,
+      'weekLabel': inSemester ? '第 $week 周 $weekday' : weekday,
       'holidayName': holidayName,
       'courses': [for (final c in dayCourses) _courseMap(c, date)],
     });

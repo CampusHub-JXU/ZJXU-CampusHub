@@ -568,7 +568,7 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
                           title: node.name,
                           meta: node.children.isEmpty
                               ? '${formatProgressCredits(node.earnedCredits)}/${formatProgressCredits(node.requiredCredits)} 学分'
-                              : '模块 · ${formatProgressCredits(node.earnedCredits)}/${formatProgressCredits(node.requiredCredits)} 学分',
+                              : '模块 ${formatProgressCredits(node.earnedCredits)}/${formatProgressCredits(node.requiredCredits)} 学分',
                           trailing: node.children.isEmpty
                               ? Icons.chevron_right_rounded
                               : Icons.account_tree_outlined,
@@ -579,7 +579,7 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
                       for (final hit in matchedCourses)
                         _SearchResultRow(
                           title: hit.course.courseName,
-                          meta: '${hit.leaf.name} · ${hit.course.status.label}',
+                          meta: '${hit.leaf.name}（${hit.course.status.label}）',
                           trailing: Icons.chevron_right_rounded,
                           onTap: () {
                             FocusScope.of(context).unfocus();

@@ -150,12 +150,12 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: PhysicalTestPage()));
     await tester.pump();
     expect(_readout('86.5'), findsOneWidget);
-    expect(find.text('9月1日 08:23 更新 · 正在刷新'), findsOneWidget);
+    expect(find.text('9月1日 08:23 更新 正在刷新'), findsOneWidget);
 
     refresh.completeError(TimeoutException('offline'));
     await tester.pumpAndSettle();
     expect(_readout('86.5'), findsOneWidget);
-    expect(find.text('缓存 · 9月1日 08:23 更新 · 连接体测服务超时，请检查网络后重试'), findsOneWidget);
+    expect(find.text('缓存  9月1日 08:23 更新 连接体测服务超时，请检查网络后重试'), findsOneWidget);
 
     service.debugSnapshotFetcher = () async =>
         _snapshotWithRecords(totalScore: '90');

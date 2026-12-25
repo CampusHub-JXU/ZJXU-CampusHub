@@ -820,7 +820,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                   Expanded(
                     child: Semantics(
                       header: true,
-                      child: Text('基础体格 · 权重 15%', style: text.label),
+                      child: Text('基础体格（权重 15%）', style: text.label),
                     ),
                   ),
                   if (canImport)

@@ -377,7 +377,7 @@ class _SchedulePageState extends State<SchedulePage>
         _ScheduleMenuAction.displayMenu: {
           _ScheduleMenuAction.height: '时间轴高度',
           _ScheduleMenuAction.toggleNonCurrentWeek:
-              '显示非本周课程 · ${_controller.showNonCurrentWeekCourses ? '开' : '关'}',
+              '显示非本周课程：${_controller.showNonCurrentWeekCourses ? '开' : '关'}',
         },
       },
       anchorGap: 8,
@@ -637,7 +637,7 @@ class _SchedulePageState extends State<SchedulePage>
     if (_controller.isBeforeSemesterStart) {
       final start = SemesterCalendar.instance.semesterStartDate.value;
       final weekOne = SemesterCalendar.instance.weekOneStartDate;
-      return '未开学 · ${start.month}月${start.day}日开学，第1周自${weekOne.month}月${weekOne.day}日（周一）起算';
+      return '未开学，${start.month}月${start.day}日开学，第1周自${weekOne.month}月${weekOne.day}日（周一）起算';
     }
     if (_controller.isAfterSemesterEnd) {
       return '本学期教学周已结束';
@@ -655,7 +655,7 @@ class _SchedulePageState extends State<SchedulePage>
             : '课表加载失败：${_controller.error}',
     ];
     if (parts.isEmpty) return null;
-    return parts.join(' · ');
+    return parts.join('  ');
   }
 
   void _agendaDetail(int week, CourseEntry course) {

@@ -213,7 +213,7 @@ class _NoticeDetailBody extends StatelessWidget {
     final meta = [
       if (detail.publishedAt != null) detail.publishedAt!,
       if (detail.source != null) detail.source!,
-    ].join(' · ');
+    ].join('  ');
 
     return SelectionArea(
       child: ListView(

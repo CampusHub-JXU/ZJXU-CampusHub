@@ -321,7 +321,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('高等数学A'), findsOneWidget);
-    expect(find.textContaining('· 刷新失败'), findsOneWidget);
+    expect(find.textContaining('刷新失败'), findsOneWidget);
     expect(find.byType(AppErrorView), findsNothing);
     await tester.pump(const Duration(seconds: 4));
   });

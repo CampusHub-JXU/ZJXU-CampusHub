@@ -177,7 +177,7 @@ class _PerformanceDiagnosticsPageState
         _exporting = false;
         // 明确写出导出的是哪一次（场景 + 开始时间），避免与当前运行混淆。
         _exportOk =
-            '已导出 ${result.metadata.scenario.label} · '
+            '已导出 ${result.metadata.scenario.label} '
             '${_formatStartedAt(result.startedAt)}'
             '（${outcome.jsonFileName} / ${outcome.csvFileName}，仅保留最近 3 次）';
       });
@@ -378,7 +378,7 @@ class _PerformanceDiagnosticsPageState
             _PerfStatRow(
               label: '场景 / 结束原因',
               value:
-                  '${result.metadata.scenario.label} · '
+                  '${result.metadata.scenario.label} '
                   '${result.stopReason.label}',
             ),
             _PerfStatRow(
@@ -417,7 +417,7 @@ class _PerformanceDiagnosticsPageState
             ),
             _PerfStatRow(
               label: '设备刷新率快照 / 构建模式',
-              value: '${_rateText(result)} · $perfBuildMode',
+              value: '${_rateText(result)} $perfBuildMode',
             ),
           ],
         ),

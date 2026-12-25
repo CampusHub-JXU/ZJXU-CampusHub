@@ -284,7 +284,7 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
                         ),
                       ),
                       TextSpan(
-                        text: ' · ${_weekdayLabel(selected)}',
+                        text: ' ${_weekdayLabel(selected)}',
                         style: appText.body.copyWith(
                           color: isMonday
                               ? colors.primary

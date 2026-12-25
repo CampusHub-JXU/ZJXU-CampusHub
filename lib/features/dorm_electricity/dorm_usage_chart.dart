@@ -289,7 +289,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
                   children: [
                     const TextSpan(text: '今日 '),
                     TextSpan(text: dayStr, style: valueStyle),
-                    const TextSpan(text: ' · 7日 '),
+                    const TextSpan(text: ' 7日 '),
                     TextSpan(text: weekStr, style: valueStyle),
                   ],
                 ),
@@ -298,7 +298,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
           ),
           if (widget.refreshFailed) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text('刷新失败 · 历史数据', style: text.meta),
+            Text('刷新失败，显示历史数据', style: text.meta),
           ] else if (!widget.currentIntervalValid &&
               latest != null &&
               !stale) ...[
@@ -395,7 +395,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
             xFraction: frac,
             value: p.watts,
             label: _clock(p.endedAt),
-            detail: '${_clock(p.endedAt)} · ${p.watts.toStringAsFixed(0)} W',
+            detail: '${_clock(p.endedAt)} ${p.watts.toStringAsFixed(0)} W',
             connectedToPrevious: connected,
           ),
         );
@@ -440,7 +440,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
           xFraction: frac,
           value: total.kwh,
           label: dayLabel,
-          detail: '$dayLabel · ${total.kwh.toStringAsFixed(2)} 度',
+          detail: '$dayLabel ${total.kwh.toStringAsFixed(2)} 度',
           connectedToPrevious: previousHadData,
         ),
       );

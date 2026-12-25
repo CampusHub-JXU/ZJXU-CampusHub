@@ -360,7 +360,7 @@ void main() {
 
     expect(syncSwitchValue(tester), isFalse);
     // paused 提示分两处：磁贴状态短文案 + 状态行完整说明。
-    expect(find.textContaining('已暂停 · 账号不符'), findsOneWidget);
+    expect(find.textContaining('已暂停（账号不符）'), findsOneWidget);
     expect(find.textContaining('账号不一致'), findsOneWidget);
     // 暂停状态不会自动写入任何事件。
     expect(
@@ -396,7 +396,7 @@ void main() {
     await revealSyncRow(tester);
 
     expect(syncSwitchValue(tester), isFalse);
-    expect(find.textContaining('已暂停 · 待登录'), findsOneWidget);
+    expect(find.textContaining('已暂停（待登录）'), findsOneWidget);
     expect(find.textContaining('登录教务系统后将自动恢复（同一账号）'), findsOneWidget);
     expect(find.textContaining('账号不一致'), findsNothing);
 

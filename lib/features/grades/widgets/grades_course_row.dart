@@ -33,7 +33,7 @@ class GradesCourseRow extends StatelessWidget {
       if (method.isNotEmpty) method,
       if (grade.gpaPoints > 0) '绩点 ${_formatNumber(grade.gpaPoints)}',
       if (termLabel != null && termLabel!.isNotEmpty) termLabel!,
-    ].join(' · ');
+    ].join('  ');
 
     final scoreColor = gradeScoreColor(cs, gradeBandForEntry(grade));
     final scoreText = Text(

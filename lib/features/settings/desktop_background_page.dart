@@ -154,7 +154,7 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
         PlainListRow(
           title: '上次后台刷新',
           value:
-              '${_relativeTime(refresh.lastAttemptAt)} · ${_outcomeText(refresh.lastOutcome)}',
+              '${_relativeTime(refresh.lastAttemptAt)} ${_outcomeText(refresh.lastOutcome)}',
           emphasizeValue:
               refresh.lastOutcome != WidgetRefreshOutcome.ok &&
               refresh.lastOutcome != WidgetRefreshOutcome.skippedForeground,

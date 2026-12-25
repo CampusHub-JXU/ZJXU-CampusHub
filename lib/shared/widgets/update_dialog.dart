@@ -755,7 +755,7 @@ List<_ChangelogLine> _changelogLines(String raw) {
           .replaceAll('**', '')
           .replaceAll('`', '');
       if (line.isEmpty) continue;
-      result.add(_ChangelogLine('· $line'));
+      result.add(_ChangelogLine('- $line'));
       continue;
     }
     result.add(_ChangelogLine(line.replaceAll('**', '').replaceAll('`', '')));

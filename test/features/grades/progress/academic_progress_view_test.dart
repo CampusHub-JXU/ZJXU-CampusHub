@@ -291,11 +291,11 @@ void main() {
     expect(find.byType(CampusBottomSheet), findsNothing);
     await tester.tap(find.text('其他必修课'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('要求 120 学分 · 已获 40 学分'), findsNothing);
+    expect(find.textContaining('要求 120 学分，已获 40 学分'), findsNothing);
 
     // 节点要求 / 已获学分 + 门次。
-    expect(find.textContaining('要求 56 学分 · 已获 32 学分'), findsOneWidget);
-    expect(find.textContaining('共 3 门 · 通过 1 门'), findsOneWidget);
+    expect(find.textContaining('要求 56 学分，已获 32 学分'), findsOneWidget);
+    expect(find.textContaining('共 3 门，通过 1 门'), findsOneWidget);
     // 课程名称 + 修读状态。
     expect(find.text('高等数学C1'), findsOneWidget);
     expect(find.text('体育3'), findsOneWidget);
@@ -391,7 +391,7 @@ void main() {
     expect(find.text('--/6 学分'), findsOneWidget);
     await tester.tap(find.text('实习模块'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('要求 6 学分 · 已获 -- 学分'), findsOneWidget);
+    expect(find.textContaining('要求 6 学分，已获 -- 学分'), findsOneWidget);
     expect(find.textContaining('还差'), findsNothing);
     expect(find.text('专业见习'), findsOneWidget);
     expect(find.text('在修'), findsOneWidget);
@@ -552,12 +552,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('高等数学C1'), findsOneWidget);
-    expect(find.textContaining('其他必修课 · 未过'), findsOneWidget);
+    expect(find.textContaining('其他必修课（未过）'), findsOneWidget);
 
     await tester.tap(find.text('高等数学C1'));
     await tester.pumpAndSettle();
     expect(find.byType(CampusBottomSheet), findsOneWidget);
-    expect(find.textContaining('要求 56 学分 · 已获 32 学分'), findsOneWidget);
+    expect(find.textContaining('要求 56 学分，已获 32 学分'), findsOneWidget);
 
     // 关闭弹层后测试无匹配结果态
     await tester.tapAt(const Offset(10, 10));

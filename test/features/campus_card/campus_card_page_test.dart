@@ -512,7 +512,7 @@ void main() {
     expect(CampusCardService.instance.cachedBalance, 23.5);
     // 未知网络失败既不清缓存，也不误升格成登录问题：内容与重试保持可用。
     expect(find.text('23.50'), findsOneWidget);
-    expect(find.textContaining('· 刷新失败'), findsOneWidget);
+    expect(find.textContaining('更新 刷新失败'), findsOneWidget);
     expect(find.byType(AuthRequiredView), findsNothing);
     expect(find.byType(LoginShell), findsNothing);
     await _tapMenuRefresh(tester);

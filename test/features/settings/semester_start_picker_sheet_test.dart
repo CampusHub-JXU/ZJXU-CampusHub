@@ -41,7 +41,7 @@ void main() {
     expect(find.text('对齐周一'), findsOneWidget);
     await tester.tap(align);
     await tester.pumpAndSettle();
-    expect(find.text('2025 年 12 月 29 日 · 周一'), findsOneWidget);
+    expect(find.text('2025 年 12 月 29 日 周一'), findsOneWidget);
     expect(tester.widget<CampusButton>(align).onPressed, isNull);
     await tester.tap(find.widgetWithText(CampusButton, '确定'));
     await tester.pumpAndSettle();
@@ -65,14 +65,14 @@ void main() {
     tester.view.physicalSize = const Size(320, 800);
     addTearDown(tester.view.reset);
     await openPicker(tester, DateTime(2026, 9, 1), textScale: 1.5);
-    final date = find.text('2026 年 9 月 1 日 · 周二');
+    final date = find.text('2026 年 9 月 1 日 周二');
     expect(
       tester.getRect(align).top,
       greaterThanOrEqualTo(tester.getRect(date).bottom),
     );
     await tester.tap(align);
     await tester.pumpAndSettle();
-    expect(find.text('2026 年 8 月 31 日 · 周一'), findsOneWidget);
+    expect(find.text('2026 年 8 月 31 日 周一'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();

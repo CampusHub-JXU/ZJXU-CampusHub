@@ -187,7 +187,7 @@ void main() {
     await scrollSettingsTo(tester, find.text('开学日'));
     expect(find.text('开学日'), findsOneWidget);
     expect(
-      find.textContaining(RegExp(r'\d{2}-\d{2} · 第[一二]学期')),
+      find.textContaining(RegExp(r'\d{2}-\d{2} 第[一二]学期')),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
@@ -303,7 +303,7 @@ void main() {
     expect(find.text('年级'), findsNothing);
     expect(find.text('当前学期'), findsNothing);
     expect(find.text('开学日'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'· 第[一二]学期')), findsOneWidget);
+    expect(find.textContaining(RegExp(r' 第[一二]学期')), findsOneWidget);
   });
 
   /// 文案节点可能不带动作/标记，向上找到承载该语义的行节点。

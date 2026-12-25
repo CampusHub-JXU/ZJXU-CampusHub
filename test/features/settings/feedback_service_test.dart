@@ -149,7 +149,7 @@ void main() {
     expect(markdown, contains('[建议] 支持深色模式自动切换'));
     expect(markdown, contains('- 类型：功能建议'));
     expect(markdown, contains('- 校区：梁林校区'));
-    expect(markdown, contains('v0.13.5+2066 · android 15 · release'));
+    expect(markdown, contains('v0.13.5+2066 / android 15 / release'));
     expect(markdown, isNot(contains('- 联系：')));
   });
 

@@ -45,7 +45,7 @@ class ScheduleInfoBanner extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
-              parts.join(' · '),
+              parts.join('  '),
               style: context.appText.meta.copyWith(
                 color: surfaces.ink2,
                 height: 1.4,

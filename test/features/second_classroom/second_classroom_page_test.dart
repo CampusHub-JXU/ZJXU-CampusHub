@@ -228,7 +228,7 @@ void main() {
     final last = service.queries.last;
     expect(last.departmentId, '51');
     expect(last.status, SecondClassroomActivityStatus.recruiting);
-    expect(find.text('筛选 · 1'), findsOneWidget);
+    expect(find.text('筛选（1）'), findsOneWidget);
   });
 
   testWidgets('opens second classroom in WeChat from app bar', (tester) async {

@@ -287,8 +287,8 @@ void main() {
           '2026-10-18',
         ],
       );
-      expect(days.first['weekLabel'], '第 7 周 · 周一');
-      expect(days.last['weekLabel'], '第 7 周 · 周日');
+      expect(days.first['weekLabel'], '第 7 周 周一');
+      expect(days.last['weekLabel'], '第 7 周 周日');
       expect(_coursesOf(days.last), isEmpty);
       expect(days.last['holidayName'], isNull);
     });
@@ -374,7 +374,7 @@ void main() {
       final now = DateTime(2026, 10, 16, 8);
       final mixed = _days(now: now, semesterStart: DateTime(2026, 10, 21));
       expect(mixed.take(3).expand(_coursesOf), isEmpty); // 周五~周日
-      expect(mixed[3]['weekLabel'], '第 1 周 · 周一');
+      expect(mixed[3]['weekLabel'], '第 1 周 周一');
       expect(_coursesOf(mixed[3]), isNotEmpty);
 
       // 学期结束之后。

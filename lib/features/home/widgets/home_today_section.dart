@@ -184,7 +184,7 @@ class HomeTodaySection extends StatelessWidget {
     if (onOpenSchedule == null) return card;
     return Semantics(
       button: true,
-      label: '${today.isCollapsed ? '后续课程' : today.title} · 查看课表',
+      label: '${today.isCollapsed ? '后续课程' : today.title}，查看课表',
       child: card,
     );
   }
@@ -330,7 +330,7 @@ class HomeTodaySection extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '还有 $hiddenCount 条 · 见课表',
+              '还有 $hiddenCount 条，见课表',
               textAlign: TextAlign.right,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

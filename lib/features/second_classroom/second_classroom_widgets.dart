@@ -424,7 +424,7 @@ class _SubscriptionSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PlainSectionHeader(
-                activities.isEmpty ? '已订阅活动名' : '已订阅活动名 · ${activities.length}',
+                activities.isEmpty ? '已订阅活动名' : '已订阅活动名（${activities.length}）',
               ),
               if (activities.isEmpty)
                 const AppEmptyView(
@@ -828,7 +828,7 @@ class _ActivityCard extends StatelessWidget {
     final subtitle = [
       activity.categoryName,
       activity.organizerName,
-    ].where((item) => item.isNotEmpty).join(' · ');
+    ].where((item) => item.isNotEmpty).join('  ');
 
     return CampusCard(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -1170,7 +1170,7 @@ class _MyClassroomView extends StatelessWidget {
                   [
                     summary!.studentName,
                     summary!.collegeName,
-                  ].where((s) => s.isNotEmpty).join(' · '),
+                  ].where((s) => s.isNotEmpty).join('  '),
                   style: context.appText.meta,
                 ),
               ],
@@ -1220,7 +1220,7 @@ class _MyClassroomView extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         PlainSectionHeader(
-          records.isEmpty ? '已报名活动' : '已报名活动 · ${records.length}',
+          records.isEmpty ? '已报名活动' : '已报名活动（${records.length}）',
         ),
         if (records.isEmpty)
           const Padding(

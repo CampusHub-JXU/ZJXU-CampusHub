@@ -556,7 +556,7 @@ void main() {
       final presentation = resolveHomePresentation(snapshot);
 
       expect(presentation.hero.kind, HomeHeroKind.holiday);
-      expect(presentation.hero.kicker, '国庆节 · 放假中');
+      expect(presentation.hero.kicker, '国庆节 放假中');
       expect(presentation.hero.headline, '今天没课');
       expect(presentation.hero.timeText, isNull);
       expect(presentation.hero.courseName, isNull);

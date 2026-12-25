@@ -181,14 +181,14 @@ void main() {
   testWidgets('桌面组件三行分别以 small / medium / large 请求固定', (tester) async {
     await pumpDesktopBackgroundPage(tester);
 
-    expect(find.text('小 · 2×2 下一节课'), findsOneWidget);
-    expect(find.text('中 · 4×2 今日课表'), findsOneWidget);
-    expect(find.text('大 · 4×4 校园总览'), findsOneWidget);
+    expect(find.text('小 2×2 下一节课'), findsOneWidget);
+    expect(find.text('中 4×2 今日课表'), findsOneWidget);
+    expect(find.text('大 4×4 校园总览'), findsOneWidget);
 
     for (final (title, size) in const [
-      ('小 · 2×2 下一节课', CampusWidgetSize.small),
-      ('中 · 4×2 今日课表', CampusWidgetSize.medium),
-      ('大 · 4×4 校园总览', CampusWidgetSize.large),
+      ('小 2×2 下一节课', CampusWidgetSize.small),
+      ('中 4×2 今日课表', CampusWidgetSize.medium),
+      ('大 4×4 校园总览', CampusWidgetSize.large),
     ]) {
       await tapRow(tester, title);
       expect(widgetGateway.pinRequests.last, size);
@@ -201,7 +201,7 @@ void main() {
     widgetGateway.pinResult = CampusWidgetPinResult.unsupported;
     await pumpDesktopBackgroundPage(tester);
 
-    await tapRow(tester, '小 · 2×2 下一节课');
+    await tapRow(tester, '小 2×2 下一节课');
 
     expect(find.textContaining('当前桌面不支持一键添加'), findsOneWidget);
     expect(find.textContaining('若桌面有小组件列表'), findsOneWidget);
@@ -211,7 +211,7 @@ void main() {
     widgetGateway.pinResult = CampusWidgetPinResult.permissionDenied;
     await pumpDesktopBackgroundPage(tester);
 
-    await tapRow(tester, '中 · 4×2 今日课表');
+    await tapRow(tester, '中 4×2 今日课表');
 
     expect(find.textContaining('小米桌面禁止创建快捷方式'), findsOneWidget);
     expect(find.textContaining('允许「创建桌面快捷方式」'), findsOneWidget);
@@ -227,7 +227,7 @@ void main() {
     widgetGateway.pinResult = CampusWidgetPinResult.error;
     await pumpDesktopBackgroundPage(tester);
 
-    await tapRow(tester, '大 · 4×4 校园总览');
+    await tapRow(tester, '大 4×4 校园总览');
 
     expect(find.textContaining('未能添加'), findsOneWidget);
   });
@@ -250,8 +250,8 @@ void main() {
   testWidgets('桌面组件行显示真实放置数量与上次同步时间', (tester) async {
     await pumpDesktopBackgroundPage(tester);
 
-    expect(_valueOf(tester, '小 · 2×2 下一节课'), '未放置');
-    expect(_valueOf(tester, '中 · 4×2 今日课表'), '已放置 2 个');
+    expect(_valueOf(tester, '小 2×2 下一节课'), '未放置');
+    expect(_valueOf(tester, '中 4×2 今日课表'), '已放置 2 个');
     expect(_valueOf(tester, '上次同步'), '25 分钟前');
     // 后台刷新尚未运行过：不显示该行，不编造时间。
     expect(find.text('上次后台刷新'), findsNothing);
@@ -259,7 +259,7 @@ void main() {
 
   testWidgets('返回前台时重新查询桌面组件放置数量', (tester) async {
     await pumpDesktopBackgroundPage(tester);
-    expect(_valueOf(tester, '小 · 2×2 下一节课'), '未放置');
+    expect(_valueOf(tester, '小 2×2 下一节课'), '未放置');
 
     widgetGateway.status = CampusWidgetStatus.fromPlatformValue(
       <String, Object?>{
@@ -276,7 +276,7 @@ void main() {
     );
     await sendLifecycleState(tester, 'AppLifecycleState.resumed');
 
-    expect(_valueOf(tester, '小 · 2×2 下一节课'), '已放置 1 个');
+    expect(_valueOf(tester, '小 2×2 下一节课'), '已放置 1 个');
     expect(_valueOf(tester, '上次同步'), '1 分钟前');
   });
 

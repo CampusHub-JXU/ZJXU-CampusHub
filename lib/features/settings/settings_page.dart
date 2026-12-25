@@ -151,7 +151,7 @@ class _SettingsPageState extends State<SettingsPage>
   static String _compactTermLabel(ScheduleTermContext term) {
     final startShort = (term.academicYear % 100).toString().padLeft(2, '0');
     final endShort = ((term.academicYear + 1) % 100).toString().padLeft(2, '0');
-    return '$startShort-$endShort · ${term.termLabel}';
+    return '$startShort-$endShort ${term.termLabel}';
   }
 
   String? get _calendarDetailNotice => switch (_control.state) {
@@ -539,7 +539,7 @@ class _SettingsPageState extends State<SettingsPage>
         if (searching) {
           return PlainListRow(
             title: title,
-            value: '$formattedDate · $termText',
+            value: '$formattedDate $termText',
             onTap: () => _pickSemesterStartDate(context, semesterStartDate),
           );
         }
@@ -610,8 +610,8 @@ class _SettingsPageState extends State<SettingsPage>
       CalendarSyncControlState.off => null,
       CalendarSyncControlState.paused =>
         ZhengfangAuth.instance.verifiedStudentId == null
-            ? '已暂停 · 待登录'
-            : '已暂停 · 账号不符',
+            ? '已暂停（待登录）'
+            : '已暂停（账号不符）',
       CalendarSyncControlState.cleanupPending => '待清理遗留日程',
     };
 

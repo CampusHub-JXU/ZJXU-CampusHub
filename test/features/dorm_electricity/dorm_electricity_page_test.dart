@@ -616,7 +616,7 @@ void main() {
 
     expect(gateway.callCount, 1);
     expect(find.text('42.50'), findsOneWidget);
-    expect(find.textContaining('· 刷新失败'), findsOneWidget);
+    expect(find.textContaining('更新 刷新失败'), findsOneWidget);
     expect(find.text('电量刷新失败'), findsOneWidget);
     expect(tester.takeException(), isNull);
 

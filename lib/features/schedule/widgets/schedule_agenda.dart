@@ -52,7 +52,7 @@ class ScheduleAgendaDay extends StatelessWidget {
               [
                 PreferredCampusScope.location(context, c.classroom),
                 c.teacherName,
-              ].where((s) => s.isNotEmpty).join(' · '),
+              ].where((s) => s.isNotEmpty).join('  '),
               '第 ${c.startLesson}–${c.endLesson} 节',
             ],
             onTap: () => onCourse(c),
@@ -76,7 +76,7 @@ class ScheduleAgendaDay extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.lg),
           child: Text(
-            '${date.month}月${date.day}日  周${scheduleWeekdayLabels[day - 1]}${DateUtils.isSameDay(date, DateTime.now()) ? ' · 今天' : ''}',
+            '${date.month}月${date.day}日  周${scheduleWeekdayLabels[day - 1]}${DateUtils.isSameDay(date, DateTime.now()) ? ' 今天' : ''}',
             style: Theme.of(context).textTheme.titleLarge
                 ?.copyWith(fontWeight: FontWeight.w700),
           ),

@@ -312,7 +312,7 @@ void main() {
         expect(find.text('2项'), findsOneWidget);
         expect(find.text('明天'), findsOneWidget);
         expect(find.text('微观经济学'), findsOneWidget);
-        expect(find.text('另有 1 项 · 数据结构'), findsOneWidget);
+        expect(find.text('另有 1 项：数据结构'), findsOneWidget);
 
         expect(find.text('二课日程'), findsOneWidget);
         expect(find.text('进行中'), findsOneWidget);

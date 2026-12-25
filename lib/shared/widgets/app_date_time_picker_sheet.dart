@@ -184,7 +184,7 @@ class _AppDatePickerSheetState extends State<_AppDatePickerSheet> {
     return _PickerSheetFrame(
       icon: Icons.calendar_today_outlined,
       title: widget.title,
-      summary: '$_year 年 $_month 月 $_day 日 · $weekday',
+      summary: '$_year 年 $_month 月 $_day 日 $weekday',
       itemExtent: _itemExtent,
       visibleRows: _visibleRows,
       onCancel: () => Navigator.of(context).pop(),

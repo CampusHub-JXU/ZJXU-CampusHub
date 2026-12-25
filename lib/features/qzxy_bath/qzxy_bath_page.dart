@@ -838,8 +838,8 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           title: bathDeviceLabel(device.name),
           detail: switch (info?.locationText) {
             final String location when !device.name.contains(location) =>
-              '已绑定 · ${bathDeviceLabel(location)}',
-            _ => '已绑定 · ${macSuffix(device.macAddress)}',
+              '已绑定：${bathDeviceLabel(location)}',
+            _ => '已绑定：${macSuffix(device.macAddress)}',
           },
           action: TextButton(
             onPressed: snapshot.busy ? null : _showDeviceOptions,

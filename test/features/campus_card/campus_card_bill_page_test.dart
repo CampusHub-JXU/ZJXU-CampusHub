@@ -110,7 +110,7 @@ void main() {
     expect(find.text('早餐'), findsOneWidget);
     expect(find.text('午餐'), findsOneWidget);
     expect(find.text('晚餐'), findsOneWidget);
-    expect(find.text('11-16 · 2笔'), findsOneWidget);
+    expect(find.text('11-16 2笔'), findsOneWidget);
   });
 
   testWidgets('loading shows skeleton boxes and resolves cleanly', (
@@ -175,7 +175,7 @@ void main() {
       pending.complete(null);
       await tester.pumpAndSettle();
       expect(find.text('梅园餐厅二楼'), findsOneWidget);
-      expect(find.textContaining('· 刷新失败'), findsOneWidget);
+      expect(find.textContaining('更新 刷新失败'), findsOneWidget);
       expect(service.cachedConsumption?.fetchedAt, fetchedAt);
     },
   );

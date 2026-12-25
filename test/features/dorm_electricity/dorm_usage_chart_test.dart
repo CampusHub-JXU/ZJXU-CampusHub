@@ -70,7 +70,7 @@ void main() {
     expect(find.text('24小时(W)'), findsOneWidget);
     await pump(true);
     expect(find.text('-- W'), findsOneWidget);
-    expect(find.text('刷新失败 · 历史数据'), findsOneWidget);
+    expect(find.text('刷新失败，显示历史数据'), findsOneWidget);
     await pump(false, currentIntervalValid: false);
     expect(find.text('-- W'), findsOneWidget);
     expect(find.text('等待下次采样'), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('点按或滑动曲线查看读数'), findsNothing);
-      final tooltipFinder = find.textContaining('· 250 W');
+      final tooltipFinder = find.textContaining('250 W');
       expect(tooltipFinder, findsOneWidget);
       final tooltipRect = tester.getRect(tooltipFinder);
       expect(tooltipRect.left, greaterThanOrEqualTo(chartBox.left));
@@ -137,7 +137,7 @@ void main() {
         Offset(chartBox.width * 0.48, 0),
       );
       await tester.pump();
-      final rightTooltip = find.textContaining('· 312 W');
+      final rightTooltip = find.textContaining(RegExp(r'\d{2}:\d{2} 312 W'));
       expect(rightTooltip, findsOneWidget);
       final rightRect = tester.getRect(rightTooltip);
       expect(rightRect.left, greaterThanOrEqualTo(chartBox.left));

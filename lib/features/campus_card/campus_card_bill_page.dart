@@ -295,12 +295,12 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
         ],
         if (summary.meals.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xl),
-          const PlainSectionHeader('三餐占比 · 近七个消费日'),
+          const PlainSectionHeader('三餐占比（近七个消费日）'),
           PlainListGroup(children: _buildMealRows(context, summary)),
         ],
         if (summary.dailyTrend.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xl),
-          const PlainSectionHeader('消费趋势 · 近七个消费日'),
+          const PlainSectionHeader('消费趋势（近七个消费日）'),
           PlainListGroup(
             children: [
               Padding(
@@ -543,7 +543,7 @@ class _DailyTrendChart extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            day.count > 0 ? '${day.label} · ${day.count}笔' : day.label,
+            day.count > 0 ? '${day.label} ${day.count}笔' : day.label,
             maxLines: 1,
             style: text.tag.copyWith(fontWeight: FontWeight.w400),
           ),

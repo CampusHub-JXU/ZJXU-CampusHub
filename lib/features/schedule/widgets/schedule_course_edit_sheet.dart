@@ -155,7 +155,7 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
       Duration(days: widget.course.weekday - 1),
     );
     final headerDate =
-        '${formatScheduleDate(currentDate)} · 第${widget.week}周 · '
+        '${formatScheduleDate(currentDate)} 第${widget.week}周 '
         '周${scheduleWeekdayLabels[widget.course.weekday - 1]}';
     // 已移动过的课在标题下补一行「原课」定位，方便确认这次回退恢复的是哪节课。
     final sourceLabel = existing == null

@@ -206,4 +206,19 @@ void main() {
       isEmpty,
     );
   });
+
+  test('禁止在 UI 字符串中使用中圆点「·」拼接，允许正则字符类', () {
+    expect(
+      checkUiCopy("Widget f() => Text('4 学分 · 考试');", path).join('\n'),
+      contains('禁止使用「·」'),
+    );
+    expect(
+      checkUiCopy(r"Widget f() => Text('$a · $b');", path).join('\n'),
+      contains('禁止使用「·」'),
+    );
+    expect(
+      checkUiCopy(r"final r = RegExp(r'^[\s·/\-]+');", path),
+      isEmpty,
+    );
+  });
 }

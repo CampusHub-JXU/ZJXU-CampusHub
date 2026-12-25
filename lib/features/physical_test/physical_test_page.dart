@@ -678,8 +678,8 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
               (index: index, item: item),
           ];
     final sectionTitle = partitioned.fitness.length < record.items.length
-        ? '体能项目 · ${entries.length}'
-        : '项目明细 · ${entries.length}';
+        ? '体能项目（${entries.length}）'
+        : '项目明细（${entries.length}）';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

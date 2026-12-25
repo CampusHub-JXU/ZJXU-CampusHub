@@ -40,7 +40,7 @@ class FeedbackEnvironment {
   final String osInfo;
   final String buildMode;
 
-  String get summary => '$appVersion · $osInfo · $buildMode';
+  String get summary => '$appVersion / $osInfo / $buildMode';
 }
 
 class FeedbackSubmission {

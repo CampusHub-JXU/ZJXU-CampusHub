@@ -379,7 +379,7 @@ class _ExamPageState extends State<ExamPage> {
                 _buildRefreshStatus(),
                 for (final (index, (title, exams)) in groups.indexed) ...[
                   SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.xl),
-                  PlainSectionHeader('$title · ${exams.length}'),
+                  PlainSectionHeader('$title（${exams.length}）'),
                   for (final (i, exam) in exams.indexed) ...[
                     if (i > 0) const SizedBox(height: AppSpacing.sm),
                     _examCard(

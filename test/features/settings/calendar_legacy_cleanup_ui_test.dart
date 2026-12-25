@@ -174,7 +174,7 @@ void main() {
     expect(inSheet(find.textContaining('其中 2 条未被本地记录确认')), findsOneWidget);
     expect(inSheet(find.text('课程日历')), findsOneWidget);
     expect(
-      inSheet(find.textContaining('已记账 0 · 未确认 2 · 共 2 条')),
+      inSheet(find.textContaining('已记账 0，未确认 2，共 2 条')),
       findsOneWidget,
     );
     // 绝不泄露原始日历 id / opaqueId。

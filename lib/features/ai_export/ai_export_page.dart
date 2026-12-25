@@ -288,8 +288,8 @@ class _AiExportPageState extends State<AiExportPage> {
       ExportRowKind.failed => '${slot.message ?? '获取失败'}$held',
       ExportRowKind.missing => ExportModuleStatus.missing.label,
       ExportRowKind.ready =>
-        '${data!.status.label} · ${count ?? 0} 条'
-            '${data.isPartial ? ' · 可能不全' : ''}',
+        '${data!.status.label} ${count ?? 0} 条'
+            '${data.isPartial ? '（可能不全）' : ''}',
     };
     final (String? label, VoidCallback? onPressed) = switch (kind) {
       ExportRowKind.loading => (null, null),

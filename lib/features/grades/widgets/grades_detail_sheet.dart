@@ -94,7 +94,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
       if (grade.examType.isNotEmpty) grade.examType,
       if (grade.courseRequirement.isNotEmpty) grade.courseRequirement,
       if (grade.academicYear.isNotEmpty && grade.semester.isNotEmpty)
-        '${grade.academicYear} · ${grade.semester}',
+        '${grade.academicYear} ${grade.semester}',
     ];
 
     return Padding(
@@ -137,7 +137,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                                 grade.teacherName,
                               if (grade.collegeName.isNotEmpty)
                                 grade.collegeName,
-                            ].join(' · '),
+                            ].join('  '),
                             style: text.meta,
                           ),
                         ],
@@ -168,7 +168,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
               ),
               if (tags.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Text(tags.join(' · '), style: text.meta),
+                Wrap(spacing: AppSpacing.md, runSpacing: AppSpacing.xs, children: [for (final tag in tags) Text(tag, style: text.meta)]),
               ],
               const SizedBox(height: AppSpacing.lg),
               Text(

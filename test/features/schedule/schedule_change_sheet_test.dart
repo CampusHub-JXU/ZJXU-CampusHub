@@ -196,7 +196,7 @@ void main() {
   ) async {
     await pumpSheet(tester, [unappliedNotice], displayWeek: 8, currentWeek: 8);
 
-    expect(find.text('本周 · 第 8 周'), findsOneWidget);
+    expect(find.text('本周（第 8 周）'), findsOneWidget);
     expect(find.textContaining('共 '), findsNothing);
     expect(find.textContaining('周三 3–4 节  教B-202 → 教C-303'), findsOneWidget);
     expect(find.textContaining('第8周'), findsNothing);
@@ -339,12 +339,12 @@ void main() {
     expect(find.text('原'), findsOneWidget);
     expect(find.text('改'), findsOneWidget);
     expect(find.text('周四 8–9 节'), findsOneWidget);
-    expect(find.text('周五 8–9 节 · 9-102'), findsOneWidget);
+    expect(find.text('周五 8–9 节 9-102'), findsOneWidget);
     // 停课：删除线原时段 + 停课。
     expect(find.textContaining('周一 3 节  停课'), findsOneWidget);
     // 补课：跨周保留周次，只有「补」一行。
     expect(find.text('补'), findsOneWidget);
-    expect(find.text('第6周 周六 1–2 节 · 11-210'), findsOneWidget);
+    expect(find.text('第6周 周六 1–2 节 11-210'), findsOneWidget);
   });
 
   group('isRoomOnlyChange', () {

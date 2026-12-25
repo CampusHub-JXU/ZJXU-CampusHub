@@ -324,7 +324,7 @@ class _CalendarPreviewTile extends StatelessWidget {
     return CampusListTile(
       title: name,
       subtitle:
-          '已记账 ${calendar.recordedCount} · 未确认 ${calendar.orphanCount} · 共 ${calendar.ownedCount} 条',
+          '已记账 ${calendar.recordedCount}，未确认 ${calendar.orphanCount}，共 ${calendar.ownedCount} 条',
       value: status == null ? null : Text(status, style: context.appText.meta),
     );
   }

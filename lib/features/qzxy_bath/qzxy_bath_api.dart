@@ -344,11 +344,11 @@ class QzxyBathDeviceInfo {
         .where((e) => e.isNotEmpty)
         .toList();
     if (parts.isEmpty) return null;
-    final joined = parts.join(' · ');
+    final joined = parts.join(' ');
     if (name.isNotEmpty && name.contains(parts.last)) {
       // 服务端设备名常已包含完整位置，避免重复。
       final extra = parts.where((p) => !name.contains(p)).toList();
-      return extra.isEmpty ? null : extra.join(' · ');
+      return extra.isEmpty ? null : extra.join('  ');
     }
     return joined;
   }

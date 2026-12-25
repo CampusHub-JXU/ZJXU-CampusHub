@@ -101,7 +101,7 @@ class LibraryBookDetail {
         : first.locationName;
     final parts = <String>['$place ${first.count}/${first.total}'];
     if (first.shelfNo.isNotEmpty) parts.add('索书号 ${first.shelfNo}');
-    return parts.join(' · ');
+    return parts.join('  ');
   }
 
   static LibraryBookDetail? fromJson(Object? raw) {

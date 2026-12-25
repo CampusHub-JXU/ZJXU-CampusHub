@@ -192,7 +192,7 @@ void main() {
       expect(find.text('课程四'), findsNothing);
       expect(find.text('课程五'), findsNothing);
       expect(find.text('查看全部'), findsOneWidget);
-      expect(find.text('还有 2 条 · 见课表'), findsOneWidget);
+      expect(find.text('还有 2 条，见课表'), findsOneWidget);
     },
   );
 

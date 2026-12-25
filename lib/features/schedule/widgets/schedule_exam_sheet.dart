@@ -138,7 +138,7 @@ class ScheduleExamSummary extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                '本周 ${scheduled.length} 场考试${pending.isEmpty ? '' : ' · ${pending.length} 场待定'}',
+                '本周 ${scheduled.length} 场考试${pending.isEmpty ? '' : '，${pending.length} 场待定'}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),

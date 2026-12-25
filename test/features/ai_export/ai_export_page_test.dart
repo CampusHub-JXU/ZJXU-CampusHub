@@ -199,7 +199,7 @@ void main() {
         );
         expect(isChecked(tester, m), isTrue, reason: '${m.key} 默认勾选');
       }
-      expect(status(tester, ExportModule.grades), '已获取 · 5 条');
+      expect(status(tester, ExportModule.grades), '已获取 5 条');
 
       // 渲染态不再出现 Markdown 标记，标题段落以样式呈现。
       final md = previewText(tester);
@@ -345,7 +345,7 @@ void main() {
       await tester.pump();
 
       expect(fakes[ExportModule.exams]!.fetches, 1);
-      expect(status(tester, ExportModule.exams), '已获取 · 1 条');
+      expect(status(tester, ExportModule.exams), '已获取 1 条');
       expect(action(ExportModule.exams), findsNothing);
       expect(previewText(tester), contains('线性代数'));
     });
@@ -368,7 +368,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(status(tester, ExportModule.notices), '已获取 · 0 条 · 可能不全');
+      expect(status(tester, ExportModule.notices), '已获取 0 条（可能不全）');
       expect(
         find.descendant(
           of: action(ExportModule.notices),
@@ -392,7 +392,7 @@ void main() {
       await tester.pump();
 
       expect(status(tester, ExportModule.exams), '考试获取失败');
-      expect(status(tester, ExportModule.grades), '已获取 · 5 条');
+      expect(status(tester, ExportModule.grades), '已获取 5 条');
       expect(
         find.descendant(
           of: action(ExportModule.exams),
@@ -419,7 +419,7 @@ void main() {
       expect(action(ExportModule.exams), findsNothing);
 
       await tester.pump(const Duration(seconds: 2));
-      expect(status(tester, ExportModule.exams), '已获取 · 1 条');
+      expect(status(tester, ExportModule.exams), '已获取 1 条');
     });
   });
 
@@ -461,7 +461,7 @@ void main() {
       // 用户亲自登录成功后才获取，且只获取触发登录的这个模块。
       expect(fakes[ExportModule.grades]!.fetches, 1);
       expect(fakes[ExportModule.progress]!.fetches, 0);
-      expect(status(tester, ExportModule.grades), '已获取 · 5 条');
+      expect(status(tester, ExportModule.grades), '已获取 5 条');
     });
 
     testWidgets('获取时服务返回会话失效：显示「需登录」，不自动重试', (tester) async {

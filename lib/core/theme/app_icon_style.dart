@@ -4,7 +4,7 @@ import 'app_colors.dart';
 import 'app_theme_palette.dart';
 
 enum AppIconStyle {
-  monochromeAuto('黑白 · 互换'),
+  monochromeAuto('黑白互换'),
   followTheme('跟随主题色'),
   crimsonClassic('嘉大红');
 

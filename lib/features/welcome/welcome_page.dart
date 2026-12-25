@@ -718,7 +718,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                 const SizedBox(height: AppSpacing.sm),
                                 Text(
                                   isWhatsNew
-                                      ? 'v$whatsChangedVersion · 查看更新并确认隐私选项'
+                                      ? 'v$whatsChangedVersion 查看更新并确认隐私选项'
                                       : '按需完成基础授权与配置，即可顺畅使用课表、提醒与桌面组件',
                                   style: text.body.copyWith(
                                     color: cs.onSurfaceVariant,

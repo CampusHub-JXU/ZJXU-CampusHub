@@ -69,7 +69,7 @@ void main() {
     expect(holding.count, 4);
     expect(holding.cids, <String>['A2470655', 'A2470656']);
     expect(holding.hasAvailable, isTrue);
-    expect(detail.summary, '密集书库 4/4 · 索书号 L0001845');
+    expect(detail.summary, '密集书库 4/4  索书号 L0001845');
   });
 
   test('fetchBookDetail 对空书目号抛 LibraryApiException', () async {

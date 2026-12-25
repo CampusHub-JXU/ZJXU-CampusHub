@@ -1423,7 +1423,7 @@ class _FilterTriggerButton extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  active ? '筛选 · $activeCount' : '筛选',
+                  active ? '筛选（$activeCount）' : '筛选',
                   style: context.appText.secondary.copyWith(
                     color: active ? cs.onPrimaryContainer : cs.onSurface,
                     fontWeight: FontWeight.w600,

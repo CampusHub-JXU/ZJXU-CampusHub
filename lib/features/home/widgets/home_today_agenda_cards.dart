@@ -102,7 +102,7 @@ class _ExamBentoCard extends StatelessWidget {
 
     final extraCount = exams.length - 1;
     final footerSummary = extraCount > 0
-        ? '另有 $extraCount 项 · ${exams[1].courseName}'
+        ? '另有 $extraCount 项：${exams[1].courseName}'
         : null;
     final semantics = extraCount > 0
         ? '近期考试，共${exams.length}项，最近：${first.courseName}，${first.dateLabel}，${first.timeRange}'
@@ -144,7 +144,7 @@ class _ActivityBentoCard extends StatelessWidget {
         : first.timeLabel;
     final extraCount = activities.length - 1;
     final footerSummary = extraCount > 0
-        ? '另有 $extraCount 项 · ${activities[1].title}'
+        ? '另有 $extraCount 项：${activities[1].title}'
         : null;
     final semantics = extraCount > 0
         ? '二课日程，共${activities.length}项，最近：${first.title}，$badgeLabel，$timeOrLoc'
@@ -437,7 +437,7 @@ class _ExamAgendaRow extends StatelessWidget {
     final badgeBg = accent.withValues(alpha: isDark ? 0.18 : 0.10);
 
     final loc = PreferredCampusScope.location(context, item.locationText);
-    final subtitle = loc.isEmpty ? item.timeRange : '${item.timeRange} · $loc';
+    final subtitle = loc.isEmpty ? item.timeRange : '${item.timeRange} $loc';
     final semantics = loc.isEmpty
         ? '${item.courseName}，${item.dateLabel}，${item.timeRange}'
         : '${item.courseName}，${item.dateLabel}，${item.timeRange}，$loc';
@@ -473,7 +473,7 @@ class _ActivityAgendaRow extends StatelessWidget {
     final loc = PreferredCampusScope.location(context, item.locationText);
     final subtitle = item.isOngoing
         ? (loc.isEmpty ? '正在进行' : loc)
-        : (loc.isEmpty ? item.timeLabel : '${item.timeLabel} · $loc');
+        : (loc.isEmpty ? item.timeLabel : '${item.timeLabel} $loc');
     final semantics = '${item.title}，$badgeLabel，$subtitle';
 
     return _AgendaRowShell(

@@ -83,7 +83,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
       ..sort((a, b) => _compareRuleOrder(a.rule, b.rule));
     final currentWeek = widget.currentWeek;
     final headerTrailing = currentWeek != null
-        ? '本周 · 第 $currentWeek 周'
+        ? '本周（第 $currentWeek 周）'
         : '共 ${notices.length} 条';
 
     return Column(
@@ -362,7 +362,7 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
   }
 
   static String _joinSlotRoom(String slot, String room) =>
-      room.isEmpty ? slot : '$slot · $room';
+      room.isEmpty ? slot : '$slot $room';
 
   /// 通知覆盖的周次文本（多周合并为「第1-16周」）。
   String _formatNoticeWeek(CourseChangeNotice notice) {

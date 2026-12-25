@@ -327,16 +327,16 @@ class _AboutPageState extends State<AboutPage> {
                           Text(
                             snap == null
                                 ? '原生网络快照不可用'
-                                : '网络世代 #${snap.generation} · '
-                                      '物理通道=${snap.transportType} · '
-                                      'VPN=${snap.vpnActive ? "开启" : "关闭"} · '
+                                : '网络世代 #${snap.generation} '
+                                      '物理通道=${snap.transportType} '
+                                      'VPN=${snap.vpnActive ? "开启" : "关闭"} '
                                       '策略=${snap.vpnBypassPolicyStatus}',
                             style: Theme.of(sheetContext).textTheme.bodyMedium,
                           ),
                           if (snap != null) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'IPv4=${snap.hasIpv4} / IPv6=${snap.hasIpv6} · '
+                              'IPv4=${snap.hasIpv4} / IPv6=${snap.hasIpv6} '
                               'Private DNS=${snap.privateDnsActive ? (snap.privateDnsServerName ?? "开启") : "关闭"}',
                               style: Theme.of(sheetContext).textTheme.bodySmall
                                   ?.copyWith(color: cs.onSurfaceVariant),
@@ -379,11 +379,11 @@ class _AboutPageState extends State<AboutPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'HTTP=${probe.statusCode ?? '-'} · '
-                                    'DNS=${probe.dnsSummary} · '
-                                    'FakeIP=${probe.fakeIpDetected} · '
+                                    'HTTP=${probe.statusCode ?? '-'} '
+                                    'DNS=${probe.dnsSummary} '
+                                    'FakeIP=${probe.fakeIpDetected} '
                                     '${probe.latencyMs}ms'
-                                    '${probe.errorCode != null ? ' · 错误=${probe.errorCode}' : ''}'
+                                    '${probe.errorCode != null ? ' 错误=${probe.errorCode}' : ''}'
                                     '${probe.redirectTarget != null ? '\n跳转=${probe.redirectTarget}' : ''}',
                                     style: Theme.of(sheetContext)
                                         .textTheme

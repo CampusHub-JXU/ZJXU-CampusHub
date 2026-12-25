@@ -59,7 +59,7 @@ class RefreshStatusLine extends StatelessWidget {
   String _label(DateTime now) {
     final status = _statusLabel(now);
     final lead = prefix;
-    return lead == null || lead.isEmpty ? status : '$lead · $status';
+    return lead == null || lead.isEmpty ? status : '$lead  $status';
   }
 
   String _statusLabel(DateTime now) {
@@ -68,13 +68,13 @@ class RefreshStatusLine extends StatelessWidget {
       if (refreshing) return loadingLabel;
       if (!failed) return '尚未更新';
       final failure = failureMessage;
-      return failure == null || failure.isEmpty ? '获取失败' : '获取失败 · $failure';
+      return failure == null || failure.isEmpty ? '获取失败' : '获取失败：$failure';
     }
     final base = '${formatUpdatedAt(time, now)} 更新';
-    if (refreshing) return '$base · 正在刷新';
+    if (refreshing) return '$base 正在刷新';
     if (failed) {
       final failure = failureMessage;
-      return '$base · ${failure == null || failure.isEmpty ? '刷新失败' : failure}';
+      return '$base ${failure == null || failure.isEmpty ? '刷新失败' : failure}';
     }
     return base;
   }

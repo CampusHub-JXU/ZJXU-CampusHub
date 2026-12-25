@@ -55,7 +55,7 @@ void main() {
     );
 
     final cs = captured!;
-    expect(find.text('4 学分 · 考试 · 绩点 3.5'), findsOneWidget);
+    expect(find.text('4 学分  考试  绩点 3.5'), findsOneWidget);
     expect(tester.widget<Text>(find.text('95')).style?.color, cs.primary);
     expect(tester.widget<Text>(find.text('82')).style?.color, cs.onSurface);
     expect(tester.widget<Text>(find.text('52')).style?.color, cs.error);

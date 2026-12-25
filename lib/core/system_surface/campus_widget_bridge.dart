@@ -10,9 +10,9 @@ import '../platform/android_platform_bindings.dart';
 import '../platform/safe_invoke.dart';
 
 enum CampusWidgetSize {
-  small('small', '小 · 2×2', '下一节课'),
-  medium('medium', '中 · 4×2', '今日课表'),
-  large('large', '大 · 4×4', '校园总览');
+  small('small', '小 2×2', '下一节课'),
+  medium('medium', '中 4×2', '今日课表'),
+  large('large', '大 4×4', '校园总览');
 
   const CampusWidgetSize(this.code, this.sizeLabel, this.contentLabel);
 

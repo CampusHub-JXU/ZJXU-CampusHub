@@ -478,7 +478,7 @@ class _CampusCardFallbackPaymentPageState
                       Flexible(
                         child: Text(
                           _accName != null && _accName!.isNotEmpty
-                              ? '$_accName · 卡号 $_accNum'
+                              ? '$_accName 卡号 $_accNum'
                               : '卡号 $_accNum',
                           textAlign: TextAlign.center,
                           style: theme.textTheme.bodyMedium?.copyWith(

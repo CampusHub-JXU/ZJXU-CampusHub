@@ -538,7 +538,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
       ];
     }
     return [
-      _FunctionGroupLabel('搜索结果 · ${results.length}'),
+      _FunctionGroupLabel('搜索结果（${results.length}）'),
       _buildMosaicGrid(
         results,
         columns: columns,

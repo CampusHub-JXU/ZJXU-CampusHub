@@ -224,7 +224,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
                     style: envStyle.copyWith(fontWeight: FontWeight.w600),
                   ),
                   TextSpan(
-                    text: ' · ',
+                    text: '  ',
                     style: envStyle.copyWith(fontWeight: FontWeight.w500),
                   ),
                 ],
@@ -301,7 +301,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
     // 「下一节课(今天没课)」的时间行自带日期标签（如「明天 08:00」），原样展示。
     final timeLine =
         hero.kind == HomeHeroKind.nextCourseToday && hero.headline.isNotEmpty
-        ? '${hero.timeText} · ${hero.headline}'
+        ? '${hero.timeText} ${hero.headline}'
         : hero.timeText;
     // `O4` 自适应课名：4 个汉字和 18 个汉字都真实存在，固定字号不是折成
     // 4 行就是截掉「（上）」「实验」这类关键后缀。

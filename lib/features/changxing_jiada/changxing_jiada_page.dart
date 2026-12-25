@@ -596,7 +596,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
           _buildActionGroup(),
           const SizedBox(height: AppSpacing.listGroupGap),
           PlainSectionHeader(
-            _applications.isEmpty ? '我的申请' : '我的申请 · ${_applications.length}',
+            _applications.isEmpty ? '我的申请' : '我的申请（${_applications.length}）',
           ),
           if ((_error ?? '').isNotEmpty) ...[
             AppBanner(

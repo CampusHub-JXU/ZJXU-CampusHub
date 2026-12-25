@@ -194,7 +194,7 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(-600, 0));
     await advance(tester);
     expect(find.text('第 2 周'), findsOneWidget);
-    expect(find.text('本周 0 场考试 · 1 场待定'), findsOneWidget);
+    expect(find.text('本周 0 场考试，1 场待定'), findsOneWidget);
     await tester.tap(find.byTooltip('回到今天'));
     await advance(tester);
     expect(find.text('第 1 周'), findsOneWidget);
@@ -318,7 +318,7 @@ void main() {
     await mixedPage(tester);
     expect(find.text('缺日期考试'), findsNothing);
     expect(find.byType(CampusGlassFloatingPill), findsOneWidget);
-    await tester.tap(find.text('本周 1 场考试 · 2 场待定'));
+    await tester.tap(find.text('本周 1 场考试，2 场待定'));
     await advance(tester);
     expect(find.byType(CampusBottomSheet), findsOneWidget);
     expect(find.text('待定考试'), findsOneWidget);
@@ -409,7 +409,7 @@ void main() {
     expect(find.text('AI+创新创业基础'), findsWidgets);
     // 调课为「原 / 改」对照，时段统一「周X a–b 节」。
     expect(find.textContaining('周四 8–9 节'), findsOneWidget);
-    expect(find.textContaining('周五 8–9 节 · 铭德楼468'), findsOneWidget);
+    expect(find.textContaining('周五 8–9 节 铭德楼468'), findsOneWidget);
     expect(find.textContaining(' -> '), findsNothing);
     expect(find.text('胡亚楠'), findsWidgets);
     await tester.drag(
@@ -468,7 +468,7 @@ void main() {
       expect(find.text('添加自定义课程'), findsOneWidget);
       expect(fullSize.width, 192);
       expect(find.textContaining('第一学期'), findsNothing);
-      expect(find.text('显示非本周课程 · 开'), findsNothing);
+      expect(find.text('显示非本周课程：开'), findsNothing);
       await advance(tester);
       await tester.tap(find.text('切换学期'));
       await advance(tester);
@@ -999,9 +999,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('显示设置'));
       await advance(tester);
-      await tester.ensureVisible(find.text('显示非本周课程 · 开'));
+      await tester.ensureVisible(find.text('显示非本周课程：开'));
       await tester.pump();
-      await tester.tap(find.text('显示非本周课程 · 开'));
+      await tester.tap(find.text('显示非本周课程：开'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -1044,9 +1044,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('显示设置'));
       await advance(tester);
-      await tester.ensureVisible(find.text('显示非本周课程 · 关'));
+      await tester.ensureVisible(find.text('显示非本周课程：关'));
       await tester.pump();
-      await tester.tap(find.text('显示非本周课程 · 关'));
+      await tester.tap(find.text('显示非本周课程：关'));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

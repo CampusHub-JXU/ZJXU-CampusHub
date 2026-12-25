@@ -476,14 +476,14 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
     if (req != null || earned != null) {
       final missing = node.missingCredits;
       parts.add(
-        '要求 ${formatProgressCredits(req)} 学分 · 已获 ${formatProgressCredits(earned)} 学分'
-        '${missing != null && missing > 0 ? ' · 还差 ${formatProgressCredits(missing)} 学分' : ''}',
+        '要求 ${formatProgressCredits(req)} 学分，已获 ${formatProgressCredits(earned)} 学分'
+        '${missing != null && missing > 0 ? '，还差 ${formatProgressCredits(missing)} 学分' : ''}',
       );
     }
     if (node.requiredCount != null) {
-      parts.add('要求 ${node.requiredCount} 门 · 达到 ${node.metCount ?? '--'} 门');
+      parts.add('要求 ${node.requiredCount} 门，达到 ${node.metCount ?? '--'} 门');
     }
-    parts.add('共 ${node.courseTotal} 门 · 通过 ${node.passedTotal} 门');
+    parts.add('共 ${node.courseTotal} 门，通过 ${node.passedTotal} 门');
     return parts.join('；');
   }
 

@@ -459,7 +459,7 @@ HomeHeroPresentation _resolveHero({
   if (holiday != null && nextCourseLabel != '明天') {
     return HomeHeroPresentation(
       kind: HomeHeroKind.holiday,
-      kicker: holiday.name == null ? '放假中' : '${holiday.name} · 放假中',
+      kicker: holiday.name == null ? '放假中' : '${holiday.name} 放假中',
       headline: _holidayHeadline(holiday),
     );
   }

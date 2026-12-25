@@ -270,7 +270,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
       meta: [
         notice.category,
         publishDate,
-      ].where((part) => part.isNotEmpty).join(' · '),
+      ].where((part) => part.isNotEmpty).join('  '),
       onTap: onTap,
     );
   }
