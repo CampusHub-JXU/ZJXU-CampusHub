@@ -24,7 +24,7 @@
     - `O1` Schedule Grid (`11.5/600` title, `10/500` room, `12/700` slot, `9.5/400` slot time, `12/600` + `10.5/400` day header)
     - `O2` Long-Form Article (`17/400/1.75`)
     - `O3` Multi-Column Compact Metric (`20/700` + `12/500` unit)
-    - `O4` Adaptive Hero Course Name (`34/700` ≤6 chars, `28/700` 7–11 chars, `22/600` ≥12 chars)
+    - `O4` Adaptive Hero Course Name (`39/700` ≤6 chars, `31/700` 7–11 chars, `24/600` ≥12 chars)
     - `O5` Scale-Locked Chrome (`13.5/600` segment, `16/600` topbar, `11/600` dock/tag)
 - **Product Honesty**:
   - Keep 3-tab Dock unchanged until `T0-a` is decided.

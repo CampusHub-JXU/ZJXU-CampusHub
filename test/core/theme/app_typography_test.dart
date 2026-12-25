@@ -63,10 +63,23 @@ void main() {
     expect(AppChromeType.segment.fontSize, 13.5);
     expect(AppChromeType.dock.fontSize, 11);
 
-    // O4 按字数三档下台阶。
-    expect(AppHeroType.forTitle('高等数学A').fontSize, 34);
-    expect(AppHeroType.forTitle('计算机组成原理实验').fontSize, 28);
-    expect(AppHeroType.forTitle('习近平新时代中国特色社会主义思想概论').fontSize, 22);
+    // O4 课名按 6 / 7、11 / 12 的边界切换，紧凑读数仍保持 34。
+    expect(AppHeroType.short.fontSize, 34);
+    for (final (name, size, weight, height) in [
+      ('高等数学A', 39, FontWeight.w700, 1.14),
+      ('课' * 6, 39, FontWeight.w700, 1.14),
+      ('课' * 7, 31, FontWeight.w700, 1.18),
+      ('计算机组成原理实验', 31, FontWeight.w700, 1.18),
+      ('课' * 11, 31, FontWeight.w700, 1.18),
+      ('课' * 12, 24, FontWeight.w600, 1.24),
+      ('习近平新时代中国特色社会主义思想概论', 24, FontWeight.w600, 1.24),
+    ]) {
+      final style = AppHeroType.forTitle(name);
+      expect(style.fontSize, size, reason: name);
+      expect(style.fontWeight, weight, reason: name);
+      expect(style.height, height, reason: name);
+      expect(AppHeroType.maxLinesFor(name), 2, reason: name);
+    }
   });
 
   test('AppThemeBuilder 亮 / 暗主题都注册了扩展，颜色跟随各自 ColorScheme', () {

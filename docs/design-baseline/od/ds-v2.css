@@ -310,10 +310,10 @@ body.ds-board {
 }
 
 /* O4: Adaptive Hero Subject (step-down by character length, max 2 lines) */
-.o4-hero-short { font-size: 34px; font-weight: 700; line-height: 1.14; letter-spacing: -0.7px; margin: 0; }
-.o4-hero-mid   { font-size: 28px; font-weight: 700; line-height: 1.18; letter-spacing: -0.5px; margin: 0; }
+.o4-hero-short { font-size: 39px; font-weight: 700; line-height: 1.14; letter-spacing: -0.7px; margin: 0; }
+.o4-hero-mid   { font-size: 31px; font-weight: 700; line-height: 1.18; letter-spacing: -0.5px; margin: 0; }
 .o4-hero-long  {
-  font-size: 22px; font-weight: 600; line-height: 1.24; letter-spacing: -0.2px; margin: 0;
+  font-size: 24px; font-weight: 600; line-height: 1.24; letter-spacing: -0.2px; margin: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 

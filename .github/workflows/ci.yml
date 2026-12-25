@@ -122,6 +122,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: >-
           flutter test --no-pub --concurrency=1
+          test/core/theme/app_typography_test.dart
           test/features/home/home_primary_status_hero_test.dart
           test/features/home/home_surface_scene_test.dart
           test/features/home/home_page_test.dart
