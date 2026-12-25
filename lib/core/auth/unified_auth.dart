@@ -12,6 +12,7 @@ import '../crypto/auth_crypto.dart';
 import '../logging/app_logger.dart';
 import '../network/cancel_token_x.dart';
 import '../network/dio_client.dart';
+import '../network/network_epoch.dart';
 import '../network/proxy_fallback.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
@@ -32,17 +33,22 @@ export 'login_page_detection.dart'
 
 part 'unified_auth_challenge.dart';
 
-bool confirmsCasSessionRejection(Response<dynamic> response, String html) {
+bool confirmsCasSessionRejection(
+  Response<dynamic> response,
+  String html, {
+  bool localSessionExpected = false,
+}) {
   final uri = response.realUri;
   if (response.statusCode != 200 ||
       uri.origin != 'https://newca.zjxu.edu.cn' ||
       !isUnifiedAuthLoginEntryUrl(uri.toString())) {
     return false;
   }
+  if (!looksLikeUnifiedAuthLoginHtml(html)) return false;
+  if (localSessionExpected) return true;
   final cookie = response.requestOptions.headers[io.HttpHeaders.cookieHeader];
   return cookie is String &&
-      RegExp(r'(?:^|;\s*)(?:TGC|CASTGC)=[^;\s]+').hasMatch(cookie) &&
-      looksLikeUnifiedAuthLoginHtml(html);
+      RegExp(r'(?:^|;\s*)(?:TGC|CASTGC)=[^;\s]+').hasMatch(cookie);
 }
 
 bool urlHasCasTicket(String location) {
@@ -52,6 +58,24 @@ bool urlHasCasTicket(String location) {
   final ticket = uri.queryParameters['ticket'] ?? '';
   if (ticket.isEmpty) return false;
   return ticket.startsWith('ST-');
+}
+
+/// 统一认证「已确认过期」后的条件收敛结果。
+///
+/// 调用方据此决定是否提示用户：只有旧会话确实被收敛（持久撤销或条件清理
+/// 旧内存）时才提示；被显式登出、换号或新登录取代时绝不提示，也不得撤销新会话。
+enum ExpiredSessionRevocation {
+  /// 持久会话已按条件撤销，旧内存身份同步清理。
+  revoked,
+
+  /// 没有可信 epoch：只条件清理了旧内存身份，持久会话未动。
+  clearedInMemoryOnly,
+
+  /// 旧身份已被显式登出、换号或新登录取代，本次未做任何改动。
+  superseded,
+
+  /// 条件撤销调用失败（网络代次变化或持久化异常），状态未定。
+  failed,
 }
 
 bool isUnifiedAuthAuthenticatedUrl(String currentUrl) {
@@ -224,11 +248,19 @@ class UnifiedAuthService extends ChangeNotifier {
   void _touchSessionRevision() => _sessionRevision++;
 
   /// 同状态不 bump；空白账号不得写成已登录。
-  void _applySessionIdentity({required bool active, String? account}) {
+  void _applySessionIdentity({
+    required bool active,
+    String? account,
+    bool forceRevision = false,
+  }) {
     final trimmed = account?.trim();
     final nextActive = active && trimmed != null && trimmed.isNotEmpty;
     final nextAccount = nextActive ? trimmed : null;
-    if (_sessionActive == nextActive && currentAccount == nextAccount) return;
+    if (_sessionActive == nextActive &&
+        currentAccount == nextAccount &&
+        !forceRevision) {
+      return;
+    }
     _touchSessionRevision();
     _sessionActive = nextActive;
     currentAccount = nextAccount;
@@ -243,6 +275,7 @@ class UnifiedAuthService extends ChangeNotifier {
   Future<void>? _cookieSyncFuture;
   final Map<String, Future<bool?>> _sessionValidationFutures = {};
   final Map<String, bool> _sessionValidationSyncWebViewCookies = {};
+  final Map<String, bool> _sessionValidationRevokeOnInvalid = {};
 
   bool get isLoggedIn {
     final account = currentAccount?.trim();
@@ -290,6 +323,7 @@ class UnifiedAuthService extends ChangeNotifier {
   Future<bool?> validateSession({
     String serviceUrl = defaultServiceUrl,
     bool syncWebViewCookies = true,
+    bool revokeOnInvalid = true,
   }) {
     if (!isLoggedIn) return Future.value(false);
 
@@ -299,16 +333,24 @@ class UnifiedAuthService extends ChangeNotifier {
       _sessionValidationSyncWebViewCookies[validationKey] =
           (_sessionValidationSyncWebViewCookies[validationKey] ?? false) |
           syncWebViewCookies;
+      _sessionValidationRevokeOnInvalid[validationKey] =
+          (_sessionValidationRevokeOnInvalid[validationKey] ?? false) |
+          revokeOnInvalid;
       return existing;
     }
 
     _sessionValidationSyncWebViewCookies[validationKey] = syncWebViewCookies;
-    final future = _validateSessionInner(serviceUrl: serviceUrl);
+    _sessionValidationRevokeOnInvalid[validationKey] = revokeOnInvalid;
+    final future = _validateSessionInner(
+      serviceUrl: serviceUrl,
+      validationKey: validationKey,
+    );
     _sessionValidationFutures[validationKey] = future;
     return future.whenComplete(() {
       if (identical(_sessionValidationFutures[validationKey], future)) {
         _sessionValidationFutures.remove(validationKey);
         _sessionValidationSyncWebViewCookies.remove(validationKey);
+        _sessionValidationRevokeOnInvalid.remove(validationKey);
       }
     });
   }
@@ -327,14 +369,18 @@ class UnifiedAuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool?> _validateSessionInner({required String serviceUrl}) async {
+  Future<bool?> _validateSessionInner({
+    required String serviceUrl,
+    required String validationKey,
+  }) async {
     final revisionAtStart = _sessionRevision;
     try {
       final validator = debugSessionValidator;
       if (validator != null) {
         final result = await validator(serviceUrl);
         if (revisionAtStart != _sessionRevision) return null;
-        if (result == false) {
+        if (result == false &&
+            (_sessionValidationRevokeOnInvalid[validationKey] ?? false)) {
           await _markLoggedOutBestEffort();
         }
         return result;
@@ -369,10 +415,23 @@ class UnifiedAuthService extends ChangeNotifier {
               ));
 
       if (!hasActiveSession) {
-        if (!confirmsCasSessionRejection(response, html)) return null;
+        if (!confirmsCasSessionRejection(
+          response,
+          html,
+          localSessionExpected: isLoggedIn,
+        )) {
+          return null;
+        }
         if (revisionAtStart != _sessionRevision) return null;
-        AppLogger.instance.auth(LogLevel.warn, '统一认证会话已失效，标记登出');
-        await _markLoggedOutBestEffort();
+        final shouldRevoke =
+            _sessionValidationRevokeOnInvalid[validationKey] ?? false;
+        AppLogger.instance.auth(
+          LogLevel.warn,
+          shouldRevoke ? '统一认证会话已失效，标记登出' : '统一认证会话已失效，保留身份等待静默恢复',
+        );
+        if (shouldRevoke) {
+          await _markLoggedOutBestEffort();
+        }
         return false;
       }
 
@@ -589,6 +648,94 @@ class UnifiedAuthService extends ChangeNotifier {
     _invalidateAllChallenges();
     notifyListeners();
     await _clearWebViewCasCookies();
+    return true;
+  }
+
+  /// 读取统一认证持久 epoch；读失败返回 `-1`，调用方不得据此无条件撤销。
+  Future<int> durableUnifiedEpochOrUnknown() async {
+    try {
+      return await AuthSessionPersistence.instance.readEpoch(
+        CredentialSessionDomain.unified,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证持久 epoch 读取失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return -1;
+    }
+  }
+
+  /// 仅在当前内存身份与持久 epoch 都仍属于本次失效会话时撤销。
+  ///
+  /// 用于业务侧已拿到明确 CAS 过期证据、但无法静默恢复的场景；显式登出、
+  /// 换号或同账号旁路重登会推进 revision/epoch，本方法自动 no-op。
+  Future<ExpiredSessionRevocation> revokeExpiredSessionIfCurrent({
+    required int revision,
+    String? account,
+    required int expectedEpoch,
+  }) async {
+    final owner = account?.trim() ?? '';
+    if (owner.isEmpty ||
+        _sessionRevision != revision ||
+        (currentAccount?.trim() ?? '') != owner) {
+      return ExpiredSessionRevocation.superseded;
+    }
+    if (expectedEpoch < 0) {
+      final cleared = _clearExpiredSessionInMemory(
+        revision: revision,
+        owner: owner,
+      );
+      return cleared
+          ? ExpiredSessionRevocation.clearedInMemoryOnly
+          : ExpiredSessionRevocation.superseded;
+    }
+    bool revoked;
+    try {
+      revoked = await AuthSessionPersistence.instance.revoke(
+        CredentialSessionDomain.unified,
+        expectedEpoch: expectedEpoch,
+      );
+    } on NetworkEpochChanged {
+      rethrow;
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '统一认证过期条件撤销失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return ExpiredSessionRevocation.failed;
+    }
+    if (!revoked) return ExpiredSessionRevocation.superseded;
+    final cleared = _clearExpiredSessionInMemory(
+      revision: revision,
+      owner: owner,
+    );
+    if (!cleared) {
+      // 持久撤销成功后、清理内存前出现了同账号旁路重登：新会话属于更高
+      // epoch，保留其内存与 WebView Cookie，不把新登录当成旧过期。
+      return ExpiredSessionRevocation.superseded;
+    }
+    await _clearWebViewCasCookies();
+    return ExpiredSessionRevocation.revoked;
+  }
+
+  bool _clearExpiredSessionInMemory({
+    required int revision,
+    required String owner,
+  }) {
+    if (_sessionRevision != revision ||
+        (currentAccount?.trim() ?? '') != owner) {
+      return false;
+    }
+    _touchSessionRevision();
+    _sessionActive = false;
+    currentAccount = null;
+    _invalidateAllChallenges();
+    notifyListeners();
     return true;
   }
 

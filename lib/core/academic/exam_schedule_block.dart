@@ -19,6 +19,7 @@ class ScheduleExamBlock {
     required this.weekday,
     required this.startLesson,
     required this.endLesson,
+    this.slotHeight = scheduleGridSlotHeight,
     required this.topOffset,
     required this.height,
   });
@@ -33,6 +34,7 @@ class ScheduleExamBlock {
   final int endLesson;
 
   /// 相对课表网格顶部（第 1 节顶部）的逻辑像素位置与高度。
+  final double slotHeight;
   final double topOffset;
   final double height;
 
@@ -185,6 +187,7 @@ scheduleExamsForWeek({
         weekday: examDay.weekday,
         startLesson: lessonSpan.startLesson,
         endLesson: lessonSpan.endLesson,
+        slotHeight: slotHeight,
         topOffset: top,
         height: height,
       ),

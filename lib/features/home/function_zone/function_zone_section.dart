@@ -794,6 +794,10 @@ class _LargeFunctionTile extends StatelessWidget {
                     child: Icon(entry.icon, size: 34, color: iconColor),
                   ),
                   const Spacer(),
+                  if (entry.isNew) ...[
+                    _NewFeatureTag(color: entry.accentColor),
+                    const SizedBox(width: 4),
+                  ],
                   if (pinned) ...[
                     Icon(Icons.push_pin_rounded, size: 13, color: cs.primary),
                     const SizedBox(width: 4),
@@ -898,6 +902,10 @@ class _WideFunctionTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (entry.isNew) ...[
+                          const SizedBox(width: 4),
+                          _NewFeatureTag(color: entry.accentColor),
+                        ],
                         if (pinned) ...[
                           const SizedBox(width: 4),
                           Icon(
@@ -928,6 +936,37 @@ class _WideFunctionTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewFeatureTag extends StatelessWidget {
+  const _NewFeatureTag({required this.color, this.compact = false});
+
+  final Color color;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? AppSpacing.xs : AppSpacing.compact,
+        vertical: compact ? AppSpacing.xxs / 2 : AppSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.26 : 0.14),
+        borderRadius: BorderRadius.circular(AppRadius.tag),
+      ),
+      child: Text(
+        'NEW',
+        style: context.appText.tag.copyWith(
+          color: isDark ? Color.lerp(color, Colors.white, 0.35) : color,
+          fontWeight: FontWeight.w700,
+          fontSize: compact ? 8.5 : null,
+          height: 1,
         ),
       ),
     );
@@ -998,11 +1037,21 @@ class _SmallFunctionTile extends StatelessWidget {
               if (pinned)
                 Positioned(
                   top: 0,
-                  right: 0,
+                  left: entry.isNew ? 0 : null,
+                  right: entry.isNew ? null : 0,
                   child: Icon(
                     Icons.push_pin_rounded,
                     size: 11,
                     color: cs.primary,
+                  ),
+                ),
+              if (entry.isNew)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: _NewFeatureTag(
+                    color: entry.accentColor,
+                    compact: true,
                   ),
                 ),
             ],

@@ -8,6 +8,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_surface_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/academic_sheet_builder.dart';
+import '../../../shared/widgets/preferred_campus_scope.dart';
 import '../schedule_week_view_model.dart';
 
 const examAmber = AppColors.warning;
@@ -180,10 +181,13 @@ class ScheduleExamCell extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, box) {
                   // 同时段并排时列宽可能不足两个汉字，保留一个可缩放的排版宽度。
+                  final gap = box.maxHeight < 90
+                      ? AppSpacing.xxs
+                      : AppSpacing.xs;
                   final width = box.maxWidth.clamp(28.0, double.infinity);
                   return FittedBox(
                     fit: BoxFit.scaleDown,
-                    alignment: Alignment.topLeft,
+                    alignment: Alignment.bottomCenter,
                     child: ConstrainedBox(
                       constraints: BoxConstraints.tightFor(width: width)
                           .copyWith(minHeight: box.maxHeight),
@@ -197,29 +201,35 @@ class ScheduleExamCell extends StatelessWidget {
                             children: [
                               Text(
                                 '考试',
+                                key: const ValueKey('schedule-exam-badge'),
                                 style: AppScheduleType.slotTime.copyWith(
                                   color: context.appSurfaces.warning,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(height: AppSpacing.xs),
+                              SizedBox(height: gap),
                               Text(
                                 examField(exam.courseName),
                                 style: AppScheduleType.cellTitle.copyWith(
                                   color: colors.onSurface,
                                 ),
-                                maxLines: box.maxHeight >= 120 ? 4 : 2,
+                                maxLines: box.maxHeight >= 120 ? 4 : 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
                           Padding(
-                            padding: const EdgeInsets.only(top: AppSpacing.xs),
+                            padding: EdgeInsets.only(top: gap),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  examField(exam.location),
+                                  examField(
+                                    formatExamLocation(
+                                      exam,
+                                      PreferredCampusScope.of(context),
+                                    ),
+                                  ),
                                   textAlign: TextAlign.end,
                                   style: AppScheduleType.cellRoom.copyWith(
                                     color: colors.onSurfaceVariant,
@@ -227,7 +237,7 @@ class ScheduleExamCell extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(height: AppSpacing.xs),
+                                SizedBox(height: gap),
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(

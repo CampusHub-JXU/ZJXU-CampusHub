@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:go_router/go_router.dart';
 
+import '../core/auth/auth_expiry_notifier.dart';
 import '../core/logging/app_logger.dart';
+import '../shared/widgets/login_shell.dart';
 import '../shared/widgets/preferred_campus_scope.dart';
 import '../core/network/proxy_mode.dart';
 import '../core/theme/app_preferences_controller.dart';
@@ -21,6 +23,10 @@ import 'theme.dart';
 
 typedef SystemProxyDetector = Future<String?> Function({String testUrl});
 typedef ConnectivityChecker = Future<List<ConnectivityResult>> Function();
+typedef AuthExpiryAction = Future<void> Function(
+  BuildContext context,
+  AuthExpiryNotice notice,
+);
 
 class JXUCampusHubApp extends StatefulWidget {
   JXUCampusHubApp({
@@ -31,6 +37,7 @@ class JXUCampusHubApp extends StatefulWidget {
     this.startupProxyWarningDuration = const Duration(seconds: 4),
     this.onStartupProxyWarningShown,
     Future<void> Function(NavigatorState rootNavigator)? welcomeGate,
+    this.onAuthExpiryAction,
   }) : routerConfig = routerConfig ?? appRouter,
        systemProxyDetector = systemProxyDetector ?? detectSystemProxy,
        connectivityChecker = connectivityChecker ?? _defaultConnectivityChecker,
@@ -45,6 +52,9 @@ class JXUCampusHubApp extends StatefulWidget {
   /// 首启 / 版本更新迎新闸门；测试注入以禁用（避免遮罩挡住被测页面）。
   final Future<void> Function(NavigatorState rootNavigator) welcomeGate;
 
+  /// 登录失效提示中“去登录”的动作；测试可注入以验证路由与弹窗接线。
+  final AuthExpiryAction? onAuthExpiryAction;
+
   static Future<void> _defaultWelcomeGate(NavigatorState rootNavigator) async {
     final mode = await WelcomeFlow.resolveMode();
     if (mode == null || !rootNavigator.mounted) return;
@@ -56,6 +66,27 @@ class JXUCampusHubApp extends StatefulWidget {
       onCalendarShortcut: (_) => appRouter.pushNamed('settings'),
       onAiShortcut: (_) => unawaited(appRouter.pushNamed('ai-settings')),
     );
+  }
+
+  static Future<void> _defaultAuthExpiryAction(
+    BuildContext context,
+    AuthExpiryNotice notice,
+  ) async {
+    switch (notice.domain) {
+      case AuthExpiryDomain.unified:
+        await showUnifiedAuthLoginModal(
+          context,
+          title: '登录一卡通',
+          alsoEstablishAcademicSession: true,
+        );
+        return;
+      case AuthExpiryDomain.academic:
+        await showAcademicSystemLoginModal(context);
+        return;
+      case AuthExpiryDomain.secondClassroom:
+        GoRouter.of(context).goNamed('second-classroom');
+        return;
+    }
   }
 
   static Future<List<ConnectivityResult>> _defaultConnectivityChecker() {
@@ -75,11 +106,15 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
   bool _startupProxyWarningShown = false;
   bool _startupProxyWarningScheduled = false;
   bool _welcomeGateRequested = false;
+  bool _authExpiryNoticeScheduled = false;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+  _authExpirySnackBar;
 
   @override
   void initState() {
     super.initState();
     _preferencesController.addListener(_onPreferencesChanged);
+    AuthExpiryNotifier.instance.notice.addListener(_onAuthExpiryNotice);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_checkStartupGuards());
       unawaited(_requestWelcomeGate());
@@ -89,10 +124,94 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
   @override
   void dispose() {
     _preferencesController.removeListener(_onPreferencesChanged);
+    AuthExpiryNotifier.instance.notice.removeListener(_onAuthExpiryNotice);
     super.dispose();
   }
 
   void _onPreferencesChanged() => setState(() {});
+
+  void _onAuthExpiryNotice() {
+    if (AuthExpiryNotifier.instance.notice.value == null) {
+      _dismissAuthExpirySnackBar();
+      return;
+    }
+    if (_authExpiryNoticeScheduled) {
+      return;
+    }
+    _authExpiryNoticeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _authExpiryNoticeScheduled = false;
+      if (!mounted) return;
+      final notice = AuthExpiryNotifier.instance.notice.value;
+      if (notice == null) {
+        _dismissAuthExpirySnackBar();
+        return;
+      }
+      final messenger = rootScaffoldMessengerKey.currentState;
+      if (messenger == null) {
+        _onAuthExpiryNotice();
+        return;
+      }
+      _dismissAuthExpirySnackBar();
+      late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason>
+      controller;
+      controller = messenger.showSnackBar(
+        SnackBar(
+          content: Text(notice.message),
+          action: SnackBarAction(
+            label: '去登录',
+            onPressed: () {
+              if (identical(_authExpirySnackBar, controller)) {
+                _authExpirySnackBar = null;
+              }
+              controller.close();
+              AuthExpiryNotifier.instance.consume(notice);
+              unawaited(_handleAuthExpiryAction(notice));
+            },
+          ),
+        ),
+      );
+      _authExpirySnackBar = controller;
+      unawaited(
+        controller.closed.then((_) {
+          if (identical(_authExpirySnackBar, controller)) {
+            _authExpirySnackBar = null;
+          }
+        }),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _dismissAuthExpirySnackBar() {
+    final controller = _authExpirySnackBar;
+    _authExpirySnackBar = null;
+    controller?.close();
+  }
+
+  Future<void> _handleAuthExpiryAction(AuthExpiryNotice notice) async {
+    final delegate = widget.routerConfig.routerDelegate;
+    final navigatorContext = delegate is GoRouterDelegate
+        ? delegate.navigatorKey.currentContext
+        : null;
+    final target = navigatorContext ?? (mounted ? context : null);
+    if (target == null || !target.mounted) {
+      appRouter.goNamed('my');
+      return;
+    }
+    try {
+      await (widget.onAuthExpiryAction ??
+          JXUCampusHubApp._defaultAuthExpiryAction)(target, notice);
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '打开登录入口失败，已回退到我的页',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) appRouter.goNamed('my');
+    }
+  }
 
   /// 首启欢迎向导：第一帧之后检查 `welcome_completed` 标记，未完成的以
   /// 全屏路由盖在 shell 之上。延迟一帧重试——注入的 router 首帧时

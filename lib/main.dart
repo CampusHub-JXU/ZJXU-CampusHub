@@ -14,9 +14,11 @@ import 'app/course_reminder_coordinator.dart';
 import 'app/routes.dart';
 import 'app/theme.dart';
 import 'core/academic/schedule_model.dart';
+import 'core/auth/auth_expiry_notifier.dart';
 import 'core/auth/auth_session_persistence.dart';
 import 'core/auth/background_session_gate.dart';
 import 'core/auth/credential_store.dart';
+import 'core/auth/session_continuity_coordinator.dart';
 import 'core/auth/unified_auth.dart';
 import 'core/auth/zhengfang_auth.dart';
 import 'core/calendar/calendar_reminder_settings.dart';
@@ -108,6 +110,7 @@ Future<void> _startNormalAppServices() async {
   CalendarSyncCoordinator.instance.start();
   CourseReminderCoordinator.instance.start();
   SecondClassroomSubscriptionService.courseLoader = _loadSecondClassroomCourses;
+  AuthExpiryNotifier.instance.start();
   CampusRefreshCoordinator.instance.start();
   // 寝室电费身份对账：仅主引擎前台安装统一认证监听，登出 / 换号 /
   // 同号重登时串行取消残留的每日提醒与周期任务；监听同样早于认证暖
@@ -205,6 +208,10 @@ Future<void> _onAppResumed(int generation) async {
               // 再把新 Cookie 同步进 WebView。
               await DioClient.instance.reloadPersistedCookies();
               await auth.restoreSession();
+              await ZhengfangAuth.instance.restoreSession(
+                clearIfInactive: true,
+              );
+              await reloadBackgroundWidgetCaches();
             case BackgroundSessionChangeKind.revoked:
               // 后台探测到服务端会话过期并持久登出、且未能重登：前台内存身份对账，
               // 随后由前台刷新协调器按既有逻辑（opt-in / 冷却）自动恢复。
@@ -218,6 +225,9 @@ Future<void> _onAppResumed(int generation) async {
                   currentEpoch: currentEpoch,
                 )) {
                   await auth.markLoggedOut();
+                  SessionContinuityCoordinator.instance.noteUnifiedExpiry(
+                    account: change.account,
+                  );
                 }
               }
           }

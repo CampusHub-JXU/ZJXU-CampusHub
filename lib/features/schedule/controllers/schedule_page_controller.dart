@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/auth/zhengfang_auth.dart';
 import '../../../core/semester/semester_calendar.dart';
@@ -154,7 +153,6 @@ class SchedulePageController extends ChangeNotifier {
   bool _showNonCurrentWeekCourses = true;
   int _nonCurrentVersion = 0;
   int _axisHeightVersion = 0;
-  static const _axisHeightKey = 'schedule_axis_height';
   double _axisHeight = scheduleAxisHeightDefault;
   double get axisHeight => _axisHeight;
   Future<void> _preferenceWriteChain = Future<void>.value();
@@ -304,9 +302,8 @@ class SchedulePageController extends ChangeNotifier {
     final heightVersion = _axisHeightVersion;
     final show = await AppPreferencesStore.instance
         .loadShowNonCurrentWeekCourses();
-    final prefs = await SharedPreferences.getInstance();
+    final height = await AppPreferencesStore.instance.loadScheduleAxisHeight();
     if (_disposed) return;
-    final height = clampScheduleAxisHeight(prefs.getDouble(_axisHeightKey));
     var changed = false;
     if (version == _nonCurrentVersion && _showNonCurrentWeekCourses != show) {
       _showNonCurrentWeekCourses = show;
@@ -335,10 +332,7 @@ class SchedulePageController extends ChangeNotifier {
     return _preferenceWriteChain = _preferenceWriteChain.then((_) async {
       if (version != _axisHeightVersion) return;
       try {
-        final prefs = await SharedPreferences.getInstance();
-        if (!await prefs.setDouble(_axisHeightKey, next)) {
-          throw StateError('时间轴高度保存失败');
-        }
+        await AppPreferencesStore.instance.saveScheduleAxisHeight(next);
       } catch (_) {
         if (!_disposed && version == _axisHeightVersion) apply(previous);
       }

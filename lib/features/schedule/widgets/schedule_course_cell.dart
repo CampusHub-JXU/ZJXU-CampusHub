@@ -304,7 +304,18 @@ class ScheduleCourseCell extends StatelessWidget {
         : cellHeight >= 88
         ? 4
         : 2;
-    final classroomMaxLines = cellHeight >= 200 ? 4 : 2;
+    final classroomMaxLines = cellHeight >= 110 ? 4 : 2;
+    final roomStyle = AppScheduleType.cellRoom.copyWith(
+      color: metaColor,
+      fontSize:
+          ((dayColumnWidth -
+                          2 * gutter -
+                          CampusTokens.accentWidth -
+                          AppSpacing.xs) /
+                      4 -
+                  CampusTokens.divider)
+              .clamp(8.5, AppScheduleType.cellRoom.fontSize!),
+    );
     final room = PreferredCampusScope.location(context, course.classroom);
     final teacherMaxLines = cellHeight >= 160 ? 2 : 1;
     final showWeekTag = !isCurrentWeek && !narrow;
@@ -400,15 +411,14 @@ class ScheduleCourseCell extends StatelessWidget {
                                         alignment: Alignment.bottomRight,
                                         child: Text(
                                           room,
-                                          style: AppScheduleType.cellRoom
-                                              .copyWith(color: metaColor),
+                                          style: roomStyle,
                                           maxLines: classroomMaxLines,
                                           overflow: TextOverflow.ellipsis,
                                           textAlign: TextAlign.right,
                                         ),
                                       ),
                                     ],
-                                    if (cellHeight >= 130 &&
+                                    if (cellHeight >= 110 &&
                                         course.teacherName.isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Align(

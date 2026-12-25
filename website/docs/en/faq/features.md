@@ -37,6 +37,14 @@ Select the campus, building, floor and room. Tap a previous step to revise it, t
 
 Tap or drag the chart to inspect local samples. Power estimates need two successful readings 10 minutes to 3 hours apart. Historical samples remain visible if a refresh fails. Pausing background monitoring keeps existing readings.
 
+## Showers and hot water
+
+For dorms using QZXY Bluetooth meters, bind the meter by QR code, nearby search or manual entry. Nearby results show the last four address characters. Open Change device → Device details to verify the full address.
+
+Signing in can end a session in the official app or WeChat mini program. Signing out clears the local session and meter binding. Use the official service for top-ups and other water systems. Provider changes can interrupt access.
+
+Enable Bluetooth and nearby device access. Stay close to the meter until settlement completes. The provider reserves funds at the start and charges for actual use at the end. Retry stopping the water if settlement fails. Clearing the meter record does not issue a refund.
+
 ## Second classroom
 
 Use the bell to subscribe to activities with the same name. All space-separated keywords must match. Automatic enrollment applies across colleges. When enabled, notifications follow confirmed enrollment. Turn it off to receive opening alerts instead. Device scheduling, connectivity and channel settings affect delivery. The school determines final eligibility.

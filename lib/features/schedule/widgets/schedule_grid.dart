@@ -98,6 +98,8 @@ class ScheduleGrid extends StatefulWidget {
   State<ScheduleGrid> createState() => _ScheduleGridState();
 }
 
+enum _ScrollHintKind { none, course, exam }
+
 class _ScheduleGridState extends State<ScheduleGrid> {
   ScheduleAxis get axis => ScheduleAxis(widget.axisHeight);
   final GlobalKey _scrollAreaKey = GlobalKey();
@@ -108,6 +110,95 @@ class _ScheduleGridState extends State<ScheduleGrid> {
       widget.editableWeek && widget.isEditing && widget.onCourseMoved != null;
 
   /// 手指全局坐标 → 网格内容区坐标（节次列右侧、纵向已含滚动偏移）。
+  late final ScrollController _scrollController;
+  _ScrollHintKind _scrollHint = _ScrollHintKind.none;
+  bool _hintRefreshScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController()..addListener(_scheduleHintRefresh);
+    _scheduleHintRefresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScheduleGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.weekViewModel != widget.weekViewModel ||
+        oldWidget.axisHeight != widget.axisHeight ||
+        oldWidget.bottomInset != widget.bottomInset ||
+        oldWidget.showNonCurrentWeekCourses !=
+            widget.showNonCurrentWeekCourses) {
+      _scheduleHintRefresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_scheduleHintRefresh);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// 首帧 / 滚动 / 数据变化后重新评估「下方还有内容」的滚动提示。
+  void _scheduleHintRefresh() {
+    if (_hintRefreshScheduled) return;
+    _hintRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _hintRefreshScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final next = _computeScrollHint(_scrollController.position);
+      if (next == _scrollHint) return;
+      setState(() => _scrollHint = next);
+    });
+  }
+
+  /// 只有折叠线以下确实存在**本周**课程或考试块时才提示：
+  /// 下方有考试 → exam；否则下方有本周课程 → course；只剩空行 / 非本周
+  /// 课程或已经滚到底 → none。
+  _ScrollHintKind _computeScrollHint(ScrollPosition position) {
+    final visibleBottom =
+        position.pixels + position.viewportDimension - widget.bottomInset;
+
+    for (var day = 1; day <= 7; day++) {
+      for (final block in widget.weekViewModel.coursesForDay(day).exams) {
+        final bottom = axis.project(
+          (block.topOffset + block.height) * axis.row / block.slotHeight,
+          end: true,
+        );
+        if (bottom > visibleBottom + 2) {
+          return _ScrollHintKind.exam;
+        }
+      }
+    }
+    for (var day = 1; day <= 7; day++) {
+      final courses = widget.weekViewModel
+          .coursesForDay(day)
+          .currentWeekCourses;
+      for (final course in courses) {
+        final bottom =
+            axis.top(course.startLesson) +
+            axis.height(
+              course.startLesson,
+              course.endLesson - course.startLesson + 1,
+            );
+        if (bottom > visibleBottom + 2) return _ScrollHintKind.course;
+      }
+    }
+    return _ScrollHintKind.none;
+  }
+
+  void _scrollHintTapped() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent <= position.pixels) return;
+    _scrollController.animateTo(
+      position.maxScrollExtent,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   Offset? _scrollLocalOf(Offset global) {
     final box = _scrollAreaKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
@@ -198,118 +289,158 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 onSelectDay: widget.onSelectDay,
               ),
               Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(bottom: widget.bottomInset),
-                  physics: const ClampingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  child: CustomPaint(
-                    // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
-                    // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
-                    // 二维时间 × 星期矩阵没有坐标线就读不出行列关系。
-                    painter: _SlotGridLinePainter(
-                      color: surfaces.matrixLine,
-                      axis: axis,
-                    ),
-                    child: Stack(
-                      key: _scrollAreaKey,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ScheduleSlotColumn(
-                              axis: axis,
-                              slotColumnWidth: scheduleGridSlotColumnWidth,
-                            ),
-                            for (int day = 1; day <= 7; day++)
-                              RepaintBoundary(
-                                child: _DayColumn(
-                                  axis: axis,
-                                  hues: hues,
-                                  exams: widget.weekViewModel
-                                      .coursesForDay(day)
-                                      .exams,
-                                  currentWeekCourses: widget.weekViewModel
-                                      .coursesForDay(day)
-                                      .currentWeekCourses,
-                                  otherWeekCourses:
-                                      widget.showNonCurrentWeekCourses
-                                      ? widget.weekViewModel
-                                            .coursesForDay(day)
-                                            .otherWeekCourses
-                                      : const [],
-                                  dayColumnWidth: dayColumnWidth,
-                                  displayWeek: widget.currentWeek,
-                                  isEditing: widget.isEditing,
-                                  editEligibleWeek: editableWeek,
-                                  editReduced: widget.editReduced,
-                                  wiggleListenable: widget.wiggleListenable,
-                                  overrideForCourse: widget.overrideForCourse,
-                                  draggingEntry: _drag?.entry,
-                                  onCourseLongPress: widget.onCourseLongPress,
-                                  onCourseEditRequested:
-                                      widget.onCourseEditRequested,
-                                  onCourseRevertRequested:
-                                      widget.onCourseRevertRequested,
-                                  onCustomCourseDeleteRequested:
-                                      widget.onCustomCourseDeleteRequested,
-                                  onDragStart: _gesturesEnabled
-                                      ? _beginDrag
-                                      : null,
-                                  onDragUpdate: _gesturesEnabled
-                                      ? _updateDrag
-                                      : null,
-                                  onDragEnd: _gesturesEnabled
-                                      ? () => _commitDrag()
-                                      : null,
-                                  onDragCancel: _gesturesEnabled
-                                      ? () => _cancelDrag()
-                                      : null,
-                                ),
-                              ),
-                          ],
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (_) {
+                        _scheduleHintRefresh();
+                        return false;
+                      },
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        padding: EdgeInsets.only(bottom: widget.bottomInset),
+                        physics: const ClampingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
                         ),
-                        if (_drag != null) ...[
-                          Positioned(
-                            left:
-                                (_drag!.targetWeekday - 1) * dayColumnWidth +
-                                scheduleGridSlotColumnWidth,
-                            top: axis.top(_drag!.targetStartLesson),
-                            width: dayColumnWidth,
-                            height: axis.height(
-                              _drag!.targetStartLesson,
-                              _drag!.span,
-                            ),
-                            child: IgnorePointer(
-                              child: _DropTargetPreview(
-                                weekday: _drag!.targetWeekday,
-                                startLesson: _drag!.targetStartLesson,
-                                endLesson:
-                                    _drag!.targetStartLesson + _drag!.span - 1,
-                              ),
-                            ),
+                        child: CustomPaint(
+                          // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
+                          // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
+                          // 二维时间 × 星期矩阵没有坐标线就读不出行列关系。
+                          painter: _SlotGridLinePainter(
+                            color: surfaces.matrixLine,
+                            axis: axis,
                           ),
-                          Positioned(
-                            left:
-                                _drag!.fingerLocal.dx -
-                                _drag!.grabOffset.dx +
-                                scheduleGridSlotColumnWidth,
-                            top: _drag!.fingerLocal.dy - _drag!.grabOffset.dy,
-                            width: _drag!.cellWidth,
-                            height: axis.height(
-                              _drag!.entry.course.startLesson,
-                              _drag!.span,
-                            ),
-                            child: IgnorePointer(
-                              child: ExcludeSemantics(
-                                child: _DragGhostCard(drag: _drag!),
+                          child: Stack(
+                            key: _scrollAreaKey,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ScheduleSlotColumn(
+                                    axis: axis,
+                                    slotColumnWidth:
+                                        scheduleGridSlotColumnWidth,
+                                  ),
+                                  for (int day = 1; day <= 7; day++)
+                                    RepaintBoundary(
+                                      child: _DayColumn(
+                                        axis: axis,
+                                        hues: hues,
+                                        exams: widget.weekViewModel
+                                            .coursesForDay(day)
+                                            .exams,
+                                        currentWeekCourses: widget.weekViewModel
+                                            .coursesForDay(day)
+                                            .currentWeekCourses,
+                                        otherWeekCourses:
+                                            widget.showNonCurrentWeekCourses
+                                            ? widget.weekViewModel
+                                                  .coursesForDay(day)
+                                                  .otherWeekCourses
+                                            : const [],
+                                        dayColumnWidth: dayColumnWidth,
+                                        displayWeek: widget.currentWeek,
+                                        isEditing: widget.isEditing,
+                                        editEligibleWeek: editableWeek,
+                                        editReduced: widget.editReduced,
+                                        wiggleListenable:
+                                            widget.wiggleListenable,
+                                        overrideForCourse:
+                                            widget.overrideForCourse,
+                                        draggingEntry: _drag?.entry,
+                                        onCourseLongPress:
+                                            widget.onCourseLongPress,
+                                        onCourseEditRequested:
+                                            widget.onCourseEditRequested,
+                                        onCourseRevertRequested:
+                                            widget.onCourseRevertRequested,
+                                        onCustomCourseDeleteRequested: widget
+                                            .onCustomCourseDeleteRequested,
+                                        onDragStart: _gesturesEnabled
+                                            ? _beginDrag
+                                            : null,
+                                        onDragUpdate: _gesturesEnabled
+                                            ? _updateDrag
+                                            : null,
+                                        onDragEnd: _gesturesEnabled
+                                            ? () => _commitDrag()
+                                            : null,
+                                        onDragCancel: _gesturesEnabled
+                                            ? () => _cancelDrag()
+                                            : null,
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ),
+                              if (_drag != null) ...[
+                                Positioned(
+                                  left:
+                                      (_drag!.targetWeekday - 1) *
+                                          dayColumnWidth +
+                                      scheduleGridSlotColumnWidth,
+                                  top: axis.top(_drag!.targetStartLesson),
+                                  width: dayColumnWidth,
+                                  height: axis.height(
+                                    _drag!.targetStartLesson,
+                                    _drag!.span,
+                                  ),
+                                  child: IgnorePointer(
+                                    child: _DropTargetPreview(
+                                      weekday: _drag!.targetWeekday,
+                                      startLesson: _drag!.targetStartLesson,
+                                      endLesson:
+                                          _drag!.targetStartLesson +
+                                          _drag!.span -
+                                          1,
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left:
+                                      _drag!.fingerLocal.dx -
+                                      _drag!.grabOffset.dx +
+                                      scheduleGridSlotColumnWidth,
+                                  top:
+                                      _drag!.fingerLocal.dy -
+                                      _drag!.grabOffset.dy,
+                                  width: _drag!.cellWidth,
+                                  height: axis.height(
+                                    _drag!.entry.course.startLesson,
+                                    _drag!.span,
+                                  ),
+                                  child: IgnorePointer(
+                                    child: ExcludeSemantics(
+                                      child: _DragGhostCard(drag: _drag!),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
+                        ),
+                      ),
                     ),
-                  ),
+                    if (_scrollHint != _ScrollHintKind.none &&
+                        !widget.isEditing)
+                      Positioned(
+                        right: AppSpacing.sm,
+                        bottom: widget.bottomInset + AppSpacing.sm,
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('schedule-scroll-hint'),
+                          onPressed: _scrollHintTapped,
+                          icon: const Icon(
+                            Icons.arrow_downward_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _scrollHint == _ScrollHintKind.exam
+                                ? '下方有考试'
+                                : '下方有课程',
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -572,8 +703,11 @@ class _DayColumn extends StatelessWidget {
       for (final e in exams)
         (
           item: e,
-          top: axis.project(e.topOffset),
-          bottom: axis.project(e.topOffset + e.height, end: true),
+          top: axis.project(e.topOffset * axis.row / e.slotHeight),
+          bottom: axis.project(
+            (e.topOffset + e.height) * axis.row / e.slotHeight,
+            end: true,
+          ),
         ),
     ];
     // 非本周预览只填空位，优先最近三周；所有有效课程均保留。

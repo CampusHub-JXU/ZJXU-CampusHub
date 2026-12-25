@@ -45,6 +45,8 @@
 		<string>weixinULAPI</string>
 		<string>alipays</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>用于搜索并连接宿舍热水器，读取水表状态和控制用水。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描校园二维码</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>

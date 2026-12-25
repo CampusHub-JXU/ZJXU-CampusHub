@@ -204,6 +204,13 @@ void main() {
     await advance(tester);
     await tester.tap(find.text('时间轴高度'));
     await advance(tester);
+    await tester.tap(find.byKey(const ValueKey('schedule-axis-preset-76')));
+    await advance(tester);
+    expect(find.text('76 dp · 宽松'), findsOneWidget);
+    expect(tester.getSize(find.byType(ScheduleCourseCell).first).height, 152);
+    await tester.tap(find.text('恢复默认'));
+    await advance(tester);
+    expect(tester.getSize(find.byType(ScheduleCourseCell).first).height, 112);
     await tester.drag(find.byType(Slider), const Offset(500, 0));
     await advance(tester);
     final course = tester.getRect(find.byType(ScheduleCourseCell).first);
@@ -271,7 +278,7 @@ void main() {
         e = tester.getRect(exam);
     expect(a.overlaps(b) || a.overlaps(e) || b.overlaps(e), isFalse);
     expect(e.top - a.top, closeTo(56 * 15 / 40, .01));
-    for (final text in ['08:15–09:15', 'A101']) {
+    for (final text in ['08:15–09:15', 'A101 梁林']) {
       expect(
         find.descendant(of: exam, matching: find.text(text)),
         findsOneWidget,

@@ -90,6 +90,7 @@ docs/agents/session-databases.md
 .gradle/
 .slim/deepwork/
 packages/**/build/
+/tools/*_native_tests/ci/build/
 packages/**/android/.gradle/
 packages/**/.cxx/
 

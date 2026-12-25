@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jxu_campus_hub/core/theme/app_preferences_controller.dart';
 import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
+import 'package:jxu_campus_hub/core/auth/auth_expiry_notifier.dart';
 import 'package:jxu_campus_hub/core/auth/auth_operation_coordinator.dart';
 import 'package:jxu_campus_hub/core/auth/auth_recovery_state_store.dart';
 import 'package:jxu_campus_hub/core/auth/auth_session_persistence.dart';
@@ -61,6 +62,7 @@ Future<void> resetTestEnvironment() async {
   AppPreferencesController.instance.debugReset();
   UnifiedAuthService.instance.debugReset();
   ZhengfangAuth.instance.debugReset();
+  AuthExpiryNotifier.instance.debugReset();
   AcademicCasSsoAdapter.instance.debugReset();
   WebVpnCompat.instance.debugReset();
   AuthRecoveryStateStore.instance.debugReset();

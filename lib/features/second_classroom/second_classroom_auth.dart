@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/cas_routed_access.dart';
+import '../../core/auth/auth_expiry_notifier.dart';
+import '../../core/auth/auth_recovery_state_store.dart';
+import '../../core/auth/automatic_login.dart';
 import '../../core/auth/login_page_detection.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
@@ -37,6 +40,10 @@ enum SecondClassroomAuthState {
 
 typedef SecondClassroomAccountProvider = String? Function();
 typedef SecondClassroomCasLoggedInProvider = bool Function();
+typedef SecondClassroomAutomaticLogin =
+    Future<AutomaticLoginAttemptResult> Function({
+      required String expectedAccount,
+    });
 
 typedef _TicketResult = ({
   SecondClassroomRoute route,
@@ -64,6 +71,7 @@ class SecondClassroomAuth {
     CookieJar? cookieJar,
     SecondClassroomAccountProvider? accountProvider,
     SecondClassroomCasLoggedInProvider? casLoggedInProvider,
+    this.automaticLogin,
     DateTime Function()? nowProvider,
     bool bindAuthListener = true,
   }) : _injectedDio = dio,
@@ -90,6 +98,7 @@ class SecondClassroomAuth {
   final CookieJar? _injectedCookieJar;
   final SecondClassroomAccountProvider _accountProvider;
   final SecondClassroomCasLoggedInProvider _casLoggedInProvider;
+  final SecondClassroomAutomaticLogin? automaticLogin;
   final DateTime Function() _now;
 
   bool _authenticated = false;
@@ -208,11 +217,15 @@ class SecondClassroomAuth {
 
     _resetValidation();
     final auth = UnifiedAuthService.instance;
-    final revision = auth.sessionRevision;
+    var revision = auth.sessionRevision;
     bool isCurrent() =>
         _casLoggedInProvider() &&
         _accountProvider()?.trim() == account &&
         (_injectedDio != null || auth.sessionRevision == revision);
+    final expectedEpoch = _injectedDio == null
+        ? await auth.durableUnifiedEpochOrUnknown()
+        : -1;
+    if (!isCurrent()) return SecondClassroomAuthState.unavailable;
 
     try {
       var route = forceWebVpn
@@ -220,16 +233,54 @@ class SecondClassroomAuth {
           : SecondClassroomRoute.direct;
       var gatewayRetried = false;
       var businessSessionRetried = false;
-      for (var attempt = 0; attempt < 3; attempt++) {
+      var casRecoveryAttempted = false;
+      for (var attempt = 0; attempt < 4; attempt++) {
         final ticket = await _exchangeTicket(route, isCurrent);
         if (!isCurrent()) return SecondClassroomAuthState.unavailable;
         route = ticket.route;
         final failure = ticket.failure;
 
         if (failure != null) {
-          if (failure != SecondClassroomAuthState.needsLogin ||
-              route != SecondClassroomRoute.webVpn ||
-              gatewayRetried) {
+          final shouldTryGateway =
+              failure == SecondClassroomAuthState.needsLogin &&
+              route == SecondClassroomRoute.webVpn &&
+              !gatewayRetried;
+          if (!shouldTryGateway) {
+            if (failure == SecondClassroomAuthState.needsLogin &&
+                !casRecoveryAttempted) {
+              casRecoveryAttempted = true;
+              final recovery = await _attemptCasRecovery(account);
+              if (recovery.outcome == AutomaticLoginOutcome.committed) {
+                final recoveredAccount = _accountProvider()?.trim();
+                if (!_casLoggedInProvider() || recoveredAccount != account) {
+                  return SecondClassroomAuthState.unavailable;
+                }
+                revision = auth.sessionRevision;
+                route = forceWebVpn
+                    ? SecondClassroomRoute.webVpn
+                    : SecondClassroomRoute.direct;
+                gatewayRetried = false;
+                businessSessionRetried = false;
+                continue;
+              }
+              if (recovery.outcome == AutomaticLoginOutcome.busy ||
+                  recovery.outcome == AutomaticLoginOutcome.cooldown) {
+                return SecondClassroomAuthState.unavailable;
+              }
+              if (!isCurrent()) return SecondClassroomAuthState.unavailable;
+              final casSettled = await _expireCasIfCurrent(
+                revision: revision,
+                account: account,
+                expectedEpoch: expectedEpoch,
+              );
+              if (!casSettled) return SecondClassroomAuthState.unavailable;
+              await _reportCasExpired(
+                account: account,
+                automaticLoginPaused:
+                    recovery.outcome == AutomaticLoginOutcome.manualRequired,
+              );
+              return SecondClassroomAuthState.needsLogin;
+            }
             return failure;
           }
         } else {
@@ -247,6 +298,11 @@ class SecondClassroomAuth {
             _validatedAt = _now();
             _validatedRoute = route;
             _validatedRevision = revision;
+            unawaited(
+              AuthExpiryNotifier.instance.markRecovered(
+                domain: AuthExpiryDomain.secondClassroom,
+              ),
+            );
           }
           if (state == SecondClassroomAuthState.needsLogin &&
               !probe.gatewayBounce &&
@@ -261,7 +317,16 @@ class SecondClassroomAuth {
             );
             continue;
           }
-          if (!probe.gatewayBounce || gatewayRetried) return state;
+          if (!probe.gatewayBounce || gatewayRetried) {
+            if (state == SecondClassroomAuthState.needsLogin) {
+              await AuthExpiryNotifier.instance.report(
+                domain: AuthExpiryDomain.secondClassroom,
+                account: account,
+                message: '第二课堂登录已过期，请重新登录',
+              );
+            }
+            return state;
+          }
           route = SecondClassroomRoute.webVpn;
         }
 
@@ -300,6 +365,81 @@ class SecondClassroomAuth {
       return SecondClassroomAuthState.failed;
     }
   }
+
+  Future<AutomaticLoginAttemptResult> _attemptCasRecovery(
+    String expectedAccount,
+  ) async {
+    try {
+      final callback = automaticLogin;
+      if (callback != null) {
+        return await callback(expectedAccount: expectedAccount);
+      }
+      return await AutomaticLoginService.instance.attemptWithReceipt(
+        AuthRecoveryDomain.cas,
+        expectedAccount: expectedAccount,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '第二课堂触发统一认证自动恢复失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const AutomaticLoginAttemptResult(
+        outcome: AutomaticLoginOutcome.failed,
+      );
+    }
+  }
+
+  /// 收敛已确认过期的统一认证会话；只有旧会话确实被收敛时才返回 true。
+  Future<bool> _expireCasIfCurrent({
+    required int revision,
+    required String account,
+    required int expectedEpoch,
+  }) async {
+    if (_injectedDio != null) return true;
+    final unified = UnifiedAuthService.instance;
+    final owner = account.trim();
+    if (unified.sessionRevision != revision ||
+        (unified.currentAccount?.trim() ?? '') != owner) {
+      return false;
+    }
+    ExpiredSessionRevocation settlement;
+    try {
+      settlement = await unified.revokeExpiredSessionIfCurrent(
+        revision: revision,
+        account: account,
+        expectedEpoch: expectedEpoch,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '第二课堂确认 CAS 过期后收敛统一认证状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+    switch (settlement) {
+      case ExpiredSessionRevocation.superseded:
+      case ExpiredSessionRevocation.failed:
+        return false;
+      case ExpiredSessionRevocation.revoked:
+      case ExpiredSessionRevocation.clearedInMemoryOnly:
+        break;
+    }
+    return !unified.isLoggedIn;
+  }
+
+  Future<void> _reportCasExpired({
+    required String account,
+    required bool automaticLoginPaused,
+  }) => AuthExpiryNotifier.instance.report(
+    domain: AuthExpiryDomain.unified,
+    account: account,
+    automaticRecoveryPaused: automaticLoginPaused,
+    message: automaticLoginPaused ? '自动登录已暂停，请手动登录一次' : '统一认证登录已过期，请重新登录',
+  );
 
   /// 为 WebView 申请一次性 CAS ticket 入口 URL（不消费 ticket，交由 WebView 自行消费建立原生 SESSION）。
   Future<String?> issueWebViewEntryUrl() async {

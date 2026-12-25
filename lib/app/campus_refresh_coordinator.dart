@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/auth/auth_recovery_state_store.dart';
 import '../core/auth/automatic_login.dart';
 import '../core/auth/connect_mode_resolver.dart';
+import '../core/auth/session_continuity_coordinator.dart';
 import '../core/auth/unified_auth.dart';
 import '../core/auth/zhengfang_auth.dart';
 import '../core/async/run_isolated.dart';
@@ -81,7 +82,10 @@ class CampusRefreshCoordinator {
       requestRefresh(trigger: RefreshTrigger.lifecycle);
 
   void _onUsableEpochChanged() {
-    if (_online) requestRefresh(trigger: RefreshTrigger.lifecycle);
+    if (_online) {
+      SessionContinuityCoordinator.instance.invalidateThrottle();
+      requestRefresh(trigger: RefreshTrigger.lifecycle);
+    }
   }
 
   void _startTimer() {
@@ -95,6 +99,7 @@ class CampusRefreshCoordinator {
     if (foreground && !_foreground) ConnectModeResolver.instance.invalidate();
     _foreground = foreground;
     AutomaticLoginService.instance.setForeground(foreground);
+    SessionContinuityCoordinator.instance.setForeground(foreground);
     _startTimer();
     if (foreground) {
       _lifecycleChecksPending = true;
@@ -141,10 +146,14 @@ class CampusRefreshCoordinator {
     if (_refresh != null) return _refresh();
     final lifecycleChecks = _lifecycleChecksPending;
     _lifecycleChecksPending = false;
+    final continuity = _online
+        ? _isolate('会话续期巡检', SessionContinuityCoordinator.instance.checkDue)
+        : Future<void>.value();
     final casReady = _online && !UnifiedAuthService.instance.isLoggedIn
         ? _restoreSession('统一认证恢复', AuthRecoveryDomain.cas)
         : Future<void>.value();
     await Future.wait([
+      continuity,
       if (_online) _runAcademicRefreshes(),
       _isolate('校园卡刷新', () async {
         await casReady;

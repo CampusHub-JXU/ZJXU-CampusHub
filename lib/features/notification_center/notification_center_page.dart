@@ -478,6 +478,17 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   void initState() {
     super.initState();
     NoticeSyncStore.instance.unreadSummary.addListener(_onStoreChanged);
+    // 首页 / 后台任务通常已把收件箱加载到内存：有缓存就先直接展示，
+    // 不等磁盘 reload，避免进页先闪一帧 loading 再整页重建造成突兀卡顿。
+    final cached = NoticeSyncStore.instance;
+    if (cached.state.inbox.isNotEmpty) {
+      _notices = NoticeRelevance.orderByRelevanceThenDate(
+        cached.visibleInbox.toList(growable: false),
+        UserProfileController.instance.effectiveEnrollmentYear,
+      );
+      _unreadIds = Set<String>.of(cached.state.unreadIds);
+      _loading = false;
+    }
     _reloadFromDisk();
   }
 
@@ -493,25 +504,55 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   Future<void> _reloadFromDisk() async {
     await NoticeSyncStore.instance.reload();
     if (!mounted) return;
-    _applySnapshot();
-    setState(() => _loading = false);
+    _applySnapshot(clearLoading: true);
   }
 
   void _onStoreChanged() {
     if (!mounted) return;
-    _applySnapshot();
+    _applySnapshot(clearLoading: true);
   }
 
-  void _applySnapshot() {
+  void _applySnapshot({bool clearLoading = false}) {
     final snapshot = NoticeSyncStore.instance.state;
+    // 收件箱本身已按日期倒序；再按用户年级把明确不相关的沉底。
+    final nextNotices = NoticeRelevance.orderByRelevanceThenDate(
+      NoticeSyncStore.instance.visibleInbox.toList(growable: false),
+      UserProfileController.instance.effectiveEnrollmentYear,
+    );
+    final nextUnreadIds = Set<String>.of(snapshot.unreadIds);
+    final nextLoading = clearLoading ? false : _loading;
+    if (nextLoading == _loading &&
+        _sameNoticeList(_notices, nextNotices) &&
+        _sameStringSet(_unreadIds, nextUnreadIds)) {
+      return;
+    }
     setState(() {
-      // 收件箱本身已按日期倒序；再按用户年级把明确不相关的沉底。
-      _notices = NoticeRelevance.orderByRelevanceThenDate(
-        NoticeSyncStore.instance.visibleInbox.toList(growable: false),
-        UserProfileController.instance.effectiveEnrollmentYear,
-      );
-      _unreadIds = Set<String>.of(snapshot.unreadIds);
+      _notices = nextNotices;
+      _unreadIds = nextUnreadIds;
+      _loading = nextLoading;
     });
+  }
+
+  static bool _sameNoticeList(List<Notice> a, List<Notice> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final left = a[i];
+      final right = b[i];
+      if (left.id != right.id ||
+          left.title != right.title ||
+          left.url != right.url ||
+          left.category != right.category ||
+          left.date != right.date) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _sameStringSet(Set<String> a, Set<String> b) {
+    if (identical(a, b)) return true;
+    return a.length == b.length && a.containsAll(b);
   }
 
   /// 手动刷新：force 同步（绕过时间节流、不弹系统通知）后重载收件箱。
@@ -533,7 +574,8 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
             outcome.fetchStatus == NoticeFetchStatus.unavailable;
       });
     } finally {
-      await NoticeSyncStore.instance.reload();
+      // 已读内容变化时未读摘要可能保持不变，刷新后仍需同步完整列表。
+      await _reloadFromDisk();
     }
   }
 

@@ -2,9 +2,13 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/async/refresh_backoff.dart';
+import '../core/auth/academic_auth_guard.dart';
 import '../core/auth/auth_recovery_state_store.dart';
+import '../core/auth/auth_session_persistence.dart';
 import '../core/auth/background_auth_run.dart';
 import '../core/auth/background_session_gate.dart';
+import '../core/auth/credential_store.dart';
+import '../core/auth/session_continuity_coordinator.dart';
 import '../core/auth/unified_auth.dart';
 import '../core/auth/zhengfang_auth.dart';
 import '../core/logging/app_logger.dart';
@@ -38,6 +42,7 @@ class CampusBackgroundMaintenance {
     Future<bool> Function()? online,
     Future<bool> Function()? hostActive,
     Future<bool> Function()? secondClassroom,
+    Future<bool> Function()? sessionContinuity,
     Future<bool> Function()? usage,
     Future<bool> Function()? electricity,
     Future<bool> Function()? notice,
@@ -49,6 +54,7 @@ class CampusBackgroundMaintenance {
            hostActive ?? BackgroundSessionGate.instance.isForegroundActive,
        _secondClassroom =
            secondClassroom ?? SecondClassroomBackground.instance.runMonitor,
+       _sessionContinuity = sessionContinuity ?? _checkSessionContinuity,
        _usage = usage ?? DormUsageBackground.instance.run,
        _electricity =
            electricity ??
@@ -66,6 +72,7 @@ class CampusBackgroundMaintenance {
   final Future<bool> Function() _online;
   final Future<bool> Function() _hostActive;
   final Future<bool> Function() _secondClassroom;
+  final Future<bool> Function() _sessionContinuity;
   final Future<bool> Function() _usage;
   final Future<bool> Function() _electricity;
   final Future<bool> Function() _notice;
@@ -201,6 +208,12 @@ class CampusBackgroundMaintenance {
         _secondClassroom,
         network: true,
       );
+      await due(
+        'session_continuity',
+        const Duration(hours: 4),
+        _sessionContinuity,
+        network: true,
+      );
       await due('usage', const Duration(hours: 1), _usage, network: true);
       await due('grades', GradesService.refreshWindow, _grades, network: true);
     }
@@ -259,6 +272,72 @@ class CampusBackgroundMaintenance {
         return true;
       },
     );
+    return run.value ?? false;
+  }
+
+  /// 低频主动续期：验证并恢复 CAS / 教务会话，避免用户数日后首次打开页面
+  /// 才遇到登录页。登录仍只走既有 AutomaticLoginService 与持久 ticket 提交。
+  static Future<bool> _checkSessionContinuity() async {
+    final run = await BackgroundAuthRun.execute<bool>(
+      label: '会话续期巡检',
+      pinDomains: const {AuthRecoveryDomain.cas, AuthRecoveryDomain.academic},
+      body: (session) async {
+        if (!await session.context.allowed()) return false;
+        await DioClient.instance.ensureInitialized();
+        await DioClient.instance.reloadPersistedCookies();
+        await UnifiedAuthService.instance.restoreSession(
+          syncWebViewCookies: false,
+          clearIfInactive: true,
+        );
+        await ZhengfangAuth.instance.restoreSession(clearIfInactive: true);
+        if (!await session.context.allowed()) return false;
+
+        final cas = await SessionContinuityCoordinator.instance
+            .checkUnifiedSession(retryWhenLoggedOut: true);
+        if (!await session.context.allowed()) return false;
+
+        var recorded = false;
+        switch (cas.outcome) {
+          case UnifiedSessionContinuityOutcome.recovered:
+            session.recordChange(BackgroundSessionChangeKind.committed);
+            recorded = true;
+            break;
+          case UnifiedSessionContinuityOutcome.expired:
+            session.recordChange(
+              BackgroundSessionChangeKind.revoked,
+              account: cas.account,
+              readEpoch: () async {
+                final disk = await AuthSessionPersistence.instance.readEpoch(
+                  CredentialSessionDomain.unified,
+                );
+                final pinned = session.context.pinnedEpoch(
+                  CredentialSessionDomain.unified,
+                );
+                return pinned != null && disk != pinned ? null : disk;
+              },
+            );
+            recorded = true;
+            break;
+          case UnifiedSessionContinuityOutcome.skipped:
+          case UnifiedSessionContinuityOutcome.healthy:
+          case UnifiedSessionContinuityOutcome.recovering:
+          case UnifiedSessionContinuityOutcome.unknown:
+            break;
+        }
+
+        final academic = await AcademicAuthGuard.ensureSessionHealthy(
+          caller: 'background_continuity',
+        );
+        if (!await session.context.allowed()) return false;
+        if (!recorded && academic) {
+          session.recordChange(BackgroundSessionChangeKind.refreshed);
+        }
+        // 忙碌 / 冷却 / 瞬时恢复失败交给 WorkManager 的失败退避再试；
+        // 手动暂停或未开启自动恢复不反复消耗后台预算。
+        return !cas.retryable;
+      },
+    );
+    if (!run.claimed) return true;
     return run.value ?? false;
   }
 }

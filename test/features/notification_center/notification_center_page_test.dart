@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -91,6 +92,30 @@ void main() {
     tearDown(() {
       NoticeService.instance.debugReset();
       NoticeSyncStore.instance.debugReset();
+    });
+
+    testWidgets('顶栏使用实色，滚动页不创建 BackdropFilter', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: NotificationCenterPage()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('内存已有收件箱时首帧直接展示，不等待磁盘重载', (tester) async {
+      NoticeSyncStore.instance
+        ..debugReloadNoop = false
+        ..debugDirectoryProvider = () => Completer<Directory>().future;
+      await tester.pumpWidget(
+        const MaterialApp(home: NotificationCenterPage()),
+      );
+      await tester.pump();
+
+      expect(find.text('通知1'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      // 清掉页脚自动分页触发的请求计时器。
+      await tester.pumpAndSettle();
     });
 
     testWidgets('failed refresh shows an error on an empty inbox', (

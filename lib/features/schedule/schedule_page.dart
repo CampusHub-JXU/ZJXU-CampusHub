@@ -26,6 +26,7 @@ import 'widgets/schedule_custom_course_sheet.dart';
 import 'widgets/schedule_date_override_editing.dart';
 import 'widgets/schedule_edit_wiggle.dart';
 import 'widgets/schedule_grid.dart';
+import 'widgets/schedule_axis_sheet.dart';
 import 'widgets/schedule_info_banner.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import 'schedule_week_view_model.dart';
@@ -388,46 +389,9 @@ class _SchedulePageState extends State<SchedulePage>
   void _adjustHeight() {
     AppFeedback.sheet<void>(
       context,
-      builder: (ctx) => ListenableBuilder(
-        listenable: _controller,
-        builder: (ctx, _) => Padding(
-          padding: const EdgeInsets.all(CampusSpace.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('时间轴高度 · ${_controller.axisHeight.round()} dp / 节'),
-              SliderTheme(
-                data: SliderTheme.of(ctx).copyWith(
-                  trackHeight: 4,
-                  trackGap: 0,
-                  trackShape: const RoundedRectSliderTrackShape(),
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 10,
-                  ),
-                  tickMarkShape: SliderTickMarkShape.noTickMark,
-                  inactiveTrackColor: Theme.of(ctx).colorScheme.onSurface
-                      .withValues(alpha: .12),
-                ),
-                child: Slider(
-                  min: scheduleAxisHeightMin,
-                  max: scheduleAxisHeightMax,
-                  divisions:
-                      ((scheduleAxisHeightMax - scheduleAxisHeightMin) /
-                              scheduleAxisHeightStep)
-                          .round(),
-                  value: _controller.axisHeight,
-                  onChanged: _controller.setAxisHeight,
-                ),
-              ),
-              CampusButton(
-                variant: CampusButtonVariant.ghost,
-                onPressed: () =>
-                    _controller.setAxisHeight(scheduleAxisHeightDefault),
-                child: const Text('恢复默认'),
-              ),
-            ],
-          ),
-        ),
+      builder: (ctx) => ScheduleAxisSheet(
+        initialHeight: _controller.axisHeight,
+        onChanged: _controller.setAxisHeight,
       ),
     );
   }

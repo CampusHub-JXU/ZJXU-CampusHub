@@ -36,7 +36,7 @@ enum AutomaticLoginOutcome {
   /// 冷却或人工验证码持有窗口内，本次跳过。
   cooldown,
 
-  /// 同域已有交换在运行，本次让位。
+  /// 同域已有交换在运行，或用户正在手动登录流程中，本次让位。
   busy,
 
   /// 交换/提交未完成（识别失败、网络、超时、被撤销等）。
@@ -481,8 +481,10 @@ class AutomaticLoginService {
   ) => switch (decision) {
     AuthRecoveryDecision.committed => AutomaticLoginOutcome.committed,
     AuthRecoveryDecision.manualRequired => AutomaticLoginOutcome.manualRequired,
-    AuthRecoveryDecision.cooldown ||
-    AuthRecoveryDecision.manualHoldActive => AutomaticLoginOutcome.cooldown,
+    AuthRecoveryDecision.cooldown => AutomaticLoginOutcome.cooldown,
+    // 人工登录窗口内用户正在自行处理：按 busy 让位，调用方不得撤销旧会话
+    // 或提示过期，否则会推进 epoch 打断用户正在提交的验证码。
+    AuthRecoveryDecision.manualHoldActive => AutomaticLoginOutcome.busy,
     AuthRecoveryDecision.busy => AutomaticLoginOutcome.busy,
     AuthRecoveryDecision.disabled ||
     AuthRecoveryDecision.revoked ||
