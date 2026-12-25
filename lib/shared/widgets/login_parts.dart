@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_rate_limiter.dart';
 import '../../core/network/campus_transport_exception.dart';
-import '../../core/theme/app_design_tokens.dart';
 
 /// 将认证请求抛出的网络/传输异常映射为清晰、无凭据泄露的用户提示文案。
 String friendlyLoginNetworkMessage(
@@ -95,38 +93,10 @@ class RememberAccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tt = theme.textTheme;
-    return MergeSemantics(
-      child: InkWell(
-        onTap: () => onChanged(!value),
-        borderRadius: AppRadius.inputBorder,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 40,
-                height: 40,
-                child: CampusPrismTheme(
-                  child: prism.Checkbox(
-                    value: value,
-                    onChanged: (next) => onChanged(next ?? false),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '记住账号并自动登录',
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurface),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return CampusCheckboxTile(
+      label: '记住账号并自动登录',
+      value: value,
+      onChanged: onChanged,
     );
   }
 }
@@ -172,72 +142,16 @@ class CaptchaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final VoidCallback? refresh = (loading || captchaLoading)
-        ? null
-        : onRefresh;
-    final image = bytes;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            decoration: InputDecoration(
-              hintText: hintText,
-              prefixIcon: const Icon(Icons.shield_outlined),
-            ),
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => onSubmitted(),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Semantics(
-          button: true,
-          label: '刷新验证码',
-          // 加载状态由帮助行播报，避免进度组件的标签并入按钮名称。
-          excludeSemantics: true,
-          enabled: refresh != null,
-          // 内层 InkWell 关闭了自身语义，这里补上等价的 tap 动作（含加载态
-          // 禁用分支），避免无障碍服务只播报按钮却无法激活刷新。
-          onTap: refresh,
-          child: SizedBox(
-            width: 140,
-            height: 72,
-            child: Material(
-              color: Colors.white,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: AppRadius.inputBorder,
-                side: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.5),
-                  width: 0.8,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: refresh,
-                excludeFromSemantics: true,
-                child: image != null
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xs,
-                          vertical: AppSpacing.compact,
-                        ),
-                        child: Image.memory(
-                          image,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                        ),
-                      )
-                    : (hasError && !captchaLoading)
-                    ? Icon(Icons.refresh, color: cs.error, size: 24)
-                    : const Center(child: CampusSpinner()),
-              ),
-            ),
-          ),
-        ),
-      ],
+    return CampusCaptchaField(
+      controller: controller,
+      focusNode: focusNode,
+      hint: hintText,
+      imageBytes: bytes,
+      loading: captchaLoading,
+      refreshDisabled: loading,
+      hasError: hasError,
+      onRefresh: onRefresh,
+      onSubmitted: (_) => onSubmitted(),
     );
   }
 }

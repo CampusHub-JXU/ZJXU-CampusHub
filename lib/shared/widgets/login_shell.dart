@@ -1,14 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import 'app_surface_style.dart';
 import 'login_widget.dart';
 import 'unified_auth_login_widget.dart';
 
-// 输入框与登录按钮与全局内容面同档圆角（16，AppRadius.input）。
-final BorderRadius _kInputRadius = AppRadius.inputBorder;
 const double _kHorizontalMargin = AppSpacing.pageMargin;
 
 // 表单卡走「悬浮面」档圆角（28，AppRadius.floating），与弹层同档。
@@ -48,191 +46,124 @@ class LoginShell extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final keyboardVisible = keyboardInset > 0;
-    final isDark = theme.brightness == Brightness.dark;
     final pageBackground = theme.scaffoldBackgroundColor;
-    // 表单与 AppCard 共用无描边卡面及柔影。
-    final formSurface = appSurfaceColor(
-      cs: colorScheme,
-      isDark: isDark,
-      glassEnabled: false,
-      tintAlpha: 1,
-    );
-    final formShadow = appSurfaceShadows(isDark: isDark);
-    final inputFill = colorScheme.surfaceContainerHighest;
-    const inputBorder = BorderSide.none;
-    final focusBorder = colorScheme.primary;
 
     return Material(
       color: pageBackground,
       child: SafeArea(
         top: topSafeArea,
         bottom: false,
-        child: Theme(
-          data: theme.copyWith(
-            inputDecorationTheme: InputDecorationTheme(
-              filled: true,
-              fillColor: inputFill,
-              border: OutlineInputBorder(
-                borderRadius: _kInputRadius,
-                borderSide: inputBorder,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: _kInputRadius,
-                borderSide: inputBorder,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: _kInputRadius,
-                borderSide: BorderSide(color: focusBorder, width: 1.6),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: _kInputRadius,
-                borderSide: BorderSide(color: colorScheme.error),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: _kInputRadius,
-                borderSide: BorderSide(color: colorScheme.error, width: 1.6),
-              ),
-              prefixIconColor: colorScheme.onSurfaceVariant,
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 54,
-                minHeight: 54,
-              ),
-              hintStyle: TextStyle(
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
-                fontSize: 16,
-              ),
-              contentPadding: const EdgeInsets.all(AppSpacing.lg),
-            ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final topPadding = keyboardVisible ? 16.0 : 24.0;
-              final bottomPadding = 28.0 + keyboardInset + 12;
-              final minHeight =
-                  constraints.maxHeight - topPadding - bottomPadding;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final topPadding = keyboardVisible ? 16.0 : 24.0;
+            final bottomPadding = 28.0 + keyboardInset + 12;
+            final minHeight =
+                constraints.maxHeight - topPadding - bottomPadding;
 
-              return SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.fromLTRB(
-                  _kHorizontalMargin,
-                  topPadding,
-                  _kHorizontalMargin,
-                  bottomPadding,
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                _kHorizontalMargin,
+                topPadding,
+                _kHorizontalMargin,
+                bottomPadding,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: minHeight > 0 ? minHeight : 0,
                 ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: minHeight > 0 ? minHeight : 0,
-                  ),
-                  child: Align(
-                    alignment: keyboardVisible
-                        ? Alignment.topCenter
-                        : Alignment.center,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: Container(
-                        decoration: ShapeDecoration(
-                          color: formSurface,
-                          shape: const RoundedSuperellipseBorder(
-                            borderRadius: BorderRadius.all(
-                              Radius.circular(_kFormCardRadius),
+                child: Align(
+                  alignment: keyboardVisible
+                      ? Alignment.topCenter
+                      : Alignment.center,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: CampusCard(
+                      radius: _kFormCardRadius,
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.xl,
+                        AppSpacing.xl,
+                        AppSpacing.xl,
+                        AppSpacing.roomy,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (badgeText != null || onClose != null)
+                            Row(
+                              children: [
+                                if (badgeText != null)
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          _badgeIcon,
+                                          size: 15,
+                                          color: colorScheme.primary,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            badgeText!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: context.appText.group
+                                                .copyWith(
+                                                  color: colorScheme
+                                                      .onSurfaceVariant,
+                                                  letterSpacing: 0.3,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  const Spacer(),
+                                if (onClose != null) ...[
+                                  if (badgeText != null)
+                                    const SizedBox(width: AppSpacing.sm),
+                                  CampusGlassIconButton(
+                                    onPressed: onClose!,
+                                    label: '关闭',
+                                    icon: Icons.close_rounded,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          if (badgeText != null || onClose != null)
+                            const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            title,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: colorScheme.onSurface,
+                              fontWeight: FontWeight.w800,
+                              height: 1.12,
+                              letterSpacing: -0.3,
                             ),
                           ),
-                          shadows: formShadow,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.xl,
-                            AppSpacing.xl,
-                            AppSpacing.xl,
-                            AppSpacing.roomy,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (badgeText != null || onClose != null)
-                                Row(
-                                  children: [
-                                    if (badgeText != null)
-                                      Expanded(
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              _badgeIcon,
-                                              size: 15,
-                                              color: colorScheme.primary,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Text(
-                                                badgeText!,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: context.appText.group
-                                                    .copyWith(
-                                                      color: colorScheme
-                                                          .onSurfaceVariant,
-                                                      letterSpacing: 0.3,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    else
-                                      const Spacer(),
-                                    if (onClose != null) ...[
-                                      if (badgeText != null)
-                                        const SizedBox(width: AppSpacing.sm),
-                                      IconButton(
-                                        onPressed: onClose,
-                                        tooltip: '关闭',
-                                        style: IconButton.styleFrom(
-                                          backgroundColor:
-                                              colorScheme.surfaceContainerHigh,
-                                          foregroundColor:
-                                              colorScheme.onSurfaceVariant,
-                                        ),
-                                        icon: const Icon(Icons.close, size: 20),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              if (badgeText != null || onClose != null)
-                                const SizedBox(height: AppSpacing.lg),
-                              Text(
-                                title,
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  color: colorScheme.onSurface,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.12,
-                                  letterSpacing: -0.3,
-                                ),
+                          if (description.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              description,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                height: 1.5,
                               ),
-                              if (description.isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.sm),
-                                Text(
-                                  description,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    height: 1.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 24),
-                              ] else
-                                const SizedBox(height: AppSpacing.lg),
-                              child,
-                            ],
-                          ),
-                        ),
+                            ),
+                            const SizedBox(height: 24),
+                          ] else
+                            const SizedBox(height: AppSpacing.lg),
+                          child,
+                        ],
                       ),
                     ),
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     );

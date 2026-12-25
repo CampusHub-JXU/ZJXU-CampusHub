@@ -1485,7 +1485,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final link = find.text('忘记密码？前往学校官方页面找回');
+      final link = find.text('忘记密码？');
       expect(link, findsOneWidget);
       expect(find.byIcon(Icons.open_in_new), findsOneWidget);
 

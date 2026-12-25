@@ -1069,7 +1069,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final link = find.text('忘记密码？前往学校官方页面找回');
+      final link = find.text('忘记密码？');
       expect(link, findsOneWidget);
       expect(find.byIcon(Icons.open_in_new), findsOneWidget);
 
@@ -1110,7 +1110,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final link = find.text('忘记密码？前往学校官方页面找回');
+      final link = find.text('忘记密码？');
       expect(link, findsOneWidget);
       await tester.tap(link);
       await tester.pump();
@@ -1172,9 +1172,13 @@ void main() {
     expect(find.text('使用学号密码登录（兼容模式）'), findsOneWidget);
     expect(find.text('教务系统密码'), findsNothing);
     final initialPasswordHint = find.text('初始密码为证件号后 6 位，末位 X 须大写');
-    final forgotPassword = find.text('忘记密码？前往学校官方页面找回');
+    final forgotPassword = find.text('忘记密码？');
     expect(initialPasswordHint, findsNothing);
-    expect(forgotPassword, findsNothing);
+    expect(forgotPassword, findsOneWidget);
+    expect(
+      tester.getTopLeft(forgotPassword).dy,
+      greaterThan(tester.getTopLeft(find.text('使用学号密码登录（兼容模式）')).dy),
+    );
 
     await tester.tap(find.text('使用学号密码登录（兼容模式）'));
     await tester.pumpAndSettle();
@@ -1190,7 +1194,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(initialPasswordHint, findsNothing);
-    expect(forgotPassword, findsNothing);
+    expect(forgotPassword, findsOneWidget);
     expect(find.text('一卡通认证表单'), findsOneWidget);
     expect(find.text('教务系统密码'), findsNothing);
   });

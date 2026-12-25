@@ -94,6 +94,7 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
     this.academicSsoHandler,
     this.skipSessionPreflight = false,
     this.showHeader = true,
+    this.showForgotPassword = true,
     this.padding = const EdgeInsets.all(AppSpacing.xl),
   });
 
@@ -122,6 +123,7 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
   /// 跳过已有会话预检，强制渲染一卡通登录表单，防止回到上游造成来回切换。
   final bool skipSessionPreflight;
   final bool showHeader;
+  final bool showForgotPassword;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -144,7 +146,6 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
   bool _captchaLoading = false;
   CancelToken? _captchaCancelToken;
   CancelToken? _loginCancelToken;
-  bool _obscurePassword = true;
 
   /// 「记住账号并自动登录」勾选状态：仅本次会话有效，重新打开默认勾选。
   bool _rememberAccount = true;
@@ -767,38 +768,19 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             const SizedBox(height: 20),
           ],
 
-          TextField(
+          CampusTextField(
             controller: _usernameCtrl,
             focusNode: _usernameFocusNode,
-            decoration: const InputDecoration(
-              hintText: '一卡通账号',
-              prefixIcon: Icon(Icons.person_outline),
-            ),
+            hint: '一卡通账号',
+            prefixIcon: const Icon(Icons.person_outline),
             textInputAction: TextInputAction.next,
             onSubmitted: (_) => _passwordFocusNode.requestFocus(),
           ),
           const SizedBox(height: 12),
-          TextField(
+          CampusPasswordField(
             controller: _passwordCtrl,
             focusNode: _passwordFocusNode,
-            decoration: InputDecoration(
-              hintText: '一卡通密码',
-              prefixIcon: const Icon(Icons.lock_outline),
-              suffixIcon: IconButton(
-                tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                onPressed: () {
-                  setState(() {
-                    _obscurePassword = !_obscurePassword;
-                  });
-                },
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-              ),
-            ),
-            obscureText: _obscurePassword,
+            hint: '一卡通密码',
             textInputAction: TextInputAction.next,
             onSubmitted: (_) => _captchaFocusNode.requestFocus(),
           ),
@@ -850,18 +832,19 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
                   : const Text('登录'),
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          const ForgotPasswordLink(
-            url: kUnifiedAuthForgotPasswordUrl,
-            logPrefix: '统一认证登录',
-          ),
-
           if (_error != null) ...[
             const SizedBox(height: 12),
             AppBanner(
               message: _error!,
               icon: Icons.error_outline,
               tone: AppBannerTone.error,
+            ),
+          ],
+          if (widget.showForgotPassword) ...[
+            const SizedBox(height: AppSpacing.xs),
+            const ForgotPasswordLink(
+              url: kUnifiedAuthForgotPasswordUrl,
+              logPrefix: '统一认证登录',
             ),
           ],
         ],
@@ -876,7 +859,7 @@ class ForgotPasswordLink extends StatelessWidget {
     super.key,
     required this.url,
     this.logPrefix = '登录页',
-    this.label = '忘记密码？前往学校官方页面找回',
+    this.label = '忘记密码？',
   });
 
   final String url;

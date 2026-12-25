@@ -136,7 +136,6 @@ class _LoginWidgetState extends State<LoginWidget> {
   CancelToken? _captchaCancelToken;
   CancelToken? _loginCancelToken;
   CancelToken? _ssoCancelToken;
-  bool _obscurePassword = true;
 
   /// 「记住账号并自动登录」勾选状态：仅本次会话有效，重新打开默认勾选。
   bool _rememberAccount = true;
@@ -798,6 +797,19 @@ class _LoginWidgetState extends State<LoginWidget> {
               ),
             ),
           ],
+          if (_stage == _AcademicLoginStage.casLogin) ...[
+            const SizedBox(height: AppSpacing.xs),
+            const ForgotPasswordLink(
+              url: kUnifiedAuthForgotPasswordUrl,
+              logPrefix: '统一认证登录',
+            ),
+          ] else if (_stage == _AcademicLoginStage.legacyDirect) ...[
+            const SizedBox(height: AppSpacing.xs),
+            const ForgotPasswordLink(
+              url: kAcademicForgotPasswordUrl,
+              logPrefix: '教务登录',
+            ),
+          ],
         ],
       ),
     );
@@ -862,6 +874,7 @@ class _LoginWidgetState extends State<LoginWidget> {
             title: '登录一卡通',
             skipSessionPreflight: true,
             showHeader: false,
+            showForgotPassword: false,
             padding: EdgeInsets.zero,
             onLoginSuccess: _handleCasLoginSuccess,
           ),
@@ -884,41 +897,22 @@ class _LoginWidgetState extends State<LoginWidget> {
           label: '返回一卡通统一登录（推荐）',
           onTap: _returnToCasFlow,
         ),
-        TextField(
+        CampusTextField(
           controller: _usernameCtrl,
           focusNode: _usernameFocusNode,
-          decoration: const InputDecoration(
-            hintText: '学号',
-            prefixIcon: Icon(Icons.person_outline),
-          ),
+          hint: '学号',
+          prefixIcon: const Icon(Icons.person_outline),
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.next,
           onSubmitted: (_) => _passwordFocusNode.requestFocus(),
         ),
         const SizedBox(height: 12),
-        TextField(
+        CampusPasswordField(
           controller: _passwordCtrl,
           focusNode: _passwordFocusNode,
-          decoration: InputDecoration(
-            hintText: '教务系统密码',
-            helperText: '初始密码为证件号后 6 位，末位 X 须大写',
-            helperMaxLines: 2,
-            prefixIcon: const Icon(Icons.lock_outline),
-            suffixIcon: IconButton(
-              tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-              onPressed: () {
-                setState(() {
-                  _obscurePassword = !_obscurePassword;
-                });
-              },
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
-            ),
-          ),
-          obscureText: _obscurePassword,
+          hint: '教务系统密码',
+          helperText: '初始密码为证件号后 6 位，末位 X 须大写',
+          helperMaxLines: 2,
           textInputAction: TextInputAction.next,
           onSubmitted: (_) => _captchaFocusNode.requestFocus(),
         ),
@@ -972,11 +966,6 @@ class _LoginWidgetState extends State<LoginWidget> {
                   )
                 : const Text('登录教务系统'),
           ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        const ForgotPasswordLink(
-          url: kAcademicForgotPasswordUrl,
-          logPrefix: '教务登录',
         ),
       ],
     );
