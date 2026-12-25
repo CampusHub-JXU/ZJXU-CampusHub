@@ -423,6 +423,24 @@ void main() {
       },
     );
 
+    test('reload with unchanged state does not re-notify summaries', () async {
+      await storeA.commitSync(_commitFresh([_notice('1'), _notice('2')]));
+      await storeB.reload();
+      var summaryNotifies = 0;
+      var headNotifies = 0;
+      storeB.unreadSummary.addListener(() => summaryNotifies++);
+      storeB.inboxHead.addListener(() => headNotifies++);
+
+      await storeB.reload();
+      expect(summaryNotifies, 0);
+      expect(headNotifies, 0);
+
+      await storeA.markRead(['1']);
+      await storeB.reload();
+      expect(summaryNotifies, 1);
+      expect(headNotifies, 1);
+    });
+
     test('markAllRead clears unread and pending', () async {
       await storeA.commitSync(_commitFresh([_notice('1'), _notice('2')]));
       await storeA.markAllRead();

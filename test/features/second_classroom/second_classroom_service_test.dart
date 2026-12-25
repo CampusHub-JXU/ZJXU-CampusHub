@@ -98,6 +98,88 @@ void main() {
     },
   );
 
+  test('fetchAllActivities uses 50 per page and fetches pages concurrently in order', () async {
+    final adapter = _AsyncFormPagingAdapter((data) async {
+      final page = int.parse(data['page']!);
+      expect(int.parse(data['limit']!), 50);
+      // 后面的页更快返回，验证并发合并后仍保持页码顺序。
+      await Future<void>.delayed(Duration(milliseconds: (8 - page) * 5));
+      final items = [
+        {'id': page * 2 - 1, 'mc': '活动${page * 2 - 1}'},
+        {'id': page * 2, 'mc': '活动${page * 2}'},
+        // 跨页重复 ID：后出现的页覆盖标题，但保留首次出现的顺序位置。
+        if (page == 5) {'id': 3, 'mc': '重复活动3（新）'},
+      ];
+      return {
+        'code': 0,
+        'success': true,
+        'pageIndex': page,
+        'pageSize': 50,
+        'totalPages': 7,
+        'count': 14,
+        'data': items,
+      };
+    });
+    final service = SecondClassroomService(
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+
+    final result = await service.fetchAllActivities(
+      const SecondClassroomActivityQuery(
+        status: SecondClassroomActivityStatus.all,
+        limit: 10,
+      ),
+    );
+
+    expect(adapter.requests.map((r) => r['page']), [
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+    ]);
+    expect(adapter.requests.map((r) => r['limit']), everyElement('50'));
+    // 一次最多并发 4 页，避免无界并发压垮校方接口。
+    expect(adapter.maxActive, greaterThan(1));
+    expect(adapter.maxActive, lessThanOrEqualTo(4));
+    expect(result.pageSize, 50);
+    expect(result.totalPages, 7);
+    expect(result.items.map((a) => a.id).toList(), [
+      for (var index = 1; index <= 14; index++) index,
+    ]);
+    expect(result.items.firstWhere((a) => a.id == 3).title, '重复活动3（新）');
+  });
+
+  test(
+    'fetchAllActivities keeps single page result when totalPages is absent',
+    () async {
+      final adapter = _FormPagingAdapter(
+        (data) => {
+          'code': 0,
+          'success': true,
+          'data': [
+            {'id': 99, 'mc': '单页活动'},
+          ],
+        },
+      );
+      final service = SecondClassroomService(
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+
+      final result = await service.fetchAllActivities(
+        const SecondClassroomActivityQuery(),
+      );
+
+      expect(adapter.requests, hasLength(1));
+      expect(adapter.requests.single['limit'], '50');
+      expect(result.items.single.id, 99);
+      expect(result.pageIndex, 1);
+      expect(result.totalPages, 1);
+    },
+  );
+
   test('continuous monitoring reads preheat and recruiting pages and deduplicates IDs', () async {
     final adapter = _FormPagingAdapter((data) {
       final page = int.parse(data['page']!);
@@ -618,17 +700,7 @@ class _FormPagingAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final bytes = await requestStream?.fold<List<int>>(
-      <int>[],
-      (all, chunk) => all..addAll(chunk),
-    );
-    final body = bytes == null ? '' : utf8.decode(bytes);
-    final data = <String, String>{
-      for (final pair in body.split('&').where((part) => part.isNotEmpty))
-        pair.split('=').first: Uri.decodeComponent(
-          pair.contains('=') ? pair.split('=').sublist(1).join('=') : '',
-        ),
-    };
+    final data = await _readFormBody(requestStream);
     requests.add(data);
     return ResponseBody.fromString(
       jsonEncode(_responder(data)),
@@ -641,6 +713,61 @@ class _FormPagingAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// 记录并发在途数的异步分页适配器，用于验证 `fetchAllActivities` 的
+/// 页大小、并发上限与乱序返回下的合并顺序。
+class _AsyncFormPagingAdapter implements HttpClientAdapter {
+  _AsyncFormPagingAdapter(this._responder);
+
+  final Future<Map<String, dynamic>> Function(Map<String, String> data)
+  _responder;
+  final requests = <Map<String, String>>[];
+  int _active = 0;
+  int maxActive = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final data = await _readFormBody(requestStream);
+    requests.add(data);
+    _active += 1;
+    if (_active > maxActive) maxActive = _active;
+    try {
+      final json = await _responder(data);
+      return ResponseBody.fromString(
+        jsonEncode(json),
+        200,
+        headers: const {
+          Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+        },
+      );
+    } finally {
+      _active -= 1;
+    }
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<Map<String, String>> _readFormBody(
+  Stream<Uint8List>? requestStream,
+) async {
+  final bytes = await requestStream?.fold<List<int>>(
+    <int>[],
+    (all, chunk) => all..addAll(chunk),
+  );
+  final body = bytes == null ? '' : utf8.decode(bytes);
+  return <String, String>{
+    for (final pair in body.split('&').where((part) => part.isNotEmpty))
+      pair.split('=').first: Uri.decodeComponent(
+        pair.contains('=') ? pair.split('=').sublist(1).join('=') : '',
+      ),
+  };
 }
 
 class _StaticResponseAdapter implements HttpClientAdapter {
