@@ -157,7 +157,7 @@ HomePage
 | 对话框 | 触发 | 文件 |
 |---|---|---|
 | 通用确认框 | 登出、清缓存、删除日程等 | `app_feedback.dart:89`（唯一合法入口） |
-| 更新可用 | 设置 → 检查更新 | `update_dialog.dart:31` |
+| 更新可用 | 我的 → 关于 → 检查更新 | `update_dialog.dart:31` |
 | 受管更新 | 应用内更新状态机 | `update_dialog.dart:45` |
 | 日历同步目标选择 | 设置 → 同步到系统日历 | `settings_page.dart:803` |
 | 可写日历选择 | 上一项的第二步 | `settings_page.dart:869` |

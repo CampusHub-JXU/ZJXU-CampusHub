@@ -10,7 +10,7 @@
     2. 生成 GitHub Release API 同形的 www/latest.json（含 B 的 sha256 / size / tag），
        B 放在 www/<tag>/<asset>，在 <BindAddress>:<Port> 起静态服务（模拟器经 10.0.2.2 访问宿主 loopback）。
     3. adb install -r -t -d A 到显式 -Serial，启动应用（绝不卸载 / 清数据 / flutter run / flutter test）。
-    4. 你在应用里手动：设置 -> 检查更新 -> 更新 -> 系统安装确认；脚本每 3 秒轮询
+    4. 你在应用里手动：我的 -> 关于 -> 检查更新 -> 更新 -> 系统安装确认；脚本每 3 秒轮询
        dumpsys package，versionCode 变为 9999 即成功（退出码 0），超时退出码 2，其它错误 1。
     5. 全程把 logcat -s AppUpdate 收集到 output/update_e2e/logcat.txt。
 
@@ -268,7 +268,7 @@ try {
     Write-Host ''
     Write-Host '=== 手动步骤（在模拟器里） ===' -ForegroundColor Yellow
     Write-Host "  1. 应用已是 A（$baseName+$startCode），测试源 $Origin -> $tag（$assetName，$([math]::Round($size / 1MB, 1)) MB）"
-    Write-Host '  2. 我的 -> 设置 -> 检查更新 -> 看到新版本 -> 点「更新」'
+    Write-Host '  2. 我的 -> 关于 -> 检查更新 -> 看到新版本 -> 点「更新」'
     Write-Host '  3. 下载完成后在系统安装确认页点「安装/更新」'
     Write-Host "  脚本每 3 秒轮询 versionCode，目标 $TargetVersionCode，最长 $TimeoutSec 秒（Ctrl+C 可中止，服务会被清理）。"
     Write-Host ''

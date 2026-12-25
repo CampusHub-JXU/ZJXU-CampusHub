@@ -105,6 +105,7 @@ flutter run
 
 | 反馈 | CI 检查 | 复现位置 |
 | --- | --- | --- |
+| 更新入口迁移丢失下载进度 | 「我的 → 关于」显示新版红点，检查更新优先恢复原生下载。设置搜索保留直达入口 | `test/features/settings/update_flow_test.dart`、`test/features/settings/settings_page_test.dart` |
 | 调试样板页混入非调试包 | Dev 验证入口和路由。Profile、Release 编译 Android ARM64 并检查 AOT 库与快照，正常外观页必须保留 | `tool/check_gallery_aot.py` |
 | 首页主区过小偏上、校徽过小 | 在 390 × 844 视口测量日期栏与主区间距、短标题字号和校徽实际宽度，另测窄屏大字号 | `test/features/home/home_primary_status_hero_test.dart` |
 | 玻璃顶栏与页面之间出现接缝 | 顶栏不能裁断两端按钮阴影。真机另查浅色、深色和滚动时的阴影 | `test/shared/widgets/glass_top_bar_test.dart` |

@@ -67,6 +67,8 @@ void main() {
 
     await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(find.text('导出诊断报告'), 200);
+    await tester.ensureVisible(find.text('导出诊断报告'));
+    await tester.pumpAndSettle();
     expect(find.text('记录完整诊断日志'), findsOneWidget);
 
     await tester.tap(find.text('导出诊断报告'));
@@ -118,6 +120,8 @@ void main() {
 
     await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(find.text('导出诊断报告'), 200);
+    await tester.ensureVisible(find.text('导出诊断报告'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('导出诊断报告'));
     await waitFor(tester, () => copied != null);
 

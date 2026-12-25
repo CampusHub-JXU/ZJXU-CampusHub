@@ -29,7 +29,7 @@ pwsh -File .\tools\update_e2e\run_e2e.ps1          # 默认 -Serial emulator-555
 2. 生成 `output/update_e2e/www/latest.json`（GitHub Release API 同形：`tag_name`、`assets[]` 含 `name` / `size` / `digest=sha256:` / 规范 GitHub `browser_download_url`），B 放在 `www/<tag>/JXU-CampusHub-<tag>-<abi>.apk`。随后用 `check_latest_json.py` 按 `update_source.dart` / `update_model.dart` / `AppUpdateContract.kt` 的规则再核一遍，不通过直接失败。
 3. `serve.py`（多线程、1 MiB 分块发送、支持单段 `Range`）服务 `www/`（日志 `server.log`），退出时清理。A / B 只打设备 ABI（`--target-platform`，按 `ro.product.cpu.abi` 选），不再是 200+ MB 的全 ABI debug 包。
 4. `adb install -r -t -d` 安装 A（保留数据，`-d` 只为重跑时允许从 B 降回 A；**绝不卸载、不 `pm clear`**），`monkey` 启动 `edu.zjxu.jxucampushub.dev`。
-5. 打印手动步骤：**我的 → 设置 → 检查更新 → 更新 → 系统安装确认**；每 3 秒读 `dumpsys package` 的 versionCode，到 9999 即成功。期间 `adb logcat -s AppUpdate:V` 写入 `output/update_e2e/logcat.txt`（启动时会 `logcat -c` 清空该设备日志缓冲）。原生管理器每次阶段转移打一行 `Log.i`（`stage X -> Y (gen N, event E)`，另有 `installer launched`），成功路径应看到 ENQUEUING → DOWNLOADING → AWAITING_VERIFY → READY → INSTALLER_LAUNCHED；日志只含阶段名 / 世代 / 事件类型，不含 URL、文件名、请求键。
+5. 打印手动步骤：**我的 → 关于 → 检查更新 → 更新 → 系统安装确认**；每 3 秒读 `dumpsys package` 的 versionCode，到 9999 即成功。期间 `adb logcat -s AppUpdate:V` 写入 `output/update_e2e/logcat.txt`（启动时会 `logcat -c` 清空该设备日志缓冲）。原生管理器每次阶段转移打一行 `Log.i`（`stage X -> Y (gen N, event E)`，另有 `installer launched`），成功路径应看到 ENQUEUING → DOWNLOADING → AWAITING_VERIFY → READY → INSTALLER_LAUNCHED；日志只含阶段名 / 世代 / 事件类型，不含 URL、文件名、请求键。
 
 ## 注意
 

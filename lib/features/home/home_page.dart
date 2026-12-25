@@ -636,7 +636,7 @@ class _HomePageState extends State<HomePage> {
     final release = UpdateChecker.instance.availableRelease.value;
     if (release == null) {
       // 无缓存新版本但仍有受管下载在途 / 已就绪：重开受管弹窗，可查看进度、
-      // 取消或安装（与「设置 → 检查更新」的恢复路径一致）。
+      // 取消或安装（与「我的 → 关于 → 检查更新」的恢复路径一致）。
       if (_updateState.phase.isActive) {
         showManagedUpdateDialog(context);
       }

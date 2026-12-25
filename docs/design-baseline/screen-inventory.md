@@ -36,12 +36,12 @@
 | 借阅记录 | `/library/borrows` | ● | ● | ● | ● | ● | 分段 |
 | 体测 | `/physical-test` | ● | ● | ● | ● | ● | 状态最完整之一 |
 | 第二课堂 | `/second-classroom` | ◐ | ○ | ○ | ○ | ● | **不用 AppEmptyView/AppErrorView**，全部自绘 + snackbar |
-| 设置 | `/settings` | ◐ | ○ | ○ | ○ | ◐ | 仅检查更新时 CPI |
+| 设置 | `/settings` | ◐ | ○ | ○ | ○ | ◐ | 下载线路设置 |
 | 外观 | `/appearance` | ○ | ○ | ○ | ○ | ○ | 48 行，纯静态 |
 | 个性化 | `/personalization` | ○ | ○ | ○ | ○ | ○ | 158 行，无状态 |
 | 壁纸编辑器 | `/background-editor` | ○ | ○ | ○ | ○ | ○ | 缺 `extra` 时渲染 `SizedBox.shrink()` |
 | 桌面组件背景 | `/desktop-background` | ○ | ○ | ○ | ○ | ○ | |
-| 关于 | `/about` | ○ | ○ | ○ | ○ | ○ | |
+| 关于 | `/about` | ◐ | ○ | ○ | ○ | ○ | 检查更新时显示进度 |
 | 性能诊断 | `/performance-diagnostics` | ○ | ● | ○ | ○ | ○ | 未启用时 fail closed 到空态 |
 | 通知中心 | `/notification-center` | ● | ● | ● | ● | ● | 但空态在首拉失败时也出现（真机实证） |
 | 通知详情 | `/notice-detail` | ● | ○ | ● | ● | ◐ | |
@@ -113,12 +113,12 @@
 | 所属 | `lib/features/settings/settings_page.dart`（986 行，全应用最大） |
 | 进入 | 我的 → 设置 |
 | 任务 | 改外观、学期、日历同步、后台、更新 |
-| 信息架构 | 外观（主题与色彩 / 个性化）→ 学期（当前学期 / 开学日）→ 课表与后台（同步开关 / 课前提醒 / 扫描遗留日程 / 桌面组件与后台）→ 其他（检查更新 / 下载线路） |
+| 信息架构 | 外观（主题与色彩 / 个性化）→ 学期（当前学期 / 开学日）→ 课表与后台（同步开关 / 课前提醒 / 扫描遗留日程 / 桌面组件与后台）→ 其他（下载线路） |
 | 复用组件 | `PlainListGroup`、`PlainListRow`、`AppDropdown`、`InfoPopoverButton` |
 | 专有组件 | 学期行、下载线路 stepper |
 | 交互 | 4 种右缘affordance 混排：chevron / switch / ⌃⌄ stpper / 静态值 |
 | 返回 | 系统返回 → 我的 |
-| 状态 | 无加载/空/错误；检查更新时 CPI |
+| 状态 | 无加载/空/错误 |
 | 视觉问题 | 一屏四类控件；「开学日」与「当前学期」并列但前者可点后者不可；开关是自绘描边样式，与 Material 不符 |
 | 深度 | 1 |
 
@@ -192,7 +192,7 @@
 | 个性化 | `/personalization` | 2 | 设置 | 同预览 + 壁纸 + 效果 | 无 | 说明文字被折叠裁切 |
 | 壁纸编辑器 | `/background-editor` | 3 | 个性化 | 裁剪/缩放 | 无 | 缺 extra 时空页 |
 | 桌面组件背景 | `/desktop-background` | 2 | 设置 | 组件背景预览 | 无 | — |
-| 关于 | `/about` | 2 | 设置 | 版本/许可/致谢 | 无 | — |
+| 关于 | `/about` | 2 | 我的 | 版本/检查更新/诊断 | 无 | — |
 | 性能诊断 | `/performance-diagnostics` | 2+ | 无入口 | 帧数据 | 空态 | 默认 fail closed |
 | 通知中心 | `/notification-center` | 1 | 铃铛/action | 2 chips → 分组 → 裸文本行 | 全 | 空态表达失败（真机实证）；行无任何元信息 |
 | 通知详情 | `/notice-detail` | 2 | 公告卡/通知中心 | 标题 + 时间 + 正文 | 加载/错误/未登录 | 章节标题与正文同字号 |

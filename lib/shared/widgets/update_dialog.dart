@@ -28,7 +28,7 @@ bool kUpdateDialogAutoCloseAfterStart = true;
 /// 下载发起成功后弹窗自动关闭（见 [kUpdateDialogAutoCloseAfterStart]），
 /// 前台轮询与停滞观察由 [ApkUpdateController] 统一持有：弹窗只负责初次
 /// 能力探测与状态投影，关闭弹窗不影响后台下载与轮询。用户可随时通过首页
-/// 更新入口或「设置 → 检查更新」重新打开本弹窗查看详情 / 取消 / 安装。
+/// 更新入口或「我的 → 关于 → 检查更新」重新打开本弹窗查看详情 / 取消 / 安装。
 ///
 /// 既有调用方 `showUpdateDialog(context, release)` 行为不变：非 Android /
 /// 缺少原生通道 / 版本未提供可信安装包资产时，降级为原有的外部浏览器

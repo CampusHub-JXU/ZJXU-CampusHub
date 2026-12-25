@@ -17,6 +17,7 @@ import '../../core/profile/user_profile_controller.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
+import '../../core/update/update_checker.dart';
 import '../../shared/widgets/app_bento_tile.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
@@ -716,16 +717,32 @@ class _MyPageState extends State<MyPage> {
                     title: '意见反馈',
                     onTap: () => context.pushNamed('feedback'),
                   ),
-                  FutureBuilder<PackageInfo>(
-                    future: _packageInfoFuture,
-                    builder: (context, snapshot) => PlainListRow(
-                      leading: icon(Icons.info_outline_rounded),
-                      title: '关于',
-                      value: snapshot.hasData
-                          ? 'v${snapshot.data!.version}'
-                          : null,
-                      onTap: () => context.pushNamed('about'),
-                    ),
+                  ValueListenableBuilder(
+                    valueListenable: UpdateChecker.instance.availableRelease,
+                    builder: (context, release, _) =>
+                        FutureBuilder<PackageInfo>(
+                          future: _packageInfoFuture,
+                          builder: (context, snapshot) {
+                            final leading = icon(Icons.info_outline_rounded);
+                            return PlainListRow(
+                              leading: release == null
+                                  ? leading
+                                  : Badge(
+                                      key: const ValueKey('about-update-dot'),
+                                      smallSize: 8,
+                                      child: leading,
+                                    ),
+                              title: '关于',
+                              value: release != null
+                                  ? '新版本 v${release.version}'
+                                  : snapshot.hasData
+                                  ? 'v${snapshot.data!.version}'
+                                  : null,
+                              emphasizeValue: release != null,
+                              onTap: () => context.pushNamed('about'),
+                            );
+                          },
+                        ),
                   ),
                   PlainListRow(
                     leading: icon(Icons.favorite_border_rounded),

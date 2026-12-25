@@ -52,8 +52,14 @@ void main() {
     expect(find.text('外观与个性化'), findsNothing);
     expect(find.text('主题与色彩'), findsNothing);
 
-    await scrollSettingsTo(tester, find.text('检查更新'));
-    expect(find.text('检查更新'), findsOneWidget);
+    await scrollSettingsTo(tester, find.text('更新下载线路'));
+    expect(find.text('检查更新'), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1600));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '检查更新');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PlainListRow, '检查更新'), findsOneWidget);
+    expect(find.text('我的 › 关于'), findsOneWidget);
   });
 
   testWidgets('可搜索所在校区、更换并清除保存的选择', (tester) async {

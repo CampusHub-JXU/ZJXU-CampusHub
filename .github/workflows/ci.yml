@@ -127,6 +127,8 @@ jobs:
           flutter test --no-pub --concurrency=1
           test/features/settings/theme_material_page_test.dart
           test/features/settings/settings_page_test.dart
+          test/features/settings/about_page_test.dart
+          test/features/settings/update_flow_test.dart
           test/features/settings/home_personalization_page_test.dart
           test/features/settings/background_editor_page_test.dart
           test/features/settings/course_reminder_settings_test.dart

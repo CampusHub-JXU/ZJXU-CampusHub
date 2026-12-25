@@ -35,7 +35,6 @@ enum SettingsAction {
   promoted,
   alarm,
   campus,
-  update,
   route,
   telemetry,
   cache,
@@ -169,10 +168,10 @@ const settingsCatalog = <SettingsItem>[
     routeName: 'ai-settings',
   ),
   SettingsItem(
-    block: SettingsBlock.maintenance,
     title: '检查更新',
     keywords: '检查 更新 版本 升级 新版本',
-    action: SettingsAction.update,
+    breadcrumb: '我的 › 关于',
+    routeName: 'about',
   ),
   SettingsItem(
     block: SettingsBlock.maintenance,

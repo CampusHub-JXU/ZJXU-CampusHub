@@ -18,6 +18,10 @@ import '../../core/notification/background_task_service.dart';
 import '../../core/perf/frame_timing_collector.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/update/apk_update_controller.dart';
+import '../../core/update/update_checker.dart';
+import '../../core/update/update_progress_text.dart';
+import '../../shared/widgets/update_dialog.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_brand_icon.dart';
 import '../../shared/widgets/app_dropdown.dart';
@@ -334,6 +338,75 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
+  Future<void> _checkForUpdate(BuildContext context) async {
+    // 先查询持久化的原生请求，冷启动离线也能取消下载或继续安装。
+    final controller = ApkUpdateController.instance;
+    if (await controller.isSupported()) {
+      await controller.refreshActiveUpdate();
+      if (!context.mounted) return;
+      if (controller.state.value.phase.isActive) {
+        final release = UpdateChecker.instance.availableRelease.value;
+        if (release != null) {
+          await showUpdateDialog(context, release);
+        } else {
+          await showManagedUpdateDialog(context);
+        }
+        return;
+      }
+    }
+    if (!context.mounted) return;
+
+    final result = await UpdateChecker.instance.check();
+    if (!context.mounted) return;
+
+    switch (result.status) {
+      case UpdateCheckStatus.disabled:
+        AppFeedback.toast(context, '当前为内部开发版本，请通过统一发布渠道获取新版本');
+        break;
+      case UpdateCheckStatus.updateAvailable:
+        final release = result.release;
+        if (release != null) {
+          await showUpdateDialog(context, release);
+        }
+        break;
+      case UpdateCheckStatus.upToDate:
+        AppFeedback.toast(context, '当前已是最新版本');
+        break;
+      case UpdateCheckStatus.error:
+        AppFeedback.toast(context, '检查更新失败，请稍后重试');
+        break;
+      case UpdateCheckStatus.checking:
+        break;
+    }
+  }
+
+  Widget _buildUpdateRow() {
+    final checker = UpdateChecker.instance;
+    final state = ApkUpdateController.instance.state;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        checker.availableRelease,
+        checker.isChecking,
+        state,
+      ]),
+      builder: (context, _) {
+        final release = checker.availableRelease.value;
+        final checking = checker.isChecking.value;
+        return PlainListRow(
+          title: '检查更新',
+          subtitle: describeManagedUpdateProgress(state.value),
+          value: release == null ? null : '新版本 v${release.version}',
+          emphasizeValue: release != null,
+          trailing: checking
+              ? const SizedBox.square(dimension: 20, child: CampusSpinner())
+              : null,
+          showChevron: false,
+          onTap: checking ? null : () => _checkForUpdate(context),
+        );
+      },
+    );
+  }
+
   Widget _buildHeader(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -553,6 +626,8 @@ class _AboutPageState extends State<AboutPage> {
             children: [
               _buildHeader(context),
               Text('个人开发的第三方校园工具，与嘉兴大学官方无关。', style: context.appText.secondary),
+              const SizedBox(height: kPlainListGroupGap),
+              PlainListGroup(children: [_buildUpdateRow()]),
               const SizedBox(height: kPlainListGroupGap),
               const PlainSectionHeader('开发者'),
               _buildAuthor(context),

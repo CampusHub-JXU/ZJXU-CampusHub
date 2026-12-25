@@ -5,7 +5,6 @@ import 'package:prism_ui/campus.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/cache/json_cache_store.dart';
@@ -26,10 +25,6 @@ import '../../core/theme/app_preferences_controller.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/page_transition_activity.dart';
 import '../../core/update/apk_download_route.dart';
-import '../../core/update/apk_update_controller.dart';
-import '../../core/update/update_checker.dart';
-import '../../core/update/update_model.dart';
-import '../../core/update/update_progress_text.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_icon_badge.dart';
@@ -40,7 +35,6 @@ import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/preferred_campus_row.dart';
-import '../../shared/widgets/update_dialog.dart';
 import 'calendar_legacy_cleanup_dialog.dart';
 import 'settings_catalog.dart';
 import 'widgets/semester_start_picker_sheet.dart';
@@ -50,10 +44,6 @@ class SettingsPage extends StatefulWidget {
 
   /// 同一节内列表之间的间距。
   static const double _groupGap = 14;
-
-  /// 缓存平台包信息 Future，避免 build 重建时重复经 MethodChannel 查询。
-  static final Future<PackageInfo> _packageInfoFuture =
-      PackageInfo.fromPlatform();
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -203,48 +193,6 @@ class _SettingsPageState extends State<SettingsPage>
     await SemesterCalendar.instance.setSemesterStartDate(picked);
   }
 
-  Future<void> _checkForUpdate(BuildContext context) async {
-    // 先查询持久化的原生请求，冷启动离线也能取消下载或继续安装。
-    final controller = ApkUpdateController.instance;
-    if (await controller.isSupported()) {
-      await controller.refreshActiveUpdate();
-      if (!context.mounted) return;
-      if (controller.state.value.phase.isActive) {
-        final release = UpdateChecker.instance.availableRelease.value;
-        if (release != null) {
-          await showUpdateDialog(context, release);
-        } else {
-          await showManagedUpdateDialog(context);
-        }
-        return;
-      }
-    }
-    if (!context.mounted) return;
-
-    final result = await UpdateChecker.instance.check();
-    if (!context.mounted) return;
-
-    switch (result.status) {
-      case UpdateCheckStatus.disabled:
-        AppFeedback.toast(context, '当前为内部开发版本，请通过统一发布渠道获取新版本');
-        break;
-      case UpdateCheckStatus.updateAvailable:
-        final release = result.release;
-        if (release != null) {
-          await showUpdateDialog(context, release);
-        }
-        break;
-      case UpdateCheckStatus.upToDate:
-        AppFeedback.toast(context, '当前已是最新版本');
-        break;
-      case UpdateCheckStatus.error:
-        AppFeedback.toast(context, '检查更新失败，请稍后重试');
-        break;
-      case UpdateCheckStatus.checking:
-        break;
-    }
-  }
-
   Future<void> _clearOfflineCache(BuildContext context) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final confirmed = await AppFeedback.confirm(
@@ -280,55 +228,6 @@ class _SettingsPageState extends State<SettingsPage>
         value: telemetry.enabled,
         onChanged: (value) => unawaited(telemetry.setEnabled(value)),
       ),
-    );
-  }
-
-  Widget _buildCheckUpdateRow(BuildContext context, String title) {
-    return ValueListenableBuilder<AppRelease?>(
-      valueListenable: UpdateChecker.instance.availableRelease,
-      builder: (context, release, _) {
-        return ValueListenableBuilder<bool>(
-          valueListenable: UpdateChecker.instance.isChecking,
-          builder: (context, isChecking, _) {
-            return ValueListenableBuilder<ApkUpdateState>(
-              valueListenable: ApkUpdateController.instance.state,
-              builder: (context, updateState, _) {
-                return FutureBuilder<PackageInfo>(
-                  future: SettingsPage._packageInfoFuture,
-                  builder: (context, snapshot) {
-                    final String? value;
-                    if (release != null) {
-                      value = '新版本 v${release.version}';
-                    } else if (snapshot.hasData) {
-                      value = 'v${snapshot.data!.version}';
-                    } else {
-                      value = null;
-                    }
-                    return PlainListRow(
-                      title: title,
-                      // 后台下载 / 就绪的非阻塞状态提示：下载中给紧凑进度，
-                      // 就绪提示「已下载完成，点击安装」；行点击仍可重开弹窗
-                      // 查看详情 / 取消 / 安装。
-                      subtitle: describeManagedUpdateProgress(updateState),
-                      value: value,
-                      emphasizeValue: release != null,
-                      trailing: isChecking
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CampusSpinner(),
-                            )
-                          : null,
-                      showChevron: false,
-                      onTap: isChecking ? null : () => _checkForUpdate(context),
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
     );
   }
 
@@ -493,8 +392,6 @@ class _SettingsPageState extends State<SettingsPage>
         );
       case SettingsAction.campus:
         return const PreferredCampusRow();
-      case SettingsAction.update:
-        return _buildCheckUpdateRow(context, title);
       case SettingsAction.route:
         return _UpdateRouteRow(title);
       case SettingsAction.telemetry:

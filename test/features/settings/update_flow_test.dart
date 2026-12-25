@@ -8,13 +8,14 @@ import 'package:jxu_campus_hub/core/update/apk_update_controller.dart';
 import 'package:jxu_campus_hub/core/update/update_checker.dart';
 import 'package:jxu_campus_hub/core/update/update_model.dart';
 import 'package:jxu_campus_hub/core/update/update_service.dart';
-import 'package:jxu_campus_hub/features/settings/settings_page.dart';
+import 'package:jxu_campus_hub/features/settings/about_page.dart';
+import 'package:jxu_campus_hub/features/my/my_page.dart';
 
 import '../../helpers/fake_apk_update_transport.dart';
 import '../../helpers/pump_app.dart';
 import '../../helpers/test_setup.dart';
 
-/// 设置页「检查更新」入口与新的应用内更新弹窗的衔接：
+/// 关于页「检查更新」入口与新的应用内更新弹窗的衔接：
 /// 有受管下载在途时直接重开弹窗（查询原生状态），不发多余的网络检查。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,6 +68,20 @@ void main() {
     ApkUpdateController.instance.debugReset();
   });
 
+  testWidgets('我的关于入口随新版本显示红点与版本号，清空后恢复', (tester) async {
+    await pumpPage(tester, const MyPage());
+    final badge = find.byKey(const ValueKey('about-update-dot'));
+    expect(badge, findsNothing);
+    UpdateChecker.instance.availableRelease.value = managedTestRelease();
+    await tester.pump();
+    expect(badge, findsOneWidget);
+    expect(find.text('新版本 v0.3.0'), findsOneWidget);
+    UpdateChecker.instance.availableRelease.value = null;
+    await tester.pump();
+    expect(badge, findsNothing);
+    expect(find.text('新版本 v0.3.0'), findsNothing);
+  });
+
   testWidgets('有受管下载在途时直接重开弹窗并显示原生进度，不发版本检查请求', (tester) async {
     var networkCalled = false;
     UpdateService.instance.debugReleaseProvider = () async {
@@ -89,7 +104,7 @@ void main() {
       requestKey: 'k',
     );
 
-    await pumpPage(tester, const SettingsPage());
+    await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(
       find.text('检查更新'),
       300,
@@ -135,7 +150,7 @@ void main() {
     expect(ApkUpdateController.instance.state.value.phase, ApkUpdatePhase.idle);
     expect(UpdateChecker.instance.availableRelease.value, isNull);
 
-    await pumpPage(tester, const SettingsPage());
+    await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(
       find.text('检查更新'),
       300,
@@ -172,7 +187,7 @@ void main() {
       'retired': false,
     };
 
-    await pumpPage(tester, const SettingsPage());
+    await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(
       find.text('检查更新'),
       300,
@@ -207,7 +222,7 @@ void main() {
       );
     };
 
-    await pumpPage(tester, const SettingsPage());
+    await pumpPage(tester, const AboutPage());
     await tester.scrollUntilVisible(
       find.text('检查更新'),
       300,
