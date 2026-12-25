@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages Site
+name: Redirect Legacy GitHub Pages to campushub-web
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
       - main
       - feat/ios-mvp
     paths:
-      - "website/**"
       - ".github/workflows/pages-deploy.yml"
+      - "docs/ios/**"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   deploy-pages:
-    name: Build & Deploy Portal + Docs (Ubuntu)
+    name: Redirect to CampusHub-JXU/campushub-web (preserving /ios/)
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -31,25 +31,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Build VitePress FAQ docs
-        working-directory: website/docs
-        run: |
-          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-          npm run docs:build
-
-      - name: Stage GitHub Pages site (preserving live IPA & source.json)
+      - name: Stage redirect site (preserving live IPA & source.json)
         shell: bash
         run: |
           rm -rf _pages_site
           mkdir -p _pages_site/ios _pages_site/docs
-          cp website/landing/index.html _pages_site/index.html
           cp docs/ios/icon.png _pages_site/ios/icon.png
-          cp -R website/docs/.vitepress/dist/. _pages_site/docs/
 
           BASE_URL="https://campushub-jxu.github.io/ZJXU-CampusHub"
           if curl -fsSL "${BASE_URL}/ios/source.json" -o _pages_site/ios/source.json; then
@@ -64,30 +51,56 @@ jobs:
             rm -f _pages_site/ios/CampusHub-latest.ipa
           fi
 
-          cat <<'EOF' > _pages_site/ios/index.html
+          cat <<'EOF' > _pages_site/index.html
           <!doctype html>
           <html lang="zh-CN">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="refresh" content="0; url=../?platform=ios">
-            <title>CampusHub iOS</title>
-            <script>location.replace("../?platform=ios" + location.hash);</script>
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/">
+            <link rel="canonical" href="https://campushub-jxu.github.io/campushub-web/">
+            <title>CampusHub · 嘉兴大学</title>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/" + location.search + location.hash);</script>
           </head>
           <body>
-            <p>正在跳转到 <a href="../?platform=ios">CampusHub iOS 下载入口</a>…</p>
+            <p>页面已迁移至 <a href="https://campushub-jxu.github.io/campushub-web/">CampusHub 新下载站</a>…</p>
           </body>
           </html>
           EOF
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+          cat <<'EOF' > _pages_site/docs/index.html
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/docs/">
+            <title>CampusHub Docs</title>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/docs/");</script>
+          </head>
+          <body>
+            <p>文档站已迁移至 <a href="https://campushub-jxu.github.io/campushub-web/docs/">CampusHub 文档站</a>…</p>
+          </body>
+          </html>
+          EOF
 
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
+          cat <<'EOF' > _pages_site/ios/index.html
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/?platform=ios">
+            <title>CampusHub iOS</title>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/?platform=ios" + location.hash);</script>
+          </head>
+          <body>
+            <p>正在跳转到 <a href="https://campushub-jxu.github.io/campushub-web/?platform=ios">CampusHub iOS 下载入口</a>…</p>
+          </body>
+          </html>
+          EOF
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: _pages_site
-
-      - name: Deploy GitHub Pages
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4

@@ -5,7 +5,7 @@ on:
     branches:
       - 'feat/ios-*'
     paths-ignore:
-      - 'website/**'
+      - 'docs/ios/**'
       - 'README.md'
       - 'docs/r2-apk-distribution.md'
   workflow_dispatch:
@@ -253,44 +253,59 @@ jobs:
           path: ${{ env.IPA_PATH }}
           retention-days: 14
 
-      - name: Set up Node.js for VitePress docs
-        if: ${{ inputs.deploy_pages == true }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Build VitePress FAQ docs
-        if: ${{ inputs.deploy_pages == true }}
-        working-directory: website/docs
-        run: |
-          npm install --no-audit --no-fund
-          npm run docs:build
-
-      - name: Stage GitHub Pages site
+      - name: Stage GitHub Pages redirect site (preserving /ios/)
         if: ${{ inputs.deploy_pages == true }}
         shell: bash
         run: |
           rm -rf _pages_site
           mkdir -p _pages_site/ios _pages_site/docs
-          cp website/landing/index.html _pages_site/index.html
           cp docs/ios/source.json _pages_site/ios/source.json
           cp docs/ios/icon.png _pages_site/ios/icon.png
           if [ -f docs/ios/CampusHub-latest.ipa ]; then
             cp docs/ios/CampusHub-latest.ipa _pages_site/ios/CampusHub-latest.ipa
           fi
-          cp -R website/docs/.vitepress/dist/. _pages_site/docs/
+          cat <<'EOF' > _pages_site/index.html
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/">
+            <link rel="canonical" href="https://campushub-jxu.github.io/campushub-web/">
+            <title>CampusHub · 嘉兴大学</title>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/" + location.search + location.hash);</script>
+          </head>
+          <body>
+            <p>页面已迁移至 <a href="https://campushub-jxu.github.io/campushub-web/">CampusHub 新下载站</a>…</p>
+          </body>
+          </html>
+          EOF
+          cat <<'EOF' > _pages_site/docs/index.html
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/docs/">
+            <title>CampusHub Docs</title>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/docs/");</script>
+          </head>
+          <body>
+            <p>文档站已迁移至 <a href="https://campushub-jxu.github.io/campushub-web/docs/">CampusHub 文档站</a>…</p>
+          </body>
+          </html>
+          EOF
           cat <<'EOF' > _pages_site/ios/index.html
           <!doctype html>
           <html lang="zh-CN">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="refresh" content="0; url=../?platform=ios">
+            <meta http-equiv="refresh" content="0; url=https://campushub-jxu.github.io/campushub-web/?platform=ios">
             <title>CampusHub iOS</title>
-            <script>location.replace("../?platform=ios" + location.hash);</script>
+            <script>location.replace("https://campushub-jxu.github.io/campushub-web/?platform=ios" + location.hash);</script>
           </head>
           <body>
-            <p>正在跳转到 <a href="../?platform=ios">CampusHub iOS 下载入口</a>…</p>
+            <p>正在跳转到 <a href="https://campushub-jxu.github.io/campushub-web/?platform=ios">CampusHub iOS 下载入口</a>…</p>
           </body>
           </html>
           EOF
