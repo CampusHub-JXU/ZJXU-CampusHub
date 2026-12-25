@@ -429,14 +429,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
           _buildActionGrid(context),
           const SizedBox(height: AppSpacing.lg),
           _buildConsumptionSection(context),
-          const SizedBox(height: AppSpacing.lg),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            child: Text(
-              '下拉可立即刷新；余额 5 分钟内有效，离开页面也会在后台补齐。',
-              style: context.appText.meta.copyWith(height: 1.4),
-            ),
-          ),
         ],
       ),
     );
@@ -475,7 +467,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
     return Padding(
       // 比瓦片多缩进 8；眼睛按钮自带 44 点按区，右侧不再缩进。
-      padding: const EdgeInsets.only(left: AppSpacing.sm, top: 12),
+      padding: const EdgeInsets.only(left: AppSpacing.sm, top: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -582,7 +574,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.sm,
             0,
-            2,
+            AppSpacing.xxs,
             AppSpacing.sm,
           ),
           child: Row(
@@ -598,8 +590,8 @@ class _CampusCardPageState extends State<CampusCardPage> {
                 borderRadius: AppRadius.chipBorder,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
+                    horizontal: AppSpacing.compact,
+                    vertical: AppSpacing.xs,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -635,11 +627,9 @@ class _CampusCardPageState extends State<CampusCardPage> {
         return [
           for (var i = 0; i < 2; i++)
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                kPlainListRowInset,
-                14,
-                kPlainListRowInset,
-                14,
+              padding: const EdgeInsets.symmetric(
+                horizontal: kPlainListRowInset,
+                vertical: AppSpacing.md,
               ),
               child: Row(
                 children: [
@@ -677,11 +667,9 @@ class _CampusCardPageState extends State<CampusCardPage> {
       case _ConsumptionPreviewStatus.failure:
         return [
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              kPlainListRowInset,
-              10,
-              kPlainListRowInset,
-              10,
+            padding: const EdgeInsets.symmetric(
+              horizontal: kPlainListRowInset,
+              vertical: AppSpacing.sm,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -783,7 +771,10 @@ class _CampusCardPageState extends State<CampusCardPage> {
       onTap: onTap,
       borderRadius: AppRadius.chipBorder,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.compact,
+        ),
         child: Text(
           label,
           style: context.appText.meta.copyWith(color: cs.primary),

@@ -59,7 +59,7 @@ void main() {
       );
 
       expect(find.text('Alpha'), findsOneWidget);
-      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('selector.arrow')), findsOneWidget);
     });
 
     testWidgets('displays hint when value is null', (tester) async {

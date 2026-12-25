@@ -137,7 +137,12 @@ class _ActivityDetailSheet extends StatelessWidget {
     // 键盘弹起时再叠加 viewInsets，否则按钮会贴在手势条上或被键盘顶出可点区域。
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + safeBottom + bottomInset),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        AppSpacing.lg + safeBottom + bottomInset,
+      ),
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.86,
         child: Column(
@@ -400,7 +405,6 @@ class _SubscriptionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
@@ -425,7 +429,6 @@ class _SubscriptionSheet extends StatelessWidget {
               if (activities.isEmpty)
                 const AppEmptyView(
                   title: '暂无订阅活动',
-                  message: '在活动卡片上点击铃铛，即可订阅同名活动的开招提醒',
                   icon: Icons.notifications_off_outlined,
                 )
               else
@@ -453,23 +456,9 @@ class _SubscriptionSheet extends StatelessWidget {
               const PlainSectionHeader('开招提醒'),
               PlainListGroup(
                 children: [
-                  PlainListRow(
-                    title: '关键词订阅规则',
-                    subtitle: '按关键词匹配活动名，命中后发提醒',
-                    onTap: onManageRules,
-                  ),
+                  PlainListRow(title: '关键词订阅规则', onTap: onManageRules),
                   const _NotificationChannelSettingsRow(),
                 ],
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '订阅按同名活动匹配，后台大约每 1 小时联网检测一次，系统调度可能延后，'
-                '不保证在活动刚开招的瞬间提醒。顶部横幅是否出现，还取决于系统通知权限、'
-                '本渠道的重要程度与厂商（如 HyperOS）设置，App 无法代为开启。',
-                style: context.appText.meta.copyWith(
-                  color: cs.onSurfaceVariant,
-                  height: 1.5,
-                ),
               ),
             ],
           ),
@@ -574,7 +563,10 @@ class _DetailSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.compact,
+      ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -600,7 +592,7 @@ class _DetailRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final resolvedValue = value.trim().isEmpty ? '暂无' : value.trim();
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -772,7 +764,7 @@ class _EmptyActivityState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 48),
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl * 2),
       child: AppEmptyView(
         title: '没有匹配的活动',
         message: '试试调整筛选条件或更换关键词',
@@ -839,7 +831,7 @@ class _ActivityCard extends StatelessWidget {
     ].where((item) => item.isNotEmpty).join(' · ');
 
     return CampusCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       onTap: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1070,7 +1062,7 @@ class _SecondClassroomTitleTabs extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.control),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        padding: const EdgeInsets.all(AppSpacing.compact),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1132,7 +1124,7 @@ class _MyClassroomView extends StatelessWidget {
         AppSpacing.pageMargin,
         AppSpacing.md,
         AppSpacing.pageMargin,
-        28,
+        AppSpacing.xl + AppSpacing.xs,
       ),
       children: [
         if (partialFailureHint != null) ...[
@@ -1232,7 +1224,7 @@ class _MyClassroomView extends StatelessWidget {
         ),
         if (records.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
             child: AppEmptyView(
               title: '暂无已报名活动',
               message: '前往活动广场浏览并报名感兴趣的第二课堂活动',

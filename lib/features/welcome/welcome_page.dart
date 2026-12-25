@@ -23,6 +23,7 @@ import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/app_state_view_transition.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/plain_list.dart';
+import 'whats_changed.dart';
 
 /// 新手欢迎向导的「已完成」持久化标记。
 ///
@@ -58,9 +59,8 @@ typedef WelcomeAction = void Function(NavigatorState navigator);
 class WelcomeFlow {
   WelcomeFlow._();
 
-  /// 当前迎新内容修订号（1 = 初始迎新；2 = v1.2.0 新特性；3 = CAS-first；
-  /// 4 = 后台调度与系统设置指引）。
-  static const int currentRevision = 4;
+  /// Revisions 1–4 predate build-number based upgrade notices.
+  static const int currentRevision = whatsChangedBuild;
 
   /// 当前在途 / 已完成的欢迎路由；用于去重并让调用方能 await 关闭。
   static Future<void>? _activeFlow;
@@ -562,7 +562,10 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
       builder: (context, _) {
         final mode = prefs.state.themeMode;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -708,7 +711,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                       if (!isWhatsNew)
                                         Padding(
                                           padding: const EdgeInsets.only(
-                                            bottom: 3,
+                                            bottom: AppSpacing.xxs,
                                           ),
                                           child: Text(
                                             'CampusHub',
@@ -723,7 +726,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                 const SizedBox(height: AppSpacing.sm),
                                 Text(
                                   isWhatsNew
-                                      ? '看看本次更新的新功能，并按需确认隐私选项'
+                                      ? 'v$whatsChangedVersion · 查看更新并确认隐私选项'
                                       : '按需完成基础授权与配置，即可顺畅使用课表、提醒与桌面组件',
                                   style: text.body.copyWith(
                                     color: cs.onSurfaceVariant,
@@ -734,56 +737,16 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
                                   const PlainSectionHeader('本次更新'),
                                   PlainListGroup(
                                     children: [
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.badge_outlined,
-                                          accentColor: cs.primary,
-                                          size: AppIconBadgeSize.small,
+                                      for (final item in whatsChanged)
+                                        PlainListRow(
+                                          leading: AppIconBadge(
+                                            icon: Icons.auto_awesome_outlined,
+                                            accentColor: cs.primary,
+                                            size: AppIconBadgeSize.small,
+                                          ),
+                                          title: item,
+                                          showChevron: false,
                                         ),
-                                        title: '一卡通 CAS 统一登录',
-                                        onTap: widget.onLoginShortcut == null
-                                            ? null
-                                            : () => _runAction(
-                                                widget.onLoginShortcut!,
-                                              ),
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.network_check_outlined,
-                                          accentColor: cs.secondary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: 'Android 原生校园网直连',
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons
-                                              .notifications_active_outlined,
-                                          accentColor: cs.tertiary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: '课前实时通知（Live Updates）',
-                                        onTap: widget.onCalendarShortcut == null
-                                            ? null
-                                            : () => _runAction(
-                                                widget.onCalendarShortcut!,
-                                              ),
-                                      ),
-                                      PlainListRow(
-                                        leading: AppIconBadge(
-                                          icon: Icons.battery_saver_outlined,
-                                          accentColor: cs.primary,
-                                          size: AppIconBadgeSize.small,
-                                        ),
-                                        title: '后台任务与系统设置',
-                                        onTap:
-                                            widget.onNotificationsShortcut ==
-                                                null
-                                            ? null
-                                            : () => _runAction(
-                                                widget.onNotificationsShortcut!,
-                                              ),
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(

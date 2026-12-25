@@ -16,6 +16,8 @@ import 'package:jxu_campus_hub/core/preferences/preferred_campus.dart';
 import 'package:jxu_campus_hub/core/storage/app_preferences_store.dart';
 import 'package:jxu_campus_hub/features/welcome/welcome_page.dart';
 
+import 'package:jxu_campus_hub/features/welcome/whats_changed.dart';
+
 import '../../helpers/test_setup.dart';
 
 void main() {
@@ -150,10 +152,10 @@ void main() {
     expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('所在校区'), findsNothing);
     expect(find.text('本次更新'), findsOneWidget);
-    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
-    expect(find.text('Android 原生校园网直连'), findsOneWidget);
-    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
-    expect(find.text('后台任务与系统设置'), findsOneWidget);
+    expect(find.textContaining('v$whatsChangedVersion'), findsOneWidget);
+    for (final item in whatsChanged) {
+      expect(find.text(item), findsOneWidget);
+    }
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
@@ -204,10 +206,10 @@ void main() {
 
     expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('本次更新'), findsOneWidget);
-    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
-    expect(find.text('Android 原生校园网直连'), findsOneWidget);
-    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
-    expect(find.text('后台任务与系统设置'), findsOneWidget);
+    expect(find.textContaining('v$whatsChangedVersion'), findsOneWidget);
+    for (final item in whatsChanged) {
+      expect(find.text(item), findsOneWidget);
+    }
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);
@@ -269,10 +271,10 @@ void main() {
 
     expect(find.text('欢迎来到新版 CampusHub'), findsOneWidget);
     expect(find.text('本次更新'), findsOneWidget);
-    expect(find.text('一卡通 CAS 统一登录'), findsOneWidget);
-    expect(find.text('Android 原生校园网直连'), findsOneWidget);
-    expect(find.text('课前实时通知（Live Updates）'), findsOneWidget);
-    expect(find.text('后台任务与系统设置'), findsOneWidget);
+    expect(find.textContaining('v$whatsChangedVersion'), findsOneWidget);
+    for (final item in whatsChanged) {
+      expect(find.text(item), findsOneWidget);
+    }
     expect(find.text('需要你确认'), findsOneWidget);
     expect(find.text('匿名活跃统计'), findsOneWidget);
     expect(find.text('继续使用'), findsOneWidget);

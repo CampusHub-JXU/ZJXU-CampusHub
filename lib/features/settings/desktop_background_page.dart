@@ -262,7 +262,12 @@ class _WidgetPreview extends StatelessWidget {
     final png = this.png;
     if (png == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.xs,
+      ),
       child: FractionallySizedBox(
         widthFactor: size == CampusWidgetSize.small ? 0.5 : 1,
         alignment: Alignment.centerLeft,

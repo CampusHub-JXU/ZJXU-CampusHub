@@ -101,10 +101,7 @@ class LoginShell extends StatelessWidget {
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
                 fontSize: 16,
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 16,
-              ),
+              contentPadding: const EdgeInsets.all(AppSpacing.lg),
             ),
           ),
           child: LayoutBuilder(
@@ -144,7 +141,12 @@ class LoginShell extends StatelessWidget {
                           shadows: formShadow,
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.xl,
+                            AppSpacing.xl,
+                            AppSpacing.xl,
+                            AppSpacing.roomy,
+                          ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,

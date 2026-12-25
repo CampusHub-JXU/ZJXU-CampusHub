@@ -323,11 +323,11 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
     final text = context.appText;
     final last = _reachableLevel;
     return SizedBox(
-      height: 40,
+      height: 38 + MediaQuery.textScalerOf(context).scale(14),
       child: ListView.separated(
         controller: _crumbScroll,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.roomy),
         itemCount: last + 1,
         separatorBuilder: (_, _) =>
             Icon(Icons.chevron_right_rounded, size: 18, color: cs.outline),
@@ -338,33 +338,25 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
             key: Key('dorm_crumb_$i'),
             borderRadius: BorderRadius.circular(AppRadius.control),
             onTap: () => _goTo(i),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label ?? '选择${_levelNames[i]}',
-                    style: text.rowTitle.copyWith(
-                      color: current
-                          ? cs.primary
-                          : (label == null
-                                ? cs.onSurfaceVariant
-                                : cs.onSurface),
-                      fontWeight: current ? FontWeight.w600 : FontWeight.w400,
-                    ),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  color: current ? cs.primaryContainer : cs.surfaceContainerLow,
+                ),
+                child: Text(
+                  label ?? '选择${_levelNames[i]}',
+                  style: text.secondary.copyWith(
+                    color: current
+                        ? cs.onPrimaryContainer
+                        : cs.onSurfaceVariant,
+                    fontWeight: current ? FontWeight.w700 : FontWeight.w500,
                   ),
-                  const SizedBox(height: 4),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    height: 2,
-                    width: current ? 16 : 0,
-                    decoration: BoxDecoration(
-                      color: cs.primary,
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );
@@ -378,14 +370,24 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
     List<(String, bool, VoidCallback)> options,
   ) {
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        0,
+        AppSpacing.sm,
+        AppSpacing.lg,
+      ),
       itemCount: options.length,
       itemBuilder: (context, index) {
         final (label, selected, onTap) = options[index];
         return CampusListTile(
           title: label,
           titleColor: selected ? cs.primary : null,
-          showChevron: false,
+          leading: Icon(
+            _level == 0 ? Icons.location_on_outlined : Icons.apartment_rounded,
+            size: 21,
+            color: selected ? cs.primary : cs.onSurfaceVariant,
+          ),
+          showChevron: !selected,
           trailing: selected
               ? Icon(Icons.check_rounded, size: 20, color: cs.primary)
               : null,
@@ -395,22 +397,76 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
     );
   }
 
-  Widget _buildChips<T>(
+  Widget _buildGrid<T>(
     List<AppFilterOption<T?>> options,
     T? selected,
     ValueChanged<T> onSelected,
   ) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: AppFilterChips<T?>(
-        wrap: true,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        options: options,
-        selected: selected,
-        onSelected: (v) {
-          if (v != null) onSelected(v);
-        },
-      ),
+    final cs = Theme.of(context).colorScheme;
+    if (options.isEmpty) {
+      return Center(child: Text('暂无可选${_levelNames[_level]}'));
+    }
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final cols =
+            ((box.maxWidth - 30) /
+                    ((_level == 2 ? 96 : 76) * scale.clamp(1, 2)))
+                .floor()
+                .clamp(1, 6);
+        return GridView.builder(
+          key: ValueKey('dorm_choices_$_level'),
+          padding: const EdgeInsets.fromLTRB(
+            CampusSpace.xl,
+            AppSpacing.xs,
+            CampusSpace.xl,
+            AppSpacing.xl,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            mainAxisExtent: (52 * scale).clamp(52.0, 110.0),
+          ),
+          itemCount: options.length,
+          itemBuilder: (context, index) {
+            final option = options[index];
+            final active = option.value == selected;
+            return Semantics(
+              button: true,
+              selected: active,
+              child: Material(
+                color: active ? cs.primary : cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  onTap: () {
+                    final value = option.value;
+                    if (value != null) onSelected(value);
+                  },
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                      ),
+                      child: Text(
+                        option.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: context.appText.secondary.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: active ? cs.onPrimary : cs.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -422,7 +478,7 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
     }
     if (_level >= 2 && _error != null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.roomy),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -460,14 +516,14 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
             ),
         ]);
       case 2:
-        return _buildChips<String>(
+        return _buildGrid<String>(
           [for (final f in _groups.floors) AppFilterOption(f, f)],
           _floor,
           _pickFloor,
         );
       default:
         final rooms = _groups.byFloor[_floor] ?? const <DormRoom>[];
-        return _buildChips<DormRoom>(
+        return _buildGrid<DormRoom>(
           [for (final r in rooms) AppFilterOption(r, r.roomName)],
           _room == null
               ? null
@@ -491,7 +547,12 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.roomy,
+              0,
+              AppSpacing.sm,
+              AppSpacing.xs,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -509,6 +570,29 @@ class _DormRoomPickerSheetState extends State<_DormRoomPickerSheet> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.roomy),
+            child: Row(
+              children: [
+                for (var i = 0; i < 4; i++)
+                  Expanded(
+                    child: Container(
+                      height: 3,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs / 2,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        color: i <= _level
+                            ? cs.primary
+                            : cs.surfaceContainerHighest,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
           _buildCrumbs(cs),
           const SizedBox(height: 8),
           Expanded(child: _buildBody(cs)),

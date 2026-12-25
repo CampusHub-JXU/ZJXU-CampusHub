@@ -610,9 +610,15 @@ class _GradesPageState extends State<GradesPage>
           SliverToBoxAdapter(child: _buildTermChips()),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                0,
+              ),
               child: CampusCard(
-                padding: const EdgeInsets.all(16),
+                style: CampusCardStyle.tinted,
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -630,13 +636,18 @@ class _GradesPageState extends State<GradesPage>
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.xs,
+              ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       '课程',
-                      style: Theme.of(context).textTheme.titleSmall
+                      style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -644,7 +655,14 @@ class _GradesPageState extends State<GradesPage>
                     variant: CampusButtonVariant.ghost,
                     key: const Key('grades_sort_toggle'),
                     onPressed: () => setState(() => _sortMode = _sortMode.next),
-                    child: Text(_sortMode.label),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.sort_rounded, size: 17),
+                        const SizedBox(width: 5),
+                        Text(_sortMode.label),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -653,7 +671,9 @@ class _GradesPageState extends State<GradesPage>
           if (filteredGrades.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
+                padding: const EdgeInsets.symmetric(
+                  vertical: AppSpacing.xl + AppSpacing.lg,
+                ),
                 child: Center(
                   child: Text(
                     '没有匹配"$_query"的成绩',
@@ -665,7 +685,7 @@ class _GradesPageState extends State<GradesPage>
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               sliver: SliverList.separated(
                 itemCount: filteredGrades.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -714,7 +734,7 @@ class _GradesPageState extends State<GradesPage>
   /// 横向可滑的学期 chip：最新在前，「全部」固定末尾。
   Widget _buildTermChips() {
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: AppFilterChips<String?>(
         options: [
           for (final t in _availableTerms)
@@ -768,7 +788,7 @@ class _GradesPageState extends State<GradesPage>
         Expanded(
           flex: 3,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
             child: Row(
               children: [
                 _OverviewStat(
@@ -796,10 +816,18 @@ class _GradesPageState extends State<GradesPage>
   /// 无缓存首次加载：概览 `--` + 分布骨架 + 3 条骨架行，替代整页 spinner。
   Widget _buildSkeleton() {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.xl,
+      ),
       children: [
+        const SkeletonBox(height: 36),
+        const SizedBox(height: 14),
         CampusCard(
-          padding: const EdgeInsets.all(16),
+          style: CampusCardStyle.tinted,
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -834,7 +862,7 @@ class _GradesPageState extends State<GradesPage>
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: _buildRefreshStatus(),
         ),
         const Expanded(
@@ -871,14 +899,20 @@ class _OverviewStat extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, maxLines: 1, style: context.appText.meta),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.appText.meta,
+          ),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               value,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
                 color: cs.onSurface,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),

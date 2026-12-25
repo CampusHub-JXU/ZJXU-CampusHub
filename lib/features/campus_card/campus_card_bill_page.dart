@@ -429,7 +429,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
         Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: kPlainListRowInset,
-            vertical: 10,
+            vertical: AppSpacing.sm,
           ),
           child: Row(
             children: [

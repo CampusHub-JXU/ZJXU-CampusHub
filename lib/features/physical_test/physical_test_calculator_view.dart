@@ -830,7 +830,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.sm,
-                          vertical: 4,
+                          vertical: AppSpacing.xs,
                         ),
                         child: Text(
                           '带入成绩',
@@ -845,7 +845,7 @@ extension _PhysicalTestCalculatorState on _PhysicalTestPageState {
               ),
               const SizedBox(height: AppSpacing.sm),
               CampusCard(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpacing.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
@@ -1075,7 +1075,7 @@ class _CalcMetricCard extends StatelessWidget {
         : cs.onSurfaceVariant;
 
     return CampusCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

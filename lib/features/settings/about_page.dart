@@ -172,13 +172,18 @@ class _AboutPageState extends State<AboutPage> {
             final cs = Theme.of(sheetContext).colorScheme;
             return SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.roomy,
+                  AppSpacing.sm,
+                  AppSpacing.roomy,
+                  AppSpacing.roomy,
+                ),
                 child: FutureBuilder<CampusNetworkDiagnosticsReport>(
                   future: reportFuture,
                   builder: (sheetContext, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 32),
+                        padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -192,7 +197,7 @@ class _AboutPageState extends State<AboutPage> {
                     final report = snapshot.data;
                     if (report == null) {
                       return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 24),
+                        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                         child: Text('未获取到诊断数据，请重试'),
                       );
                     }
@@ -239,8 +244,10 @@ class _AboutPageState extends State<AboutPage> {
                           for (final probe in report.probes)
                             Container(
                               width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(10),
+                              margin: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
+                              ),
+                              padding: const EdgeInsets.all(AppSpacing.sm),
                               decoration: BoxDecoration(
                                 color: cs.surfaceContainerHighest.withValues(
                                   alpha: 0.45,
@@ -331,7 +338,12 @@ class _AboutPageState extends State<AboutPage> {
     final cs = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 20),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xs,
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.roomy,
+      ),
       child: Row(
         children: [
           const AppBrandIcon(size: 76),
@@ -381,7 +393,7 @@ class _AboutPageState extends State<AboutPage> {
           borderRadius: BorderRadius.circular(AppRadius.card),
           onTap: () => _open(kAppAuthorProfileUrl),
           child: Padding(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(AppSpacing.xs),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -526,7 +538,7 @@ class _AboutPageState extends State<AboutPage> {
           behavior: HitTestBehavior.opaque,
           onTap: _onTitleTap,
           child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
             child: Text('关于'),
           ),
         ),

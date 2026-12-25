@@ -72,7 +72,7 @@ class ThemeModeThumbnails extends StatelessWidget {
           shape: RoundedSuperellipseBorder(borderRadius: AppRadius.cardBorder),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(4),
+          padding: const EdgeInsets.all(AppSpacing.xs),
           child: Stack(
             children: [
               Positioned.fill(
@@ -151,7 +151,10 @@ class _ModeSegment extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.compact,
+                vertical: AppSpacing.sm,
+              ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,

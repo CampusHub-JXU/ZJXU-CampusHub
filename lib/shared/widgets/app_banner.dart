@@ -48,7 +48,12 @@ class AppBanner extends StatelessWidget {
       shape: RoundedSuperellipseBorder(borderRadius: AppRadius.chipBorder),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(14, 10, label == null ? 14 : 6, 10),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          label == null ? AppSpacing.md : AppSpacing.compact,
+          AppSpacing.sm,
+        ),
         child: Row(
           children: [
             if (icon != null) ...[

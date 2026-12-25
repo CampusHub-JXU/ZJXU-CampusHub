@@ -1,12 +1,11 @@
 import 'package:flutter/painting.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme_builder.dart';
 
-/// 桌面组件卡面底色（与 `docs/desktop-widget-v2.md` §7.1 一致：浅 #FFFFFF /
-/// 深 #1C1D21）。这是原生 RemoteViews 卡面的固定色，不属于 App 的
-/// ColorScheme，故以分量写出（不是 App 内 UI 配色）。
-const Color campusWidgetCardLight = Color.fromARGB(255, 255, 255, 255);
-const Color campusWidgetCardDark = Color.fromARGB(255, 28, 29, 33);
+/// 与 Android RemoteViews 的固定卡面对齐，见 desktop-widget-v2 §7.1。
+const Color campusWidgetCardLight = AppColors.widgetCardLight;
+const Color campusWidgetCardDark = AppColors.widgetCardDark;
 
 /// 强调色对卡面底的最低对比度（WCAG AA 正文）。
 const double campusWidgetMinAccentContrast = 4.5;

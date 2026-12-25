@@ -40,7 +40,10 @@ class HomeEventBanner extends StatelessWidget {
     final inner = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         child: Row(
           children: [
             Container(

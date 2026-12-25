@@ -93,7 +93,7 @@ class _HelpNote extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 1),
+          padding: const EdgeInsets.only(top: AppSpacing.xxs / 2),
           child: Icon(Icons.info_outline, size: 16, color: cs.onSurfaceVariant),
         ),
         const SizedBox(width: AppSpacing.sm),

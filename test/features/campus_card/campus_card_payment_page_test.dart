@@ -146,7 +146,7 @@ void main() {
       expect(find.text('学工号: 20260001'), findsOneWidget);
 
       // 扫码设备提示
-      expect(find.text('请将二维码对准扫码设备'), findsOneWidget);
+      expect(find.text('请将二维码对准扫码设备'), findsNothing);
 
       // 防御性安全提示已移除，页面不再展示
       expect(find.text('需要支付密码确认时，请使用官方付款页。此页面不显示支付结果。'), findsNothing);
@@ -182,9 +182,9 @@ void main() {
       );
 
       // 点击手动刷新（内容超出测试视口，先滚动到可见）
-      await tester.ensureVisible(find.text('手动刷新'));
+      await tester.ensureVisible(find.text('刷新付款码'));
       await tester.pump();
-      await tester.tap(find.text('手动刷新'));
+      await tester.tap(find.text('刷新付款码'));
       await tester.pump();
 
       // 刷新开始：旧码必须立即清空，不留旧码
@@ -230,9 +230,9 @@ void main() {
 
       // 设置下一次拉取失败
       shouldFail = true;
-      await tester.ensureVisible(find.text('手动刷新'));
+      await tester.ensureVisible(find.text('刷新付款码'));
       await tester.pump();
-      await tester.tap(find.text('手动刷新'));
+      await tester.tap(find.text('刷新付款码'));
       await tester.pumpAndSettle();
 
       // 失败不留码
@@ -415,9 +415,9 @@ void main() {
       );
 
       // 第一次刷新（生成代数 2），此时请求挂起
-      await tester.ensureVisible(find.text('手动刷新'));
+      await tester.ensureVisible(find.text('刷新付款码'));
       await tester.pump();
-      await tester.tap(find.text('手动刷新'));
+      await tester.tap(find.text('刷新付款码'));
       await tester.pump();
       expect(call, 2);
 
@@ -516,7 +516,7 @@ void main() {
 
       // 二维码与手动刷新保留
       expect(find.byType(QrImageView), findsOneWidget);
-      expect(find.text('手动刷新'), findsOneWidget);
+      expect(find.text('刷新付款码'), findsOneWidget);
       expect(find.text('忘记一卡通密码？'), findsOneWidget);
 
       // 已移除的入口（旧版备用码仅保留在 ⋯ 菜单，见用例 10b）

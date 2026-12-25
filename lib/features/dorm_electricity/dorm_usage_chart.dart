@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -141,11 +142,11 @@ class _DormUsageChartState extends State<DormUsageChart> {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              const Expanded(child: PlainSectionHeader('用电趋势（本地采样）')),
+              const Expanded(child: PlainSectionHeader('用电趋势')),
               if (rangeCoverage != null && rangeCoverage > 0) ...[
                 const SizedBox(width: AppSpacing.sm),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: Text(
                     '覆盖 $rangeCoverage%',
                     maxLines: 1,
@@ -182,9 +183,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
               const SizedBox(height: AppSpacing.md),
               if (samples.isEmpty)
                 _EmptyChartNotice(
-                  message: _range == _UsageRange.day24h
-                      ? '需两次成功查询，间隔 10 分钟～3 小时'
-                      : '暂无每日采样数据',
+                  message: _range == _UsageRange.day24h ? '暂无功率数据' : '暂无每日采样数据',
                 )
               else
                 _InteractiveLineChart(
@@ -203,7 +202,6 @@ class _DormUsageChartState extends State<DormUsageChart> {
             children: [
               PlainSwitchRow(
                 title: '后台用电监测',
-                subtitle: '默认定期后台采集；暂停不会删除已有记录',
                 value: widget.backgroundEnabled,
                 enabled: widget.onBackgroundChanged != null,
                 onChanged: widget.onBackgroundChanged ?? (_) {},
@@ -300,12 +298,12 @@ class _DormUsageChartState extends State<DormUsageChart> {
           ),
           if (widget.refreshFailed) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text('刷新失败，历史记录不代表当前功率', style: text.meta),
+            Text('刷新失败 · 历史数据', style: text.meta),
           ] else if (!widget.currentIntervalValid &&
               latest != null &&
               !stale) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text('等待间隔 10 分钟以上的下次采样', style: text.meta),
+            Text('等待下次采样', style: text.meta),
           ] else if (current != null) ...[
             const SizedBox(height: AppSpacing.xs),
             Text(
@@ -528,85 +526,11 @@ class _RangeSegmentedControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final reducedMotion = AppMotion.reduced(context);
-    final activeColor = isDark
-        ? cs.surfaceContainerHigh
-        : cs.surfaceContainerLowest;
-    final trackColor = cs.surfaceContainerHighest.withValues(
-      alpha: isDark ? 0.55 : 0.72,
-    );
-
     return AppTextScaleGuard.chrome(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: trackColor,
-          borderRadius: BorderRadius.circular(AppRadius.control),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Row(
-            children: [
-              for (final range in _UsageRange.values)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: selected == range,
-                    label: range.label,
-                    child: GestureDetector(
-                      onTap: () => onChanged(range),
-                      behavior: HitTestBehavior.opaque,
-                      child: AnimatedContainer(
-                        duration: reducedMotion
-                            ? Duration.zero
-                            : AppMotion.quick,
-                        curve: AppMotion.standard,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected == range
-                              ? activeColor
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.control,
-                          ),
-                          boxShadow: selected == range && !isDark
-                              ? [
-                                  BoxShadow(
-                                    color: cs.shadow.withValues(alpha: 0.06),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              range.label,
-                              maxLines: 1,
-                              style: AppChromeType.segment.copyWith(
-                                color: selected == range
-                                    ? cs.onSurface
-                                    : cs.onSurfaceVariant,
-                                fontWeight: selected == range
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+      child: CampusGlassSegmentedControl<_UsageRange>(
+        items: {for (final range in _UsageRange.values) range: range.label},
+        value: selected,
+        onChanged: onChanged,
       ),
     );
   }
@@ -717,18 +641,7 @@ class _InteractiveLineChartState extends State<_InteractiveLineChart> {
                 SizedBox(
                   height: 26,
                   child: selected == null
-                      ? Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            '点按或滑动曲线查看读数',
-                            style: context.appText.tag.copyWith(
-                              fontWeight: FontWeight.w400,
-                              color: cs.onSurfaceVariant.withValues(
-                                alpha: 0.72,
-                              ),
-                            ),
-                          ),
-                        )
+                      ? null
                       : CustomSingleChildLayout(
                           delegate: _TooltipLayoutDelegate(anchorX: selectedX),
                           child: DecoratedBox(
@@ -751,8 +664,8 @@ class _InteractiveLineChartState extends State<_InteractiveLineChart> {
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
+                                horizontal: AppSpacing.sm,
+                                vertical: AppSpacing.xs,
                               ),
                               child: Text(
                                 selected.detail,
@@ -786,7 +699,9 @@ class _InteractiveLineChartState extends State<_InteractiveLineChart> {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

@@ -54,7 +54,7 @@ class HomeCampusNoticeSection extends StatelessWidget {
 
     return CampusGlassCard(
       radius: AppRadius.card,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AppSpacing.sm),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -69,7 +69,7 @@ class HomeCampusNoticeSection extends StatelessWidget {
               excludeFromSemantics: true,
               borderRadius: BorderRadius.circular(AppRadius.control),
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.only(bottom: AppSpacing.compact),
                 child: Row(
                   children: [
                     Text(
@@ -91,8 +91,8 @@ class HomeCampusNoticeSection extends StatelessWidget {
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: AppSpacing.compact,
+                            vertical: AppSpacing.xxs,
                           ),
                           child: Text(
                             '${head.unreadCount} 条未读',
@@ -175,7 +175,10 @@ class _NoticeRow extends StatelessWidget {
         excludeFromSemantics: true,
         borderRadius: BorderRadius.circular(AppRadius.control),
         child: Padding(
-          padding: EdgeInsets.only(top: 7, bottom: isLast ? 0 : 7),
+          padding: EdgeInsets.only(
+            top: AppSpacing.sm,
+            bottom: isLast ? 0 : AppSpacing.sm,
+          ),
           child: Row(
             children: [
               if (unread) ...[

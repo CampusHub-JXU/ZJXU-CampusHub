@@ -22,7 +22,10 @@ class AppCard extends StatelessWidget {
     required this.child,
     this.onTap,
     this.onLongPress,
-    this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.roomy,
+      vertical: AppSpacing.lg,
+    ),
     this.radius = AppRadius.card,
   });
 

@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'second_classroom_rapid_service.dart';
 
 import '../../core/theme/app_design_tokens.dart';
-import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
@@ -112,7 +111,6 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final rules = _rules;
     return Theme(
       data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
@@ -157,14 +155,6 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
                   ],
                 ],
               ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '按关键词匹配活动名，空格分隔多个词需全部命中，如「经院 开跑」',
-              style: context.appText.meta.copyWith(
-                color: cs.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
             const SizedBox(height: AppSpacing.md),
             _AddRuleRow(controller: _inputController, onAdd: _addRule),
             const SizedBox(height: AppSpacing.listGroupGap),
@@ -173,7 +163,6 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
               children: [
                 PlainSwitchRow(
                   title: '命中自动报名',
-                  subtitle: '所有学院按关键词匹配，确认报名成功后才通知。关闭后恢复招募提醒。',
                   value: _autoEnroll,
                   onChanged: (v) async {
                     final messenger = ScaffoldMessenger.of(context);
@@ -189,22 +178,15 @@ class _SecondClassroomRulesPageState extends State<SecondClassroomRulesPage> {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            Text(
-              '突发活动争取在发布后 15 分钟内报名，已关注的预热活动争取在开放后 5 分钟内报名。后台无常驻通知，系统省电和网络状况可能延迟检查。',
-              style: context.appText.meta.copyWith(
-                color: cs.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
             if (_autoEnroll && rules != null && rules.isEmpty)
-              const Text('请添加关键词，添加后自动开始检查。'),
+              const Text('暂无关键词'),
             if (_autoEnroll)
               ValueListenableBuilder<String>(
                 valueListenable: SecondClassroomRapidService.instance.status,
                 builder: (_, text, _) => text.isEmpty
                     ? const SizedBox.shrink()
                     : Padding(
-                        padding: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
                         child: Text(text),
                       ),
               ),
@@ -285,8 +267,8 @@ class _AddRuleRow extends StatelessWidget {
                 borderSide: BorderSide(color: cs.primary, width: 1.4),
               ),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
               ),
             ),
           ),

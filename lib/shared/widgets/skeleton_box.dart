@@ -21,14 +21,8 @@ class SkeletonBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final base = Color.alphaBlend(
-      cs.onSurface.withValues(alpha: isDark ? 0.09 : 0.04),
-      cs.surfaceContainerHighest,
-    );
-    final highlight = Color.alphaBlend(
-      cs.onSurface.withValues(alpha: isDark ? 0.15 : 0.08),
-      cs.surfaceContainerHighest,
-    );
+    final base = cs.onSurface.withValues(alpha: isDark ? .105 : .065);
+    final highlight = cs.onSurface.withValues(alpha: isDark ? .055 : .028);
     return ExcludeSemantics(
       child: Container(
         width: width,
@@ -38,6 +32,7 @@ class SkeletonBox extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [base, highlight, base],
+            stops: const [0, .62, 1],
           ),
           borderRadius: BorderRadius.circular(radius),
         ),
@@ -46,13 +41,12 @@ class SkeletonBox extends StatelessWidget {
   }
 }
 
-/// 卡片形态的骨架占位：外框带微弱描边与表面底色，内部排列主/副文本条，
-/// 避免纯暗/纯亮背景下整块色块与背景融成一片空白。
+/// 文字长度随可用宽度调整，尾部可预留数字或状态位。
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({
     super.key,
     this.radius = AppRadius.card,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(AppSpacing.lg),
     this.lines = 2,
     this.showTrailing = false,
   });
@@ -65,17 +59,12 @@ class SkeletonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ExcludeSemantics(
       child: Container(
         padding: padding,
         decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
+          color: cs.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(
-            color: cs.outlineVariant.withValues(alpha: isDark ? 0.36 : 0.45),
-            width: 0.8,
-          ),
         ),
         child: Row(
           children: [
@@ -84,25 +73,15 @@ class SkeletonCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SkeletonBox(
-                    width: 148,
-                    height: 15,
-                    radius: AppRadius.control,
-                  ),
-                  if (lines >= 2) ...[
-                    const SizedBox(height: 10),
-                    const SkeletonBox(
-                      width: 210,
-                      height: 12,
-                      radius: AppRadius.control,
-                    ),
-                  ],
-                  if (lines >= 3) ...[
-                    const SizedBox(height: 8),
-                    const SkeletonBox(
-                      width: 112,
-                      height: 12,
-                      radius: AppRadius.control,
+                  for (var i = 0; i < lines; i++) ...[
+                    if (i > 0) const SizedBox(height: 9),
+                    FractionallySizedBox(
+                      widthFactor: i == 0
+                          ? .76
+                          : i == 1
+                          ? .52
+                          : .35,
+                      child: SkeletonBox(height: i == 0 ? 15 : 11),
                     ),
                   ],
                 ],

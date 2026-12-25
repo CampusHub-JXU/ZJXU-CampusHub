@@ -146,7 +146,10 @@ class ChangxingEmptyApplications extends StatelessWidget {
     final cs = theme.colorScheme;
     final text = context.appText;
     return CampusCard(
-      padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.xxl,
+        horizontal: AppSpacing.roomy,
+      ),
       child: Column(
         children: [
           Icon(Icons.inbox_outlined, size: 30, color: cs.onSurfaceVariant),
@@ -196,22 +199,15 @@ class _ChangxingProfileDetailsState extends State<ChangxingProfileDetails> {
               borderRadius: BorderRadius.circular(AppRadius.chip),
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  vertical: AppSpacing.compact,
+                ),
                 child: Row(
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('个人资料', style: text.label),
-                          const SizedBox(height: 2),
-                          Text(
-                            '学号 · 联系电话 · 紧急联系人',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.meta,
-                          ),
-                        ],
+                        children: [Text('个人资料', style: text.label)],
                       ),
                     ),
                     const SizedBox(width: 8),

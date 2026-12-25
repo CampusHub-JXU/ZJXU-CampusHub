@@ -12,6 +12,7 @@ import '../../core/actions/campus_action_ids.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/epay100/epay100_gateway.dart';
 import '../../shared/widgets/glass_top_bar.dart';
+import '../../shared/widgets/skeleton_box.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_state_view_transition.dart';
 import '../../shared/widgets/auth_required_view.dart';
@@ -423,7 +424,29 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
       return AppErrorView(message: _error, onRetry: _fetchCode);
     }
     if (_loading && _code == null) {
-      return const Center(child: CampusSpinner());
+      return const Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 240,
+                child: SkeletonBox(height: 240, radius: 24),
+              ),
+              SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CampusSpinner(size: 16),
+                  SizedBox(width: 8),
+                  Flexible(child: Text('正在获取付款码…')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
     }
     if (_code == null) {
       return Center(
@@ -442,7 +465,10 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
     return AppStateViewTransition(
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.roomy,
+            vertical: AppSpacing.xl,
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: Column(
@@ -451,7 +477,7 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
               children: [
                 if (_boundAccount != null && _boundAccount!.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -473,8 +499,8 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
                   ),
                 CampusCard(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 32,
+                    horizontal: AppSpacing.xl,
+                    vertical: AppSpacing.xxl,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -540,126 +566,117 @@ class _CampusCardPaymentPageState extends State<CampusCardPaymentPage>
   }
 
   Widget _buildContent(ThemeData theme, ColorScheme colorScheme) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_boundAccount != null && _boundAccount!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+    return SafeArea(
+      top: false,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CampusSpace.xl,
+            vertical: AppSpacing.lg,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CampusCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(
-                        Icons.account_circle_outlined,
-                        size: 18,
-                        color: colorScheme.onSurfaceVariant,
+                      ColoredBox(
+                        color: colorScheme.primaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CampusSpace.xl,
+                            vertical: AppSpacing.lg,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.account_balance_wallet_outlined,
+                                color: colorScheme.onPrimaryContainer,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '校园一卡通',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '学工号: $_boundAccount',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          CampusSpace.xl,
+                          AppSpacing.lg,
+                          AppSpacing.lg,
+                        ),
+                        child: Column(
+                          children: [
+                            if (_boundAccount != null &&
+                                _boundAccount!.isNotEmpty) ...[
+                              Text(
+                                '学工号: $_boundAccount',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.card,
+                                ),
+                              ),
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              child: QrImageView(
+                                key: ValueKey('epay_qr_${_code!.qrcode}'),
+                                data: _code!.qrcode,
+                                semanticsLabel: '付款二维码',
+                                version: QrVersions.auto,
+                                size: 240,
+                                backgroundColor: Colors.white,
+                                eyeStyle: const QrEyeStyle(
+                                  eyeShape: QrEyeShape.square,
+                                  color: Colors.black,
+                                ),
+                                dataModuleStyle: const QrDataModuleStyle(
+                                  dataModuleShape: QrDataModuleShape.square,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              CampusCard(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 24,
+                const SizedBox(height: 16),
+                CampusButton.icon(
+                  onPressed: _loading ? null : _fetchCode,
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                  label: const Text('刷新付款码'),
+                  variant: CampusButtonVariant.secondary,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.06),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: QrImageView(
-                        key: ValueKey('epay_qr_${_code!.qrcode}'),
-                        data: _code!.qrcode,
-                        semanticsLabel: '付款二维码',
-                        version: QrVersions.auto,
-                        size: 240,
-                        backgroundColor: Colors.white,
-                        eyeStyle: const QrEyeStyle(
-                          eyeShape: QrEyeShape.square,
-                          color: Colors.black,
-                        ),
-                        dataModuleStyle: const QrDataModuleStyle(
-                          dataModuleShape: QrDataModuleShape.square,
-                          color: Colors.black,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.qr_code_scanner,
-                          size: 16,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '请将二维码对准扫码设备',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '付款码自动定时刷新',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.outline,
-                      ),
-                    ),
-                  ],
+                Center(
+                  child: CampusButton(
+                    onPressed: _openResetPassword,
+                    variant: CampusButtonVariant.ghost,
+                    child: const Text('忘记一卡通密码？'),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              CampusButton.icon(
-                onPressed: _loading ? null : _fetchCode,
-                icon: _loading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CampusSpinner(),
-                      )
-                    : const Icon(Icons.refresh, size: 18),
-                label: const Text('手动刷新'),
-                variant: CampusButtonVariant.secondary,
-              ),
-              const SizedBox(height: 4),
-              Center(
-                child: CampusButton(
-                  onPressed: _openResetPassword,
-                  variant: CampusButtonVariant.ghost,
-                  child: const Text('忘记一卡通密码？'),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -8,7 +8,6 @@ import '../../../core/semester/semester_calendar.dart';
 import '../../../core/system_surface/domain_event_bus.dart';
 import '../../../core/system_surface/campus_widget_bridge.dart';
 import '../../../core/theme/app_theme_controller.dart';
-import '../../../core/theme/personalization_controller.dart';
 import 'campus_widget_projection.dart';
 
 /// 桌面组件刷新调度（PRD §14）。
@@ -36,9 +35,6 @@ class CampusWidgetSync {
     DomainEventBus.instance.addListener(CampusDomain.values, requestSync);
     NoticeSyncStore.instance.unreadSummary.addListener(requestSync);
     SemesterCalendar.instance.semesterStartDate.addListener(requestSync);
-    PersonalizationController.instance.fullDayCoursesEnabled.addListener(
-      requestSync,
-    );
     // 主题色是桌面组件强调色（快照 theme）的来源：改色后立即重推。
     AppThemeController.instance.seedColor.addListener(requestSync);
     UnifiedAuthService.instance.addListener(requestSync);

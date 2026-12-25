@@ -94,7 +94,6 @@ class GraphAuroraBackground extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           HomeFluidBackground(
-            downsample: false,
             themeColor: tone(0, dark ? .24 : .82),
             monetColors: [
               tone(16, dark ? .16 : .90),

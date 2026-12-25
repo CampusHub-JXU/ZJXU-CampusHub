@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import 'dorm_electricity_background.dart';
@@ -677,6 +678,10 @@ class _DormElectricitySettingsPageState
       children: [
         PlainListRow(
           key: const Key('dorm_room_picker_row'),
+          leading: Icon(
+            Icons.bed_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           title: '房间',
           value: value,
           emphasizeValue: room == null && !_loadingRooms,
@@ -700,9 +705,9 @@ class _DormElectricitySettingsPageState
           ? SafeArea(
               minimum: const EdgeInsets.fromLTRB(
                 kPlainListGutter,
-                8,
+                AppSpacing.sm,
                 kPlainListGutter,
-                16,
+                AppSpacing.lg,
               ),
               child: CampusButton(
                 key: const Key('dorm_save_button'),
@@ -747,9 +752,9 @@ class _DormElectricitySettingsPageState
           : ListView(
               padding: const EdgeInsets.fromLTRB(
                 kPlainListGutter,
-                16,
+                AppSpacing.lg,
                 kPlainListGutter,
-                32,
+                AppSpacing.xxl,
               ),
               children: [
                 const PlainSectionHeader('寝室'),
@@ -763,9 +768,6 @@ class _DormElectricitySettingsPageState
                       // 没有归属当前身份的已保存寝室配置时，预警写入会被
                       // 服务层 no-op：禁用开关并提示先保存寝室，绝不展示
                       // 「可开启」的乐观开关。
-                      subtitle: _hasSavedRoomConfig
-                          ? '低于设定阈值时提醒，需允许应用通知及电费提醒渠道'
-                          : '保存寝室后可开启低电量预警',
                       value: _hasSavedRoomConfig && _alertEnabled,
                       enabled: _hasSavedRoomConfig,
                       onChanged: (v) {

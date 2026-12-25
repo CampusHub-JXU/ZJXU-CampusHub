@@ -200,6 +200,8 @@ void main() {
     expect(find.text('第 1 周'), findsOneWidget);
     await tester.tap(find.byTooltip('更多操作'));
     await advance(tester);
+    await tester.tap(find.text('显示设置'));
+    await advance(tester);
     await tester.tap(find.text('时间轴高度'));
     await advance(tester);
     await tester.drag(find.byType(Slider), const Offset(500, 0));
@@ -210,6 +212,36 @@ void main() {
       tester.getRect(find.byType(ScheduleExamCell)).top - course.top,
       closeTo(88 * 15 / 40, .01),
     );
+  });
+
+  testWidgets('周视图考试块顶部放科目，底部放考场与时间', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 52,
+            height: 132,
+            child: ScheduleExamCell(
+              exam: ExamEntry.fromJson({
+                'kssj': '(2027-01-06) 08:30-10:30',
+                'kcmc': '数字经济概论',
+                'cdmc': '铭德楼140',
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    final cell = tester.getRect(find.byType(ScheduleExamCell));
+    final title = tester.getRect(find.text('数字经济概论'));
+    final room = tester.getRect(find.text('铭德楼140'));
+    final time = tester.getRect(find.text('08:30–10:30'));
+    expect(tester.getTopLeft(find.text('考试')).dx, closeTo(title.left, 1));
+    expect(title.bottom, lessThan(cell.center.dy));
+    expect(room.top, greaterThan(cell.center.dy));
+    expect(room.bottom, lessThan(time.top));
+    expect(time.bottom, inInclusiveRange(cell.bottom - 10, cell.bottom));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('窄屏冲突课与连续定位考试并排，长按考试不进入编辑，点按显示真实字段', (tester) async {
@@ -384,7 +416,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // 顶栏只保留返回、视图与菜单，刷新随其他动作收进菜单。
+      // 顶栏只保留返回、视图与菜单，刷新由下拉手势触发。
       final directButtons = find.descendant(
         of: find.byType(AppBar),
         matching: find.byType(CampusGlassIconButton),
@@ -397,9 +429,12 @@ void main() {
       // 溢出菜单承载全部既有功能入口。
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
-      expect(find.textContaining('刷新课表'), findsOneWidget);
+      expect(find.textContaining('刷新课表'), findsNothing);
+      expect(find.textContaining('最近更新'), findsNothing);
       expect(find.text('查看考试安排'), findsOneWidget);
-      expect(find.text('时间轴高度'), findsOneWidget);
+      expect(find.text('时间轴高度'), findsNothing);
+      expect(find.text('显示设置'), findsOneWidget);
+      expect(find.text('切换学期'), findsOneWidget);
       final surface = find.bySubtype<CampusGlassPopoverMenu>();
       final fullSize = tester.getSize(surface);
       await tester.pump(const Duration(milliseconds: 70));
@@ -407,10 +442,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 70));
       expect(tester.getSize(surface), fullSize);
       expect(find.text('添加自定义课程'), findsOneWidget);
+      expect(fullSize.width, 192);
+      expect(find.textContaining('第一学期'), findsNothing);
+      expect(find.text('显示非本周课程 · 开'), findsNothing);
+      await advance(tester);
+      await tester.tap(find.text('切换学期'));
+      await advance(tester);
       expect(find.textContaining('第一学期'), findsOneWidget);
       expect(find.textContaining('第二学期'), findsOneWidget);
       expect(find.textContaining('学期 ✓'), findsOneWidget);
-      expect(find.text('显示非本周课程 · 开'), findsOneWidget);
+      expect(find.text('刷新课表'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await advance(tester);
+      expect(find.text('显示设置'), findsOneWidget);
       await tester.tapAt(const Offset(8, 580));
       await advance(tester);
       expect(surface, findsNothing);
@@ -476,6 +520,8 @@ void main() {
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('切换学期'));
+    await advance(tester);
     await tester.tap(find.text(other.term == 12 ? '第二学期' : '第一学期'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -665,6 +711,35 @@ void main() {
     DioClient.instance.dio.httpClientAdapter = adapter;
     return adapter;
   }
+
+  testWidgets('课表顶部轻拉不刷新，拉过阈值松手后强制刷新', (tester) async {
+    await TermRepository.instance.debugReset();
+    final adapter = await installOfflineRequestAdapter();
+    await mixedPage(tester);
+    Future<void> settleRequests() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await settleRequests();
+    int requests() =>
+        adapter.requestLog.where((e) => e.contains('xskbcx_cxXsKb')).length;
+    final before = requests();
+    final grid = find.byType(ScheduleGrid);
+    await tester.drag(grid, const Offset(0, 36));
+    await settleRequests();
+    expect(requests(), before);
+    final gesture = await tester.startGesture(tester.getCenter(grid));
+    await gesture.moveBy(const Offset(0, 32));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 300));
+    await tester.pump();
+    expect(requests(), before);
+    await gesture.up();
+    await settleRequests();
+    expect(requests(), greaterThan(before));
+  });
 
   Future<void> dismissLoginModal(WidgetTester tester) async {
     await tester.tap(find.byTooltip('关闭'));
@@ -898,6 +973,8 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('显示设置'));
+      await advance(tester);
       await tester.ensureVisible(find.text('显示非本周课程 · 开'));
       await tester.pump();
       await tester.tap(find.text('显示非本周课程 · 开'));
@@ -941,6 +1018,8 @@ void main() {
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('显示设置'));
+      await advance(tester);
       await tester.ensureVisible(find.text('显示非本周课程 · 关'));
       await tester.pump();
       await tester.tap(find.text('显示非本周课程 · 关'));

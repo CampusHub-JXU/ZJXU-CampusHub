@@ -223,22 +223,31 @@ class PracticeNoticeRow extends StatelessWidget {
         constraints: const BoxConstraints(
           minHeight: NoticeListMetrics.minRowHeight,
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
+        child: Container(
+          margin: const EdgeInsets.symmetric(
             horizontal: NoticeListMetrics.pageMargin,
-            vertical: NoticeListMetrics.rowVerticalPadding,
+            vertical: AppSpacing.xs,
+          ),
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title,
-                style: text.rowTitle.copyWith(height: 1.4, color: cs.onSurface),
+                style: text.rowTitle.copyWith(
+                  height: 1.4,
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
                 maxLines: NoticeListMetrics.titleMaxLines,
                 overflow: TextOverflow.ellipsis,
               ),
               if (publishDate.isNotEmpty || showTag) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     if (publishDate.isNotEmpty)
@@ -254,7 +263,7 @@ class PracticeNoticeRow extends StatelessWidget {
                       ),
                     if (showTag) ...[
                       if (publishDate.isNotEmpty) const SizedBox(width: 8),
-                      AppStatusTag(tag!),
+                      Flexible(child: AppStatusTag(tag!)),
                     ],
                   ],
                 ),

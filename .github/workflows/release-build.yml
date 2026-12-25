@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Validate tag against pubspec.yaml
         run: |
@@ -60,9 +61,17 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      - run: flutter pub get
+      - name: Reject explanatory UI copy
+        run: dart tool/check_ui_copy.dart
+
+      - name: Validate and preview What's Changed
+        run: |
+          dart tool/whats_changed.dart > "$RUNNER_TEMP/whats-changed.md"
+          cat "$RUNNER_TEMP/whats-changed.md" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run Flutter analyze & test
         run: |
-          flutter pub get
           flutter analyze --no-pub
           flutter test --no-pub
 
@@ -145,6 +154,7 @@ jobs:
                 "${stage}/JXU-CampusHub-${RELEASE_TAG}-armeabi-v7a.apk" \
                 --draft --target "${GITHUB_SHA}" \
                 --title "CampusHub ${RELEASE_TAG}" \
+                --notes-file "${RUNNER_TEMP}/whats-changed.md" \
                 --generate-notes
             fi
           fi

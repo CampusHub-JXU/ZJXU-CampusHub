@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.AtomicFile
 import android.util.Log
+import edu.zjxu.jxucampushub.R
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.Executors
@@ -159,10 +160,14 @@ internal object CourseReminderScheduler {
             @Suppress("DEPRECATION")
             Notification.Builder(context).setDefaults(Notification.DEFAULT_ALL)
         }
-        builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
+        val copy = courseReminderCopy(occurrence.title, occurrence.location, occurrence.startMillis, now)
+        builder.setSmallIcon(R.drawable.ic_course_reminder)
+            .setColor(0xFF8B1A2D.toInt())
+            .setSubText(copy.phase)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentTitle(occurrence.title)
-            .setContentText(occurrence.location.ifBlank { "课程即将开始" })
+            .setContentTitle(copy.title)
+            .setContentText(copy.compact)
+            .setStyle(Notification.BigTextStyle().bigText(copy.expanded))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
         if (hasCountdown) {

@@ -1,6 +1,7 @@
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 
 /// 数据卡底部的一行刷新状态：「HH:mm 更新 · 正在刷新」。
@@ -9,7 +10,7 @@ import '../../core/theme/app_typography.dart';
 /// 刷新中显示 12px 小 spinner；失败时改为「· 刷新失败」并转 error 色，
 /// 时间始终是上次成功的时间，不以缓存冒充本次刷新成功。
 ///
-/// [onRefresh] 非空时在行尾放一个 44×44 的刷新图标（刷新中禁用）。
+/// [onRefresh] 非空时在行尾放一个 48×48 的刷新按钮（刷新中禁用）。
 class RefreshStatusLine extends StatelessWidget {
   const RefreshStatusLine({
     super.key,
@@ -83,39 +84,51 @@ class RefreshStatusLine extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final baseColor = color ?? cs.onSurfaceVariant;
     final textColor = failed && !refreshing ? cs.error : baseColor;
-    final style = context.appText.meta.copyWith(color: textColor);
+    final style = context.appText.meta.copyWith(
+      color: textColor,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final statusIcon = failed
+        ? Icons.error_outline_rounded
+        : updatedAt == null
+        ? Icons.schedule_rounded
+        : Icons.check_circle_outline_rounded;
 
     return Semantics(
       liveRegion: true,
       child: Row(
         children: [
-          if (refreshing) ...[
+          if (refreshing)
             SizedBox(
               width: 12,
               height: 12,
               child: CampusSpinner(color: baseColor),
-            ),
-            const SizedBox(width: 6),
-          ],
+            )
+          else
+            Icon(statusIcon, size: 15, color: textColor),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
               _label(now ?? DateTime.now()),
               style: style,
-              maxLines: 1,
+              maxLines: failed ? 3 : 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
           if (onRefresh != null)
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: IconButton(
-                tooltip: refreshTooltip,
-                padding: EdgeInsets.zero,
-                iconSize: 18,
-                color: color ?? cs.primary,
+            Tooltip(
+              message: refreshTooltip,
+              child: TextButton.icon(
                 onPressed: refreshing ? null : onRefresh,
-                icon: const Icon(Icons.refresh_rounded),
+                style: TextButton.styleFrom(
+                  foregroundColor: color ?? cs.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  minimumSize: const Size(48, 48),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(failed && !refreshing ? '重试' : '刷新'),
               ),
             ),
         ],

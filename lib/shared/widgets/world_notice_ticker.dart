@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/maintenance_window.dart';
 
 const _nightNotice =
@@ -91,29 +92,30 @@ class _WorldNoticeTickerState extends State<WorldNoticeTicker>
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final show = _visible && !_dismissed;
     final bar = show
         ? SafeArea(
             bottom: false,
             child: Material(
-              color: const Color(0xff18181b),
+              color: colors.inverseSurface,
               child: SizedBox(
                 height: 30,
                 child: Row(
                   children: [
                     const SizedBox(width: 12),
-                    const DecoratedBox(
+                    DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Color(0xffedb95e),
+                        color: colors.inversePrimary,
                       ),
-                      child: SizedBox.square(dimension: 5),
+                      child: const SizedBox.square(dimension: 5),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: DefaultTextStyle(
-                        style: const TextStyle(
-                          color: Color(0xfffafafa),
+                        style: TextStyle(
+                          color: colors.onInverseSurface,
                           fontSize: 12,
                         ),
                         child: MediaQuery.disableAnimationsOf(context)
@@ -133,10 +135,10 @@ class _WorldNoticeTickerState extends State<WorldNoticeTicker>
                         width: 36,
                         height: 30,
                       ),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.close,
                         size: 16,
-                        color: Color(0xffdedee2),
+                        color: colors.onInverseSurface,
                       ),
                     ),
                   ],
@@ -186,7 +188,7 @@ class _MarqueeState extends State<_Marquee>
   @override
   Widget build(BuildContext context) {
     final copy = Padding(
-      padding: const EdgeInsets.only(right: 32),
+      padding: const EdgeInsets.only(right: AppSpacing.xxl),
       child: Text(widget.message, maxLines: 1, softWrap: false),
     );
     return Semantics(

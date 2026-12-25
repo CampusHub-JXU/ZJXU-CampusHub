@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_preferences_controller.dart';
 import '../../../core/theme/text_scale_controller.dart';
 import '../../../shared/widgets/app_feedback.dart';
@@ -60,17 +61,8 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
               value: prefs.liquidGlassMode,
               onChanged: _ctrl.setLiquidGlassMode,
             ),
-            const SizedBox(height: 8),
-            Text(
-              prefs.reduceMotion || MediaQuery.disableAnimationsOf(context)
-                  ? '已减弱动态效果，暂用实底'
-                  : switch (prefs.liquidGlassMode) {
-                      LiquidGlassMode.off => '实底，菜单即时打开',
-                      LiquidGlassMode.standard => '柔和玻璃，菜单轻盈展开',
-                      LiquidGlassMode.ultra => '折射透镜，水滴展开与弹性回落',
-                    },
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (prefs.reduceMotion || MediaQuery.disableAnimationsOf(context))
+              const Text('已减弱动态效果，暂用实底'),
             if (prefs.liquidGlassMode != LiquidGlassMode.off &&
                 !prefs.reduceMotion &&
                 !MediaQuery.disableAnimationsOf(context)) ...[
@@ -86,6 +78,8 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                 onChanged: _ctrl.setGlassLevel,
               ),
             ],
+            const SizedBox(height: kPlainListGroupGap),
+            const _GlassPreview(),
             const SizedBox(height: kPlainListGroupGap),
             const PlainSectionHeader('主题色彩'),
             ThemeColorList(
@@ -108,7 +102,6 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
                 ),
                 CampusSwitchTile(
                   title: '减弱动态效果',
-                  subtitle: '暂时关闭液态玻璃，简化动效',
                   value: prefs.reduceMotion,
                   onChanged: _ctrl.setReduceMotion,
                 ),
@@ -164,7 +157,7 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
               trailing: Text(_formatScale(scaleFactor)),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: CampusSlider(
                 value: scaleFactor,
                 min: TextScaleController.minScaleFactor,
@@ -185,4 +178,93 @@ class _ThemeSettingsSectionsState extends State<ThemeSettingsSections> {
   }
 
   String _formatScale(double value) => '${(value * 100).round()}%';
+}
+
+/// The same surface as the app's floating controls, over high-contrast detail.
+class _GlassPreview extends StatefulWidget {
+  const _GlassPreview();
+  @override
+  State<_GlassPreview> createState() => _GlassPreviewState();
+}
+
+class _GlassPreviewState extends State<_GlassPreview> {
+  double position = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      label: '玻璃实时预览，左右拖动查看效果',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        child: Container(
+          height: 112,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomLeft,
+              end: Alignment.topRight,
+              colors: [colors.primary, colors.tertiary, colors.inversePrimary],
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragUpdate: (event) => setState(() {
+                  position = (position + event.delta.dx / (box.maxWidth * .25))
+                      .clamp(-1.0, 1.0);
+                }),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      left: box.maxWidth * .32,
+                      top: -28,
+                      child: Transform.rotate(
+                        angle: .48,
+                        child: SizedBox(
+                          width: 72,
+                          height: 180,
+                          child: ColoredBox(color: colors.tertiaryContainer),
+                        ),
+                      ),
+                    ),
+                    ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                        ),
+                        child: FittedBox(
+                          child: Text(
+                            'CampusHub',
+                            style: TextStyle(
+                              color: colors.onPrimary,
+                              fontSize: 58,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment(position, 0),
+                      child: FractionallySizedBox(
+                        widthFactor: .5,
+                        child: const CampusGlassCard(
+                          key: Key('glass_preview'),
+                          radius: AppRadius.pill,
+                          child: SizedBox(height: 80),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }

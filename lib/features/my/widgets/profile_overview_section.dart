@@ -157,7 +157,12 @@ class _ProfileOverviewSectionState extends State<ProfileOverviewSection> {
       radius: CampusRadius.lg,
       child: AppTileSurface(
         borderRadius: radius,
-        padding: const EdgeInsets.fromLTRB(16, 8, 0, 16),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          0,
+          AppSpacing.lg,
+        ),
         blurred: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

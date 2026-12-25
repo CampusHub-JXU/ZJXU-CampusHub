@@ -170,7 +170,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
           : Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                   child: AppFilterChips<String?>(
                     options: [
                       const AppFilterOption(null, '全部'),
@@ -215,7 +215,9 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
                             itemBuilder: (context, index) {
                               if (index >= _visibleNotices.length) {
                                 return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: AppSpacing.lg,
+                                  ),
                                   child: Center(child: CampusSpinner()),
                                 );
                               }

@@ -1,6 +1,7 @@
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/calendar/calendar_sync_control.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -129,7 +130,12 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
         );
 
     final headerBlock = Padding(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xs,
+        AppSpacing.xl,
+        AppSpacing.sm,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -150,10 +156,15 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
 
     final reasonBlock = incomplete
         ? Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              0,
+              AppSpacing.xl,
+              AppSpacing.sm,
+            ),
             child: Text(
               '扫描不完整：${legacyCleanupFailureLabel(reason ?? CalendarLegacyCleanupFailure.providerUnavailable)}。'
-              '下列结果仅为已确认部分，不代表全部遗留都已列出。',
+              '仅显示已确认的日程。',
               style: text.meta.copyWith(color: cs.error),
             ),
           )
@@ -167,14 +178,22 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
       ?reasonBlock,
       if (scan.calendars.isEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xl,
+            vertical: AppSpacing.xs,
+          ),
           child: Text('没有可展示的日历条目。', style: text.secondary),
         ),
     ];
 
     final trailing = <Widget>[
       Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xl,
+          AppSpacing.sm,
+          AppSpacing.xl,
+          AppSpacing.xs,
+        ),
         child: Text(
           '未带当前应用标记的事件（其他应用，或无法确认归属的副本）不会被扫描或计数，'
           '也不能自动清理；如需处理请在系统日历中核对。',
@@ -183,7 +202,12 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
       ),
       if (canCleanup || staleOnly)
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            0,
+            AppSpacing.xl,
+            AppSpacing.xs,
+          ),
           child: Text(
             staleOnly
                 ? '系统日历中已无带当前应用标记的事件，但本地仍有过期记录；'
@@ -197,7 +221,12 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
         ),
       if (hasNonDeletableOwned(scan))
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            0,
+            AppSpacing.xl,
+            AppSpacing.xs,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -243,7 +272,12 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
               child: Wrap(
                 alignment: WrapAlignment.end,
                 spacing: 8,

@@ -17,13 +17,84 @@ String formatTodayLesson(String raw) {
   return compact;
 }
 
-/// Today Section（方案 A · 瑞士时间轴主卡）：当天剩余课程 + 今天考试；
+class HomeTodayHeader extends StatelessWidget {
+  const HomeTodayHeader({
+    super.key,
+    required this.today,
+    required this.onOpenSchedule,
+  });
+
+  final HomeTodayPresentation today;
+  final VoidCallback onOpenSchedule;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final count = today.courses.length;
+    final done = today.courses.where((row) => row.isDone).length;
+    return Row(
+      children: [
+        Text(
+          '今天',
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: count == 0 || today.isPreview || today.isCollapsed
+              ? const SizedBox.shrink()
+              : Text(
+                  today.isFullDay ? '已上 $done / $count' : '还剩 $count 节课',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.appText.meta.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+        ),
+        Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onOpenSchedule,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.sm,
+                horizontal: AppSpacing.xs,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '查看课表',
+                    style: context.appText.meta.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: colors.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Today Section：当天课程与考试；
 /// 今天没有剩余安排时由 resolver 降级为次日预览形态（标题变为「开学首日 · …」
 /// 或「明天」）。首页个性化「今天全部课程」开启时为全天形态
 /// （[HomeTodayPresentation.isFullDay]），行数上限放宽到 6。
 ///
 /// 当 `today.title == '今天'` 时卡片内部不再重复渲染「今天」标题（由外层
-/// `_TodayZoneHeader` 承接「今天」）；次日预览形态则在卡片顶部以紧凑小标
+/// `HomeTodayHeader` 承接「今天」）；次日预览形态则在卡片顶部以紧凑小标
 /// 标示预览日期。无内容时整块不渲染；总行数超限时截断并在尾部展示「查看全部」。
 ///
 /// 折叠形态（[HomeTodayPresentation.isCollapsed]）：Hero 已用课程大字
@@ -83,16 +154,20 @@ class HomeTodaySection extends StatelessWidget {
           children: [
             Padding(
               padding: today.isCollapsed
-                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+                  ? const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    )
                   : EdgeInsets.fromLTRB(
-                      14,
-                      today.title != '今天' ? 10 : 6,
-                      14,
-                      6,
+                      AppSpacing.md,
+                      today.title != '今天' ? AppSpacing.sm : AppSpacing.compact,
+                      AppSpacing.md,
+                      AppSpacing.compact,
                     ),
               child: section,
             ),
-            if (!today.isCollapsed)
+            if (!today.isCollapsed &&
+                today.courses.length + today.exams.length == 1)
               Positioned(
                 left: 0,
                 top: 0,
@@ -174,6 +249,7 @@ class HomeTodaySection extends StatelessWidget {
       for (final course in visibleCourses) _TimelineEntry.course(course),
     ];
 
+    final nextIndex = entries.indexWhere((e) => e.course?.isDone == false);
     final showPreviewHeader = today.title != '今天';
     final textScale = MediaQuery.textScalerOf(context)
         .scale(1.0)
@@ -186,7 +262,7 @@ class HomeTodaySection extends StatelessWidget {
       children: [
         if (showPreviewHeader) ...[
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: AppSpacing.compact),
             child: Text(
               today.title,
               maxLines: 1,
@@ -203,6 +279,7 @@ class HomeTodaySection extends StatelessWidget {
           _buildTimelineRow(
             context,
             entry,
+            highlight: index == nextIndex && !today.isPreview,
             isFirst: index == 0,
             isLast: index == entries.length - 1,
             isSingle: entries.length == 1,
@@ -242,7 +319,7 @@ class HomeTodaySection extends StatelessWidget {
   }) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         children: [
           Text(
@@ -273,6 +350,7 @@ class HomeTodaySection extends StatelessWidget {
     _TimelineEntry entry, {
     required bool isFirst,
     required bool isLast,
+    required bool highlight,
     required bool isSingle,
     required double timeColumnWidth,
     required Color primaryTextColor,
@@ -282,7 +360,7 @@ class HomeTodaySection extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final compact = today.isPreview;
-    final verticalPad = compact ? 7.0 : 8.0;
+    final verticalPad = compact ? 7.0 : 10.0;
 
     final isExam = entry.exam != null;
     final course = entry.course;
@@ -296,7 +374,8 @@ class HomeTodaySection extends StatelessWidget {
         textScaler.scale(nameStyle.fontSize ?? 16) * (nameStyle.height ?? 1.35);
 
     final timeStyle = context.appText.meta.copyWith(
-      fontWeight: isDone || compact ? FontWeight.w500 : FontWeight.w600,
+      fontSize: compact ? 13 : 15,
+      fontWeight: isDone || compact ? FontWeight.w500 : FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final timeLineHeight =
@@ -315,7 +394,7 @@ class HomeTodaySection extends StatelessWidget {
       timeSecondaryColor = secondaryTextColor;
       titleColor = primaryTextColor;
       locationColor = secondaryTextColor;
-    } else if (isOngoing) {
+    } else if (isOngoing || highlight) {
       timePrimaryColor = cs.primary;
       timeSecondaryColor = secondaryTextColor;
       titleColor = primaryTextColor;
@@ -354,9 +433,7 @@ class HomeTodaySection extends StatelessWidget {
     }
 
     final railColor = cs.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.72);
-    final isNextHighlight =
-        isFirst && !today.isPreview && !isDone && !isOngoing && !isExam;
-    final upcomingRingColor = isNextHighlight
+    final upcomingRingColor = highlight
         ? cs.primary.withValues(alpha: isDark ? 0.90 : 0.85)
         : cs.outline.withValues(alpha: isDark ? 0.72 : 0.82);
     final doneDotColor = secondaryTextColor.withValues(alpha: 0.35);
@@ -367,6 +444,12 @@ class HomeTodaySection extends StatelessWidget {
             label: '今天考试',
             backgroundColor: cs.error.withValues(alpha: isDark ? 0.18 : 0.10),
             foregroundColor: cs.error,
+          )
+        : highlight && !isOngoing && today.isFullDay
+        ? _TimelineStatusTag(
+            label: '下一节',
+            backgroundColor: cs.primary.withValues(alpha: .10),
+            foregroundColor: cs.primary,
           )
         : null;
 
@@ -486,7 +569,6 @@ class HomeTodaySection extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (!isLast) _buildHairline(context),
                 ],
               ),
             ),
@@ -539,7 +621,10 @@ class _TimelineStatusTag extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.compact,
+          vertical: AppSpacing.xxs,
+        ),
         child: Text(
           label,
           maxLines: 1,

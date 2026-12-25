@@ -34,7 +34,7 @@ class PlainSectionHeader extends StatelessWidget {
       header: true,
       child: CampusSectionHeader(
         title,
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       ),
     );
   }
@@ -126,7 +126,10 @@ class PlainTag extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.control),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.xxs / 2,
+        ),
         child: Text(
           label,
           style: context.appText.tag.copyWith(color: cs.onTertiaryContainer),
@@ -200,7 +203,7 @@ class PlainSliderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,

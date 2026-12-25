@@ -17,7 +17,8 @@ class HomePersonalizationPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const GlassTopBar(title: Text('首页个性化')),
-      body: Center(
+      body: Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             maxWidth: AppLayout.contentMaxWidth,
@@ -93,45 +94,83 @@ class _HomePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
     final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: '放大首页预览',
-      child: Material(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        borderRadius: AppRadius.cardBorder,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('personalization_preview_expand'),
-          onTap: () => _expand(context),
-          child: SizedBox(
-            height: (size.width * 0.68).clamp(225.0, 340.0),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                _scene(context),
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Material(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: AppRadius.inputBorder,
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.sm),
-                        child: Icon(
-                          Icons.fullscreen_rounded,
-                          color: colors.onSurface,
+    const frameWidth = 3.0;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.sheet),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.primaryContainer.withValues(alpha: .72),
+            colors.surfaceContainerLow,
+          ],
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: '放大首页预览',
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.shadow.withValues(alpha: .13),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                  border: Border.all(color: colors.surface, width: frameWidth),
+                ),
+                child: Material(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  borderRadius: BorderRadius.circular(
+                    AppRadius.card - frameWidth,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('personalization_preview_expand'),
+                    onTap: () => _expand(context),
+                    child: AspectRatio(
+                      aspectRatio: 390 / 560,
+                      child: FittedBox(
+                        child: SizedBox(
+                          width: 390,
+                          height: 560,
+                          child: _scene(context),
                         ),
                       ),
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '首页预览',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 18),
+                CampusButton.icon(
+                  onPressed: () => _expand(context),
+                  icon: const Icon(Icons.fullscreen_rounded),
+                  label: const Text('放大'),
+                ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

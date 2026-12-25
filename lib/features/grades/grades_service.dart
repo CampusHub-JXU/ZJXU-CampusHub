@@ -218,7 +218,7 @@ class GradesService {
     if (jxbId.isEmpty) {
       return const GradeDetailResult(
         items: [],
-        unavailableReason: '当前为旧版缓存数据，下拉刷新成绩后可查看分项占比',
+        unavailableReason: '当前为旧版缓存数据，刷新成绩后可查看分项占比',
       );
     }
     // 学年学期代码是分项接口的必需参数：缺失时请求必然查不到记录，不能
@@ -226,7 +226,7 @@ class GradesService {
     if (xnm.isEmpty || xqm.isEmpty) {
       return const GradeDetailResult(
         items: [],
-        unavailableReason: '缺少该课程的学年学期信息，下拉刷新成绩后可再次查看',
+        unavailableReason: '缺少该课程的学年学期信息，刷新成绩后可再次查看',
       );
     }
 

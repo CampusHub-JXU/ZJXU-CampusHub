@@ -211,7 +211,7 @@ class _AgendaBentoCard extends StatelessWidget {
       child: CampusGlassCard(
         radius: AppRadius.card,
         onTap: onTap,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(AppSpacing.sm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.max,
@@ -335,7 +335,7 @@ class _SingleAgendaCard<T> extends StatelessWidget {
 
     return CampusGlassCard(
       radius: AppRadius.card,
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(AppSpacing.xxs),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -350,7 +350,12 @@ class _SingleAgendaCard<T> extends StatelessWidget {
               excludeFromSemantics: true,
               borderRadius: BorderRadius.circular(AppRadius.control),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.sm,
+                  AppSpacing.compact,
+                  AppSpacing.compact,
+                  AppSpacing.compact,
+                ),
                 child: Row(
                   children: [
                     Text(
@@ -527,7 +532,7 @@ class _AgendaRowShell extends StatelessWidget {
         excludeFromSemantics: true,
         borderRadius: BorderRadius.circular(AppRadius.control),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          padding: const EdgeInsets.all(AppSpacing.sm),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -603,7 +608,10 @@ class _AgendaTag extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.compact,
+            vertical: AppSpacing.xxs,
+          ),
           child: Text(
             label,
             textAlign: TextAlign.center,

@@ -94,7 +94,12 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.sm,
+                AppSpacing.xl,
+                AppSpacing.roomy,
+              ),
               child: Text(
                 '拖动调整位置，双指捏合调整缩放',
                 style: TextStyle(
@@ -111,7 +116,12 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
 
   Widget _buildHeader(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.xs,
+      ),
       child: Row(
         children: [
           IconButton(

@@ -186,7 +186,10 @@ class _AppDropdownState<T> extends State<AppDropdown<T>>
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          padding: const EdgeInsets.only(
+            left: AppSpacing.xs,
+            bottom: AppSpacing.compact,
+          ),
           child: Text(
             fieldLabel,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -234,7 +237,7 @@ class _DropdownButton extends StatelessWidget {
           splashFactory: InkRipple.splashFactory,
           borderRadius: BorderRadius.circular(AppRadius.input),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(AppRadius.input),
@@ -263,11 +266,7 @@ class _DropdownButton extends StatelessWidget {
                       ? const Duration(milliseconds: 170)
                       : const Duration(milliseconds: 110),
                   curve: Curves.easeOutCubic,
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: cs.onSurfaceVariant,
-                  ),
+                  child: _SelectorArrow(color: cs.onSurfaceVariant),
                 ),
               ],
             ),
@@ -318,7 +317,7 @@ class _InlineDropdownButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.input),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            padding: const EdgeInsets.all(AppSpacing.compact),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -332,7 +331,7 @@ class _InlineDropdownButton extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.unfold_more_rounded, size: 18, color: color),
+                _SelectorArrow(color: color, paired: true),
               ],
             ),
           ),
@@ -340,4 +339,50 @@ class _InlineDropdownButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SelectorArrow extends StatelessWidget {
+  const _SelectorArrow({required this.color, this.paired = false});
+  final Color color;
+  final bool paired;
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    key: ValueKey(paired ? 'selector.arrows' : 'selector.arrow'),
+    dimension: paired ? 18 : 20,
+    child: CustomPaint(painter: _ChevronPainter(color, paired)),
+  );
+}
+
+class _ChevronPainter extends CustomPainter {
+  const _ChevronPainter(this.color, this.paired);
+  final Color color;
+  final bool paired;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final center = size.center(Offset.zero);
+    void draw(double y, double dy) {
+      final tip = center + Offset(0, y);
+      canvas.drawPath(
+        Path()
+          ..moveTo(tip.dx - dy.abs(), tip.dy + dy)
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo(tip.dx + dy.abs(), tip.dy + dy),
+        paint,
+      );
+    }
+
+    if (paired) draw(-5.5, 3.5);
+    draw(paired ? 5.5 : 2.5, paired ? -3.5 : -5);
+  }
+
+  @override
+  bool shouldRepaint(_ChevronPainter oldDelegate) =>
+      color != oldDelegate.color || paired != oldDelegate.paired;
 }

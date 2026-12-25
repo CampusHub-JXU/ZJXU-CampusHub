@@ -41,7 +41,12 @@ class _HsvColorPickerSheetState extends State<_HsvColorPickerSheet> {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, bottomInset + 20),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.roomy,
+          0,
+          AppSpacing.roomy,
+          bottomInset + AppSpacing.roomy,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -223,12 +228,7 @@ class _HsvPlanePainter extends CustomPainter {
     final huePaint = Paint()
       ..shader = LinearGradient(colors: hueColors).createShader(rect);
 
-    final gray = Color.fromARGB(
-      255,
-      (hsv.value * 255).round(),
-      (hsv.value * 255).round(),
-      (hsv.value * 255).round(),
-    );
+    final gray = hsv.withAlpha(1).withSaturation(0).toColor();
     final saturationPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,

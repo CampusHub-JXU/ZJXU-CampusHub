@@ -692,7 +692,10 @@ class _FunctionGroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 6),
+      padding: const EdgeInsets.only(
+        left: AppSpacing.xxs,
+        bottom: AppSpacing.compact,
+      ),
       child: Text(text, style: context.appText.label),
     );
   }
@@ -775,7 +778,7 @@ class _LargeFunctionTile extends StatelessWidget {
         radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpacing.md),
           blurred: false,
           onTap: onTap,
           onLongPress: onLongPress,
@@ -862,7 +865,10 @@ class _WideFunctionTile extends StatelessWidget {
         radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
           blurred: false,
           onTap: onTap,
           onLongPress: onLongPress,
@@ -962,7 +968,7 @@ class _SmallFunctionTile extends StatelessWidget {
         radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: radius,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.all(AppSpacing.sm),
           blurred: false,
           onTap: onTap,
           onLongPress: onLongPress,

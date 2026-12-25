@@ -872,7 +872,7 @@ class _SheetEvidenceRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final text = context.appText;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         children: [
           Text(label, style: text.meta),
@@ -913,7 +913,12 @@ class _SheetScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.roomy,
+          AppSpacing.xs,
+          AppSpacing.roomy,
+          AppSpacing.lg,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

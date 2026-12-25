@@ -1,6 +1,7 @@
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../grades_model.dart';
 import '../grades_score_palette.dart';
@@ -34,15 +35,20 @@ class GradesCourseRow extends StatelessWidget {
       if (termLabel != null && termLabel!.isNotEmpty) termLabel!,
     ].join(' · ');
 
+    final scoreColor = gradeScoreColor(cs, gradeBandForEntry(grade));
     final scoreText = Text(
       grade.grade,
       style: context.appText.rowValue.copyWith(
-        color: gradeScoreColor(cs, gradeBandForEntry(grade)),
+        color: scoreColor,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
 
     return CampusCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       onTap: onTap,
       child: Row(
         children: [
@@ -53,11 +59,11 @@ class GradesCourseRow extends StatelessWidget {
               children: [
                 Text(
                   grade.courseName,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: context.appText.rowTitle,
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 5),
                 Text(
                   meta,
                   maxLines: 1,
@@ -68,7 +74,18 @@ class GradesCourseRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          scoreText,
+          Container(
+            constraints: const BoxConstraints(minWidth: 52, maxWidth: 84),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: scoreColor.withValues(alpha: .07),
+              borderRadius: BorderRadius.circular(AppRadius.badge),
+            ),
+            child: FittedBox(fit: BoxFit.scaleDown, child: scoreText),
+          ),
           if (onTap != null) ...[
             const SizedBox(width: 6),
             Icon(

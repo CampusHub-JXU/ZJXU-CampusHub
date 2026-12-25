@@ -1,6 +1,7 @@
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import 'app_state_view_transition.dart';
 
@@ -41,7 +42,10 @@ class AppErrorView extends StatelessWidget {
     return AppStateViewTransition(
       child: Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xxl,
+            vertical: AppSpacing.xl,
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Column(

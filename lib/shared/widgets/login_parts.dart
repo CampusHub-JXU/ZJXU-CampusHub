@@ -103,7 +103,7 @@ class RememberAccountTile extends StatelessWidget {
         onTap: () => onChanged(!value),
         borderRadius: AppRadius.inputBorder,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
           child: Row(
             children: [
               SizedBox(
@@ -221,8 +221,8 @@ class CaptchaRow extends StatelessWidget {
                 child: image != null
                     ? Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 6,
+                          horizontal: AppSpacing.xs,
+                          vertical: AppSpacing.compact,
                         ),
                         child: Image.memory(
                           image,

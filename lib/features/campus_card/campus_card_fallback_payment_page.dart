@@ -449,7 +449,10 @@ class _CampusCardFallbackPaymentPageState
   Widget _buildContent(ThemeData theme, ColorScheme colorScheme) {
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.roomy,
+          vertical: AppSpacing.xl,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 400),
           child: Column(
@@ -458,7 +461,7 @@ class _CampusCardFallbackPaymentPageState
             children: [
               if (_accNum != null && _accNum!.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -507,7 +510,7 @@ class _CampusCardFallbackPaymentPageState
 
   Widget _buildQRCodeCard(ThemeData theme, ColorScheme colorScheme) {
     return CampusCard(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         child: _showPaymentResult
@@ -520,7 +523,7 @@ class _CampusCardFallbackPaymentPageState
   /// 与付款码页同款的白底扫码卡：16 内边距 + 圆角 16 + 弱投影。
   Widget _buildWhiteSurface(Widget child) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -537,39 +540,11 @@ class _CampusCardFallbackPaymentPageState
   }
 
   Widget _buildScanHint(ThemeData theme, ColorScheme colorScheme) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.qr_code_scanner,
-              size: 16,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '请将二维码对准扫码设备',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-        if (_pollingStopped)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '状态轮询已暂停，请手动刷新后继续使用',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.error,
-              ),
-            ),
-          ),
-      ],
+    if (!_pollingStopped) return const SizedBox.shrink();
+    return Text(
+      '状态轮询已暂停，请手动刷新后继续使用',
+      textAlign: TextAlign.center,
+      style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error),
     );
   }
 

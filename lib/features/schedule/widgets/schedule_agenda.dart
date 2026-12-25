@@ -1,6 +1,7 @@
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/academic/exam_model.dart';
 import '../../../core/academic/exam_schedule_block.dart';
 import '../../../core/academic/schedule_constants.dart';
@@ -64,10 +65,16 @@ class ScheduleAgendaDay extends StatelessWidget {
         ),
     ]..sort((a, b) => a.minute.compareTo(b.minute));
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.pageMargin,
+        AppSpacing.lg,
+        AppSpacing.pageMargin,
+        AppSpacing.lg + bottomInset,
+      ),
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.only(bottom: AppSpacing.lg),
           child: Text(
             '${date.month}月${date.day}日  周${scheduleWeekdayLabels[day - 1]}${DateUtils.isSameDay(date, DateTime.now()) ? ' · 今天' : ''}',
             style: Theme.of(context).textTheme.titleLarge
@@ -77,7 +84,9 @@ class ScheduleAgendaDay extends StatelessWidget {
         for (final item in items) item.card,
         if (items.isEmpty && data.unscheduledExams.isEmpty && hasCourses)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 36),
+            padding: EdgeInsets.symmetric(
+              vertical: AppSpacing.xl + AppSpacing.md,
+            ),
             child: Center(child: Text('当天没有课程')),
           ),
         for (final section in {
@@ -86,7 +95,7 @@ class ScheduleAgendaDay extends StatelessWidget {
         }.entries)
           if (section.value.isNotEmpty) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               child: Text(
                 section.key,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -134,7 +143,7 @@ class _AgendaCard extends StatelessWidget {
     const strong = TextStyle(fontWeight: FontWeight.w700, fontSize: 16);
     final meta = TextStyle(fontSize: 13, color: s.ink2, height: 1.45);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: CampusCard(
         padding: EdgeInsets.zero,
         accentBarColor: color,
@@ -142,7 +151,10 @@ class _AgendaCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 14),
+            padding: const EdgeInsets.symmetric(
+              vertical: AppSpacing.lg,
+              horizontal: AppSpacing.md,
+            ),
             child: Row(
               children: [
                 SizedBox(

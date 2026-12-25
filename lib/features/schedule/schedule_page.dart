@@ -41,11 +41,12 @@ typedef ScheduleLoginPromptPresenter = Future<bool> Function(
 
 enum _ScheduleMenuAction {
   today,
-  refresh,
   exams,
   height,
   courseChangeNotices,
   addCustomCourse,
+  termMenu,
+  displayMenu,
   switchTermFirst,
   switchTermSecond,
   toggleNonCurrentWeek,
@@ -362,7 +363,23 @@ class _SchedulePageState extends State<SchedulePage>
     final action = await showCampusGlassMenu<_ScheduleMenuAction>(
       anchor,
       items: _buildMenuItems(),
-      maxHeight: 480,
+      compact: true,
+      width: 192,
+      submenus: {
+        _ScheduleMenuAction.termMenu: {
+          _ScheduleMenuAction.switchTermFirst: _controller.term == 3
+              ? '第一学期 ✓'
+              : '第一学期',
+          _ScheduleMenuAction.switchTermSecond: _controller.term == 12
+              ? '第二学期 ✓'
+              : '第二学期',
+        },
+        _ScheduleMenuAction.displayMenu: {
+          _ScheduleMenuAction.height: '时间轴高度',
+          _ScheduleMenuAction.toggleNonCurrentWeek:
+              '显示非本周课程 · ${_controller.showNonCurrentWeekCourses ? '开' : '关'}',
+        },
+      },
       anchorGap: 8,
     );
     if (mounted && action != null) _handleMenuAction(action);
@@ -374,7 +391,7 @@ class _SchedulePageState extends State<SchedulePage>
       builder: (ctx) => ListenableBuilder(
         listenable: _controller,
         builder: (ctx, _) => Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(CampusSpace.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -484,10 +501,11 @@ class _SchedulePageState extends State<SchedulePage>
   /// 复用各按钮原来的回调，行为与直达图标时代完全一致。
   void _handleMenuAction(_ScheduleMenuAction action) {
     switch (action) {
+      case _ScheduleMenuAction.termMenu:
+      case _ScheduleMenuAction.displayMenu:
+        return;
       case _ScheduleMenuAction.today:
         _today();
-      case _ScheduleMenuAction.refresh:
-        unawaited(_refreshScheduleOrLogin());
       case _ScheduleMenuAction.exams:
         context.pushNamed('exam');
       case _ScheduleMenuAction.height:
@@ -517,26 +535,15 @@ class _SchedulePageState extends State<SchedulePage>
 
   Map<_ScheduleMenuAction, String> _buildMenuItems() {
     final count = _controller.courseChangeNotices.length;
-    final updated = _controller.scheduleUpdatedAt;
     return {
-      _ScheduleMenuAction.refresh: updated == null
-          ? '刷新课表'
-          : '刷新课表\n最近更新 ${ScheduleInfoBanner.formatDateTime(updated)}',
       if (_controller.hasCurrentWeek) _ScheduleMenuAction.today: '回到今天',
       _ScheduleMenuAction.exams: '查看考试安排',
       if (count > 0)
         _ScheduleMenuAction.courseChangeNotices:
             '调课提醒 · ${count > 99 ? '99+' : count}',
       if (_controller.loggedIn) _ScheduleMenuAction.addCustomCourse: '添加自定义课程',
-      _ScheduleMenuAction.switchTermFirst: _controller.term == 3
-          ? '第一学期 ✓'
-          : '第一学期',
-      _ScheduleMenuAction.switchTermSecond: _controller.term == 12
-          ? '第二学期 ✓'
-          : '第二学期',
-      _ScheduleMenuAction.height: '时间轴高度',
-      _ScheduleMenuAction.toggleNonCurrentWeek:
-          '显示非本周课程 · ${_controller.showNonCurrentWeekCourses ? '开' : '关'}',
+      _ScheduleMenuAction.termMenu: '切换学期',
+      _ScheduleMenuAction.displayMenu: '显示设置',
     };
   }
 
@@ -600,7 +607,21 @@ class _SchedulePageState extends State<SchedulePage>
               ),
             ),
           ),
-        Expanded(child: _buildPager()),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () async {
+              if (!_isEditing && !_controller.loading) {
+                await _refreshScheduleOrLogin();
+              }
+            },
+            // Only the vertical scrollable directly inside the horizontal pager.
+            notificationPredicate: (notice) =>
+                !_isEditing &&
+                notice.depth == 1 &&
+                notice.metrics.axis == Axis.vertical,
+            child: _buildPager(),
+          ),
+        ),
         if (!_isEditing) ScheduleExamSummary(week: week),
       ],
     );
@@ -612,9 +633,9 @@ class _SchedulePageState extends State<SchedulePage>
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
-        4,
         AppSpacing.xs,
-        4,
+        AppSpacing.xs,
+        AppSpacing.xs,
       ),
       child: Row(
         children: [
@@ -629,7 +650,7 @@ class _SchedulePageState extends State<SchedulePage>
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Text(
                 '按住拖动课程块调整时间，轻触编辑地点与老师',
                 style: context.appText.meta.copyWith(
@@ -722,7 +743,17 @@ class _SchedulePageState extends State<SchedulePage>
         final weekViewModel = _controller.weekViewModelFor(week);
         final hasExams = _hasExams(weekViewModel, agenda ? day : null);
         final bottomInset = MediaQuery.paddingOf(context).bottom;
-        if (_controller.courses.isEmpty && !hasExams) return _missingSchedule();
+        if (_controller.courses.isEmpty && !hasExams) {
+          return CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _missingSchedule(),
+              ),
+            ],
+          );
+        }
         if (agenda) {
           return ScheduleAgendaDay(
             week: weekViewModel,
@@ -823,7 +854,7 @@ class _SchedulePageState extends State<SchedulePage>
                           child: const Tooltip(
                             message: '回到今天',
                             child: Padding(
-                              padding: EdgeInsets.all(8),
+                              padding: EdgeInsets.all(AppSpacing.sm),
                               child: Icon(Icons.today_rounded, size: 20),
                             ),
                           ),

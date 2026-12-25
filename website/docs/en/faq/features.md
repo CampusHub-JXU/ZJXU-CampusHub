@@ -12,3 +12,35 @@
 - Physical test
 - Offline SQLite quiz helper
 - Diagnostic log export
+
+## Home and appearance
+
+Pull down from the top of Home to refresh the schedule, exams, card balance and electricity for signed-in accounts. The timestamp shows the last successful update. The schedule also supports pull-to-refresh in both week and day views.
+
+Under Settings, scroll or expand the sample home screen. Turn on all-day courses to keep completed classes visible. Drag the glass preview to compare diffusion, refraction and frosting. Reduced motion temporarily replaces glass with solid surfaces.
+
+## Notifications and campus access
+
+Open the bell on Home. Pull down to update notices or tap Refresh when the list is empty. App reminders come from the local inbox. Turn on class reminders before setting the lead time. Supported Android devices can show a countdown with permission. Expand a reminder to see the start time and location.
+
+In Changxing Jiada, expand your profile for contact details. Quick actions cover leave requests, departure, return and late registration.
+
+## Grades and payment codes
+
+Course grades use the selected terms. Academic progress uses the major GPA reported by the curriculum system. Refresh older records to retrieve missing details.
+
+Card balances are cached for five minutes. Present your payment code to the scanner. The code renews automatically at the service interval, or you can refresh it manually. Leaving the screen clears the previous code.
+
+## Dormitory electricity
+
+Select the campus, building, floor and room. Tap a previous step to revise it, then save the room before enabling low-power alerts. Grant notification permission to receive alerts.
+
+Tap or drag the chart to inspect local samples. Power estimates need two successful readings 10 minutes to 3 hours apart. Historical samples remain visible if a refresh fails. Pausing background monitoring keeps existing readings.
+
+## Second classroom
+
+Use the bell to subscribe to activities with the same name. All space-separated keywords must match. Automatic enrollment applies across colleges. When enabled, notifications follow confirmed enrollment. Turn it off to receive opening alerts instead. Device scheduling, connectivity and channel settings affect delivery. The school determines final eligibility.
+
+## Performance and feedback
+
+Select a scenario, start recording, perform the interaction, then return and stop. Recording ends after 60 seconds, 5,000 frames or when the app enters the background. Allow for the first two seconds of navigation. The display rate is a snapshot. Frames over budget are not a system drop count. Copy JSON or CSV after recording. File exports stay in app storage. Review all text and optional logs before submitting public feedback.

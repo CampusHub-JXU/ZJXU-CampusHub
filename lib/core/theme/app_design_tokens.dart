@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:prism_ui/campus.dart' show CampusRadius;
+import 'package:prism_ui/campus.dart' show CampusRadius, CampusSpace;
 
 import 'app_preferences_controller.dart';
 
@@ -29,28 +29,32 @@ abstract final class AppLayout {
     AppSpacing.lg,
     AppSpacing.md,
     AppSpacing.lg,
-    32,
+    AppSpacing.xxl,
   );
 }
 
 class AppSpacing {
   AppSpacing._();
 
-  static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 24;
+  static const double xxs = 2;
+  static const double xs = CampusSpace.xs;
+  static const double compact = 6;
+  static const double sm = CampusSpace.sm;
+  static const double md = CampusSpace.md;
+  static const double lg = CampusSpace.lg;
+  static const double roomy = CampusSpace.xl;
+  static const double xl = CampusSpace.xxl;
+  static const double xxl = lg * 2;
 
   /// 数据页 / 表单页（C、D 型）左右留白。
-  static const double pageMargin = 16;
+  static const double pageMargin = lg;
 
   /// Tab 页与分组列表页（A、B 型：我的 / 设置 / 关于 / 首页功能区）左右留白。
   /// 页边距只有 [pageMargin] 与本值两档（docs/ui-unification-plan.md §4.2）。
-  static const double listGutter = 24;
+  static const double listGutter = xl;
 
   /// 分组列表页的组间距。
-  static const double listGroupGap = 20;
+  static const double listGroupGap = roomy;
 }
 
 /// 动效节奏（Motion）单一来源。

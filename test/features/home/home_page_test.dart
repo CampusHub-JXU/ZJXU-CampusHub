@@ -1510,6 +1510,68 @@ void main() {
     },
   );
 
+  testWidgets('首页下拉越过阈值松手后刷新新鲜缓存，等待期间保留原值', (tester) async {
+    final now = DateTime.now();
+    SharedPreferences.setMockInitialValues({
+      'dorm_epay_area_id': 'area',
+      'dorm_epay_building_id': 'building',
+      'dorm_epay_floor_id': 'floor',
+      'dorm_epay_room_id': 'room',
+      DormElectricityService.roomOwnerKey: 'casuser',
+    });
+    await _seedCampusCardBalance(now: now, account: 'casuser', balance: 23.5);
+    final card = Completer<double?>();
+    var calls = 0;
+    CampusCardService.instance.debugBalanceFetcher = () {
+      calls++;
+      return card.future;
+    };
+    addTearDown(() => CampusCardService.instance.debugBalanceFetcher = null);
+    final power = Completer<String>();
+    final gateway = _PendingElectricityGateway(power);
+    DormElectricityService.instance.debugSetCachedElectricity(
+      42,
+      updatedAt: now,
+    );
+    DormElectricityService.instance.debugSetGateway(gateway);
+    await tester.pumpWidget(const MaterialApp(home: HomePage()));
+    AppBootstrapController.instance.debugSetPhase(
+      AppBootstrapPhase.localStateReady,
+    );
+    await tester.pump();
+    await tester.pump();
+    final view = find.byType(SingleChildScrollView);
+    await tester.drag(view, const Offset(0, 36));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    final gesture = await tester.startGesture(tester.getCenter(view));
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 320));
+    await tester.pump();
+    expect(calls, 0);
+    expect(gateway.calls, 0);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    await _pumpUntil(tester, () => calls > 0 && gateway.calls > 0);
+    expect(calls, 1);
+    expect(gateway.calls, 1);
+    expect(find.text('¥23.5'), findsOneWidget);
+    expect(find.text('42 度'), findsOneWidget);
+    card.complete(32.5);
+    power.complete(
+      '{"code":"200","msg":"SUC0000","data":{"balance_list":[{"id":"room","balance":"38"}]}}',
+    );
+    await _pumpUntil(tester, () => find.text('38 度').evaluate().isNotEmpty);
+    expect(find.text('¥32.5'), findsOneWidget);
+    expect(find.text('38 度'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+  });
+
   testWidgets('cached value keeps showing while a background refresh runs', (
     tester,
   ) async {

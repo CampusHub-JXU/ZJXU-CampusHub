@@ -773,7 +773,7 @@ class _PhysicalTestPageState extends State<PhysicalTestPage> {
 
     return CampusCard(
       key: ValueKey('physical_test_item_row_$index'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

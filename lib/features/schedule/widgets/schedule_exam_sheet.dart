@@ -1,13 +1,16 @@
-import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/academic/exam_model.dart';
 import '../../../core/academic/exam_schedule_block.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_design_tokens.dart';
+import '../../../core/theme/app_surface_tokens.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/academic_sheet_builder.dart';
 import '../schedule_week_view_model.dart';
 
-const examAmber = Color(0xffed9416);
+const examAmber = AppColors.warning;
 String examField(String text) => text.trim().isEmpty ? '--' : text.trim();
 
 String _when(ExamEntry e) {
@@ -48,7 +51,7 @@ void showScheduleExamDetail(BuildContext context, ExamEntry exam) {
           const SizedBox(height: 12),
           for (final field in fields.entries)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -101,7 +104,9 @@ class ScheduleExamSummary extends StatelessWidget {
               }.entries)
                 if (section.value.isNotEmpty) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.md,
+                    ),
                     child: Text(
                       section.key,
                       style: Theme.of(ctx).textTheme.titleLarge,
@@ -121,7 +126,10 @@ class ScheduleExamSummary extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.sm,
+        horizontal: AppSpacing.lg,
+      ),
       child: CampusGlassFloatingPill(
         onPressed: open,
         child: Row(
@@ -147,100 +155,97 @@ class ScheduleExamCell extends StatelessWidget {
   final ExamEntry exam;
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final ink = Theme.of(context).colorScheme.onSurface;
+    final colors = Theme.of(context).colorScheme;
+    void open() => showScheduleExamDetail(context, exam);
     return Semantics(
       button: true,
-      label: '考试 ${exam.courseName} ${_when(exam)}',
+      label: '考试 ${exam.courseName} ${_when(exam)} ${exam.location}',
       excludeSemantics: true,
-      onTap: () => showScheduleExamDetail(context, exam),
+      onTap: open,
       child: Padding(
-        padding: const EdgeInsets.all(1),
+        padding: const EdgeInsets.all(AppSpacing.xxs - CampusTokens.divider),
         child: CampusCard(
           radius: AppRadius.cell,
           padding: EdgeInsets.zero,
           accentBarColor: examAmber,
           child: InkWell(
-            onTap: () => showScheduleExamDetail(context, exam),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  left: 4,
-                  right: 1,
-                  top: 2,
-                  bottom: 2,
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final w = box.maxWidth.clamp(28.0, 80.0);
-                      final lines = ((box.maxHeight - 62) / 12).floor().clamp(
-                        1,
-                        7,
-                      );
-                      return FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.topLeft,
-                        child: SizedBox(
-                          width: w,
-                          child: DefaultTextStyle(
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 10.5,
-                              height: 1.12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Align(
-                                  alignment: Alignment.topRight,
-                                  child: Text(
-                                    '考试',
-                                    style: TextStyle(
-                                      color: dark
-                                          ? const Color(0xffffce77)
-                                          : const Color(0xff995300),
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+            onTap: open,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CampusTokens.accentWidth + AppSpacing.xxs,
+                AppSpacing.xs,
+                AppSpacing.xxs,
+                AppSpacing.xs,
+              ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // 同时段并排时列宽可能不足两个汉字，保留一个可缩放的排版宽度。
+                  final width = box.maxWidth.clamp(28.0, double.infinity);
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints.tightFor(width: width)
+                          .copyWith(minHeight: box.maxHeight),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '考试',
+                                style: AppScheduleType.slotTime.copyWith(
+                                  color: context.appSurfaces.warning,
+                                  fontWeight: FontWeight.w700,
                                 ),
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                examField(exam.courseName),
+                                style: AppScheduleType.cellTitle.copyWith(
+                                  color: colors.onSurface,
+                                ),
+                                maxLines: box.maxHeight >= 120 ? 4 : 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.xs),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
                                 Text(
-                                  examField(exam.courseName),
-                                  maxLines: lines,
+                                  examField(exam.location),
+                                  textAlign: TextAlign.end,
+                                  style: AppScheduleType.cellRoom.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: AppSpacing.xs),
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     '${exam.startTime}–${exam.endTime}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w500,
+                                    style: AppScheduleType.slotTime.copyWith(
+                                      color: colors.onSurface,
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  examField(exam.location),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                    fontSize: 10,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

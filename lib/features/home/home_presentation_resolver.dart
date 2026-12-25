@@ -66,8 +66,7 @@ const _weekDayLabels = ['周一', '周二', '周三', '周四', '周五', '周�
 /// （仅做过滤与调课变换，无 IO）。
 ///
 /// [fullDayCourses]：首页个性化「今日全部课程」开关。开启时 Today
-/// 段落放宽行数上限（已结束的课仍不显示）；关闭时保持原有
-/// 行数上限。
+/// 保留已结束课程；关闭时只显示进行中及之后的课。
 HomePresentation resolveHomePresentation(
   HomeSnapshot snapshot, {
   bool fullDayCourses = false,
@@ -114,6 +113,7 @@ HomePresentation resolveHomePresentation(
     normalizedSemesterStart: normalizedSemesterStart,
     hasCourseData: hasCourseData,
     currentCourse: todayState.currentCourse,
+    hadCoursesToday: todayState.hadCourses,
     nextCourse: nextCourseState.course,
     nextCourseLabel: nextCourseState.label,
     nextCourseDate: nextCourseState.date,
@@ -154,9 +154,7 @@ HomePresentation resolveHomePresentation(
 /// 学期中（晚间/无课日）显示明天或下一个有课日，避免首页上半屏空置、
 /// 功能区过早进入视口。
 ///
-/// 全天形态（[fullDay]）：今天有任何剩余课程或考试时，列出它们
-/// （进行中保留胶囊），已结束课程不展示；今天没有剩余安排时仍走
-/// 次日预览兜底。
+/// 全天形态（[fullDay]）保留已结束的课，无课且无考试时沿用次日预览。
 ///
 /// 预览段与 Hero 的分工：Hero 已用课程大字展示命中日首课（今天没课态）
 /// 时，预览折叠为单行「之后还有 N 门」摘要并剔除首课，命中日仅此一门
@@ -171,18 +169,11 @@ HomeTodayPresentation _resolveTodayPresentation({
   required HomeHeroKind heroKind,
   required bool fullDay,
 }) {
-  if (fullDay) {
-    if (todayState.rows.isNotEmpty || todayState.exams.isNotEmpty) {
-      return HomeTodayPresentation(
-        courses: todayState.rows,
-        exams: todayState.exams,
-        isFullDay: true,
-      );
-    }
-  } else if (todayState.rows.isNotEmpty || todayState.exams.isNotEmpty) {
+  if (todayState.rows.isNotEmpty || todayState.exams.isNotEmpty) {
     return HomeTodayPresentation(
       courses: todayState.rows,
       exams: todayState.exams,
+      isFullDay: fullDay,
     );
   }
 
@@ -246,11 +237,12 @@ HomeTodayPresentation _resolveTodayPresentation({
 class _TodayState {
   const _TodayState({
     required this.rows,
+    required this.hadCourses,
     required this.exams,
     this.currentCourse,
   });
 
-  /// 展示行：已剔除已结束课程。
+  final bool hadCourses;
   final List<HomeTodayCourseRow> rows;
   final List<HomeTodayExamRow> exams;
   final CourseEntry? currentCourse;
@@ -312,8 +304,8 @@ _TodayState _resolveTodayState({
   }
 
   return _TodayState(
-    // 已结束的课一律不进「今天」列表，全天/剩余模式行为一致。
-    rows: rows.where((row) => !row.isDone).toList(),
+    hadCourses: rows.isNotEmpty,
+    rows: fullDay ? rows : rows.where((row) => !row.isDone).toList(),
     exams: exams,
     currentCourse: currentCourse,
   );
@@ -383,6 +375,7 @@ HomeHeroPresentation _resolveHero({
   required DateTime normalizedSemesterStart,
   required bool hasCourseData,
   required CourseEntry? currentCourse,
+  required bool hadCoursesToday,
   required CourseEntry? nextCourse,
   required String nextCourseLabel,
   required DateTime? nextCourseDate,
@@ -478,7 +471,7 @@ HomeHeroPresentation _resolveHero({
     if (nextCourse != null) {
       return HomeHeroPresentation(
         kind: HomeHeroKind.nextCourseUpcoming,
-        headline: '今天没课',
+        headline: hadCoursesToday ? '今天的课已结束' : '今天没课',
         timeText:
             '$nextCourseLabel '
             '${ScheduleSlotTimes.startTime(nextCourse.startLesson)}',

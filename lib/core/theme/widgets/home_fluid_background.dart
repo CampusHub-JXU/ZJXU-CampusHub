@@ -16,8 +16,8 @@ import '../page_transition_activity.dart';
 /// 因此不再用 `ImageFilter.shader` 对整屏壁纸做全分辨率滤镜（每帧还要解码 / 绘制
 /// 一遍壁纸作为滤镜输入），而是：
 ///
-/// * 着色器作为普通 `Paint.shader` 画进一个 [renderScale] 倍尺寸的子树（像素
-///   数不到 1/10），再用 `ImageFilter.matrix` 双线性放大铺满整屏；着色器本身也裁掉了
+/// * 着色器画进一张 [renderScale] 倍物理尺寸的纹理（像素
+///   数不到 1/10），再用 `drawImageRect` 双线性放大铺满整屏；着色器本身也裁掉了
 ///   最高频的几层噪声（见 `home_collage_background.frag` 顶部注释）；
 /// * 触摸、滚动（含惯性）和最后一根指针抬起后的 400ms 按 [targetFps] 出帧，
 ///   最高跟随屏幕刷新率；空闲时收紧到 [idleFps]，减少磁贴背景模糊的重算。
@@ -45,15 +45,10 @@ class HomeFluidBackground extends StatefulWidget {
     this.targetFps = 60,
     this.scrollController,
     this.idleFps = 30,
-    this.downsample = true,
   });
 
-  /// 着色器渲染尺寸相对逻辑尺寸的缩放（0.3 ≈ 像素数 9%，低频液态渐变双线性放大无损）。
+  /// 着色器渲染尺寸相对物理尺寸的缩放（0.3 ≈ 像素数 9%，低频液态渐变双线性放大无损）。
   static const double renderScale = 0.3;
-
-  /// Disable for glass atlases that capture only a cropped region of the
-  /// background. The matrix filter needs pixels outside that region.
-  final bool downsample;
 
   /// 单帧时间步长上限：超过视为暂停 / 卡顿后的恢复，丢弃这次增量避免动画跳变。
   static const Duration maxFrameDelta = Duration(milliseconds: 120);
@@ -594,31 +589,15 @@ class HomeFluidBackgroundState extends State<HomeFluidBackground>
         if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
           return widget.fallback;
         }
-        final paint = CustomPaint(
-          painter: _FluidPainter(owner: this, shader: shader, repaint: _signal),
-          size: Size.infinite,
-        );
-        if (!widget.downsample) return RepaintBoundary(child: paint);
-        const scale = HomeFluidBackground.renderScale;
-        final small = Size(
-          constraints.maxWidth * scale,
-          constraints.maxHeight * scale,
-        );
-        // 子树只有整屏的 scale² 像素：着色器在这里跑，然后矩阵滤镜双线性放大。
         return RepaintBoundary(
-          child: ImageFiltered(
-            imageFilter: ui.ImageFilter.matrix(
-              Matrix4.diagonal3Values(1 / scale, 1 / scale, 1).storage,
-              filterQuality: FilterQuality.low,
+          child: CustomPaint(
+            painter: _FluidPainter(
+              owner: this,
+              shader: shader,
+              pixelRatio: MediaQuery.devicePixelRatioOf(context),
+              repaint: _signal,
             ),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: small.width,
-                height: small.height,
-                child: paint,
-              ),
-            ),
+            size: Size.infinite,
           ),
         );
       },
@@ -714,20 +693,43 @@ class _FluidPainter extends CustomPainter {
   _FluidPainter({
     required this.owner,
     required this.shader,
+    required this.pixelRatio,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
   final HomeFluidBackgroundState owner;
   final ui.FragmentShader shader;
+  final double pixelRatio;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || HomeFluidBackground.debugSkipPaint) return;
     try {
-      // FlutterFragCoord 是画布局部（逻辑像素）坐标，u_size 必须同为逻辑尺寸；
-      // 传物理像素会让 uv 只覆盖图案的一角（放大 dpr 倍、细节全丢）。
-      owner._applyUniforms(shader, size.width, size.height);
-      canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+      // Rasterize once before atlas clipping. Every glass pane replays the
+      // same full-size destination, even far outside the small source rect.
+      final scale = HomeFluidBackground.renderScale * pixelRatio;
+      final width = (size.width * scale).ceil();
+      final height = (size.height * scale).ceil();
+      final src = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+      owner._applyUniforms(shader, src.width, src.height);
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder, src).drawRect(src, Paint()..shader = shader);
+      final picture = recorder.endRecording();
+      try {
+        final image = picture.toImageSync(width, height);
+        try {
+          canvas.drawImageRect(
+            image,
+            src,
+            Offset.zero & size,
+            Paint()..filterQuality = FilterQuality.low,
+          );
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
     } catch (error, stackTrace) {
       owner._onPaintFailed(error, stackTrace);
     }
@@ -735,7 +737,9 @@ class _FluidPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FluidPainter oldDelegate) =>
-      oldDelegate.owner != owner || oldDelegate.shader != shader;
+      oldDelegate.owner != owner ||
+      oldDelegate.shader != shader ||
+      oldDelegate.pixelRatio != pixelRatio;
 }
 
 class _FluidShaderCache {

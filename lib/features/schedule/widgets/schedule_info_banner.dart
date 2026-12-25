@@ -29,13 +29,13 @@ class ScheduleInfoBanner extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.pageMargin,
-        vertical: 10,
+        vertical: AppSpacing.sm,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs / 2),
             child: Icon(
               Icons.info_outline_rounded,
               size: 15,

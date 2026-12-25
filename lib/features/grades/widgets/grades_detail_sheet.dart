@@ -99,10 +99,10 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
-        24 + MediaQuery.paddingOf(context).bottom,
+        AppSpacing.roomy,
+        AppSpacing.sm,
+        AppSpacing.roomy,
+        AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -175,8 +175,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                     for (final tag in tags)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
                         ),
                         decoration: BoxDecoration(
                           color: cs.surfaceContainerHighest.withValues(
@@ -209,7 +209,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
     final text = context.appText;
     if (_loading) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
+        padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
         child: Row(
           children: [
             SizedBox(width: 18, height: 18, child: CampusSpinner()),
@@ -221,7 +221,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
     }
     if (_error != null) {
       return CampusCard(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         accentBarColor: cs.error,
         child: Row(
           children: [
@@ -247,7 +247,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
       return SizedBox(
         width: double.infinity,
         child: CampusCard(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: Text(
             result?.unavailableReason ?? '暂无分项成绩数据',
             style: text.meta,
@@ -295,8 +295,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
               for (var i = 0; i < items.length; i++) ...[
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.md,
                   ),
                   child: Row(
                     children: [
@@ -311,8 +311,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                       if (items[i].weight.isNotEmpty) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xxs,
                           ),
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest.withValues(

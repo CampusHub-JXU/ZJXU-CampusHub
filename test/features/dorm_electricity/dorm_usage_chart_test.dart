@@ -26,9 +26,9 @@ void main() {
         ),
       ),
     );
-    expect(find.text('用电趋势（本地采样）'), findsOneWidget);
+    expect(find.text('用电趋势'), findsOneWidget);
     expect(find.text('-- W'), findsOneWidget);
-    expect(find.text('需两次成功查询，间隔 10 分钟～3 小时'), findsOneWidget);
+    expect(find.text('暂无功率数据'), findsOneWidget);
     expect(find.text('后台用电监测'), findsOneWidget);
     final monitoringSwitch = find.byType(CampusSwitch).first;
     await tester.ensureVisible(monitoringSwitch);
@@ -70,10 +70,10 @@ void main() {
     expect(find.text('24小时(W)'), findsOneWidget);
     await pump(true);
     expect(find.text('-- W'), findsOneWidget);
-    expect(find.text('刷新失败，历史记录不代表当前功率'), findsOneWidget);
+    expect(find.text('刷新失败 · 历史数据'), findsOneWidget);
     await pump(false, currentIntervalValid: false);
     expect(find.text('-- W'), findsOneWidget);
-    expect(find.text('等待间隔 10 分钟以上的下次采样'), findsOneWidget);
+    expect(find.text('等待下次采样'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -112,10 +112,10 @@ void main() {
         ),
       );
 
-      expect(find.text('用电趋势（本地采样）'), findsOneWidget);
+      expect(find.text('用电趋势'), findsOneWidget);
       expect(find.textContaining('覆盖 '), findsOneWidget);
       expect(find.textContaining('约可用 '), findsOneWidget);
-      expect(find.text('点按或滑动曲线查看读数'), findsOneWidget);
+      expect(find.text('点按或滑动曲线查看读数'), findsNothing);
 
       // Tap chart to select a middle point and verify tooltip appears inside chart bounds.
       final chartFinder = find.bySemanticsLabel(RegExp(r'用电趋势折线图'));
@@ -146,7 +146,7 @@ void main() {
       // Switch range -> selection resets and 7-day metric is shown.
       await tester.tap(find.text('近7日(度)'));
       await tester.pumpAndSettle();
-      expect(find.text('点按或滑动曲线查看读数'), findsOneWidget);
+      expect(find.text('点按或滑动曲线查看读数'), findsNothing);
       expect(find.text('近 7 日累计'), findsOneWidget);
 
       // Switch to 30-day range.

@@ -99,7 +99,10 @@ class ThemeColorList extends StatelessWidget {
     return PlainListGroup(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -114,8 +117,8 @@ class ThemeColorList extends StatelessWidget {
                     duration: duration,
                     curve: AppMotion.standard,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
                     ),
                     decoration: ShapeDecoration(
                       color: activeRingColor.withValues(
@@ -223,7 +226,7 @@ class _PresetColorBead extends StatelessWidget {
                 curve: AppMotion.standard,
                 width: 42,
                 height: 42,
-                padding: const EdgeInsets.all(3),
+                padding: const EdgeInsets.all(AppSpacing.xxs),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
@@ -313,7 +316,7 @@ class _CustomColorBead extends StatelessWidget {
                 curve: AppMotion.standard,
                 width: 42,
                 height: 42,
-                padding: const EdgeInsets.all(3),
+                padding: const EdgeInsets.all(AppSpacing.xxs),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
@@ -348,7 +351,7 @@ class _CustomColorBead extends StatelessWidget {
                           gradient: SweepGradient(colors: spectrumColors),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.all(2.5),
+                          padding: const EdgeInsets.all(AppSpacing.xxs),
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,

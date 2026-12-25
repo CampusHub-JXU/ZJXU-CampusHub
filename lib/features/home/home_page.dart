@@ -10,6 +10,7 @@ import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/notice/notice_detail.dart';
 import '../../core/notice/notice_model.dart';
+import '../../core/notice/notice_sync_service.dart';
 import '../../core/notice/notice_sync_store.dart';
 import '../../core/notification/feature_notification_inbox.dart';
 import '../../core/semester/semester_calendar.dart';
@@ -23,7 +24,6 @@ import '../../core/theme/widgets/app_wallpaper_backdrop.dart';
 import '../../core/update/apk_update_controller.dart';
 import '../../core/update/update_checker.dart';
 import '../../core/update/update_progress_text.dart';
-import '../../shared/widgets/app_icon_badge.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/network_error_toast.dart';
 import '../../shared/widgets/update_dialog.dart';
@@ -404,6 +404,38 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _pullToRefresh() async {
+    if (!_isBootstrapReady) return;
+    final unified = _snapshotCoordinator.isUnifiedLoggedIn;
+    await Future.wait<void>([
+      if (_snapshotCoordinator.isAcademicLoggedIn) ...[
+        _refreshNextCourse(forceRefresh: true),
+        _refreshExam(forceRefresh: true),
+      ],
+      if (unified) ...[
+        _refreshCampusCardBalance(forceRefresh: true),
+        _refreshDormElectricity(forceRefresh: true),
+        if (PersonalizationController.instance.homeCampusNoticeEnabled.value)
+          _refreshNotices(),
+      ],
+      _refreshLocalSecondClassroomAgenda(),
+    ]);
+    if (mounted) CampusWidgetSync.instance.requestSync();
+  }
+
+  Future<void> _refreshNotices() async {
+    final generation = _authGeneration;
+    try {
+      await NoticeSyncService.instance.sync(
+        trigger: NoticeSyncTrigger.manualRefresh,
+      );
+    } catch (error) {
+      if (mounted && generation == _authGeneration) {
+        NetworkErrorToast.show(context, error);
+      }
+    }
+  }
+
   Future<void> _refreshDeferredContent() async {
     await _refreshCampusCardBalance();
     await Future.wait<void>([
@@ -534,7 +566,7 @@ class _HomePageState extends State<HomePage> {
         : 0;
   }
 
-  Future<void> _refreshExam() async {
+  Future<void> _refreshExam({bool forceRefresh = false}) async {
     if (!_isBootstrapReady) return;
     final authGuard = _academicGeneration;
     final cached = _snapshotCoordinator.cachedNextExam;
@@ -545,7 +577,9 @@ class _HomePageState extends State<HomePage> {
     }
     if (!_snapshotCoordinator.isAcademicLoggedIn) return;
     try {
-      final next = await _snapshotCoordinator.fetchNextExam();
+      final next = await _snapshotCoordinator.fetchNextExam(
+        forceRefresh: forceRefresh,
+      );
       if (!mounted || authGuard != _academicGeneration) return;
       setState(() {
         _nextExam = next;
@@ -776,7 +810,11 @@ class _HomePageState extends State<HomePage> {
                         valueListenable: PersonalizationController
                             .instance
                             .fullDayCoursesEnabled,
-                        builder: (context, _, _) => _buildScrollBody(context),
+                        builder: (context, _, _) => RefreshIndicator(
+                          edgeOffset: MediaQuery.paddingOf(context).top,
+                          onRefresh: _pullToRefresh,
+                          child: _buildScrollBody(context),
+                        ),
                       ),
                 ),
               ),
@@ -892,6 +930,7 @@ class _HomePageState extends State<HomePage> {
 
     return SingleChildScrollView(
       key: _scrollViewportKey,
+      physics: const AlwaysScrollableScrollPhysics(),
       controller: _scrollController,
       padding: EdgeInsets.only(
         bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
@@ -963,13 +1002,8 @@ class _HomePageState extends State<HomePage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _TodayZoneHeader(
-                              courseCount:
-                                  !presentation.today.isPreview &&
-                                      !presentation.today.isCollapsed &&
-                                      presentation.today.courses.isNotEmpty
-                                  ? presentation.today.courses.length
-                                  : null,
+                            HomeTodayHeader(
+                              today: presentation.today,
                               onOpenSchedule: () => unawaited(
                                 _pushFeatureRoute(context, 'schedule'),
                               ),
@@ -979,6 +1013,10 @@ class _HomePageState extends State<HomePage> {
                               todayWidget
                             else if (!todayAgenda.hasExtras)
                               _TodayEmptyState(
+                                remainingOnly: !PersonalizationController
+                                    .instance
+                                    .fullDayCoursesEnabled
+                                    .value,
                                 onOpenSchedule: () => unawaited(
                                   _pushFeatureRoute(context, 'schedule'),
                                 ),
@@ -1045,110 +1083,39 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 今天段落头：与 `_FunctionZoneHeader` 视觉一致，左「今天」标题（可选
-/// 次级课数计数）、右「查看课表」入口。
-class _TodayZoneHeader extends StatelessWidget {
-  const _TodayZoneHeader({this.courseCount, required this.onOpenSchedule});
-
-  final int? courseCount;
-  final VoidCallback onOpenSchedule;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final secondaryTextColor = AppThemeController.instance
-        .resolveHomeSecondaryTextColor(context, cs.onSurfaceVariant);
-    return Row(
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              '今天',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
-            ),
-            if (courseCount != null && courseCount! > 0) ...[
-              const SizedBox(width: 8),
-              Text(
-                '$courseCount 节课',
-                style: context.appText.meta.copyWith(
-                  color: secondaryTextColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ],
-        ),
-        const Spacer(),
-        Semantics(
-          button: true,
-          label: '查看课表',
-          child: InkWell(
-            onTap: onOpenSchedule,
-            borderRadius: BorderRadius.circular(AppRadius.control),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '查看课表',
-                    style: context.appText.meta.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: cs.primary,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// 今天区空态：无课程与考试安排时以轻量瓦片承接，整块可点进完整课表。
 class _TodayEmptyState extends StatelessWidget {
-  const _TodayEmptyState({required this.onOpenSchedule});
+  const _TodayEmptyState({
+    required this.onOpenSchedule,
+    required this.remainingOnly,
+  });
+  final bool remainingOnly;
 
   final VoidCallback onOpenSchedule;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final message = remainingOnly ? '今天没有剩余课程与考试' : '今天暂无课程与考试安排';
     return Semantics(
       button: true,
-      label: '今天暂无课程与考试安排',
+      label: message,
       child: CampusGlassCard(
         radius: AppRadius.tile,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        padding: const EdgeInsets.all(AppSpacing.md),
         onTap: onOpenSchedule,
         child: Row(
           children: [
-            AppIconBadge(
-              icon: Icons.calendar_today_outlined,
-              accentColor: cs.primary,
-              size: AppIconBadgeSize.medium,
-            ),
+            Icon(Icons.event_available_rounded, size: 22, color: cs.primary),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                '今天暂无课程与考试安排',
+                message,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: context.appText.rowTitle.copyWith(
+                style: context.appText.body.copyWith(
                   height: 1.25,
-                  color: cs.onSurface,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ),

@@ -14,7 +14,6 @@ import 'package:jxu_campus_hub/features/dorm_electricity/dorm_electricity_settin
 import 'package:jxu_campus_hub/core/epay100/epay100_gateway.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_dropdown.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_error_view.dart';
-import 'package:jxu_campus_hub/shared/widgets/app_filter_chips.dart';
 import 'package:jxu_campus_hub/shared/widgets/auth_required_view.dart';
 import 'package:jxu_campus_hub/shared/widgets/login_shell.dart';
 import 'package:jxu_campus_hub/shared/widgets/plain_list.dart';
@@ -248,14 +247,14 @@ Future<void> _openPicker(WidgetTester tester) async {
 }
 
 /// 点弹层里的列表行 / chip（面包屑里可能有同名文字，故限定 CampusListTile /
-/// AppFilterChips；原 ChoiceChip 已改为自定义 chip，文字在其 InkWell 内）并
+/// GridView）并
 /// 放行目录请求（房间列表经 JsonCacheStore 文件 I/O）。
 Future<void> _tapPickerItem(WidgetTester tester, String text) async {
   final target = find.descendant(
     of: find.descendant(
       of: find.byType(CampusBottomSheet),
       matching: find.byWidgetPredicate(
-        (w) => w is CampusListTile || w is AppFilterChips,
+        (w) => w is CampusListTile || w is GridView,
       ),
     ),
     matching: find.text(text),
@@ -745,7 +744,7 @@ void main() {
       final sw = tester.widget<CampusSwitch>(find.byType(CampusSwitch));
       expect(sw.onChanged, isNull);
       expect(sw.value, isFalse);
-      expect(find.text('保存寝室后可开启低电量预警'), findsOneWidget);
+      expect(find.text('保存寝室后可开启低电量预警'), findsNothing);
       expect(find.text('当剩余电量低于设定阈值时发送提醒'), findsNothing);
       expect(find.text('预警阈值'), findsNothing);
 

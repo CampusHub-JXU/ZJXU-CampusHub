@@ -167,9 +167,9 @@ class _FitSegmentsRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         kPlainListRowInset,
-        10,
+        AppSpacing.sm,
         kPlainListRowInset,
-        6,
+        AppSpacing.compact,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

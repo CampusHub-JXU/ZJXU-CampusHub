@@ -235,7 +235,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               ),
               if (_initializing && profiles.isEmpty)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
+                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
                   child: Center(child: CampusSpinner()),
                 )
               else if (profiles.isEmpty)
@@ -645,7 +645,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 20),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.roomy,
+          AppSpacing.xs,
+          AppSpacing.roomy,
+          bottomInset + AppSpacing.roomy,
+        ),
         child: Form(
           key: _formKey,
           child: Column(
@@ -733,7 +738,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                       : '输入模型名称',
                   suffixIcon: _fetchingModels
                       ? const Padding(
-                          padding: EdgeInsets.all(12),
+                          padding: EdgeInsets.all(AppSpacing.md),
                           child: SizedBox(
                             width: 18,
                             height: 18,
@@ -886,12 +891,22 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.roomy,
+              AppSpacing.xs,
+              AppSpacing.roomy,
+              0,
+            ),
             child: Text('选择模型', style: Theme.of(context).textTheme.titleLarge),
           ),
           if (widget.models.length > 6)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, AppSpacing.md, 20, 0),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.roomy,
+                AppSpacing.md,
+                AppSpacing.roomy,
+                0,
+              ),
               child: CampusGlassSearchBar(
                 key: const Key('ai_model_search_field'),
                 controller: _searchController,
@@ -903,7 +918,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
           Flexible(
             child: filtered.isEmpty
                 ? const Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: EdgeInsets.all(AppSpacing.xl),
                     child: Center(child: Text('没有匹配的模型')),
                   )
                 : ListView.builder(

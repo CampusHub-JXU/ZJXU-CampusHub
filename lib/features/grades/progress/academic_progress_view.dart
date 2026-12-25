@@ -432,7 +432,10 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
 
   Widget _courseCard(BuildContext context, AcademicProgressCourse course) =>
       CampusCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
         child: Row(
           children: [
             Flexible(
@@ -472,10 +475,10 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
   }
 
   Widget _buildSkeleton() {
-    return const Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AcademicProgressOverview(
+        const AcademicProgressOverview(
           summary: null,
           statusLine: RefreshStatusLine(
             refreshing: true,
@@ -490,7 +493,37 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
               AppSpacing.pageMargin,
               AppSpacing.xl,
             ),
-            child: SkeletonBox(height: double.infinity, radius: AppRadius.card),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: Stack(
+                  children: [
+                    for (final point in [
+                      Alignment(-.65, -.86),
+                      Alignment(.6, -.76),
+                      Alignment(-.94, .1),
+                      Alignment(.96, .18),
+                      Alignment(-.52, .92),
+                      Alignment(.55, .87),
+                      Alignment.center,
+                    ])
+                      Align(
+                        alignment: point,
+                        child: FractionallySizedBox(
+                          widthFactor: point == Alignment.center ? .26 : .20,
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: SkeletonBox(
+                              height: double.infinity,
+                              radius: 200,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -600,7 +633,12 @@ class AcademicProgressOverview extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: CampusGlassCard(
           radius: CampusRadius.pill,
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xs,
+            AppSpacing.sm,
+            AppSpacing.xs,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jxu_campus_hub/core/theme/personalization_controller.dart';
 import 'package:jxu_campus_hub/features/home/home_surface_scene.dart';
 import 'package:jxu_campus_hub/features/home/models/example_campus_snapshot.dart';
 
@@ -30,6 +31,17 @@ void main() {
 
     expect(find.textContaining('42 分钟后上课'), findsOneWidget);
     expect(find.text('高等数学 C2'), findsWidgets);
+    expect(find.text('微观经济学'), findsOneWidget);
+    final toggle = PersonalizationController.instance.fullDayCoursesEnabled;
+    final initial = toggle.value;
+    addTearDown(() => toggle.value = initial);
+    expect(find.text('已上 1 / 3'), findsOneWidget);
+    toggle.value = false;
+    await tester.pump();
+    expect(find.text('微观经济学'), findsNothing);
+    expect(find.text('还剩 2 节课'), findsOneWidget);
+    toggle.value = true;
+    await tester.pump();
     expect(find.text('微观经济学'), findsOneWidget);
     expect(find.text('大学英语'), findsOneWidget);
     expect(find.text('¥32.50'), findsOneWidget);

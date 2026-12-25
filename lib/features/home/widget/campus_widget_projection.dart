@@ -8,7 +8,6 @@ import '../../../core/notice/notice_sync_store.dart';
 import '../../../core/semester/china_public_holidays.dart';
 import '../../../core/semester/semester_calendar.dart';
 import '../../../core/theme/app_theme_controller.dart';
-import '../../../core/theme/personalization_controller.dart';
 import '../campus_snapshot_coordinator.dart';
 import '../home_presentation_resolver.dart';
 import '../models/home_presentation.dart';
@@ -424,11 +423,8 @@ CampusWidgetProjection buildCampusWidgetProjection({DateTime? now}) {
     dormElectricity: restore.dormElectricity,
     nextExam: restore.nextExam,
   );
-  final presentation = resolveHomePresentation(
-    snapshot,
-    fullDayCourses:
-        PersonalizationController.instance.fullDayCoursesEnabled.value,
-  );
+  // 桌面组件只显示待上课程，避免已结束的课程占用组件的有限行数。
+  final presentation = resolveHomePresentation(snapshot);
 
   // 课程只在「已验证 owner 的课表缓存」存在时输出（与首页同一 owner 规则：
   // restore.hasScheduleCache 来自 preferredSnapshot，要求当前已验证正方身份）。

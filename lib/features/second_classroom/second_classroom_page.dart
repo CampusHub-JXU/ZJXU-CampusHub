@@ -1049,7 +1049,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           AppSpacing.pageMargin,
           AppSpacing.lg,
           AppSpacing.pageMargin,
-          28,
+          AppSpacing.xl + AppSpacing.xs,
         ),
         children: [
           _SecondClassroomAuthBanner(
@@ -1222,7 +1222,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         AppSpacing.pageMargin,
         AppSpacing.md,
         AppSpacing.pageMargin,
-        28,
+        AppSpacing.xl + AppSpacing.xs,
       ),
       itemCount: itemCount,
       itemBuilder: (context, index) {
@@ -1276,9 +1276,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               if (_eligibleOnly) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  _checkingEligibility
-                      ? '正在核对报名条件…'
-                      : '已排除已报名、满员和不符合条件的活动。另有 $unknown 项资格待确认，最终以学校审核为准。',
+                  _checkingEligibility ? '正在核对报名条件…' : '$unknown 项资格待确认',
                   style: context.appText.meta,
                 ),
               ],
@@ -1335,7 +1333,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         }
 
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
           child: Center(
             child: Text(
               '已加载全部活动',
@@ -1414,7 +1412,7 @@ class _FilterTriggerButton extends StatelessWidget {
           borderRadius: AppRadius.inputBorder,
           onTap: onPressed,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1512,7 +1510,10 @@ class _CompactFilterBar extends StatelessWidget {
                     },
                     child: Container(
                       height: 32,
-                      padding: const EdgeInsets.only(left: 11, right: 6),
+                      padding: const EdgeInsets.only(
+                        left: AppSpacing.md,
+                        right: AppSpacing.compact,
+                      ),
                       decoration: BoxDecoration(
                         color: statusFiltered
                             ? cs.secondaryContainer
@@ -1556,7 +1557,9 @@ class _CompactFilterBar extends StatelessWidget {
                   onTap: onToggleEligibleOnly,
                   child: Container(
                     height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
                     alignment: Alignment.center,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1608,8 +1611,8 @@ class _CompactFilterBar extends StatelessWidget {
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
+                    horizontal: AppSpacing.xs,
+                    vertical: AppSpacing.compact,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

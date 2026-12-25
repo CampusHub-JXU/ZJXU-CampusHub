@@ -127,6 +127,20 @@ kotlin {
     }
 }
 
+// Check the working tree, including uncommitted Flutter and Prism edits.
+val checkUiCopy by tasks.registering(Exec::class) {
+    val sdk = Properties().apply {
+        rootProject.file("local.properties").inputStream().use { load(it) }
+    }.getProperty("flutter.sdk")
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val dart = File(sdk, "bin/cache/dart-sdk/bin/" + if (windows) "dart.exe" else "dart")
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine(dart.absolutePath, "tool/check_ui_copy.dart")
+}
+tasks.matching { it.name == "preBuild" || it.name.startsWith("compileFlutterBuild") }.configureEach {
+    dependsOn(checkUiCopy)
+}
+
 flutter {
     source = "../.."
 }

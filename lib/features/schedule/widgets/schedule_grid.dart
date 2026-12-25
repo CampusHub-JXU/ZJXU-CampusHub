@@ -200,7 +200,9 @@ class _ScheduleGridState extends State<ScheduleGrid> {
               Expanded(
                 child: SingleChildScrollView(
                   padding: EdgeInsets.only(bottom: widget.bottomInset),
-                  physics: const ClampingScrollPhysics(),
+                  physics: const ClampingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   child: CustomPaint(
                     // 极淡的节次横线（含节次列竖分隔线），只画在网格底层，
                     // 不参与内容布局。这是 v2 里唯一允许出现的辅助线：
@@ -364,7 +366,7 @@ class _DropTargetPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final surfaces = context.appSurfaces;
     return Padding(
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(AppSpacing.xxs),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: surfaces.brand.withValues(alpha: 0.10),
@@ -378,7 +380,7 @@ class _DropTargetPreview extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
               child: Text(
                 scheduleSlotLabel(weekday, startLesson, endLesson),
                 style: AppScheduleType.cellRoom.copyWith(

@@ -69,6 +69,12 @@ void main() {
   testWidgets('玻璃通透度默认均衡，三档选择立即生效并持久化', (tester) async {
     await pumpPage(tester, const ThemeMaterialPage());
     final controller = AppPreferencesController.instance;
+    final pane = find.byKey(const Key('glass_preview'));
+    await Scrollable.ensureVisible(tester.element(pane), alignment: 0.7);
+    final start = tester.getCenter(pane);
+    await tester.drag(pane, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(pane).dx, greaterThan(start.dx));
     expect(controller.state.glassLevel, CampusGlassLevel.balanced);
     for (final (label, level) in [
       ('清透', CampusGlassLevel.clear),

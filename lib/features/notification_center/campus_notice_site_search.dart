@@ -169,7 +169,7 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
           ),
           switch (_status) {
             _Status.loading => const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.roomy),
               child: Center(
                 child: SizedBox.square(dimension: 22, child: CampusSpinner()),
               ),
@@ -200,11 +200,13 @@ class _CampusNoticeSiteSearchState extends State<CampusNoticeSiteSearch> {
                   for (final n in visible) widget.tileBuilder(n),
                 if (_hasMore)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
                     child: Center(
                       child: _loadingMore
                           ? const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8),
+                              padding: EdgeInsets.symmetric(
+                                vertical: AppSpacing.sm,
+                              ),
                               child: SizedBox.square(
                                 dimension: 22,
                                 child: CampusSpinner(),

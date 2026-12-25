@@ -198,7 +198,7 @@ class DetailActionGrid extends StatelessWidget {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _minHeight),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -120,6 +120,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('暂无教务处公告'), findsOneWidget);
+      expect(find.textContaining('下拉'), findsNothing);
+      expect(find.text('刷新'), findsOneWidget);
       final refresh = tester.widget<RefreshIndicator>(
         find.byType(RefreshIndicator).first,
       );

@@ -217,7 +217,12 @@ class _NoticeDetailBody extends StatelessWidget {
 
     return SelectionArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.roomy,
+          AppSpacing.lg,
+          AppSpacing.roomy,
+          AppSpacing.xxl,
+        ),
         children: [
           Text(
             detail.title,
@@ -238,7 +243,7 @@ class _NoticeDetailBody extends StatelessWidget {
           const SizedBox(height: 20),
           for (final block in detail.blocks)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: switch (block) {
                 NoticeParagraph() => _ParagraphView(
                   paragraph: block,
@@ -409,7 +414,12 @@ class _UnsupportedTableCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return CampusCard(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+      ),
       child: Row(
         children: [
           Icon(Icons.table_chart_outlined, color: cs.onSurfaceVariant),
@@ -745,11 +755,11 @@ class _AttachmentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: CampusCard(
         onTap: onTap,
 
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           children: [
             Icon(_icon, color: cs.primary),

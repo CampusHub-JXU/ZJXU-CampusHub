@@ -61,7 +61,28 @@ class HomeSurfaceScene extends StatelessWidget {
             HomeEventBanner(alert: presentation.alert!, onTap: () {}),
           ],
           const SizedBox(height: AppSpacing.md),
-          HomeTodaySection(today: presentation.today, onOpenSchedule: () {}),
+          ValueListenableBuilder<bool>(
+            valueListenable:
+                PersonalizationController.instance.fullDayCoursesEnabled,
+            builder: (context, fullDay, _) {
+              final source = presentation.today;
+              final today = fullDay || !source.isFullDay
+                  ? source
+                  : HomeTodayPresentation(
+                      courses: source.courses
+                          .where((row) => !row.isDone)
+                          .toList(),
+                      exams: source.exams,
+                    );
+              return Column(
+                children: [
+                  HomeTodayHeader(today: today, onOpenSchedule: () {}),
+                  const SizedBox(height: AppSpacing.sm),
+                  HomeTodaySection(today: today, onOpenSchedule: () {}),
+                ],
+              );
+            },
+          ),
           // 「教务处公告」开关预览：与线上首页一致并入「今天」区收尾，
           // 关闭时收起不占位（卡片自身仅展示当日新增公告）。
           ValueListenableBuilder<bool>(
@@ -70,7 +91,7 @@ class HomeSurfaceScene extends StatelessWidget {
             builder: (context, noticeEnabled, _) {
               if (!noticeEnabled) return const SizedBox.shrink();
               return Padding(
-                padding: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: HomeCampusNoticeSection(
                   head: ExampleCampusSnapshot.noticeHead,
                   now: ExampleCampusSnapshot.previewNoticeDate,

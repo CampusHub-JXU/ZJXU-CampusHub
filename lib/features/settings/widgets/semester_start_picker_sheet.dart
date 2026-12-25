@@ -241,7 +241,12 @@ class _SemesterStartPickerSheetState extends State<_SemesterStartPickerSheet> {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, bottomInset + 20),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.roomy,
+          0,
+          AppSpacing.roomy,
+          bottomInset + AppSpacing.roomy,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

@@ -39,13 +39,15 @@
 
 ### 依赖与本地运行
 ```bash
-git clone https://github.com/CampusHub-JXU/ZJXU-CampusHub.git
+git clone --recurse-submodules https://github.com/CampusHub-JXU/ZJXU-CampusHub.git
 cd ZJXU-CampusHub
 flutter pub get
 flutter run
 ```
 
-> **提示**：`packages/campus_widget_store` 与 `packages/campus_captcha_ocr` 为仓库内的本地 `path` 依赖，`flutter pub get` 会自动解析。
+> `packages/prism_ui` 是子模块。已有仓库切换分支后运行 `git submodule update --init --recursive`，提交主仓指针前先推送子仓提交。
+>
+> `packages/campus_widget_store` 与 `packages/campus_captcha_ocr` 为仓库内的本地 `path` 依赖，`flutter pub get` 会自动解析。
 
 ### 无校内网络 / 非嘉大账号时如何测试
 - 本仓库单元测试与 Widget 测试不依赖真实校网或真实账号，全部使用本地 Mock / Fake Transport / 内存 SQLite（`sqflite_common_ffi`）。
@@ -97,13 +99,36 @@ flutter run
 
 ## 6. 提交前必检清单
 
-以下检查与 `.github/workflows/ci.yml` 保持一致，提交 PR 前请在本地执行并确认通过：
+### 把用户反馈变成回归测试
+
+修复缺陷时，先写一个在旧实现上会失败的用例，再改代码。PR 里写清复现步骤、旧行为、预期结果和运行过的测试。优先扩展已有用例。用脱敏数据，避免在日志或截图中保留真实设备地址和账号。仅凭观感判断的细节附同一设备、主题和字号下的前后截图。
+
+| 反馈 | CI 检查 | 复现位置 |
+| --- | --- | --- |
+| 页面堆满说明、列表直接显示 MAC | 常驻说明移到文档站，必要状态和恢复操作保留。列表用尾号，完整地址只在主动展开的详情中显示 | `test/structure/ui_copy_guard_test.dart` |
+| 同类控件颜色、圆角和间距不一致 | 业务页和共享组件使用主题、`AppRadius`、`AppSpacing`。检查新增的数字字面量和玻璃参数覆盖 | `test/structure/ui_delta_test.dart` |
+| 通知铃不跟随玻璃档位、菜单收起残留 | 切换档位检查按钮、菜单和导航栏，验证菜单退出和玻璃采样 | `test/features/home/home_primary_status_hero_test.dart` 和 `packages/prism_ui/test/` |
+| 今日全部课程开关无效、下拉误刷新 | 用已结束的课验证筛选，验证下拉阈值、缓存保留和课表二级菜单 | `test/features/home/` 和 `test/features/schedule/schedule_page_test.dart` |
+| 空态提示下拉、重复点击发出两次请求 | 空态提供刷新按钮，连续点击只发一次请求 | `test/features/notification_center/` |
+| 剩余电量出现浅主色底 | 检查读数所在组件的实际底色 | `test/features/dorm_electricity/dorm_electricity_page_test.dart` |
+
+### 本地复现 CI
+
+PR 按目标提交对比，推送按推送前的提交对比，手动运行默认对比上一提交。风格检查只拦新增项。文案和设备地址另有全量检查。升级引导的 What's Changed 必须与当前版本和构建号一致。以下命令在 Bash 中运行，目标分支为 main 时使用 origin/main。
 
 ```bash
+git submodule update --init --recursive
 flutter pub get
 dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
-flutter test
+dart tool/check_ui_copy.dart
+dart tool/whats_changed.dart
+git fetch origin main
+base=$(mktemp -d)
+git archive origin/main lib | tar -x -C "$base"
+dart tool/check_ui_delta.dart "$base" .
+flutter test --no-pub --concurrency=1
+flutter test --no-pub --concurrency=1 packages/prism_ui/test/campus/{tokens,menu,glass_level,interactions}_test.dart packages/prism_ui/test/widgets/liquid_glass_host_test.dart
 ```
 
 如环境中已安装 Python 3，建议一并运行测试诊断脚本：

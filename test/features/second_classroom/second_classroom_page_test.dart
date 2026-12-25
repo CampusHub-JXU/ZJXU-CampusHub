@@ -49,8 +49,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('命中自动报名'), findsOneWidget);
     expect(find.text('持续后台报名'), findsNothing);
-    expect(find.textContaining('15 分钟'), findsOneWidget);
-    expect(find.textContaining('5 分钟内报名'), findsOneWidget);
+    expect(find.textContaining('15 分钟'), findsNothing);
+    expect(find.textContaining('5 分钟内报名'), findsNothing);
   });
 
   test('detects second classroom auth provider entry urls', () {
@@ -398,7 +398,7 @@ void main() {
     },
   );
 
-  testWidgets('订阅弹层提供直达第二课堂通知渠道并如实说明限制', (tester) async {
+  testWidgets('订阅弹层直达通知渠道，不显示操作说明', (tester) async {
     const notificationsChannel = MethodChannel(
       'dexterous.com/flutter/local_notifications',
     );
@@ -433,9 +433,9 @@ void main() {
 
     expect(find.text('开招提醒'), findsOneWidget);
     expect(find.text('通知横幅设置'), findsOneWidget);
-    // 如实说明：不承诺横幅、不承诺开招瞬间提醒。
-    expect(find.textContaining('无法代为开启'), findsOneWidget);
-    expect(find.textContaining('不保证在活动刚开招的瞬间提醒'), findsOneWidget);
+    // 通知时效和横幅说明由文档站承载。
+    expect(find.textContaining('无法代为开启'), findsNothing);
+    expect(find.textContaining('不保证在活动刚开招的瞬间提醒'), findsNothing);
 
     await tester.tap(find.text('通知横幅设置'));
     await tester.pumpAndSettle();

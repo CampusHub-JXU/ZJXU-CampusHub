@@ -206,7 +206,7 @@ class _AiExportPageState extends State<AiExportPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 1),
+                      padding: const EdgeInsets.only(top: AppSpacing.xxs / 2),
                       child: Icon(
                         Icons.privacy_tip_outlined,
                         size: 15,

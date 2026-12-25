@@ -473,9 +473,13 @@ class _DormElectricityPageState extends State<DormElectricityPage>
         AppSpacing.xl,
       ),
       children: [
-        // 无框读数：数字直接落在页面底色上，比瓦片多缩进 8。
         Padding(
-          padding: const EdgeInsets.only(left: AppSpacing.sm, top: 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.sm,
+            AppSpacing.xs,
+            0,
+            0,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -502,7 +506,7 @@ class _DormElectricityPageState extends State<DormElectricityPage>
                   ],
                 ),
               ),
-              // 行尾刷新图标自带 44 点按区，不再加右缩进。
+              const SizedBox(height: 4),
               RefreshStatusLine(
                 updatedAt: _service.lastUpdated,
                 refreshing: busy,
@@ -544,7 +548,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
             DetailAction(
               icon: Icons.home_outlined,
               title: '寝室',
-              subtitle: '点按更换',
               onTap: _openSettings,
             ),
           ],
@@ -573,23 +576,35 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     if (skeleton) return const SkeletonBox(width: 40, height: 14);
     if (value == null) return null;
     final color = _isLow(value) ? cs.error : cs.primary;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
         ),
-        const SizedBox(width: 6),
-        Text(
-          _statusLabelFor(value),
-          style: context.appText.meta.copyWith(
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _isLow(value) ? Icons.battery_alert_rounded : Icons.bolt_rounded,
+              size: 16,
+              color: color,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              _statusLabelFor(value),
+              style: context.appText.meta.copyWith(
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 

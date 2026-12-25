@@ -112,7 +112,9 @@ class _QrScannerPageState extends State<QrScannerPage> {
     final platformCode = error.errorDetails?.code;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl + AppSpacing.xs,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -116,7 +116,10 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.roomy,
+            vertical: AppSpacing.md,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -132,7 +135,12 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
           child: SizedBox(
             width: double.infinity,
             child: IgnorePointer(
@@ -152,7 +160,12 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
         Expanded(
           child: ListView.separated(
             controller: widget.scrollController,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.xl,
+            ),
             physics: const ClampingScrollPhysics(),
             itemCount: visible.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -219,7 +232,10 @@ class _ScheduleChangeSheetState extends State<ScheduleChangeSheet> {
     return CampusCard(
       // 按提醒对象区分，切换分段时「查看原文」的展开态不串到另一组卡片。
       key: ObjectKey(notice),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.lg,
+      ),
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -447,7 +463,7 @@ class _RawMessageToggleState extends State<_RawMessageToggle> {
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(AppRadius.control),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -472,8 +488,8 @@ class _RawMessageToggleState extends State<_RawMessageToggle> {
         if (_expanded)
           Container(
             width: double.infinity,
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            margin: const EdgeInsets.only(top: AppSpacing.xs),
+            padding: const EdgeInsets.all(AppSpacing.sm),
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(AppRadius.control),

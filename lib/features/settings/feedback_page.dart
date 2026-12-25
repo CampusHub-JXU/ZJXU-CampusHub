@@ -496,7 +496,6 @@ class _FeedbackPageState extends State<FeedbackPage> {
                   ),
                   PlainSwitchRow(
                     title: '附带脱敏诊断日志',
-                    subtitle: '默认关闭；预览后选择公开。自动脱敏仍需你检查',
                     value: _includeDiagnostics,
                     enabled: !_submitting && _draftReady,
                     onChanged: _toggleDiagnostics,

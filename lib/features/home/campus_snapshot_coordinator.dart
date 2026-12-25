@@ -159,8 +159,8 @@ class CampusSnapshotCoordinator {
   /// 桌面组件「近期考试」读取，不发网络。
   List<ExamEntry>? get cachedExams => ExamService.instance.cachedExams;
 
-  Future<ExamEntry?> fetchNextExam() async {
-    await ExamService.instance.fetchExams();
+  Future<ExamEntry?> fetchNextExam({bool forceRefresh = false}) async {
+    await ExamService.instance.fetchExams(forceRefresh: forceRefresh);
     return ExamService.instance.nextExam;
   }
 

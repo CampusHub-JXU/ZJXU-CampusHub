@@ -99,7 +99,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
       HomeHeroKind.beforeSemester => '未开学',
       HomeHeroKind.semesterOver => '本学期已结束',
       HomeHeroKind.noCourseToday => '今天',
-      HomeHeroKind.nextCourseUpcoming => '今天没课，下一节',
+      HomeHeroKind.nextCourseUpcoming => '${hero.headline}，下一节',
       HomeHeroKind.holiday => hero.kicker ?? '放假中',
       HomeHeroKind.loggedOut => '未登录',
     };
@@ -476,7 +476,7 @@ class HomePrimaryStatusHero extends StatelessWidget {
         if (_isLoginHero) ...[
           const SizedBox(height: 10),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

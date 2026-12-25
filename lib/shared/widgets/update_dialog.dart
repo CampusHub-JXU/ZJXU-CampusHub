@@ -488,8 +488,8 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
             for (final line in lines)
               Padding(
                 padding: EdgeInsets.only(
-                  top: line.heading ? AppSpacing.sm : 2,
-                  bottom: 2,
+                  top: line.heading ? AppSpacing.sm : AppSpacing.xxs,
+                  bottom: AppSpacing.xxs,
                 ),
                 child: line.heading
                     ? Text(line.text, style: text.label)

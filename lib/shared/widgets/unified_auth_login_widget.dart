@@ -94,7 +94,7 @@ class UnifiedAuthLoginWidget extends StatefulWidget {
     this.academicSsoHandler,
     this.skipSessionPreflight = false,
     this.showHeader = true,
-    this.padding = const EdgeInsets.all(24),
+    this.padding = const EdgeInsets.all(AppSpacing.xl),
   });
 
   final VoidCallback onLoginSuccess;
@@ -818,7 +818,7 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
           if (_captchaLoading) ...[
             const SizedBox(height: 8),
             Padding(
-              padding: const EdgeInsets.only(left: 4),
+              padding: const EdgeInsets.only(left: AppSpacing.xs),
               child: Text(
                 '正在准备验证码...',
                 style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),

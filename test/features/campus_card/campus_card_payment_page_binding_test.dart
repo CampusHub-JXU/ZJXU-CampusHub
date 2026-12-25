@@ -216,7 +216,7 @@ void main() {
         find.byKey(const ValueKey('epay_qr_recovered_payment_qr')),
         findsOneWidget,
       );
-      expect(find.text('付款码自动定时刷新'), findsOneWidget);
+      expect(find.text('付款码自动定时刷新'), findsNothing);
       expect(find.text('需完成一卡通认证'), findsNothing);
 
       // 验证定时器已正常恢复（30秒后自动刷新）

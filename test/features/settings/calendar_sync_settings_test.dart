@@ -576,7 +576,7 @@ void main() {
 
     expect(find.text('课前提醒'), findsOneWidget);
     expect(find.text('提前提醒'), findsOneWidget);
-    expect(find.text('开启课前提醒后生效'), findsOneWidget);
+    expect(find.text('开启课前提醒后生效'), findsNothing);
     expect(
       tester
           .widget<AppDropdown<int>>(
@@ -590,7 +590,7 @@ void main() {
     await seedEnabled();
     await tester.pumpAndSettle();
     await revealReminderDropdown(tester);
-    expect(find.text('开启课前提醒后生效'), findsOneWidget);
+    expect(find.text('开启课前提醒后生效'), findsNothing);
     expect(
       tester
           .widget<AppDropdown<int>>(

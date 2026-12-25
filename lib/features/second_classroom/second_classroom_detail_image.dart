@@ -161,7 +161,7 @@ class _ActivityDetailImageState extends State<_ActivityDetailImage> {
                     children: [
                       if (!hasImage)
                         Padding(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.all(AppSpacing.roomy),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [

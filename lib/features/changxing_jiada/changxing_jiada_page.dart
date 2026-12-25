@@ -505,7 +505,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     final cs = theme.colorScheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(AppSpacing.xl),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Semantics(
@@ -584,13 +584,10 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
           AppSpacing.pageMargin,
           AppSpacing.md,
           AppSpacing.pageMargin,
-          28,
+          AppSpacing.xl + AppSpacing.xs,
         ),
         children: [
           _buildIdentityCard(profile),
-          const SizedBox(height: AppSpacing.listGroupGap),
-          const PlainSectionHeader('概览'),
-          _buildStatusSection(),
           const SizedBox(height: AppSpacing.listGroupGap),
           const PlainSectionHeader('快速办理'),
           _buildActionGroup(),
@@ -609,7 +606,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
           if (_loadingContent && _applications.isEmpty)
             for (var i = 0; i < 2; i++) ...[
               if (i > 0) const SizedBox(height: 10),
-              const SkeletonBox(height: 132, radius: AppRadius.card),
+              const SkeletonCard(lines: 3, showTrailing: true),
             ]
           else if (_applications.isEmpty)
             const ChangxingEmptyApplications()
@@ -633,7 +630,8 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     final initial = trimmedName.isEmpty ? '通' : trimmedName.substring(0, 1);
 
     return CampusCard(
-      padding: const EdgeInsets.all(16),
+      style: CampusCardStyle.tinted,
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -665,6 +663,9 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
           ),
           const SizedBox(height: 12),
           ChangxingProfileDetails(profile: profile),
+          const SizedBox(height: 12),
+          const PlainSectionHeader('概览'),
+          _buildStatusSection(),
         ],
       ),
     );
@@ -688,45 +689,28 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     );
   }
 
-  Widget _buildStatsOverview() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          flex: 5,
-          child: ChangxingMetric(
-            value: _pendingCount,
-            label: '办理中',
-            emphasized: true,
-          ),
+  Widget _buildStatsOverview() => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Expanded(
+        child: ChangxingMetric(value: _pendingCount, label: '办理中'),
+      ),
+      Expanded(
+        child: ChangxingMetric(
+          value: _unreadCount,
+          label: '未读消息',
+          emphasized: false,
         ),
-        Expanded(
-          flex: 6,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ChangxingMetric(
-                    value: _unreadCount,
-                    label: '未读消息',
-                    emphasized: false,
-                  ),
-                ),
-                Expanded(
-                  child: ChangxingMetric(
-                    value: _applications.length,
-                    label: '申请总数',
-                    emphasized: false,
-                  ),
-                ),
-              ],
-            ),
-          ),
+      ),
+      Expanded(
+        child: ChangxingMetric(
+          value: _applications.length,
+          label: '申请总数',
+          emphasized: false,
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 
   Widget _buildRecentApplication(ChangxingApplication latest) {
     final text = context.appText;
@@ -764,23 +748,38 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
 
   Widget _buildActionGroup() {
     final cs = Theme.of(context).colorScheme;
-    return PlainListGroup(
-      children: [
-        for (final action in ChangxingFormType.values)
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: PlainListRow(
-              leading: AppIconBadge(
-                icon: _actionIcon(action),
-                accentColor: cs.primary,
-                size: AppIconBadgeSize.small,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final twoColumns =
+            box.maxWidth >= 306 &&
+            MediaQuery.textScalerOf(context).scale(16) <= 19;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final action in ChangxingFormType.values)
+              SizedBox(
+                width: twoColumns ? (box.maxWidth - 10) / 2 : box.maxWidth,
+                child: CampusCard(
+                  padding: EdgeInsets.zero,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 62),
+                    child: PlainListRow(
+                      leading: AppIconBadge(
+                        icon: _actionIcon(action),
+                        accentColor: cs.primary,
+                        size: AppIconBadgeSize.small,
+                      ),
+                      title: action.actionLabel,
+                      showChevron: !twoColumns,
+                      onTap: () => _openForm(action),
+                    ),
+                  ),
+                ),
               ),
-              title: action.actionLabel,
-              value: _actionHint(action),
-              onTap: () => _openForm(action),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -810,7 +809,7 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
     ];
 
     return CampusCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -878,19 +877,6 @@ class _ChangxingJiadaPageState extends State<ChangxingJiadaPage> {
         ],
       ),
     );
-  }
-
-  String _actionHint(ChangxingFormType action) {
-    switch (action) {
-      case ChangxingFormType.leaveRequest:
-        return '临时请假';
-      case ChangxingFormType.leaveSchool:
-        return '离校出行';
-      case ChangxingFormType.backSchool:
-        return '返校确认';
-      case ChangxingFormType.overtime:
-        return '晚归补登';
-    }
   }
 
   IconData _actionIcon(ChangxingFormType action) {

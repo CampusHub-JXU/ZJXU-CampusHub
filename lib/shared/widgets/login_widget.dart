@@ -75,7 +75,7 @@ class LoginWidget extends StatefulWidget {
     super.key,
     required this.onLoginSuccess,
     this.showHeader = true,
-    this.padding = const EdgeInsets.all(24),
+    this.padding = const EdgeInsets.all(AppSpacing.xl),
     this.initialLegacyMode = false,
     this.casSsoHandler,
     this.captchaLoader,
@@ -807,7 +807,7 @@ class _LoginWidgetState extends State<LoginWidget> {
   Widget _buildCasAutoSsoStage(ColorScheme colorScheme) {
     if (_ssoBusy) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
         child: Column(
           children: [
             const CampusSpinner(),
@@ -938,7 +938,7 @@ class _LoginWidgetState extends State<LoginWidget> {
         if (_captchaLoading || _captchaBytes == null) ...[
           const SizedBox(height: 8),
           Padding(
-            padding: const EdgeInsets.only(left: 4),
+            padding: const EdgeInsets.only(left: AppSpacing.xs),
             child: Text(
               '正在准备教务验证码...',
               style: TextStyle(
@@ -999,7 +999,7 @@ class _LoginWidgetState extends State<LoginWidget> {
           // 2px 呼吸，水平仍保留横向容错，避免把表单顶出可视区。
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm,
-            vertical: 2,
+            vertical: AppSpacing.xxs,
           ),
           child: Text(
             label,

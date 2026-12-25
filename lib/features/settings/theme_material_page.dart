@@ -5,7 +5,7 @@ import '../../shared/widgets/glass_top_bar.dart';
 import 'widgets/theme_settings_sections.dart';
 
 /// 「主题与材质」设置页：普通滚动列表承载主题模式、色彩、图标、纯黑模式
-/// 与文本缩放（顶部实时样张已下线）。
+/// 与文本缩放与玻璃预览。
 class ThemeMaterialPage extends StatelessWidget {
   const ThemeMaterialPage({super.key});
 

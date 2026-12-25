@@ -45,12 +45,14 @@ abstract final class ExampleCampusSnapshot {
       lowElectricity: false,
     ),
     today: HomeTodayPresentation(
+      isFullDay: true,
       title: '今天',
       courses: [
         HomeTodayCourseRow(
           timeText: '10:10',
           lessonText: '第 3-4 节',
           courseName: '微观经济学',
+          isDone: true,
           locationText: '博学楼 208',
           isOngoing: false,
         ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/campus.dart';
 
 import 'app_state_view_transition.dart';
+import '../../core/theme/app_design_tokens.dart';
 
 class AuthRequiredView extends StatelessWidget {
   const AuthRequiredView({
@@ -29,11 +30,11 @@ class AuthRequiredView extends StatelessWidget {
     return AppStateViewTransition(
       child: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpacing.xl),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: CampusCard(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(AppSpacing.xl),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

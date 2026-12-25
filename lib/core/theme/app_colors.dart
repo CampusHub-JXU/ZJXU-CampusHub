@@ -13,6 +13,10 @@ class AppColors {
   // Secondary - Gold
   static const Color gold = Color(0xFFD4AF37);
 
+  // Android RemoteViews card backgrounds used for accent contrast checks.
+  static const Color widgetCardLight = Colors.white;
+  static const Color widgetCardDark = Color(0xFF1C1D21);
+
   // Semantic
   static const Color warning = Color(0xFFF57C00);
   static const Color info = Color(0xFF1565C0);

@@ -243,6 +243,25 @@ void main() {
     expect(gateway.callCount, 1);
     expect(find.text('剩余电量'), findsOneWidget);
     expect(find.text('66.60'), findsOneWidget);
+    final reading = find.text('66.60');
+    final colors = Theme.of(tester.element(reading)).colorScheme;
+    tester.element(reading).visitAncestorElements((element) {
+      final fill = switch (element.widget) {
+        DecoratedBox(decoration: BoxDecoration(:final color)) => color,
+        DecoratedBox(decoration: ShapeDecoration(:final color)) => color,
+        ColoredBox(:final color) => color,
+        Material(:final color) => color,
+        _ => null,
+      };
+      if (fill != null && fill.a > 0) {
+        expect(
+          fill.withValues(alpha: 1),
+          isNot(anyOf(colors.primary, colors.primaryContainer)),
+          reason: '剩余电量读数不能铺主色底，包括半透明主色',
+        );
+      }
+      return element.widget is! Scrollable && element.widget is! Scaffold;
+    });
     expect(find.text('度'), findsOneWidget);
     expect(find.text('充足'), findsOneWidget);
 

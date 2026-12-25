@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:prism_ui/liquid_glass.dart' as prism;
 
 import 'package:jxu_campus_hub/core/logging/app_logger.dart';
 import 'package:jxu_campus_hub/core/theme/page_transition_activity.dart';
@@ -438,7 +440,76 @@ void main() {
 
     expect(stateOf(tester).debugRenderFailed, isFalse);
     expect(find.text('wallpaper-fallback'), findsNothing);
-    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(
+      tester.getSize(find.byType(CustomPaint).first),
+      const Size(200, 400),
+    );
+  });
+
+  testWidgets('右上角与底部玻璃收到与流体背景同位置的像素', (tester) async {
+    HomeFluidBackground.debugSkipPaint = false;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final backdrop = GlobalKey();
+    const positions = [Offset(350, 70), Offset(180, 720)];
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(400, 800)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: prism.LiquidGlassHost(
+            enabled: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  key: backdrop,
+                  child: background(animationSpeed: 0),
+                ),
+                for (final point in positions)
+                  Positioned.fromRect(
+                    rect: Rect.fromCenter(center: point, width: 48, height: 48),
+                    child: const prism.LiquidGlass(
+                      style: prism.LiquidGlassStyle(
+                        tint: Colors.transparent,
+                        blur: 0,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(stateOf(tester).debugRenderFailed, isFalse);
+    final boundary =
+        backdrop.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = boundary.toImageSync();
+    addTearDown(image.dispose);
+    final pixels = (await tester.runAsync(image.toByteData))!;
+    final panes = prism.LiquidGlassHost.debugLastCapture!.panes;
+    expect(panes, hasLength(2));
+    for (final point in positions) {
+      final pane = panes.singleWhere((p) => p.pane.contains(point));
+      final texel =
+          pane.place.topLeft + (point - pane.slot.topLeft) * pane.scale;
+      final atlas = (await tester.runAsync(pane.atlas.toByteData))!;
+      final src = (point.dy.floor() * image.width + point.dx.floor()) * 4;
+      final dst = (texel.dy.floor() * pane.atlas.width + texel.dx.floor()) * 4;
+      expect(pixels.getUint8(src + 3), 255);
+      for (var i = 0; i < 4; i++) {
+        expect(
+          atlas.getUint8(dst + i),
+          closeTo(pixels.getUint8(src + i), 3),
+          reason: '$point channel $i',
+        );
+      }
+    }
   });
 
   testWidgets('多个实例共享同一时钟：切 tab 不跳相位，同时可见也不两倍速', (tester) async {

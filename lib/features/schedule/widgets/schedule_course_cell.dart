@@ -118,7 +118,12 @@ class ScheduleCourseCell extends StatelessWidget {
           course.classroom,
         );
         return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.roomy,
+            AppSpacing.sm,
+            AppSpacing.roomy,
+            AppSpacing.xl + AppSpacing.xs,
+          ),
           child: ConstrainedBox(
             // 大字号下详情行会增高：弹层内容高度有界并可滚动，避免溢出。
             constraints: BoxConstraints(
@@ -251,7 +256,7 @@ class ScheduleCourseCell extends StatelessWidget {
       children: [
         if (!isEditing)
           Padding(
-            padding: const EdgeInsets.all(2),
+            padding: const EdgeInsets.all(AppSpacing.xxs),
             child: CustomPaint(
               painter: _DashedCellBorderPainter(
                 color: foreground.withValues(alpha: 0.55),
@@ -287,7 +292,9 @@ class ScheduleCourseCell extends StatelessWidget {
     final accentColor = hue.foreground;
 
     final cellHeight = height ?? scheduleGridSlotHeight * span;
-    final narrow = dayColumnWidth < 24;
+    final narrow = dayColumnWidth < AppSpacing.xl;
+    // 两侧留出网格线，窄列只保留一条分隔线的宽度。
+    const gutter = AppSpacing.xs / 2 - CampusTokens.divider;
     final hasRoom = !narrow && cellHeight >= 88;
     // 课名最多 7 行：一节 68dp 的竖向空间本来就够，没必要提前截断。
     final titleLines = cellHeight >= 204
@@ -323,8 +330,8 @@ class ScheduleCourseCell extends StatelessWidget {
         height: cellHeight,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: narrow ? .5 : 1.5,
-            vertical: 1.5,
+            horizontal: narrow ? CampusTokens.divider : gutter,
+            vertical: gutter,
           ),
           child: CampusCard(
             radius: AppRadius.cell,
@@ -342,7 +349,7 @@ class ScheduleCourseCell extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
-                    width: (dayColumnWidth - 1).clamp(
+                    width: (dayColumnWidth - 2 * CampusTokens.divider).clamp(
                       0,
                       CampusTokens.accentWidth,
                     ),
@@ -350,8 +357,10 @@ class ScheduleCourseCell extends StatelessWidget {
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: narrow ? .5 : 2,
-                        vertical: 4,
+                        horizontal: narrow
+                            ? CampusTokens.divider
+                            : AppSpacing.xs / 2,
+                        vertical: AppSpacing.xs,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

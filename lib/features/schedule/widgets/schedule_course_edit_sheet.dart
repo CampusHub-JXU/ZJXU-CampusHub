@@ -128,7 +128,10 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          padding: const EdgeInsets.only(
+            left: AppSpacing.xs,
+            bottom: AppSpacing.compact,
+          ),
           child: Text(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -163,11 +166,11 @@ class _ScheduleCourseEditSheetState extends State<ScheduleCourseEditSheet> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
+        AppSpacing.roomy,
+        AppSpacing.sm,
+        AppSpacing.roomy,
         // 键盘弹起时贴其上沿；否则至少让主按钮离开系统导航手势条。
-        20 +
+        AppSpacing.roomy +
             math.max(
               MediaQuery.viewInsetsOf(context).bottom,
               MediaQuery.paddingOf(context).bottom,

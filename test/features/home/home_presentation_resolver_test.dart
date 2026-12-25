@@ -165,8 +165,12 @@ void main() {
       final presentation = resolveHomePresentation(snapshot);
 
       expect(presentation.hero.kind, HomeHeroKind.nextCourseUpcoming);
-      expect(presentation.hero.headline, '今天没课');
+      expect(presentation.hero.headline, '今天的课已结束');
       expect(presentation.hero.timeText, isNot(contains('即将上课')));
+      expect(presentation.today.courses, isEmpty);
+      final all = resolveHomePresentation(snapshot, fullDayCourses: true);
+      expect(all.today.courses.single.isDone, isTrue);
+      expect(all.hero.headline, presentation.hero.headline);
     });
 
     test('未开学：倒计时 + 开学日期，文案去重不携带首课信息', () {
@@ -440,7 +444,7 @@ void main() {
       ]);
     });
 
-    test('全天与非全天模式都过滤已结束课程', () {
+    test('全天保留已结束课程，关闭时仅显示剩余课程', () {
       final today = DateTime(2026, 9, 15);
       final snapshot = buildSnapshot(
         courses: [
@@ -452,8 +456,11 @@ void main() {
       final fullDay = resolveHomePresentation(snapshot, fullDayCourses: true);
       expect(fullDay.today.isFullDay, isTrue);
       expect(fullDay.today.isCollapsed, isFalse);
-      expect(fullDay.today.courses.map((c) => c.courseName).toList(), ['下午的课']);
-      expect(fullDay.today.courses.first.isDone, isFalse);
+      expect(fullDay.today.courses.map((c) => c.courseName).toList(), [
+        '已结束的课',
+        '下午的课',
+      ]);
+      expect(fullDay.today.courses.first.isDone, isTrue);
       expect(fullDay.today.courses.first.isOngoing, isFalse);
       expect(fullDay.today.courses.last.isDone, isFalse);
 
@@ -481,7 +488,10 @@ void main() {
       expect(presentation.hero.kind, HomeHeroKind.currentCourse);
       expect(presentation.today.isFullDay, isTrue);
       expect(presentation.today.isCollapsed, isFalse);
-      expect(presentation.today.courses.map((c) => c.isDone), [isFalse]);
+      expect(presentation.today.courses.map((c) => c.isDone), [
+        isTrue,
+        isFalse,
+      ]);
       expect(presentation.today.courses.last.isOngoing, isTrue);
     });
 

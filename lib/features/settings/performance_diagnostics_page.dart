@@ -218,8 +218,6 @@ class _PerformanceDiagnosticsPageState
               const SizedBox(height: kPlainListGroupGap),
               _buildCaptureSection(context),
               const SizedBox(height: kPlainListGroupGap),
-              _buildStepsSection(context),
-              const SizedBox(height: kPlainListGroupGap),
               _buildResultSection(context),
               const SizedBox(height: kPlainListGroupGap),
               _buildExportSection(context),
@@ -253,12 +251,6 @@ class _PerformanceDiagnosticsPageState
             const SizedBox(width: 8),
             Expanded(child: Text('离线帧时诊断', style: context.appText.rowTitle)),
           ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '在真机上按场景采集 Flutter 帧时，导出 JSON / CSV 自行分析。'
-          '不联网、不上传、不读账号与日志。',
-          style: context.appText.secondary,
         ),
       ],
     );
@@ -351,39 +343,6 @@ class _PerformanceDiagnosticsPageState
     );
   }
 
-  Widget _buildStepsSection(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const PlainSectionHeader('步骤'),
-        PlainListGroup(
-          children: const [
-            PlainListRow(
-              title: '1  开始采样',
-              subtitle: '选好场景后点「开始采样」，前 2 秒是导航/首帧沉降，判读时避开。',
-              showChevron: false,
-            ),
-            PlainListRow(
-              title: '2  离开本页操作场景',
-              subtitle: '返回首页按场景提示滚动 / 切换 tab。离开本页不会停止采集。',
-              showChevron: false,
-            ),
-            PlainListRow(
-              title: '3  回来停止',
-              subtitle: '回到本页点「停止采样」；到 60 秒 / 5000 帧或退到后台会自动停止。',
-              showChevron: false,
-            ),
-            PlainListRow(
-              title: '4  导出',
-              subtitle: '复制 JSON / CSV，或导出到应用私有目录留档。',
-              showChevron: false,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Widget _buildResultSection(BuildContext context) {
     final result = _lastResult;
     if (result == null) {
@@ -396,7 +355,7 @@ class _PerformanceDiagnosticsPageState
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: kPlainListRowInset,
-                  vertical: 12,
+                  vertical: AppSpacing.md,
                 ),
                 child: Text('还没有完成的采集。', style: context.appText.secondary),
               ),
@@ -440,7 +399,6 @@ class _PerformanceDiagnosticsPageState
             _PerfStatRow(
               label: 'Raster p50 / p95 / p99',
               value: triple(stats.rasterP50, stats.rasterP95, stats.rasterP99),
-              note: '光栅线程耗时，含滤镜 / 模糊重采样',
             ),
             _PerfStatRow(
               label: '总跨度 p50 / p95 / p99',
@@ -449,7 +407,6 @@ class _PerformanceDiagnosticsPageState
                 stats.totalSpanP95,
                 stats.totalSpanP99,
               ),
-              note: 'vsync 到光栅结束的流水线跨度，不是 build + raster，也不是 GPU 真实耗时',
             ),
             _PerfStatRow(
               label: '超过 120Hz 理论间隔（build / raster / 总跨度）',
@@ -457,16 +414,10 @@ class _PerformanceDiagnosticsPageState
                   '${formatPerfPercent(stats.buildOverBudgetFraction)} / '
                   '${formatPerfPercent(stats.rasterOverBudgetFraction)} / '
                   '${formatPerfPercent(stats.totalOverBudgetFraction)}',
-              note:
-                  '$kPerfOverBudgetLabel'
-                  '（预算 ${stats.budgetMs.toStringAsFixed(2)} ms）',
             ),
             _PerfStatRow(
               label: '设备刷新率快照 / 构建模式',
               value: '${_rateText(result)} · $perfBuildMode',
-              note:
-                  '开始瞬间快照；LTPO / 省电 / 温控会让它变化，'
-                  '不代表真实面板帧率，也不代表 120 FPS 已达标',
             ),
           ],
         ),
@@ -508,17 +459,10 @@ class _PerformanceDiagnosticsPageState
           variant: CampusButtonVariant.secondary,
           child: const Text('导出到文件'),
         ),
-        const SizedBox(height: 8),
-        Text(
-          '复制的内容可直接粘贴发送，不需要电脑或数据线。文件写在应用私有目录，'
-          '其它应用与电脑无法直接读取，仅作本机留档。',
-          style: context.appText.meta,
-        ),
         if (_running) ...[
           const SizedBox(height: 8),
           Text(
-            '采集中：先停止当前运行再导出。上面的结果只是上一次已完成的快照，'
-            '采集中导出容易把它当成本次场景。',
+            '采集中，暂不可导出',
             key: const Key('perf_export_blocked_hint'),
             style: context.appText.meta,
           ),
@@ -546,22 +490,20 @@ class _PerformanceDiagnosticsPageState
   }
 }
 
-/// 结果读数行：标签 + 值 + 可选说明，值可换行，长文本不截断。
+/// 结果读数行：标签 + 值，值可换行，长文本不截断。
 class _PerfStatRow extends StatelessWidget {
-  const _PerfStatRow({required this.label, required this.value, this.note});
+  const _PerfStatRow({required this.label, required this.value});
 
   final String label;
   final String value;
-  final String? note;
 
   @override
   Widget build(BuildContext context) {
     final text = context.appText;
-    final noteText = note;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: kPlainListRowInset,
-        vertical: 8,
+        vertical: AppSpacing.sm,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -570,10 +512,6 @@ class _PerfStatRow extends StatelessWidget {
           Text(label, style: text.meta),
           const SizedBox(height: 2),
           Text(value, style: text.rowTitle),
-          if (noteText != null) ...[
-            const SizedBox(height: 2),
-            Text(noteText, style: text.meta),
-          ],
         ],
       ),
     );

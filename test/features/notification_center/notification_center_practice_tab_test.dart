@@ -122,6 +122,31 @@ void main() {
     NoticeSyncStore.instance.debugReset();
   });
 
+  testWidgets('实践通知空态提供刷新按钮，连续点击只启动一次请求', (tester) async {
+    var calls = 0;
+    final pending = Completer<List<SjjxNotice>>();
+    await pumpPage(
+      tester,
+      loader: () async {
+        calls++;
+        if (calls == 1) return [];
+        return pending.future;
+      },
+    );
+    await openPracticeTab(tester);
+    expect(find.text('暂无实践通知'), findsOneWidget);
+    final refresh = find.text('刷新').hitTestable();
+    expect(refresh, findsOneWidget);
+    await tester.tap(refresh);
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(calls, 2);
+    pending.complete(syntheticNotices(1));
+    await tester.pumpAndSettle();
+    expect(find.text('实践通知 0000'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('实践 Tab 顶部显示总匹配数，首屏只构建有界行数', (tester) async {
     var loads = 0;
     await pumpPage(

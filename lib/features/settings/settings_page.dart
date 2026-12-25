@@ -352,8 +352,6 @@ class _SettingsPageState extends State<SettingsPage>
     final enabled = _courseReminder.enabled;
     return PlainListRow(
       title: title,
-      // 未开启课前提醒时提前量不生效：禁用下拉并说明原因。
-      subtitle: enabled ? null : '开启课前提醒后生效',
       trailing: AppDropdown<int>(
         key: const Key('calendar_reminder_dropdown'),
         inline: true,
@@ -450,7 +448,6 @@ class _SettingsPageState extends State<SettingsPage>
         return PlainListRow(
           key: const Key('course_reminder_channel_settings'),
           title: title,
-          subtitle: '系统频道：课前提醒',
           onTap: () => unawaited(
             _openSystemSetting(SystemSettingsTarget.notificationChannel),
           ),
@@ -464,7 +461,6 @@ class _SettingsPageState extends State<SettingsPage>
         return PlainListRow(
           key: const Key('course_reminder_live_update_warning'),
           title: title,
-          subtitle: '支持的设备可显示课前倒计时',
           value: '去设置',
           emphasizeValue: true,
           onTap: () => unawaited(
@@ -537,7 +533,7 @@ class _SettingsPageState extends State<SettingsPage>
       return [
         if (results.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 48),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl * 2),
             child: Center(child: Text('未找到相关设置', style: context.appText.meta)),
           )
         else
@@ -617,12 +613,7 @@ class _SettingsPageState extends State<SettingsPage>
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                    32,
-                  ),
+                  padding: AppLayout.contentPadding,
                   sliver: SliverList.list(children: _settingsContent(context)),
                 ),
               ],
@@ -686,8 +677,8 @@ class _SettingsPageState extends State<SettingsPage>
                         borderRadius: BorderRadius.circular(AppRadius.tag),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
+                            horizontal: AppSpacing.xs,
+                            vertical: AppSpacing.xxs,
                           ),
                           child: Text(
                             '恢复默认',
@@ -1316,7 +1307,7 @@ class _SettingsBentoTile extends StatelessWidget {
         radius: AppRadius.card,
         child: AppTileSurface(
           borderRadius: AppRadius.cardBorder,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.md),
           blurred: false,
           onTap: onTap,
           child: child,

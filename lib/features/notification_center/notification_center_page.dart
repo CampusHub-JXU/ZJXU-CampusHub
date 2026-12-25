@@ -27,6 +27,7 @@ import '../../shared/widgets/app_banner.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/app_filter_chips.dart';
+import '../../shared/widgets/skeleton_box.dart';
 import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
@@ -151,7 +152,12 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.xs,
+            ),
             child: _NoticeTabPills(
               controller: _tabController,
               unreadCount: _unreadCount,
@@ -179,7 +185,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
   }
 }
 
-/// 三颗 chip：教务处公告（带未读数）/ 实践通知 / 应用提醒（汇总各功能提醒）。
+/// 分类切换：教务处公告（带未读数）/ 实践通知 / 应用提醒（汇总各功能提醒）。
 class _NoticeTabPills extends StatelessWidget {
   const _NoticeTabPills({
     required this.controller,
@@ -196,17 +202,28 @@ class _NoticeTabPills extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final labels = {
+          0: unreadCount > 0 ? '教务处公告 · $unreadCount' : '教务处公告',
+          1: '实践通知',
+          2: reminderUnreadCount > 0 ? '应用提醒 · $reminderUnreadCount' : '应用提醒',
+        };
+        final segmentWidth = (MediaQuery.sizeOf(context).width - 32) / 3;
+        if (labels.values.every(
+          (label) =>
+              label.runes.length * MediaQuery.textScalerOf(context).scale(14) <=
+              segmentWidth - 8,
+        )) {
+          return CampusGlassSegmentedControl<int>(
+            items: labels,
+            value: controller.index,
+            onChanged: controller.animateTo,
+          );
+        }
         return AppFilterChips<int>(
+          padding: EdgeInsets.zero,
           options: [
-            AppFilterOption(
-              0,
-              unreadCount > 0 ? '教务处公告 · $unreadCount' : '教务处公告',
-            ),
-            const AppFilterOption(1, '实践通知'),
-            AppFilterOption(
-              2,
-              reminderUnreadCount > 0 ? '应用提醒 · $reminderUnreadCount' : '应用提醒',
-            ),
+            for (final entry in labels.entries)
+              AppFilterOption(entry.key, entry.value),
           ],
           selected: controller.index,
           onSelected: controller.animateTo,
@@ -214,6 +231,97 @@ class _NoticeTabPills extends StatelessWidget {
       },
     );
   }
+}
+
+/// Both gestures share one request; the empty state never implies a successful sync.
+class _EmptyInbox extends StatefulWidget {
+  const _EmptyInbox({
+    required this.title,
+    required this.icon,
+    required this.refresh,
+  });
+  final String title;
+  final IconData icon;
+  final Future<void> Function() refresh;
+
+  @override
+  State<_EmptyInbox> createState() => _EmptyInboxState();
+}
+
+class _EmptyInboxState extends State<_EmptyInbox> {
+  Future<void>? _active;
+  Future<void> _run() {
+    final active = _active;
+    if (active != null) return active;
+    final task = Future<void>.sync(widget.refresh).whenComplete(() {
+      if (mounted) {
+        setState(() {
+          _active = null;
+        });
+      }
+    });
+    if (mounted) {
+      setState(() {
+        _active = task;
+      });
+    }
+    return task;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return RefreshIndicator(
+      onRefresh: _run,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.listGutter,
+                AppSpacing.xl,
+                AppSpacing.listGutter,
+                kToolbarHeight + AppSpacing.xl,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(widget.icon, size: 38, color: cs.onSurfaceVariant),
+                  const SizedBox(height: 14),
+                  Text(widget.title, style: context.appText.rowTitleStrong),
+                  const SizedBox(height: 18),
+                  CampusButton.icon(
+                    onPressed: _active == null ? _run : null,
+                    icon: _active == null
+                        ? const Icon(Icons.refresh_rounded, size: 18)
+                        : const CampusSpinner(size: 16),
+                    label: Text(_active == null ? '刷新' : '正在刷新'),
+                    variant: CampusButtonVariant.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoticeSkeleton extends StatelessWidget {
+  const _NoticeSkeleton();
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '正在获取通知',
+    child: ListView.separated(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      itemCount: 6,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (_, i) => SkeletonCard(lines: i.isEven ? 3 : 2),
+    ),
+  );
 }
 
 class _AppRemindersTab extends StatelessWidget {
@@ -242,10 +350,17 @@ class _AppRemindersTab extends StatelessWidget {
               _noticeMatchesQuery(item.featureLabel, query);
         }).toList();
         if (filtered.isEmpty) {
-          return AppEmptyView(
+          if (query.isNotEmpty) {
+            return const AppEmptyView(
+              icon: Icons.search_off_rounded,
+              title: '没有匹配的提醒',
+              message: '试试更换搜索关键词',
+            );
+          }
+          return _EmptyInbox(
+            title: '暂无应用提醒',
             icon: Icons.notifications_none_rounded,
-            title: query.isEmpty ? '暂无应用提醒' : '没有匹配的提醒',
-            message: query.isEmpty ? '二课开招命中、新出成绩与宿舍低电量预警会汇总在这里' : '试试更换搜索关键词',
+            refresh: () => FeatureNotificationInbox.instance.load(force: true),
           );
         }
         final cs = Theme.of(context).colorScheme;
@@ -254,7 +369,7 @@ class _AppRemindersTab extends StatelessWidget {
             AppSpacing.pageMargin,
             AppSpacing.xs,
             AppSpacing.pageMargin,
-            24,
+            AppSpacing.xl,
           ),
           itemCount: filtered.length,
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
@@ -547,11 +662,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   Widget? _buildSyncBanner() {
     if (!_authRequired && !_refreshUnavailable) return null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        4,
-        AppSpacing.pageMargin,
-        4,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.pageMargin,
+        vertical: AppSpacing.xs,
       ),
       child: AppBanner(
         icon: _authRequired ? Icons.lock_outline : Icons.error_outline,
@@ -575,7 +688,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
         )
         .toList(growable: false);
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
         if (local.isNotEmpty)
@@ -596,31 +709,27 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CampusSpinner());
+    if (_loading) return const _NoticeSkeleton();
     final query = widget.query.trim().toLowerCase();
     if (query.isNotEmpty) return _buildSearchResults(query);
     final syncBanner = _buildSyncBanner();
     if (_notices.isEmpty) {
+      if (syncBanner == null) {
+        return _EmptyInbox(
+          title: '暂无教务处公告',
+          icon: Icons.article_outlined,
+          refresh: _refresh,
+        );
+      }
       return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            if (syncBanner != null)
-              syncBanner
-            else ...const [
-              SizedBox(height: 120),
-              AppEmptyView(
-                title: '暂无教务处公告\n下拉刷新拉取',
-                icon: Icons.article_outlined,
-              ),
-            ],
-          ],
+          children: [syncBanner],
         ),
       );
     }
-    // 圆角分组卡片：未读 / 最近（收件箱其余）/ 更早（在线分页），与设置、
-    // 体测等页面同一套 squircle 卡面，不再用通栏分隔线。
+    // 未读、已读与在线分页各自惰性构建。
     final unread = [
       for (final n in _notices)
         if (_unreadIds.contains(n.id)) n,
@@ -681,9 +790,9 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       ),
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(
-          NoticeListMetrics.pageMargin,
+          NoticeListMetrics.pageMargin - 8,
           0,
-          NoticeListMetrics.pageMargin,
+          NoticeListMetrics.pageMargin - 8,
           AppSpacing.listGroupGap / 2,
         ),
         sliver: SliverList.builder(
@@ -699,7 +808,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
   Widget _buildLoadMoreFooter() {
     if (_loadMoreFailed) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Center(
           child: CampusButton(
             onPressed: _authRequired ? _presentLoginPrompt : _loadMore,
@@ -715,7 +824,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       });
     }
     return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 16),
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
       child: Center(
         child: SizedBox.square(dimension: 22, child: CampusSpinner()),
       ),
@@ -803,7 +912,7 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CampusSpinner());
+    if (_loading) return const _NoticeSkeleton();
     if (_authRequired) {
       return AuthRequiredView(
         title: '登录后查看实践通知',
@@ -817,7 +926,11 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
       return AppErrorView(title: _error!, onRetry: _load);
     }
     if (_notices.isEmpty) {
-      return const AppEmptyView(title: '暂无实践通知', icon: Icons.article_outlined);
+      return _EmptyInbox(
+        title: '暂无实践通知',
+        icon: Icons.article_outlined,
+        refresh: _load,
+      );
     }
     final query = widget.query.trim().toLowerCase();
     final matchedNotices = query.isEmpty
@@ -837,7 +950,7 @@ class _PracticeNoticeTabState extends State<_PracticeNoticeTab>
       );
     }
     // 完整匹配数据留在内存，列表只惰性构建可见窗口：顶部显示总匹配数，行本身
-    // 无框、无卡片、无分隔线。查询变化经 resetKey 重置窗口与滚动位置。
+    // 查询变化经 resetKey 重置窗口与滚动位置。
     return PracticeNoticeListView(
       resetKey: query,
       headerTitle: query.isEmpty ? '全部' : '匹配结果',
@@ -898,15 +1011,27 @@ class _NoticeTile extends StatelessWidget {
     final text = context.appText;
     final publishDate = (date ?? '').trim();
     return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.card),
       onTap: onTap,
       onLongPress: onLongPress,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: NoticeListMetrics.minRowHeight,
         ),
-        child: Padding(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
           padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
             vertical: NoticeListMetrics.rowVerticalPadding,
+          ),
+          decoration: BoxDecoration(
+            color: unread
+                ? Color.alphaBlend(
+                    cs.primary.withValues(alpha: .055),
+                    cs.surfaceContainerLowest,
+                  )
+                : cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -916,7 +1041,7 @@ class _NoticeTile extends StatelessWidget {
                 width: NoticeListMetrics.markerWidth,
                 child: unread
                     ? Padding(
-                        padding: const EdgeInsets.only(top: 7),
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
                         child: Container(
                           width: 7,
                           height: 7,
@@ -932,27 +1057,46 @@ class _NoticeTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 高密度未读列表：行标题字号，已读常规字重、未读 w500；
+                    // 未读标题加粗，保持两种状态的文字左缘对齐。
                     // 长标题给到 3 行后省略，日期始终可见。
                     Text(
                       title,
                       style: text.rowTitle.copyWith(
                         height: 1.4,
-                        fontWeight: unread ? FontWeight.w500 : FontWeight.w400,
+                        fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
                         color: unread ? cs.onSurface : cs.onSurfaceVariant,
                       ),
                       maxLines: NoticeListMetrics.titleMaxLines,
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (publishDate.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        publishDate,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.secondary.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_outlined,
+                            size: 13,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              publishDate,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.meta.copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: cs.outline,
+                          ),
+                        ],
                       ),
                     ],
                   ],

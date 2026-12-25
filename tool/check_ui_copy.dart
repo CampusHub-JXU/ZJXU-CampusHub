@@ -1,0 +1,284 @@
+import 'dart:io';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+
+// Only short values or actionable system states. Put instructions in the FAQ.
+const _status = {
+  '微信',
+  '未开启',
+  '服务端已预扣',
+  '正在查询并绑定…',
+  '系统已要求减弱动效',
+  '轻量过渡',
+  '满血动效',
+  '提醒可能存在延迟',
+  '允许创建桌面快捷方式，再回来重试',
+};
+
+final _explanation = RegExp(
+  r'不代表|不等于实际|仅作本机留档|点击.{0,8}可查看|免责声明|风险提示[:：]|仅作展示|操作说明[:：]|温馨提示[:：]|仅[供作].{0,8}参考|不保证|概不负责|不承担.{0,10}责任|'
+  r'以.{1,20}为准|最终解释权|不构成.{0,12}建议|实际.{0,8}可能.{0,8}差异|'
+  r'下拉.{0,6}(刷新|拉取)|(?:点按|滑动|拖动|点击).{0,14}(即可|查看|更换)|'
+  r'不承诺|不对.{0,20}负责|仅用于.{0,12}展示|请将二维码对准|付款码自动定时刷新|暂停不会删除|需两次成功查询|余额缓存.{0,8}分钟|'
+  r'仅显示进行中和待上课程|包含已结束的课|开启课前提醒后生效|'
+  r'本页仅适用|接口升级时|登录态与.{1,24}互斥|按实际用水量计费|开关水需要|开始前会再确认|点上方刷新图标|'
+  r'for(reference|informationalpurposes)only|disclaimer|noguarantees?',
+  caseSensitive: false,
+);
+
+enum _Slot { subtitle, note, other }
+
+final _mac = RegExp(
+  r'\b(?:[\da-f]{2}[:-]){5}[\da-f]{2}\b',
+  caseSensitive: false,
+);
+final _rawAddress = RegExp(
+  r'\b(?:macAddress|macAddr|mac|deviceMac|bluetoothAddress|(?:device|peripheral|meter)\??\.address)\b',
+  caseSensitive: false,
+);
+const _addressError = '完整 MAC 请移入默认折叠的设备详情；列表只显示脱敏尾号';
+
+String? _callee(AstNode? call) => switch (call) {
+  MethodInvocation m => m.methodName.name,
+  InstanceCreationExpression c => c.constructorName.type.name.lexeme,
+  _ => null,
+};
+
+bool _collapsed(AstNode node) {
+  for (var p = node.parent; p != null; p = p.parent) {
+    if (p is NamedArgument &&
+        p.name.lexeme == 'children' &&
+        p.parent is ArgumentList &&
+        _callee(p.parent?.parent) == 'ExpansionTile') {
+      final args = (p.parent! as ArgumentList).arguments
+          .whereType<NamedArgument>();
+      return !args.any(
+        (a) =>
+            a.name.lexeme == 'initiallyExpanded' &&
+            a.argumentExpression.toSource() != 'false',
+      );
+    }
+  }
+  return false;
+}
+
+class _CopyVisitor extends RecursiveAstVisitor<void> {
+  final findings = <int, String>{};
+  final constants = <String, StringLiteral>{};
+  final uses = <(SimpleIdentifier, _Slot)>[];
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (node.initializer case final StringLiteral literal) {
+      constants[node.name.lexeme] = literal;
+    }
+    super.visitVariableDeclaration(node);
+  }
+
+  _Slot? slot(AstNode node) {
+    _Slot? result;
+    for (var p = node.parent; p != null; p = p.parent) {
+      if (p is NamedArgument) {
+        final outer = p.parent?.parent;
+        if (const {'label', 'hint', 'value'}.contains(p.name.lexeme) &&
+            (outer is MethodInvocation &&
+                    outer.methodName.name == 'Semantics' ||
+                outer is InstanceCreationExpression &&
+                    outer.constructorName.type.name.lexeme == 'Semantics')) {
+          return null;
+        }
+        final name = p.name.lexeme;
+        if (name == 'items' &&
+            const {
+              '_InfoNote',
+              'InfoNote',
+              'HelpNotes',
+              'DisclaimerCard',
+            }.contains(_callee(outer))) {
+          return _Slot.note;
+        }
+        if (name == 'subtitle' ||
+            name == 'subTitle' ||
+            name == 'subtitleText') {
+          // The catalog uses this field for search and accessibility hints.
+          final call = outer;
+          if (call is MethodInvocation &&
+                  call.methodName.name == 'FeatureEntryDefinition' ||
+              call is InstanceCreationExpression &&
+                  call.constructorName.type.name.lexeme ==
+                      'FeatureEntryDefinition') {
+            return _Slot.other;
+          }
+          return _Slot.subtitle;
+        }
+        if (const {
+          'value',
+          'message',
+          'note',
+          'description',
+          'helperText',
+          'hintText',
+          'label',
+          'title',
+          'text',
+        }.contains(name)) {
+          result = _Slot.other;
+        }
+      }
+      if (p is ArgumentList) {
+        final call = p.parent;
+        final name = _callee(call);
+        if (const {
+          'Text',
+          'SelectableText',
+          'TextSpan',
+          'RichText',
+          'AppBanner',
+          '_InfoNote',
+          'InfoNote',
+        }.contains(name)) {
+          result = _Slot.other;
+        }
+      }
+      if (p is AssignmentExpression &&
+          const {
+            'hint',
+            'subtitle',
+            'description',
+            'note',
+          }.contains(p.leftHandSide.toSource())) {
+        result = _Slot.other;
+      }
+      if (p is FunctionBody || p is Block) break;
+    }
+    return result;
+  }
+
+  void check(StringLiteral literal, _Slot mode, int offset) {
+    final raw = literal.stringValue ?? literal.toSource();
+    final value = raw.replaceAll(RegExp(r'''[\s'"\u200b]+'''), '');
+    if (value.isEmpty || _status.contains(raw)) return;
+    if (_mac.hasMatch(raw) && !_collapsed(literal)) {
+      findings[offset] = _addressError;
+      return;
+    }
+    if ((mode == _Slot.note && value.runes.length >= 20) ||
+        (mode == _Slot.subtitle && literal.stringValue != null) ||
+        _explanation.hasMatch(value)) {
+      final preview = raw.replaceAll('\n', ' ');
+      findings[offset] = 'UI 说明文字请移到 website/docs/faq/features.md — $preview';
+    }
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    // Only check displayed data. Binding and communication still need the address.
+    if (_rawAddress.hasMatch(node.name) || node.name == 'address') {
+      final expr =
+          node.parent is PrefixedIdentifier || node.parent is PropertyAccess
+          ? node.parent!
+          : node;
+      if (_rawAddress.hasMatch(expr.toSource()) &&
+          slot(node) != null &&
+          !_collapsed(node)) {
+        var visible = true;
+        for (
+          var ancestor = expr.parent;
+          ancestor != null;
+          ancestor = ancestor.parent
+        ) {
+          if (ancestor is BinaryExpression &&
+              const {'==', '!='}.contains(ancestor.operator.lexeme)) {
+            visible = false;
+            break;
+          }
+          if (ancestor is ArgumentList) {
+            final name = _callee(ancestor.parent);
+            if (const {
+              'maskMac',
+              'maskedMac',
+              'macSuffix',
+              'formatMaskedMac',
+              'maskMacAddress',
+            }.contains(name)) {
+              visible = false;
+            }
+            break;
+          }
+        }
+        if (visible) findings[expr.offset] = _addressError;
+      }
+    }
+    if (node.parent is ArgumentList || node.parent is NamedArgument) {
+      final mode = slot(node);
+      if (mode != null) uses.add((node, mode));
+    }
+    super.visitSimpleIdentifier(node);
+  }
+
+  @override
+  void visitSimpleStringLiteral(SimpleStringLiteral node) => inspect(node);
+  @override
+  void visitStringInterpolation(StringInterpolation node) {
+    inspect(node);
+    super.visitStringInterpolation(node);
+  }
+
+  @override
+  void visitAdjacentStrings(AdjacentStrings node) {
+    inspect(node);
+    super.visitAdjacentStrings(node);
+  }
+
+  void inspect(StringLiteral node) {
+    if (node.parent is AdjacentStrings || node.parent is IndexExpression) {
+      return;
+    }
+    final mode = slot(node);
+    if (mode != null) check(node, mode, node.offset);
+  }
+}
+
+List<String> checkUiCopy(String source, String path) {
+  final unit = parseString(
+    content: source,
+    path: path,
+    throwIfDiagnostics: false,
+  );
+  final visitor = _CopyVisitor();
+  unit.unit.accept(visitor);
+  for (final (use, mode) in visitor.uses) {
+    final literal = visitor.constants[use.name];
+    if (literal != null) visitor.check(literal, mode, use.offset);
+  }
+  return [
+    for (final entry in visitor.findings.entries)
+      '$path:${unit.lineInfo.getLocation(entry.key).lineNumber}: ${entry.value}',
+  ];
+}
+
+void main() {
+  var count = 0;
+  final errors = <String>[];
+  for (final root in ['lib', 'packages/prism_ui/lib']) {
+    for (final file in Directory(
+      root,
+    ).listSync(recursive: true, followLinks: false).whereType<File>()) {
+      if (!file.path.endsWith('.dart') || file.path.endsWith('.g.dart')) {
+        continue;
+      }
+      final path = file.path.replaceAll('\\', '/');
+      final source = file.readAsStringSync();
+
+      count++;
+      errors.addAll(checkUiCopy(source, path));
+    }
+  }
+  for (final error in errors) {
+    stderr.writeln(error);
+  }
+  if (errors.isNotEmpty) exitCode = 1;
+  stdout.writeln('UI copy: $count Dart files, ${errors.length} violations');
+}

@@ -23,6 +23,7 @@ void main() {
   Future<void> pumpHero(
     WidgetTester tester, {
     ThemeData? theme,
+    CampusGlassLevel glassLevel = CampusGlassLevel.balanced,
     HomeHeroPresentation hero = sampleHero,
     String envDateText = '9月11日 周五',
     String envStatusText = '第 3 周',
@@ -38,6 +39,8 @@ void main() {
             theme ??
             AppThemeBuilder.light(AppThemeController.defaultCustomSeedColor),
         themeAnimationDuration: Duration.zero,
+        builder: (_, child) =>
+            CampusGlassScope(level: glassLevel, child: child!),
         home: MediaQuery(
           data: mediaQueryData ?? MediaQueryData.fromView(tester.view),
           child: Scaffold(
@@ -244,6 +247,26 @@ void main() {
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('通知中心，3 条未读'), findsOneWidget);
+  });
+
+  testWidgets('首页铃铛直接使用全局玻璃档位，不额外淡化', (tester) async {
+    final bell = find.byKey(const Key('home_notification_glass'));
+    final styles = <CampusGlassLevel, prism.LiquidGlassStyle>{};
+    for (final level in CampusGlassLevel.values) {
+      await pumpHero(tester, glassLevel: level, unreadNoticeCount: 3);
+      expect(
+        find.descendant(of: bell, matching: find.byType(prism.LiquidGlassFade)),
+        findsNothing,
+      );
+      styles[level] = tester
+          .widget<prism.LiquidGlass>(
+            find.descendant(of: bell, matching: find.byType(prism.LiquidGlass)),
+          )
+          .style;
+    }
+    for (final level in CampusGlassLevel.values) {
+      expect(styles[level], level.apply(styles[CampusGlassLevel.balanced]!));
+    }
   });
 
   testWidgets('减弱动态效果下通知铃不触发 prism 按压缩放动画', (tester) async {

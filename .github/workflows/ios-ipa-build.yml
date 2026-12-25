@@ -51,6 +51,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
         uses: subosito/flutter-action@v2
@@ -66,6 +67,8 @@ jobs:
 
       - name: Install Dart dependencies
         run: flutter pub get
+      - name: Reject explanatory UI copy
+        run: dart tool/check_ui_copy.dart
 
       - name: Configure iOS Xcode project and WidgetKit extension
         run: |

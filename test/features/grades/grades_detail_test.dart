@@ -145,7 +145,7 @@ void main() {
           entry,
         );
         expect(result.items, isEmpty);
-        expect(result.unavailableReason, contains('下拉刷新'));
+        expect(result.unavailableReason, '当前为旧版缓存数据，刷新成绩后可查看分项占比');
       },
     );
 

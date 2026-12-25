@@ -169,8 +169,8 @@ void main() {
     expect(valueOf(tester, 'perf_state_value'), '未开始');
     expect(find.text('结果（最近一次已完成）'), findsOneWidget);
     expect(find.text('UI build p50 / p95 / p99'), findsOneWidget);
-    expect(find.textContaining('非系统掉帧总数'), findsOneWidget);
-    expect(find.textContaining('不代表 120 FPS 已达标'), findsOneWidget);
+    expect(find.textContaining('非系统掉帧总数'), findsNothing);
+    expect(find.textContaining('不代表 120 FPS 已达标'), findsNothing);
   });
 
   testWidgets('应用退到后台停止采集', (tester) async {

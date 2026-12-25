@@ -16,7 +16,10 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
         : '检测到已保存账号密码，可一键填入当前网页登录表单';
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
         color: cs.surface,
         border: Border(top: BorderSide(color: cs.outlineVariant)),
