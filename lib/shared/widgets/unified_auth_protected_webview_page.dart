@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -737,7 +738,7 @@ class UnifiedAuthProtectedWebViewPageState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const CampusSpinner(),
               const SizedBox(height: 16),
               Text(
                 '正在连接${widget.title}...',
@@ -831,7 +832,8 @@ class UnifiedAuthProtectedWebViewPageState
               ),
             ),
             if (_networkHandoverPending)
-              TextButton(
+              CampusButton(
+                variant: CampusButtonVariant.ghost,
                 onPressed: () {
                   _resyncing = false;
                   _preparationErrorMessage = null;

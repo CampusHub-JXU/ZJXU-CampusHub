@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_banner.dart';
@@ -36,7 +37,7 @@ void main() {
 
   testWidgets('AppBanner 没有动作时不渲染按钮', (tester) async {
     await tester.pumpWidget(_host(const AppBanner(message: '以下为缓存内容')));
-    expect(find.byType(TextButton), findsNothing);
+    expect(find.byType(CampusButton), findsNothing);
   });
 
   testWidgets('AppFilterChips 单选：点击回调选中值，选中项带 primary 下划线', (tester) async {

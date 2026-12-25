@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_theme_controller.dart';
@@ -270,10 +271,6 @@ class _AssetBusyIndicator extends StatelessWidget {
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       );
     }
-    return SizedBox(
-      width: 12,
-      height: 12,
-      child: CircularProgressIndicator(strokeWidth: 1.6, color: color),
-    );
+    return SizedBox(width: 12, height: 12, child: CampusSpinner(color: color));
   }
 }

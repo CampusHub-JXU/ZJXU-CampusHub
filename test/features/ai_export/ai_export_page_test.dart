@@ -267,10 +267,18 @@ void main() {
       await pumpPage(tester);
       await setChecked(tester, ExportModule.grades, to: false);
 
-      final segmented = tester.widget<SegmentedButton<ExportPreset>>(
-        find.byKey(const Key('ai_export_presets')),
+      final chips = tester.widgetList<CampusChip>(
+        find.descendant(
+          of: find.byKey(const Key('ai_export_presets')),
+          matching: find.byType(CampusChip),
+        ),
       );
-      expect(segmented.selected, isEmpty, reason: '手动微调后不再属于任何预设');
+      expect(chips, hasLength(ExportPreset.values.length));
+      expect(
+        chips.where((chip) => chip.selected),
+        isEmpty,
+        reason: '手动微调后不再属于任何预设',
+      );
 
       // 取消到只剩一项后，最后一项的勾选框禁用、行不可点。
       for (final m in ExportModule.values) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/ai/llm_client.dart';
@@ -440,7 +441,8 @@ class _AiChatSheetState extends State<AiChatSheet> {
               ),
               if (_hasInitialPrompt) ...[
                 const SizedBox(height: AppSpacing.md),
-                FilledButton.tonalIcon(
+                CampusButton.icon(
+                  variant: CampusButtonVariant.secondary,
                   key: const Key('ai_chat_sheet_initial_prompt'),
                   onPressed: () =>
                       unawaited(_send(widget.initialPrompt!.trim())),

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:prism_ui/checkbox.dart' as prism;
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
@@ -392,7 +394,7 @@ void main() {
     expect(loadIndex, 2);
 
     await tester.enterText(find.byType(TextField).at(2), 'abcd');
-    await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
     await tester.pumpAndSettle();
 
     expect(submittedChallengeId, 'challenge-B');
@@ -447,7 +449,7 @@ void main() {
       expect(invalidatedIds, ['challenge-A']);
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(submittedChallengeId, 'challenge-B');
@@ -554,14 +556,14 @@ void main() {
     expect(loaderCalls, 1);
 
     await tester.enterText(find.byType(TextField).at(2), 'abcd');
-    await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
     await tester.pump();
     expect(submitCalls, 1);
 
     // Refresh and re-submit are both blocked while submitting.
     await tester.tap(find.byType(Image));
     await tester.pump();
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byType(CampusButton));
     await tester.pump();
 
     expect(loaderCalls, 1);
@@ -601,7 +603,7 @@ void main() {
       expect(loaderCalls, 1);
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(find.text('验证码已失效，请刷新后重试'), findsOneWidget);
@@ -693,7 +695,7 @@ void main() {
       expect(ZhengfangAuth.instance.hasActiveCaptchaChallenge, isTrue);
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -744,10 +746,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isTrue,
+      );
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(loginSucceeded, isTrue);
@@ -796,10 +801,13 @@ void main() {
 
       await tester.tap(find.text('记住账号并自动登录'));
       await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isFalse,
+      );
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(loginSucceeded, isTrue);
@@ -836,7 +844,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(2), 'abcd');
-    await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
     await tester.pumpAndSettle();
 
     expect(loginSucceeded, isTrue);
@@ -870,7 +878,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(loginSucceeded, isTrue);
@@ -910,7 +918,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
-      await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
       await tester.pumpAndSettle();
 
       expect(loginSucceeded, isTrue);
@@ -934,7 +942,7 @@ void main() {
     expect(find.byIcon(Icons.error_outline), findsNothing);
 
     // 已预填账号密码，仅验证码为空 → 校验错误进入横幅。
-    await tester.tap(find.widgetWithText(FilledButton, '登录教务系统'));
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
     await tester.pumpAndSettle();
 
     expect(find.text('请填写学号、密码和验证码'), findsOneWidget);

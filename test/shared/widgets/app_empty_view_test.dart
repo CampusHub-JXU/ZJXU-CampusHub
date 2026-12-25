@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,7 +20,7 @@ void main() {
     expect(find.text('暂无成绩数据'), findsOneWidget);
     expect(find.text('暂未录入成绩'), findsOneWidget);
     expect(find.byIcon(Icons.school_outlined), findsOneWidget);
-    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byType(CampusButton), findsNothing);
   });
 
   testWidgets('renders action button only when label and callback are set', (
@@ -52,6 +53,6 @@ void main() {
     );
 
     expect(find.text('去选择寝室'), findsNothing);
-    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byType(CampusButton), findsNothing);
   });
 }

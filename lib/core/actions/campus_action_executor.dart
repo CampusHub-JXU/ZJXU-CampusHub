@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -57,19 +58,15 @@ class CampusActionExecutor {
       return const CampusActionResult(CampusActionStatus.success);
     }
     final text = '未能打开系统浏览器，可复制${action.title}链接后手动打开';
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          action: SnackBarAction(
-            label: '复制链接',
-            onPressed: () => unawaited(
-              copyTextWithFeedback(context, url, doneLabel: '链接已复制'),
-            ),
-          ),
-        ),
+    if (messenger != null) {
+      AppFeedback.toastOn(
+        messenger,
+        text,
+        actionLabel: '复制链接',
+        onAction: () =>
+            unawaited(copyTextWithFeedback(context, url, doneLabel: '链接已复制')),
       );
+    }
     return CampusActionResult(
       CampusActionStatus.fallbackAvailable,
       message: text,
@@ -209,23 +206,20 @@ class CampusActionExecutor {
                   : '无法拉起微信，请复制链接后到微信中打开'),
     };
 
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          action: SnackBarAction(
-            label: copyActionLabel,
-            onPressed: () => unawaited(
-              copyTextWithFeedback(
-                context,
-                copyText,
-                doneLabel: copyIsKeyword ? '关键词已复制' : '链接已复制',
-              ),
-            ),
+    if (messenger != null) {
+      AppFeedback.toastOn(
+        messenger,
+        text,
+        actionLabel: copyActionLabel,
+        onAction: () => unawaited(
+          copyTextWithFeedback(
+            context,
+            copyText,
+            doneLabel: copyIsKeyword ? '关键词已复制' : '链接已复制',
           ),
         ),
       );
+    }
 
     final status = launched
         ? CampusActionStatus.success

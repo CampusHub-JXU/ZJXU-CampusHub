@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:prism_ui/checkbox.dart' as prism;
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -107,11 +109,11 @@ class RememberAccountTile extends StatelessWidget {
               SizedBox(
                 width: 40,
                 height: 40,
-                child: Checkbox(
-                  value: value,
-                  onChanged: (next) => onChanged(next ?? false),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
+                child: CampusPrismTheme(
+                  child: prism.Checkbox(
+                    value: value,
+                    onChanged: (next) => onChanged(next ?? false),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -194,6 +196,9 @@ class CaptchaRow extends StatelessWidget {
         Semantics(
           button: true,
           label: '刷新验证码',
+          // 加载状态由帮助行播报，避免进度组件的标签并入按钮名称。
+          excludeSemantics: true,
+          enabled: refresh != null,
           // 内层 InkWell 关闭了自身语义，这里补上等价的 tap 动作（含加载态
           // 禁用分支），避免无障碍服务只播报按钮却无法激活刷新。
           onTap: refresh,
@@ -227,9 +232,7 @@ class CaptchaRow extends StatelessWidget {
                       )
                     : (hasError && !captchaLoading)
                     ? Icon(Icons.refresh, color: cs.error, size: 24)
-                    : const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                    : const Center(child: CampusSpinner()),
               ),
             ),
           ),

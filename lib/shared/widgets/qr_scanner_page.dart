@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -134,9 +135,7 @@ class _QrScannerPageState extends State<QrScannerPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              denied
-                  ? '请先授予相机权限，避免活动现场无法扫码签到；也可以直接从相册选图识别。'
-                  : '请重试打开相机，或直接从相册选择二维码图片识别。',
+              denied ? '开启相机权限即可扫码，也可从相册选图。' : '请重试，或从相册选择二维码。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.78),
@@ -159,32 +158,40 @@ class _QrScannerPageState extends State<QrScannerPage> {
             const SizedBox(height: 20),
             Wrap(
               spacing: 12,
-              runSpacing: 10,
+              runSpacing: 12,
               alignment: WrapAlignment.center,
               children: [
                 if (denied)
-                  FilledButton.icon(
+                  CampusButton.icon(
                     onPressed: _openAppPermissionSettings,
                     icon: const Icon(Icons.settings_outlined, size: 18),
                     label: const Text('前往开启权限'),
                   ),
-                OutlinedButton.icon(
+                CampusButton.icon(
+                  variant: CampusButtonVariant.ghost,
                   onPressed: () => unawaited(_scannerController.start()),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white38),
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: Colors.white,
                   ),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('重试'),
+                  label: const Text(
+                    '重试',
+                    style: TextStyle(color: Colors.white),
+                  ),
                 ),
-                OutlinedButton.icon(
+                CampusButton.icon(
+                  variant: CampusButtonVariant.ghost,
                   onPressed: _pickingImage ? null : _pickAndScanFromGallery,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white38),
+                  icon: const Icon(
+                    Icons.photo_library_outlined,
+                    size: 18,
+                    color: Colors.white,
                   ),
-                  icon: const Icon(Icons.photo_library_outlined, size: 18),
-                  label: const Text('相册选图'),
+                  label: const Text(
+                    '相册选图',
+                    style: TextStyle(color: Colors.white),
+                  ),
                 ),
               ],
             ),

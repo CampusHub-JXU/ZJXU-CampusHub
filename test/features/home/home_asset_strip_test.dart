@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,7 +156,7 @@ void main() {
       expect(find.text('获取中'), findsNWidgets(2));
       expect(find.text('--'), findsNothing);
       // 真实首次获取（loading）也必须有「正在进行」的可见指示，不只靠文案。
-      expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
+      expect(find.byType(CampusSpinner), findsNWidgets(2));
       expect(find.semantics.byLabel('校园卡余额正在获取').evaluate(), hasLength(1));
       expect(find.semantics.byLabel('宿舍电费正在获取').evaluate(), hasLength(1));
       handle.dispose();
@@ -174,7 +175,7 @@ void main() {
       // 还没真正请求：中性占位 `--`（次要色），不声称「获取中」，也绝不画转圈。
       expect(find.text('--'), findsNWidgets(2));
       expect(find.text('获取中'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
       expect(find.semantics.byLabel('校园卡余额尚未获取').evaluate(), hasLength(1));
       expect(find.semantics.byLabel('校园卡余额正在获取').evaluate(), isEmpty);
       handle.dispose();
@@ -191,7 +192,7 @@ void main() {
 
       expect(find.text('获取中'), findsOneWidget);
       expect(find.text('23.5 度'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
     });
 
     testWidgets('有缓存后台刷新保留旧值并标注刷新中（不闪回占位符）', (tester) async {
@@ -208,7 +209,7 @@ void main() {
       expect(find.text('¥12.50'), findsOneWidget);
       expect(find.text('23.5 度'), findsOneWidget);
       expect(find.text('获取中'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
+      expect(find.byType(CampusSpinner), findsNWidgets(2));
       expect(
         find.semantics.byLabel('校园卡余额 ¥12.50，正在刷新').evaluate(),
         hasLength(1),
@@ -230,7 +231,7 @@ void main() {
         disableAnimations: true,
       );
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
       // 静态文案仍表达状态。
       expect(find.text('获取中'), findsOneWidget);
       expect(find.text('23.5 度'), findsOneWidget);
@@ -264,7 +265,7 @@ void main() {
       );
 
       expect(find.text('正在恢复'), findsNWidgets(2));
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     });
 
     testWidgets('电费未设置寝室显示「未设置」且语义准确', (tester) async {
@@ -362,7 +363,7 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
+    expect(find.byType(CampusSpinner), findsNWidgets(2));
     // 高度稳定（≥ 既有 64 下限）、不超出视口宽度。
     final size = tester.getSize(find.byType(HomeAssetStrip));
     expect(size.height, greaterThanOrEqualTo(64));

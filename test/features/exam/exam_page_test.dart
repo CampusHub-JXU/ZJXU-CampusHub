@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -396,7 +397,7 @@ void main() {
     expect(find.byType(SkeletonBox), findsWidgets);
     expect(find.text('正在获取考试…'), findsOneWidget);
     expect(
-      find.byType(CircularProgressIndicator),
+      find.byType(CampusSpinner),
       findsOneWidget,
       reason: '只有状态行里的 12px 小转圈',
     );

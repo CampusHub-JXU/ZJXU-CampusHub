@@ -131,7 +131,7 @@ void main() {
     expect(find.text('登录后查看课程'), findsOneWidget);
     // bootstrap 未就绪：资产行处于冷启动恢复态，不再是无信息量的 '--'。
     expect(find.text('正在恢复'), findsNWidgets(2));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
   });
 
   testWidgets('tapping logged-out hero opens academic login prompt', (
@@ -1485,7 +1485,7 @@ void main() {
       expect(find.text('获取中'), findsOneWidget);
       expect(find.text('--'), findsOneWidget);
       expect(find.text('待登录'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       cardPending.complete(23.5);
       await tester.pump();
@@ -1494,7 +1494,7 @@ void main() {
       expect(find.text('¥23.5'), findsOneWidget);
       // 校园卡就绪后电费请求才发起：此刻电费真实在途，保留「获取中」和它的转圈。
       expect(find.text('获取中'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
 
       electricityPending.complete(
         '{"code":"200","msg":"SUC0000","data":{"balance_list":[{"id":"room","balance":"42"}]}}',
@@ -1506,7 +1506,7 @@ void main() {
       expect(find.text('获取中'), findsNothing);
       expect(find.text('--'), findsNothing);
       // 请求结束：停止一切加载指示。
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CampusSpinner), findsNothing);
     },
   );
 
@@ -1546,7 +1546,7 @@ void main() {
     expect(find.text('--'), findsNothing);
     expect(find.text('获取中'), findsNothing);
     // 有缓存后台刷新时，数值旁的小转圈表达「正在刷新」。
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CampusSpinner), findsOneWidget);
 
     electricityPending.complete(
       '{"code":"200","msg":"SUC0000","data":{"balance_list":[{"id":"room","balance":"42"}]}}',
@@ -1554,7 +1554,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('42 度'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
   });
 
   testWidgets('asset failure keeps the other asset and retry recovers', (
@@ -1597,7 +1597,7 @@ void main() {
     expect(find.text('42 度'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     // 失败停止加载：不再有任何转圈。
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
 
     // 点按失败项 → 受控重试；恢复后展示新值（重试期间也不残留转圈）。
     CampusCardService.instance.debugBalanceFetcher = () async => 12.5;
@@ -1607,7 +1607,7 @@ void main() {
 
     expect(find.text('获取失败'), findsNothing);
     expect(find.text('¥12.5'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
   });
 
   testWidgets('rapid taps on 获取失败 start only one retry request', (
@@ -1727,7 +1727,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('正在恢复'), findsNWidgets(2));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
   });
 
   testWidgets('系统「移除动画」下真实获取中降级为静态点，不持续转圈', (tester) async {
@@ -1768,7 +1768,7 @@ void main() {
     // 真实在途，但系统要求移除动画：静态文案表达状态，不出现持续转圈。
     // （电费尚未发起请求，是中性占位 '--'。）
     expect(find.text('获取中'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
   });
 }
 

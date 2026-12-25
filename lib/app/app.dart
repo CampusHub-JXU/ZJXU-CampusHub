@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
 import 'package:prism_ui/campus.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -170,12 +171,10 @@ class _JXUCampusHubAppState extends State<JXUCampusHubApp> {
         return;
       }
 
-      messenger.showSnackBar(
-        SnackBar(
-          content: const Text(_startupProxyWarningMessage),
-          duration: widget.startupProxyWarningDuration,
-          showCloseIcon: false,
-        ),
+      AppFeedback.toastOn(
+        messenger,
+        _startupProxyWarningMessage,
+        duration: widget.startupProxyWarningDuration,
       );
       widget.onStartupProxyWarningShown?.call();
       setState(() {

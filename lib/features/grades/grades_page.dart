@@ -640,7 +640,8 @@ class _GradesPageState extends State<GradesPage>
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  TextButton(
+                  CampusButton(
+                    variant: CampusButtonVariant.ghost,
                     key: const Key('grades_sort_toggle'),
                     onPressed: () => setState(() => _sortMode = _sortMode.next),
                     child: Text(_sortMode.label),

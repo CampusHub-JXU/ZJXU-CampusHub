@@ -105,7 +105,6 @@ class _ChangxingOvertimeFormPageState extends State<ChangxingOvertimeFormPage> {
                   maxLength: 200,
                   decoration: const InputDecoration(
                     labelText: '超时事由',
-                    border: OutlineInputBorder(),
                     hintText: '请输入超时事由',
                   ),
                 ),

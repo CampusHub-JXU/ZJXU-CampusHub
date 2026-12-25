@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -163,10 +164,7 @@ class _AssistantBubble extends StatelessWidget {
                         SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.8,
-                            color: cs.primary,
-                          ),
+                          child: CampusSpinner(color: cs.primary),
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Text('正在思考…', style: text.meta),
@@ -243,13 +241,10 @@ class _AssistantErrorBox extends StatelessWidget {
             ),
             if (onRetry != null) ...[
               const SizedBox(width: AppSpacing.xs),
-              TextButton(
+              CampusButton(
+                variant: CampusButtonVariant.ghost,
                 onPressed: onRetry,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: cs.onErrorContainer,
-                ),
-                child: const Text('重试'),
+                child: Text('重试', style: TextStyle(color: cs.onErrorContainer)),
               ),
             ],
           ],
@@ -366,10 +361,7 @@ class _AiReasoningBlockState extends State<AiReasoningBlock> {
                       SizedBox(
                         width: 12,
                         height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.6,
-                          color: cs.primary,
-                        ),
+                        child: CampusSpinner(color: cs.primary),
                       ),
                       const SizedBox(width: AppSpacing.sm - 2),
                     ],
@@ -461,29 +453,15 @@ class AiChatUnconfiguredBanner extends StatelessWidget {
                     ),
                   ),
                   if (onOpenSettings != null)
-                    TextButton(
+                    CampusButton(
+                      variant: CampusButtonVariant.ghost,
                       onPressed: onOpenSettings,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                        ),
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
                       child: const Text('去配置'),
                     ),
                   if (onOpenExport != null)
-                    TextButton(
+                    CampusButton(
+                      variant: CampusButtonVariant.ghost,
                       onPressed: onOpenExport,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                        ),
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
                       child: const Text('导出给外部 AI'),
                     ),
                 ],
@@ -566,21 +544,11 @@ class AiChatComposer extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.sm),
           if (isGenerating)
-            FilledButton.tonalIcon(
+            CampusButton.icon(
+              variant: CampusButtonVariant.secondary,
               key: const Key('ai_chat_stop_button'),
+              destructive: true,
               onPressed: onStop,
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.errorContainer,
-                foregroundColor: cs.onErrorContainer,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm + 2,
-                ),
-                minimumSize: const Size(0, 42),
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: AppRadius.cardBorder,
-                ),
-              ),
               icon: const Icon(Icons.stop_rounded, size: 18),
               label: const Text('停止'),
             )

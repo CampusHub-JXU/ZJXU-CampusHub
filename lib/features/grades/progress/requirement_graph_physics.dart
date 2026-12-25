@@ -39,13 +39,12 @@ class RequirementGraphPhysics {
         if (counts[p] > 1) ring = math.max(ring, 55 / math.sin(step / 2));
       }
       for (var j = start; j < i; j++) {
-        final point =
-            Offset(math.sin(angles[j]), -math.cos(angles[j])) *
-            (ring + (j.isEven ? 0 : 12));
+        // 父球在圆内，同圈的子球从父球看仍按极角单调排列。
+        final point = Offset(math.sin(angles[j]), -math.cos(angles[j])) * ring;
         points.add(point);
         bounds = bounds.expandToInclude(point & Size.zero);
       }
-      outer = ring + 12;
+      outer = ring;
       end = i;
     }
     bounds = bounds.inflate(62);
@@ -63,6 +62,23 @@ class RequirementGraphPhysics {
   int? held;
 
   double diameter(int i) => i == 0 ? 112 : 100;
+
+  /// 沿圆心射线裁到两球边缘。动画中尚未分离的球没有可见线段。
+  static ({Offset start, Offset end})? link(
+    Offset parent,
+    double parentRadius,
+    Offset child,
+    double childRadius,
+  ) {
+    final delta = child - parent;
+    final distance = delta.distance;
+    if (distance <= parentRadius + childRadius || childRadius == 0) return null;
+    final axis = delta / distance;
+    return (
+      start: parent + axis * parentRadius,
+      end: child - axis * childRadius,
+    );
+  }
 
   void reset() {
     held = null;

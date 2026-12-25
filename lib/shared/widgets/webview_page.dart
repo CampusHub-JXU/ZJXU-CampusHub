@@ -1,3 +1,4 @@
+import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
 import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
@@ -422,8 +423,7 @@ class _WebViewPageState extends State<WebViewPage> {
 
   void _showHint(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppFeedback.toast(context, message);
   }
 
   void _setQuickFillBusy(bool value) {
@@ -1307,11 +1307,11 @@ class _WebViewPageState extends State<WebViewPage> {
                                     borderRadius: BorderRadius.circular(
                                       AppRadius.control,
                                     ),
-                                    child: LinearProgressIndicator(
+                                    child: CampusProgressBar(
                                       value: _progress > 0.05
                                           ? _progress
                                           : 0.08,
-                                      minHeight: 4,
+                                      height: 4,
                                     ),
                                   ),
                                 ],
@@ -1321,7 +1321,7 @@ class _WebViewPageState extends State<WebViewPage> {
                         ),
                       ),
                     if (_progress < 1 && !_hasError && _initialLoadCompleted)
-                      LinearProgressIndicator(value: _progress),
+                      CampusProgressBar(value: _progress),
                   ],
                 ),
               ),

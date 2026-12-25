@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -215,9 +216,7 @@ class _SjjxNoticeListPageState extends State<SjjxNoticeListPage> {
                               if (index >= _visibleNotices.length) {
                                 return const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 16),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
+                                  child: Center(child: CampusSpinner()),
                                 );
                               }
                               return Padding(

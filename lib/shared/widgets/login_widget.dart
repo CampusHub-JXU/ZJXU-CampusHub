@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -809,7 +810,7 @@ class _LoginWidgetState extends State<LoginWidget> {
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Column(
           children: [
-            const CircularProgressIndicator(),
+            const CampusSpinner(),
             const SizedBox(height: 16),
             Text(
               '正在通过校园一卡通同步教务会话...',
@@ -825,7 +826,7 @@ class _LoginWidgetState extends State<LoginWidget> {
       children: [
         _buildStepLabel(colorScheme, label: '校园一卡通一键登录'),
         const SizedBox(height: 12),
-        FilledButton.icon(
+        CampusButton.icon(
           onPressed: _cooldownSeconds > 0 ? null : _runCasAutoSso,
           icon: const Icon(Icons.sync_rounded),
           label: Text(
@@ -951,25 +952,26 @@ class _LoginWidgetState extends State<LoginWidget> {
           value: _rememberAccount,
           onChanged: (value) => setState(() => _rememberAccount = value),
         ),
-        const SizedBox(height: 6),
-        FilledButton(
-          onPressed:
-              (_loading ||
-                  _captchaLoading ||
-                  _captchaBytes == null ||
-                  _challengeId == null)
-              ? null
-              : _login,
-          child: _loading
-              ? SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colorScheme.onPrimary,
-                  ),
-                )
-              : const Text('登录教务系统'),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          height: 56,
+          child: CampusButton(
+            onPressed:
+                (_loading ||
+                    _captchaLoading ||
+                    _captchaBytes == null ||
+                    _challengeId == null)
+                ? null
+                : _login,
+            child: _loading
+                ? SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CampusSpinner(color: colorScheme.onPrimary),
+                  )
+                : const Text('登录教务系统'),
+          ),
         ),
         const SizedBox(height: AppSpacing.xs),
         const ForgotPasswordLink(

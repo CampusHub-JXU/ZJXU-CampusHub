@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -69,7 +70,8 @@ class AppErrorView extends StatelessWidget {
                 ],
                 if (onRetry != null) ...[
                   const SizedBox(height: 16),
-                  FilledButton.tonalIcon(
+                  CampusButton.icon(
+                    variant: CampusButtonVariant.secondary,
                     onPressed: onRetry,
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: Text(retryLabel),

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -205,12 +206,12 @@ void main() {
     );
 
     expect(find.text('登录教务系统'), findsWidgets);
-    expect(find.widgetWithText(FilledButton, '登录教务系统'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '登录教务系统'), findsOneWidget);
     expect(find.text('教务系统密码'), findsOneWidget);
     expect(find.text('记住账号并自动登录'), findsOneWidget);
     expect(find.text('自动登录并自动刷新数据；不勾选则不保存密码'), findsNothing);
     // 加载已完成（无残留 spinner），布局无溢出。
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -828,25 +829,26 @@ class _UnifiedAuthLoginWidgetState extends State<UnifiedAuthLoginWidget> {
             value: _rememberAccount,
             onChanged: (value) => setState(() => _rememberAccount = value),
           ),
-          const SizedBox(height: 6),
-          FilledButton(
-            onPressed:
-                (_loading ||
-                    _captchaLoading ||
-                    _captchaBytes == null ||
-                    _challengeId == null)
-                ? null
-                : _login,
-            child: _loading
-                ? SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: cs.onPrimary,
-                    ),
-                  )
-                : const Text('登录'),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: CampusButton(
+              onPressed:
+                  (_loading ||
+                      _captchaLoading ||
+                      _captchaBytes == null ||
+                      _challengeId == null)
+                  ? null
+                  : _login,
+              child: _loading
+                  ? SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CampusSpinner(color: cs.onPrimary),
+                    )
+                  : const Text('登录'),
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
           const ForgotPasswordLink(

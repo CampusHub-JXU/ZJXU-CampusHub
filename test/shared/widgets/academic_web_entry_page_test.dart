@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -389,7 +390,7 @@ void main() {
     expect(preparer.calls, 1);
     expect(find.byType(AppErrorView), findsNothing);
     expect(find.byType(AuthRequiredView), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CampusSpinner), findsOneWidget);
   });
 
   testWidgets('主框架失败后显示错误页而不回退 WebVPN（已移除 WebVPN 兜底）', (tester) async {

@@ -324,27 +324,18 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                 TextField(
                   controller: _userPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: '本人联系方式',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '本人联系方式'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _emergencyContactController,
-                  decoration: const InputDecoration(
-                    labelText: '紧急联系人',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '紧急联系人'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _emergencyPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: '联系人电话',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '联系人电话'),
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('出行交通方式'),
@@ -379,7 +370,6 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                   maxLength: 200,
                   decoration: InputDecoration(
                     labelText: _isLeaveRequest ? '请假事由' : '离校事由',
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
@@ -398,10 +388,7 @@ class _ChangxingLeaveFormPageState extends State<ChangxingLeaveFormPage> {
                   controller: _detailAddressController,
                   minLines: 2,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: '详细地址',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '详细地址'),
                 ),
                 if (_isLeaveRequest) ...[
                   const SizedBox(height: AppSpacing.listGroupGap),

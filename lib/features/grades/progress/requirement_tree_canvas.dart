@@ -531,13 +531,10 @@ class _NodeFace extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs),
                 SizedBox(
                   width: 56,
-                  child: LinearProgressIndicator(
+                  child: CampusProgressBar(
                     value: progress,
-                    minHeight: 2.5,
+                    height: 2.5,
                     color: cs.primary.withValues(alpha: .85),
-                    backgroundColor: cs.primary.withValues(alpha: .15),
-                    stopIndicatorRadius: 0,
-                    borderRadius: BorderRadius.circular(AppRadius.control),
                   ),
                 ),
               ],
@@ -619,31 +616,29 @@ class _Links extends CustomPainter {
     for (var i = 1; i < positions.length; i++) {
       final parent = parents[i];
       if (parent == null) continue;
-      final start = positions[parent];
-      final end = positions[i];
-      final delta = end - start;
-      final bend = Offset(-delta.dy, delta.dx) * (i.isEven ? .18 : -.18);
-      final control = start + delta / 2 + bend;
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
-      // Leave the transparent centers clear, including during branch motion.
+      final link = RequirementGraphPhysics.link(
+        positions[parent],
+        radii[parent],
+        positions[i],
+        radii[i],
+      );
+      if (link == null) continue;
       final solid =
           nodes[parent].relation == RequirementRelation.all ||
           nodes[parent].children.length == 1;
-      for (final metric in path.computeMetrics()) {
-        final stop = metric.length - radii[i];
-        if (stop <= radii[parent]) continue;
-        if (solid) {
-          canvas.drawPath(metric.extractPath(radii[parent], stop), paint);
-        } else {
-          for (var d = radii[parent]; d < stop; d += 8) {
-            canvas.drawPath(
-              metric.extractPath(d, math.min(d + 4, stop)),
-              paint,
-            );
-          }
-        }
+      if (solid) {
+        canvas.drawLine(link.start, link.end, paint);
+        continue;
+      }
+      final delta = link.end - link.start;
+      final length = delta.distance;
+      final direction = delta / length;
+      for (var d = 0.0; d < length; d += 8) {
+        canvas.drawLine(
+          link.start + direction * d,
+          link.start + direction * math.min(d + 4, length),
+          paint,
+        );
       }
     }
   }

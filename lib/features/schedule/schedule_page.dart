@@ -379,17 +379,31 @@ class _SchedulePageState extends State<SchedulePage>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('时间轴高度 · ${_controller.axisHeight.round()} dp / 节'),
-              Slider(
-                min: scheduleAxisHeightMin,
-                max: scheduleAxisHeightMax,
-                divisions:
-                    ((scheduleAxisHeightMax - scheduleAxisHeightMin) /
-                            scheduleAxisHeightStep)
-                        .round(),
-                value: _controller.axisHeight,
-                onChanged: _controller.setAxisHeight,
+              SliderTheme(
+                data: SliderTheme.of(ctx).copyWith(
+                  trackHeight: 4,
+                  trackGap: 0,
+                  trackShape: const RoundedRectSliderTrackShape(),
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 10,
+                  ),
+                  tickMarkShape: SliderTickMarkShape.noTickMark,
+                  inactiveTrackColor: Theme.of(ctx).colorScheme.onSurface
+                      .withValues(alpha: .12),
+                ),
+                child: Slider(
+                  min: scheduleAxisHeightMin,
+                  max: scheduleAxisHeightMax,
+                  divisions:
+                      ((scheduleAxisHeightMax - scheduleAxisHeightMin) /
+                              scheduleAxisHeightStep)
+                          .round(),
+                  value: _controller.axisHeight,
+                  onChanged: _controller.setAxisHeight,
+                ),
               ),
-              TextButton(
+              CampusButton(
+                variant: CampusButtonVariant.ghost,
                 onPressed: () =>
                     _controller.setAxisHeight(scheduleAxisHeightDefault),
                 child: const Text('恢复默认'),
@@ -533,7 +547,7 @@ class _SchedulePageState extends State<SchedulePage>
 
   Widget _missingSchedule() {
     if (_controller.loading && _controller.courses.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CampusSpinner());
     }
     if (_controller.error != null && _controller.courses.isEmpty) {
       return AppErrorView(
@@ -560,7 +574,7 @@ class _SchedulePageState extends State<SchedulePage>
       children: [
         if (_controller.loading &&
             (_controller.courses.isNotEmpty || examsVisible))
-          const LinearProgressIndicator(minHeight: 2),
+          const CampusProgressBar(height: 2),
         // 编辑模式下只保留操作提示条：信息横幅先让位，避免上下叠两条
         // 大横幅挤压课表网格高度。
         if (_isEditing)
@@ -626,25 +640,10 @@ class _SchedulePageState extends State<SchedulePage>
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          TextButton(
+          CampusButton(
+            variant: CampusButtonVariant.ghost,
             key: const ValueKey('schedule-edit-done'),
             onPressed: _exitEditMode,
-            style: TextButton.styleFrom(
-              foregroundColor: surfaces.brand,
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              minimumSize: const Size(48, 36),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: 6,
-              ),
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(AppRadius.tag),
-              ),
-              textStyle: context.appText.meta.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
             child: const Text('完成'),
           ),
         ],

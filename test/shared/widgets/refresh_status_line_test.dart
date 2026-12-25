@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/shared/widgets/refresh_status_line.dart';
@@ -25,7 +26,7 @@ void main() {
       _host(RefreshStatusLine(updatedAt: updated, refreshing: true, now: now)),
     );
     expect(find.text('10:32 更新 · 正在刷新'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CampusSpinner), findsOneWidget);
 
     await tester.pumpWidget(
       _host(
@@ -38,7 +39,7 @@ void main() {
       ),
     );
     expect(find.text('10:32 更新 · 登录失效，请重新登录'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
 
     await tester.pumpWidget(
       _host(

@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -92,10 +93,7 @@ class RefreshStatusLine extends StatelessWidget {
             SizedBox(
               width: 12,
               height: 12,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: baseColor,
-              ),
+              child: CampusSpinner(color: baseColor),
             ),
             const SizedBox(width: 6),
           ],

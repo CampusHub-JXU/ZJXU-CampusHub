@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
@@ -62,15 +63,17 @@ class AppBanner extends StatelessWidget {
             ),
             if (label != null && onAction != null) ...[
               const SizedBox(width: AppSpacing.sm),
-              TextButton(
+              CampusButton(
+                variant: CampusButtonVariant.ghost,
                 onPressed: onAction,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: tone == AppBannerTone.error
-                      ? foreground
-                      : cs.primary,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: tone == AppBannerTone.error
+                        ? foreground
+                        : cs.primary,
+                  ),
                 ),
-                child: Text(label),
               ),
             ],
           ],

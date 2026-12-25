@@ -278,30 +278,30 @@ class _ChangxingBackSchoolFormPageState
                 TextField(
                   controller: _userPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: '手机号',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '手机号'),
                 ),
                 const SizedBox(height: AppSpacing.listGroupGap),
                 const PlainSectionHeader('报到状态'),
-                SegmentedButton<int>(
-                  segments: const <ButtonSegment<int>>[
-                    ButtonSegment<int>(value: 0, label: Text('正常报到')),
-                    ButtonSegment<int>(value: 1, label: Text('暂缓报到')),
-                    ButtonSegment<int>(value: 2, label: Text('不报到')),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final (index, label) in const [
+                      '正常报到',
+                      '暂缓报到',
+                      '不报到',
+                    ].indexed)
+                      CampusChip(
+                        label,
+                        selected: _backStatus == index,
+                        onSelected: (selected) {
+                          setState(() {
+                            _backStatus = selected ? index : null;
+                            _promiseChecked = _backStatus == 0;
+                          });
+                        },
+                      ),
                   ],
-                  emptySelectionAllowed: true,
-                  selected: _backStatus == null
-                      ? const <int>{}
-                      : <int>{_backStatus!},
-                  onSelectionChanged: (selection) {
-                    final value = selection.isEmpty ? null : selection.first;
-                    setState(() {
-                      _backStatus = value;
-                      _promiseChecked = value == 0;
-                    });
-                  },
                 ),
                 if (_isNormalBack)
                   CampusListTile(
@@ -327,7 +327,6 @@ class _ChangxingBackSchoolFormPageState
                     maxLength: 1000,
                     decoration: const InputDecoration(
                       labelText: '无法正常报到原因',
-                      border: OutlineInputBorder(),
                       helperText: '不少于10个字',
                     ),
                   ),
@@ -336,10 +335,7 @@ class _ChangxingBackSchoolFormPageState
                 const PlainSectionHeader('籍贯与生源地'),
                 TextField(
                   controller: _nativePlaceController,
-                  decoration: const InputDecoration(
-                    labelText: '籍贯',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '籍贯'),
                 ),
                 const SizedBox(height: 12),
                 PlainListGroup(
@@ -355,19 +351,13 @@ class _ChangxingBackSchoolFormPageState
                 const PlainSectionHeader('紧急联系人'),
                 TextField(
                   controller: _emergencyContactController,
-                  decoration: const InputDecoration(
-                    labelText: '紧急联系人',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '紧急联系人'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _emergencyPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: '联系人电话',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: '联系人电话'),
                 ),
                 if (_isNormalBack) ...[
                   const SizedBox(height: AppSpacing.listGroupGap),
@@ -399,10 +389,7 @@ class _ChangxingBackSchoolFormPageState
                     controller: _trafficDetailController,
                     minLines: 2,
                     maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: '交通信息详情',
-                      border: OutlineInputBorder(),
-                    ),
+                    decoration: const InputDecoration(labelText: '交通信息详情'),
                   ),
                 ],
                 const SizedBox(height: AppSpacing.listGroupGap),

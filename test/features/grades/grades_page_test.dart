@@ -277,7 +277,7 @@ void main() {
     // 只剩状态行里 12px 的小 spinner，没有整页转圈。
     final spinnerBoxes = tester.widgetList<SizedBox>(
       find.ancestor(
-        of: find.byType(CircularProgressIndicator),
+        of: find.byType(CampusSpinner),
         matching: find.byType(SizedBox),
       ),
     );

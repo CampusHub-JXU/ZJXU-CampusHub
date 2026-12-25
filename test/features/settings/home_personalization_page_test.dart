@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -151,10 +152,16 @@ void main() {
       const Key('personalization_fit_segments'),
     );
     await scrollTo(tester, segmentsFinder);
-    SegmentedButton<HomeBackgroundFit> segments() =>
-        tester.widget<SegmentedButton<HomeBackgroundFit>>(segmentsFinder);
-
-    expect(segments().selected, {HomeBackgroundFit.cover});
+    Iterable<String> selected() => tester
+        .widgetList<CampusChip>(
+          find.descendant(
+            of: segmentsFinder,
+            matching: find.byType(CampusChip),
+          ),
+        )
+        .where((chip) => chip.selected)
+        .map((chip) => chip.label);
+    expect(selected(), ['铺满']);
 
     await tester.tap(find.text('适应'));
     await tester.pump();
@@ -171,7 +178,7 @@ void main() {
 
     await personalization.setBackgroundFit(HomeBackgroundFit.fitWidth);
     await tester.pump();
-    expect(segments().selected, isEmpty);
+    expect(selected(), isEmpty);
 
     await tester.tap(find.text('铺满'));
     await tester.pump();

@@ -391,10 +391,7 @@ class _RefreshButton extends StatelessWidget {
         child: SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation<Color>(cs.primary),
-          ),
+          child: CampusSpinner(color: cs.primary),
         ),
       );
     }

@@ -1,3 +1,4 @@
+import 'package:jxu_campus_hub/shared/widgets/app_feedback.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,15 +36,7 @@ class NetworkErrorToast {
     if (last != null && now.difference(last) < _dedupeWindow) return;
     _lastShownAt[kind] = now;
 
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    AppFeedback.toast(context, message, duration: const Duration(seconds: 3));
   }
 
   /// 解析 [kind] 对应的最终文案：维护时段内对请求失败类文案追加

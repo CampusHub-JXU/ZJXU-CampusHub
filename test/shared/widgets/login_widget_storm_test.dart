@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/core/auth/academic_cas_sso_adapter.dart';
@@ -153,7 +154,7 @@ void main() {
 
       expect(ssoCalls, 1);
       expect(find.text('MOCK_CAS_LOGIN_STAGE'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, '登录教务系统'), findsNothing);
+      expect(find.widgetWithText(CampusButton, '登录教务系统'), findsNothing);
 
       triggerCasSuccess!();
       for (var i = 0; i < 10; i++) {
@@ -256,7 +257,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
-      expect(find.widgetWithText(FilledButton, '登录教务系统'), findsOneWidget);
+      expect(find.widgetWithText(CampusButton, '登录教务系统'), findsOneWidget);
       expect(find.textContaining('保护性熔断'), findsNothing);
     },
   );

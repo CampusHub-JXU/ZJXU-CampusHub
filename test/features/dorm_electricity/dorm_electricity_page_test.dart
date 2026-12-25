@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -465,7 +466,7 @@ void main() {
 
     // 错误横幅正文收敛为一句「电费获取失败，登录一卡通后重试」，动作交给短按钮。
     expect(find.text('电费获取失败，登录一卡通后重试'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '登录'), findsOneWidget);
+    expect(find.widgetWithText(CampusButton, '登录'), findsOneWidget);
     expect(find.text('请先登录统一认证后重试'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:prism_ui/checkbox.dart' as prism;
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
@@ -411,7 +413,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 20));
     expect(find.textContaining('请求超时，请切换网络'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CampusSpinner), findsNothing);
     await tester.tap(find.byIcon(Icons.refresh));
     await tester.pumpAndSettle();
     expect(calls, 2);
@@ -442,7 +444,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byType(CircularProgressIndicator));
+    await tester.tap(find.byType(CampusSpinner));
     await tester.pump();
     expect(calls, 1);
     pending.complete(tinyPng());
@@ -828,7 +830,7 @@ void main() {
     await tester.pump();
 
     // Try tapping submit button during submission
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byType(CampusButton));
     await tester.pump();
 
     // Verify neither loader nor submitter received additional calls
@@ -1097,7 +1099,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isTrue,
+      );
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
       await tester.tap(find.text('登录'));
@@ -1140,7 +1145,10 @@ void main() {
 
       await tester.tap(find.text('记住账号并自动登录'));
       await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isFalse,
+      );
 
       await tester.enterText(find.byType(TextField).at(2), 'abcd');
       await tester.tap(find.text('登录'));
@@ -1530,7 +1538,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).at(2), '1234');
-      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录'));
       await tester.pumpAndSettle();
 
       expect(ssoCalls, 1);
@@ -1563,7 +1571,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(2), '1234');
-      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.tap(find.widgetWithText(CampusButton, '登录'));
       await tester.pumpAndSettle();
 
       expect(ssoCalls, 2);

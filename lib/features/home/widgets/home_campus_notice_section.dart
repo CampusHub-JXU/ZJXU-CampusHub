@@ -126,18 +126,7 @@ class HomeCampusNoticeSection extends StatelessWidget {
               ),
             ),
           ),
-          Divider(
-            height: 0.5,
-            thickness: 0.5,
-            color: cs.outlineVariant.withValues(alpha: 0.35),
-          ),
-          for (final (index, notice) in notices.indexed) ...[
-            if (index > 0)
-              Divider(
-                height: 0.5,
-                thickness: 0.5,
-                color: cs.outlineVariant.withValues(alpha: 0.35),
-              ),
+          for (final (index, notice) in notices.indexed)
             _NoticeRow(
               notice: notice,
               unread: head.unreadIds.contains(notice.id),
@@ -146,7 +135,6 @@ class HomeCampusNoticeSection extends StatelessWidget {
               isLast: index == notices.length - 1,
               onTap: () => onTapNotice(notice),
             ),
-          ],
         ],
       ),
     );

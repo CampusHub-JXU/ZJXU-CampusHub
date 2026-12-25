@@ -212,11 +212,7 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
-            SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            SizedBox(width: 18, height: 18, child: CampusSpinner()),
             SizedBox(width: AppSpacing.md),
             Text('正在查询分项成绩…'),
           ],
@@ -235,7 +231,8 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
                 style: text.secondary.copyWith(color: cs.error),
               ),
             ),
-            TextButton(
+            CampusButton(
+              variant: CampusButtonVariant.ghost,
               onPressed: () => _load(forceRefresh: true),
               child: const Text('重试'),
             ),
@@ -296,16 +293,9 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
           child: Column(
             children: [
               for (var i = 0; i < items.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: 1,
-                    indent: 14,
-                    endIndent: 14,
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: 16,
                     vertical: 12,
                   ),
                   child: Row(

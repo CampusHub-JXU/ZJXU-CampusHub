@@ -1,9 +1,8 @@
-import 'package:prism_ui/campus.dart';
-import 'package:prism_ui/checkbox.dart' as prism;
-
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:prism_ui/campus.dart';
+import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -259,20 +258,20 @@ class _AiExportPageState extends State<AiExportPage> {
   Widget _buildPresetSelector() {
     final preset = _controller.preset;
     return AppTextScaleGuard.chrome(
-      child: SegmentedButton<ExportPreset>(
+      child: Wrap(
         key: const Key('ai_export_presets'),
-        showSelectedIcon: false,
-        emptySelectionAllowed: true,
-        segments: [
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
           for (final p in ExportPreset.values)
-            ButtonSegment(value: p, label: Text(p.label)),
+            CampusChip(
+              p.label,
+              selected: p == preset,
+              onSelected: (selected) {
+                if (selected) _controller.selectPreset(p);
+              },
+            ),
         ],
-        selected: preset == null ? const {} : {preset},
-        onSelectionChanged: (s) {
-          // 自定义状态下点已选之外的段才会进来；空集（再点已选）忽略。
-          if (s.isEmpty) return;
-          _controller.selectPreset(s.first);
-        },
       ),
     );
   }

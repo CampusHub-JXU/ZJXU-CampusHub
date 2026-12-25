@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:prism_ui/checkbox.dart' as prism;
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,17 +40,26 @@ void main() {
       );
 
       expect(find.text('记住账号并自动登录'), findsOneWidget);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isTrue,
+      );
 
       await tester.tap(find.text('记住账号并自动登录'));
       await tester.pump();
       expect(changes, [false]);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isFalse,
+      );
 
-      await tester.tap(find.byType(Checkbox));
+      await tester.tap(find.byType(prism.Checkbox));
       await tester.pump();
       expect(changes, [false, true]);
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(
+        tester.widget<prism.Checkbox>(find.byType(prism.Checkbox)).value,
+        isTrue,
+      );
     });
   });
 
@@ -111,9 +122,9 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
       expect(find.byIcon(Icons.refresh), findsNothing);
-      await tester.tap(find.byType(CircularProgressIndicator));
+      await tester.tap(find.byType(CampusSpinner));
       expect(refreshes, 0);
     });
 
@@ -138,7 +149,7 @@ void main() {
       await tester.pump();
 
       expect(find.byIcon(Icons.refresh), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CampusSpinner), findsOneWidget);
     });
 
     testWidgets('submitting login disables refresh even with an image', (

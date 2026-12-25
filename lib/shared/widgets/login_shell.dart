@@ -59,7 +59,7 @@ class LoginShell extends StatelessWidget {
     );
     final formShadow = appSurfaceShadows(isDark: isDark);
     final inputFill = colorScheme.surfaceContainerHighest;
-    final inputBorder = BorderSide(color: colorScheme.outlineVariant);
+    const inputBorder = BorderSide.none;
     final focusBorder = colorScheme.primary;
 
     return Material(
@@ -102,25 +102,8 @@ class LoginShell extends StatelessWidget {
                 fontSize: 16,
               ),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 17,
-              ),
-            ),
-            filledButtonTheme: FilledButtonThemeData(
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-                minimumSize: const Size(double.infinity, 54),
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                elevation: 0,
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: AppRadius.cardBorder,
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0,
-                ),
+                horizontal: 16,
+                vertical: 16,
               ),
             ),
           ),

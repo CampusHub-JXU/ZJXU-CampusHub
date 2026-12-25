@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/foundation.dart'
@@ -445,7 +446,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     unawaited(_prepare(resetRecovery: true));
   }
 
-  Widget get _directLoginButton => TextButton(
+  Widget get _directLoginButton => CampusButton(
+    variant: CampusButtonVariant.ghost,
     onPressed: () => _presentAcademicLogin(initialLegacyDirect: true),
     child: const Text('使用学号密码直连教务'),
   );
@@ -752,7 +754,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   Widget build(BuildContext context) {
     switch (_status) {
       case AcademicEntryPageStatus.preparing:
-        return _scaffold(const Center(child: CircularProgressIndicator()));
+        return _scaffold(const Center(child: CampusSpinner()));
       case AcademicEntryPageStatus.ready:
         final netSnap = CampusNetworkController.instance.snapshot.value;
         return WebViewPage(

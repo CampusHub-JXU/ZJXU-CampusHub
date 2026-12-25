@@ -51,7 +51,7 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton.icon(
+                CampusButton.icon(
                   onPressed: _quickFillBusy
                       ? null
                       : () => _fillSavedCredentials(
@@ -61,7 +61,8 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
                   icon: const Icon(Icons.auto_fix_high, size: 18),
                   label: const Text('一键填充'),
                 ),
-                OutlinedButton(
+                CampusButton(
+                  variant: CampusButtonVariant.secondary,
                   onPressed: _quickFillBusy
                       ? null
                       : () => _fillSavedCredentials(
@@ -70,7 +71,8 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
                         ),
                   child: const Text('填账号'),
                 ),
-                OutlinedButton(
+                CampusButton(
+                  variant: CampusButtonVariant.secondary,
                   onPressed: _quickFillBusy
                       ? null
                       : () => _fillSavedCredentials(
@@ -247,7 +249,7 @@ extension _WebViewPageBuildExtension on _WebViewPageState {
           const SizedBox(height: 16),
           Text(appendMaintenanceHint('页面加载失败'), textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          FilledButton(onPressed: _reloadCurrentPage, child: const Text('重试')),
+          CampusButton(onPressed: _reloadCurrentPage, child: const Text('重试')),
         ],
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_typography.dart';
@@ -65,7 +66,8 @@ class AppEmptyView extends StatelessWidget {
                 ],
                 if (hasAction) ...[
                   const SizedBox(height: 16),
-                  FilledButton.tonal(
+                  CampusButton(
+                    variant: CampusButtonVariant.secondary,
                     onPressed: onAction,
                     child: Text(actionLabel!),
                   ),

@@ -1,3 +1,4 @@
+import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 
 import 'dart:async';
@@ -185,21 +186,20 @@ class _FitSegmentsRow extends StatelessWidget {
           ValueListenableBuilder<HomeBackgroundFit>(
             valueListenable: controller.backgroundFit,
             builder: (context, fit, _) {
-              final exposed = kWallpaperFitSegments.any((s) => s.$1 == fit);
-              return SegmentedButton<HomeBackgroundFit>(
+              return Wrap(
                 key: const Key('personalization_fit_segments'),
-                showSelectedIcon: false,
-                emptySelectionAllowed: true,
-                segments: [
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
                   for (final (value, label) in kWallpaperFitSegments)
-                    ButtonSegment(value: value, label: Text(label)),
+                    CampusChip(
+                      label,
+                      selected: fit == value,
+                      onSelected: (selected) {
+                        if (selected) controller.setBackgroundFit(value);
+                      },
+                    ),
                 ],
-                selected: exposed ? {fit} : const {},
-                onSelectionChanged: (selection) {
-                  // 再点已选中的一档会得到空集：保持原值。
-                  if (selection.isEmpty) return;
-                  controller.setBackgroundFit(selection.first);
-                },
               );
             },
           ),

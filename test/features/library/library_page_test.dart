@@ -1,10 +1,9 @@
-import 'package:prism_ui/campus.dart';
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:prism_ui/campus.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -248,7 +247,7 @@ void main() {
     await tester.pump();
 
     // 认证准备没有结果前只显示加载态，绝不先挂 CAS/业务 WebView。
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CampusSpinner), findsOneWidget);
     expect(find.byType(InAppWebView), findsNothing);
     expect(find.byType(WebViewPage), findsNothing);
 
