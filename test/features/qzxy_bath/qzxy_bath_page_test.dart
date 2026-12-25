@@ -6,12 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_api.dart';
+import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_bills.dart';
+import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_bills_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_ble.dart';
+import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_feedback_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_nearby_sheet.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_protocol.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_service.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_store.dart';
+import 'package:jxu_campus_hub/features/settings/feedback_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _session = QzxyBathSession(
@@ -30,6 +34,40 @@ const _deviceInfo = QzxyBathDeviceInfo(
   bigTypeId: '0',
   smallTypeId: '0',
 );
+
+Uint8List _consumptionPayload({int accountId = 9}) {
+  final payload = Uint8List(42);
+  payload[0] = 0x80;
+  for (var i = 1; i < payload.length; i++) {
+    payload[i] = i & 0xff;
+  }
+  ByteData.sublistView(payload)
+    ..setUint32(7, 42)
+    ..setUint32(11, 7)
+    ..setUint32(15, accountId);
+  return payload;
+}
+
+class _FakeFeedbackService extends FeedbackService {
+  final List<FeedbackSubmission> submissions = [];
+
+  @override
+  Future<FeedbackEnvironment> collectEnvironment() async =>
+      const FeedbackEnvironment(
+        appVersion: 'v1.6.0+1',
+        osInfo: 'test',
+        buildMode: 'debug',
+      );
+
+  @override
+  Future<FeedbackSubmitResult> submit(FeedbackSubmission submission) async {
+    submissions.add(submission);
+    return const FeedbackSubmitResult(
+      issueNumber: 123,
+      issueUrl: 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/issues/123',
+    );
+  }
+}
 
 class _PageFakeApi extends QzxyBathApi {
   _PageFakeApi() : super(dio: Dio());
@@ -61,12 +99,24 @@ class _PageFakeApi extends QzxyBathApi {
       _session;
 
   int walletCalls = 0;
+  int uploadCalls = 0;
 
   @override
   Future<QzxyBathBalance> wallet(QzxyBathSession session) async {
     walletCalls++;
     if (expireWallet) throw const QzxyBathSessionExpiredException();
     return balance;
+  }
+
+  @override
+  Future<QzxyBathConsumeResult> uploadConsume(
+    QzxyBathSession session, {
+    required String xfData,
+    required String randomNumber,
+    required String protocolType,
+  }) async {
+    uploadCalls++;
+    return const QzxyBathConsumeResult(consumeMoney: '1234');
   }
 
   @override
@@ -92,6 +142,60 @@ class _PageFakeApi extends QzxyBathApi {
       orderNo: 'ORDER1',
     );
   }
+
+  List<QzxyBathBill> bills = const [];
+  String? lastBillMonth;
+  int billListCalls = 0;
+  int billDetailCalls = 0;
+  int appealChecks = 0;
+  QzxyBathAppealCheck appealCheck = const QzxyBathAppealCheck(
+    canAppeal: false,
+    reason: '该订单已超过 7 天，或已经提交过申诉，无法再次申诉',
+  );
+
+  @override
+  Future<List<QzxyBathBill>> billList(
+    QzxyBathSession session, {
+    required String month,
+    int billRequestType = 2,
+  }) async {
+    billListCalls++;
+    lastBillMonth = month;
+    return bills;
+  }
+
+  @override
+  Future<QzxyBathBillDetail> billDetail(
+    QzxyBathSession session, {
+    required QzxyBathBill bill,
+  }) async {
+    billDetailCalls++;
+    return QzxyBathBillDetail.fromData({
+      'consumeBillDTO': {
+        'orderNo': '20261225220324',
+        'description': '热水-学生公寓HX6-1层-111房',
+        'consumeMoney': '1.95',
+        'originalConsumeMoney': '1.95',
+        'preDeductMoney': '5.00',
+        'consumeMoneyReal': '1.95',
+        'consumeSceneType': 0,
+        'tradeSettlement': 1,
+        'runStatus': 1,
+        'consumeDate': '2026-12-25 22:03:24',
+        'uploadDate': '2026-12-25 22:13:00',
+        'canComplain': 1,
+      },
+    }, base: bill);
+  }
+
+  @override
+  Future<QzxyBathAppealCheck> checkBillAppeal(
+    QzxyBathSession session, {
+    required QzxyBathBillDetail detail,
+  }) async {
+    appealChecks++;
+    return appealCheck;
+  }
 }
 
 class _PageFakeTransport implements QzxyBathBleTransport {
@@ -101,6 +205,8 @@ class _PageFakeTransport implements QzxyBathBleTransport {
   bool _connected = false;
   int? deviceState = 0;
   int meterAccount = 9;
+  int consumptionAccount = 9;
+  final List<int> sentFunctions = [];
   int exchanges = 0;
   String? connectionFailure;
 
@@ -136,8 +242,20 @@ class _PageFakeTransport implements QzxyBathBleTransport {
     final frame = QzxyBathFrame.parseFrame(
       qzxyBathHexToBytes(text.startsWith('#') ? text.substring(1) : text)!,
     );
+    if (frame != null) sentFunctions.add(frame.functionCode);
     if (frame?.functionCode == QzxyBathCommand.downRate) {
+      deviceState = 1;
       return _wrappedResponse(QzxyBathCommand.downRate, [0x80]);
+    }
+    if (frame?.functionCode == QzxyBathCommand.collectConsume) {
+      return _wrappedResponse(
+        QzxyBathCommand.collectConsume,
+        _consumptionPayload(accountId: consumptionAccount),
+      );
+    }
+    if (frame?.functionCode == QzxyBathCommand.clearConsume) {
+      deviceState = 0;
+      return _wrappedResponse(QzxyBathCommand.clearConsume, [0x80]);
     }
     if (frame?.functionCode != QzxyBathCommand.queryDevice) return null;
     final data = <int>[
@@ -212,6 +330,10 @@ QzxyBathService _buildService({
 }
 
 Future<void> _pumpPage(WidgetTester tester, QzxyBathService service) async {
+  tester.view.physicalSize = const Size(800, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.lightTheme,
@@ -369,7 +491,7 @@ void main() {
   });
 
   for (final account in [0, 8]) {
-    testWidgets('待结算账号为 $account 时不显示结算和清除操作', (tester) async {
+    testWidgets('待结算记录属于其他账号（$account）时提供结算旧记录并用水入口', (tester) async {
       final transport = _PageFakeTransport()
         ..deviceState = 3
         ..meterAccount = account;
@@ -389,18 +511,60 @@ void main() {
         ),
       );
       await _pumpPage(tester, service);
-      expect(
-        find.textContaining(account == 0 ? '归属未核实' : '水表账号不匹配'),
-        findsOneWidget,
-      );
-      for (final action in ['核对结算', '结束用水', '开始用水', '清除设备记录']) {
-        expect(find.text(action), findsNothing);
-      }
+      expect(find.text('有待结算的消费记录'), findsOneWidget);
+      expect(find.text('上一位使用者的记录，结算后可继续用水'), findsOneWidget);
+      expect(find.text('结算旧记录并用水'), findsOneWidget);
+      expect(find.text('核对结算'), findsNothing);
+      expect(find.text('结束用水'), findsNothing);
+      expect(find.text('开始用水'), findsNothing);
+      expect(find.text('清除设备记录'), findsNothing);
       expect(find.text('刷新状态'), findsOneWidget);
       expect(api.rateOrderCalls, 0);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('确认处理旧记录后自动结算清除并开阀，不把旧消费计到当前账号', (tester) async {
+    final transport = _PageFakeTransport()
+      ..deviceState = 3
+      ..meterAccount = 8
+      ..consumptionAccount = 10;
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '测试水表',
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    await tester.ensureVisible(find.text('结算旧记录并用水'));
+    await tester.tap(find.text('结算旧记录并用水'));
+    await tester.pumpAndSettle();
+    expect(find.text('处理旧记录并开始用水？'), findsOneWidget);
+    await tester.tap(find.text('处理并开始'));
+    await tester.pumpAndSettle();
+
+    expect(api.uploadCalls, 1);
+    expect(api.rateOrderCalls, 1);
+    expect(transport.deviceState, 1);
+    final clearIndex = transport.sentFunctions.indexOf(
+      QzxyBathCommand.clearConsume,
+    );
+    final openIndex = transport.sentFunctions.indexOf(QzxyBathCommand.downRate);
+    expect(clearIndex, isNonNegative);
+    expect(openIndex, greaterThan(clearIndex));
+    expect(service.snapshot.lastConsumeYuan, isNull);
+    expect(service.snapshot.inUse, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('已有待结算记录只显示核对入口，取消后不发送结算指令', (tester) async {
     final transport = _PageFakeTransport()..deviceState = 3;
@@ -558,6 +722,307 @@ void main() {
     expect(find.text('登录已过期，请重新登录趣智校园账号'), findsOneWidget);
     expect(find.text('登录趣智校园'), findsOneWidget);
     expect(store.state, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('设备信息包含运营商、可用时段与计费方式时在洗澡页展示', (tester) async {
+    const info = QzxyBathDeviceInfo(
+      deviceId: '7',
+      deviceName: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+      macAddress: '001122334455',
+      realMac: '001122334455',
+      bigTypeId: '0',
+      smallTypeId: '0',
+      operatorName: '浙江正蓝节能科技股份有限公司',
+      availableTimeText: '06:30-08:30，11:30-13:30，16:30-23:30',
+      billingModeText: '按使用量计费',
+    );
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+            info: info,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    expect(find.text('浙江正蓝节能科技股份有限公司'), findsOneWidget);
+    expect(find.text('可使用时间段'), findsOneWidget);
+    expect(find.text('06:30-08:30，11:30-13:30，16:30-23:30'), findsOneWidget);
+    expect(find.text('按使用量计费'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('设备信息缺失时洗澡页展示本校默认的运营商、时段与计费方式', (tester) async {
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    expect(find.text('运营商家'), findsOneWidget);
+    expect(find.text('浙江正蓝节能科技股份有限公司'), findsOneWidget);
+    expect(find.text('可使用时间段'), findsOneWidget);
+    expect(find.text('06:30-08:30 11:30-13:30 16:30-23:30'), findsOneWidget);
+    expect(find.text('按使用量计费'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('确认水表弹窗展示设备名称，不显示难辨认的尾号', (tester) async {
+    const info = QzxyBathDeviceInfo(
+      deviceId: '7',
+      deviceName: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+      macAddress: '001122334455',
+      bigTypeId: '0',
+      smallTypeId: '0',
+    );
+    late Future<bool> pending;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () {
+              pending = confirmBathMeter(context, info);
+            },
+            child: const Text('打开确认'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开确认'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认宿舍水表'), findsOneWidget);
+    expect(find.text('热水-嘉兴大学-学生公寓HX6-1层-111房'), findsOneWidget);
+    expect(find.textContaining('尾号'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await pending, isFalse);
+  });
+
+  testWidgets('洗澡页底部入口可打开使用帮助与问题反馈', (tester) async {
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '测试水表',
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await _pumpPage(tester, service);
+    await tester.scrollUntilVisible(
+      find.text('搜索不到设备怎么办？'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('历史账单'), findsOneWidget);
+    expect(find.text('问题反馈与故障报修'), findsOneWidget);
+    await tester.ensureVisible(find.text('搜索不到设备怎么办？'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索不到设备怎么办？'));
+    await tester.pumpAndSettle();
+    expect(find.text('使用帮助'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('15915345825'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('15915345825'), findsOneWidget);
+    expect(find.textContaining('下一位同学连接水表时会先上传并结算'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('历史账单按月加载、筛选消费/充值并可打开详情查看申诉', (tester) async {
+    final consume = QzxyBathBill.fromEntry({
+      'consumeBillDTO': {
+        'orderId': '20261225220324',
+        'consumeDate': '2026-12-25 22:03:24',
+        'description': '热水-学生公寓HX6-1层-111房',
+        'consumeMoney': '1.95',
+        'tradeSettlement': 1,
+        'runStatus': 1,
+        'consumeSceneType': 0,
+      },
+    })!;
+    final recharge = QzxyBathBill.fromEntry({
+      'rechargeBillDTO': {
+        'orderId': 'R20261220',
+        'dealDate': '2026-12-20 10:00:00',
+        'dealMoney': '15.00',
+        'description': '微信充值',
+      },
+    })!;
+    final api = _PageFakeApi()..bills = [consume, recharge];
+    final service = _buildService(
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(session: _session, device: null),
+      ),
+    );
+    await service.restore();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: QzxyBathBillsPage(
+          service: service,
+          now: () => DateTime(2026, 12, 25),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(api.lastBillMonth, '2026-12');
+    expect(find.text('历史账单'), findsOneWidget);
+    expect(find.text('2026年12月'), findsOneWidget);
+    expect(find.text('订单号：20261225220324'), findsOneWidget);
+    expect(find.text('-1.95元'), findsOneWidget);
+    expect(find.text('微信充值'), findsNothing);
+
+    await tester.tap(find.text('充值'));
+    await tester.pumpAndSettle();
+    expect(find.text('订单号：R20261220'), findsOneWidget);
+    expect(find.text('+15.00元'), findsOneWidget);
+    expect(find.text('微信充值'), findsOneWidget);
+
+    await tester.tap(find.text('消费'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('热水-学生公寓HX6-1层-111房'));
+    await tester.pumpAndSettle();
+    expect(api.billDetailCalls, 1);
+    expect(find.text('账单详情'), findsOneWidget);
+    expect(find.text('已支付,已完成'), findsOneWidget);
+    expect(find.text('5.00元（已结算）'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('对此订单发起申诉'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('对此订单发起申诉'));
+    await tester.pumpAndSettle();
+    expect(api.appealChecks, 1);
+    expect(find.text('暂不可申诉'), findsOneWidget);
+    expect(find.textContaining('无法再次申诉'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('故障报修表单预填设备与手机号，确认后提交并展示 Issue 结果', (tester) async {
+    final api = _PageFakeApi();
+    final service = _buildService(
+      api: api,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(
+          session: _session,
+          device: QzxyBathBoundDevice(
+            macAddress: 'C0:11:22:33:44:55',
+            name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+            info: _deviceInfo,
+          ),
+        ),
+      ),
+    );
+    await service.restore();
+    final feedback = _FakeFeedbackService();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: QzxyBathFeedbackPage(service: service, feedbackService: feedback),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('问题反馈'), findsOneWidget);
+    final fields = tester
+        .widgetList<TextField>(find.byType(TextField))
+        .toList();
+    expect(fields[0].controller?.text, '热水-嘉兴大学-学生公寓HX6-1层-111房');
+    expect(fields[1].controller?.text, contains('学生公寓HX6'));
+    expect(fields[3].controller?.text, '13800138000');
+
+    await tester.enterText(find.byType(TextField).at(2), '水表不出热水');
+    await tester.scrollUntilVisible(
+      find.text('提交'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('提交'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('确认提交反馈'), findsOneWidget);
+    await tester.tap(find.text('确认提交'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(feedback.submissions, hasLength(1));
+    final fault = feedback.submissions.single;
+    expect(fault.type, FeedbackType.bug);
+    expect(fault.title, contains('[洗澡故障报修] 洗澡'));
+    expect(fault.description, contains('故障设备：热水-嘉兴大学-学生公寓HX6-1层-111房'));
+    expect(fault.description, contains('故障描述：水表不出热水'));
+    expect(fault.description, contains('联系电话：13800138000'));
+    expect(find.text('提交成功'), findsOneWidget);
+    expect(find.textContaining('#123'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('意见反馈'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('意见反馈'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('意见反馈'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '希望增加用水时长统计');
+    await tester.scrollUntilVisible(
+      find.text('提交'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('提交'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('确认提交反馈'), findsOneWidget);
+    await tester.tap(find.text('确认提交'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(feedback.submissions, hasLength(2));
+    final opinion = feedback.submissions.last;
+    expect(opinion.type, FeedbackType.feature);
+    expect(opinion.title, contains('[洗澡意见反馈]'));
+    expect(opinion.description, contains('意见内容：希望增加用水时长统计'));
+    expect(find.text('提交成功'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

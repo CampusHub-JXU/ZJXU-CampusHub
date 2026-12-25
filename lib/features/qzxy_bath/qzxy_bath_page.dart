@@ -17,7 +17,10 @@ import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/qr_scanner_page.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import 'qzxy_bath_api.dart';
+import 'qzxy_bath_bills_page.dart';
 import 'qzxy_bath_ble.dart';
+import 'qzxy_bath_feedback_page.dart';
+import 'qzxy_bath_help_page.dart';
 import 'qzxy_bath_nearby_sheet.dart';
 import 'qzxy_bath_protocol.dart';
 import 'qzxy_bath_service.dart';
@@ -193,7 +196,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
       final info = await _service.bindByMac(
         rawMac,
         confirm: (info) async =>
-            mounted && await confirmBathMeter(context, info, rawMac),
+            mounted && await confirmBathMeter(context, info),
       );
       if (!mounted || info == null) return;
       _toast('已绑定「${bathDeviceLabel(info.title)}」');
@@ -290,6 +293,51 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
     }
   }
 
+  Future<void> _openBills() async {
+    if (_service.snapshot.busy) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => QzxyBathBillsPage(service: _service)),
+    );
+  }
+
+  Future<void> _openFeedback() async {
+    if (_service.snapshot.busy) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => QzxyBathFeedbackPage(service: _service),
+      ),
+    );
+  }
+
+  Future<void> _openHelp() async {
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => const QzxyBathHelpPage()));
+  }
+
+  Widget _buildMoreSection(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return PlainListGroup(
+      children: [
+        PlainListRow(
+          leading: Icon(Icons.receipt_long_outlined, color: cs.primary),
+          title: '历史账单',
+          onTap: () => unawaited(_openBills()),
+        ),
+        PlainListRow(
+          leading: Icon(Icons.build_circle_outlined, color: cs.secondary),
+          title: '问题反馈与故障报修',
+          onTap: () => unawaited(_openFeedback()),
+        ),
+        PlainListRow(
+          leading: Icon(Icons.help_outline_rounded, color: cs.tertiary),
+          title: '搜索不到设备怎么办？',
+          onTap: () => unawaited(_openHelp()),
+        ),
+      ],
+    );
+  }
+
   Future<void> _showManualInput() async {
     if (_service.snapshot.busy) return;
     final controller = TextEditingController();
@@ -381,6 +429,32 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
     await _attemptStartWater(allowBalanceRetry: true);
   }
 
+  Future<void> _startWithPendingRecord() async {
+    final before = _service.snapshot;
+    if (before.busy || before.refreshing) return;
+    if (!_service.meterConnected || before.bleState == null) {
+      _toast('水表还没连接，请刷新状态后重试');
+      return;
+    }
+    final confirmed = await AppFeedback.confirm(
+      context,
+      title: '处理旧记录并开始用水？',
+      message: '水表上留着一条未结算记录。会先把它上传结算并清除——服务端按记录归属处理，不会把别人的消费记到你的账户——随后按正常流程预扣费用并开始新的用水。',
+      confirmLabel: '处理并开始',
+    );
+    if (!mounted || !confirmed) return;
+    final current = _service.snapshot;
+    if (!identical(current.device, before.device) ||
+        !identical(current.bleState, before.bleState) ||
+        !_service.meterConnected ||
+        current.busy ||
+        current.refreshing) {
+      _toast('水表状态已变化，请刷新后重试');
+      return;
+    }
+    await _attemptStartWater(allowBalanceRetry: true);
+  }
+
   Future<void> _attemptStartWater({required bool allowBalanceRetry}) async {
     try {
       await _service.startWater();
@@ -456,16 +530,19 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         );
         return;
       }
-      final money = report.consumeYuan == null
+      final money = report.foreignRecord
+          ? ''
+          : report.consumeYuan == null
           ? ''
           : '，本次消费 ${_formatYuan(report.consumeYuan!)}';
+      final doneLabel = report.foreignRecord ? '已结算上一条未结算记录' : '已结束用水';
       if (!report.cleared) {
         AppFeedback.toast(
           context,
-          '已提交结算$money，但设备记录未清除：${report.clearDetail}',
+          '${report.foreignRecord ? '已提交上一条记录结算' : '已提交结算'}$money，但设备记录未清除：${report.clearDetail}',
         );
       } else {
-        AppFeedback.toast(context, '已结束用水$money');
+        AppFeedback.toast(context, '$doneLabel$money');
       }
     } catch (error) {
       if (!mounted) return;
@@ -704,6 +781,8 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
             child: Text('手动输入水表编号', style: text.meta),
           ),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        _buildMoreSection(context),
       ],
     );
   }
@@ -718,8 +797,9 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         bleState?.deviceState ==
             QzxyBathDeviceProtocol.stateFinishedUncollected;
     final actions = <DetailAction>[];
-    final blocked = (state3 || snapshot.inUse) && !snapshot.matchesMeterAccount;
-    if (blocked) {
+    // 别人正在放水时只允许刷新；状态 3 的旧记录则按官方口径给「结算旧记录并用水」。
+    final blockedInUse = snapshot.inUse && !snapshot.matchesMeterAccount;
+    if (blockedInUse) {
       actions.add(
         DetailAction(
           icon: Icons.refresh_rounded,
@@ -745,17 +825,18 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
         ),
       );
     } else if (snapshot.inUse || state3) {
+      final ownPending = state3 && snapshot.matchesMeterAccount;
       actions.add(
         DetailAction(
           icon: state3
               ? Icons.receipt_long_outlined
               : Icons.stop_circle_outlined,
-          title: state3 ? '核对结算' : '结束用水',
+          title: state3 ? (ownPending ? '核对结算' : '结算旧记录并用水') : '结束用水',
           primary: true,
           onTap: snapshot.busy
               ? () {}
               : state3
-              ? _reviewSettlement
+              ? (ownPending ? _reviewSettlement : _startWithPendingRecord)
               : _stopWater,
         ),
       );
@@ -847,10 +928,14 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
+        if (info != null) ...[
+          _DeviceDetailCard(info: info),
+          const SizedBox(height: AppSpacing.md),
+        ],
         _StatusTile(snapshot: snapshot, connected: _service.meterConnected),
         const SizedBox(height: AppSpacing.lg),
         DetailActionGrid(actions: actions),
-        if (state3 && !blocked && !snapshot.busy)
+        if (state3 && snapshot.matchesMeterAccount && !snapshot.busy)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Align(
@@ -870,7 +955,51 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
               style: text.meta,
             ),
           ),
+        const SizedBox(height: AppSpacing.lg),
+        _buildMoreSection(context),
       ],
+    );
+  }
+}
+
+/// 设备登记信息中的运营商、可用时段与计费方式；服务端缺失时用本校抄录值。
+class _DeviceDetailCard extends StatelessWidget {
+  const _DeviceDetailCard({required this.info});
+
+  final QzxyBathDeviceInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.appText;
+    final rows = <(String, String)>[
+      ('运营商家', info.displayOperatorName),
+      ('可使用时间段', info.displayAvailableTimeText),
+      ('计费方式', info.displayBillingModeText),
+    ];
+    return AppTileSurface(
+      blurred: false,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(rows[i].$1, style: text.meta),
+                  const SizedBox(height: 2),
+                  Text(rows[i].$2, style: text.body),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -919,11 +1048,7 @@ class _StatusTile extends StatelessWidget {
           label = '有待结算的消费记录';
           hint = snapshot.matchesMeterAccount
               ? '水表账号匹配，账单待核对'
-              : snapshot.bleState!.accountId > 0 &&
-                    snapshot.owner != null &&
-                    snapshot.bleState!.accountId != snapshot.owner!.account
-              ? '水表账号不匹配，未提交结算'
-              : '归属未核实，未提交结算';
+              : '上一位使用者的记录，结算后可继续用水';
           icon = Icons.receipt_long_outlined;
           color = cs.error;
         case QzxyBathDeviceProtocol.stateInOrder:

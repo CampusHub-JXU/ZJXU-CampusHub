@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'qzxy_bath_api.dart';
+import 'qzxy_bath_bills.dart';
 import 'qzxy_bath_ble.dart';
 import 'qzxy_bath_flow.dart';
 import 'qzxy_bath_protocol.dart';
@@ -149,6 +150,7 @@ class QzxyBathSettleReport {
     required this.consumeYuan,
     required this.uploadError,
     required this.clearDetail,
+    this.foreignRecord = false,
   });
 
   final bool uploaded;
@@ -156,6 +158,9 @@ class QzxyBathSettleReport {
   final double? consumeYuan;
   final String? uploadError;
   final String clearDetail;
+
+  /// 刚结算的是水表上上一位使用者的遗留记录，金额不计入当前账号的本次消费。
+  final bool foreignRecord;
 }
 
 class _PendingOpen {
@@ -484,7 +489,14 @@ class QzxyBathService extends ChangeNotifier {
     QzxyBathSession session,
     QzxyBathBoundDevice device,
   ) async {
-    if (normalizeQzxyBathMac(device.info?.realMac ?? '') != null) {
+    final info = device.info;
+    final missingMac = normalizeQzxyBathMac(info?.realMac ?? '') == null;
+    final missingDisplay =
+        info == null ||
+        info.operatorName == null ||
+        info.availableTimeText == null ||
+        info.billingModeText == null;
+    if (!missingMac && !missingDisplay) {
       return device;
     }
     final key =
@@ -847,7 +859,9 @@ class QzxyBathService extends ChangeNotifier {
             inUse: false,
             startedAt: null,
             hasPendingOpen: false,
-            lastConsumeYuan: outcome.uploaded ? consumeYuan : null,
+            lastConsumeYuan: outcome.uploaded && !outcome.foreignRecord
+                ? consumeYuan
+                : null,
             bleState: latest,
             bleError: latest == null ? '已停止用水，但没读回设备最新状态，可手动刷新' : null,
           ),
@@ -858,6 +872,7 @@ class QzxyBathService extends ChangeNotifier {
           consumeYuan: consumeYuan,
           uploadError: outcome.uploadError,
           clearDetail: outcome.clearDetail,
+          foreignRecord: outcome.foreignRecord,
         );
       }
     });
@@ -978,6 +993,31 @@ class QzxyBathService extends ChangeNotifier {
       await _transport.stopScan();
       await _transport.disconnect();
     } catch (_) {}
+  }
+
+  /// 查询某个月的消费/充值账单（页面用，不改变余额快照）。
+  Future<List<QzxyBathBill>> loadBills({
+    required String month,
+    int billRequestType = 2,
+  }) async {
+    final session = _requireSession();
+    return _guard(
+      () => _api.billList(
+        session,
+        month: month,
+        billRequestType: billRequestType,
+      ),
+    );
+  }
+
+  Future<QzxyBathBillDetail> loadBillDetail(QzxyBathBill bill) async {
+    final session = _requireSession();
+    return _guard(() => _api.billDetail(session, bill: bill));
+  }
+
+  Future<QzxyBathAppealCheck> checkBillAppeal(QzxyBathBillDetail detail) async {
+    final session = _requireSession();
+    return _guard(() => _api.checkBillAppeal(session, detail: detail));
   }
 
   QzxyBathApi get api => _api;

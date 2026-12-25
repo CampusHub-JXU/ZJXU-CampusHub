@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_api.dart';
+import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_bills.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_protocol.dart';
 
 class _CapturedRequest {
@@ -196,6 +197,62 @@ void main() {
       expect(adapter.requests.first.query['isNew'], '1');
     });
 
+    test('设备信息解析运营商、可用时段与计费方式', () async {
+      final adapter = _FakeAdapter((_) async {
+        return _ok({
+          'deviceId': 123,
+          'deviceName': '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          'macAddress': '001122334455',
+          'operatorName': '浙江正蓝节能科技股份有限公司',
+          'useTime': [
+            {'startTime': '06:30', 'endTime': '08:30'},
+            {'startTime': '11:30', 'endTime': '13:30'},
+          ],
+          'chargeModeName': '按使用量计费',
+        });
+      });
+      final info = await _apiWith(adapter)
+          .deviceInfo(_session(), '00:11:22:33:44:55');
+      expect(info, isNotNull);
+      expect(info!.operatorName, '浙江正蓝节能科技股份有限公司');
+      expect(info.availableTimeText, '06:30-08:30，11:30-13:30');
+      expect(info.billingModeText, '按使用量计费');
+      final restored = QzxyBathDeviceInfo.fromJson(info.toJson());
+      expect(restored!.operatorName, '浙江正蓝节能科技股份有限公司');
+      expect(restored.availableTimeText, '06:30-08:30，11:30-13:30');
+      expect(restored.billingModeText, '按使用量计费');
+    });
+
+    test('设备信息计费方式支持真实 chargeMode 与 feeDescription，缺失字段有本校默认值', () async {
+      final adapter = _FakeAdapter((_) async {
+        return _ok({
+          'deviceId': 123,
+          'deviceName': '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          'macAddress': '001122334455',
+          'chargeMode': 17,
+          'feeDescription': '按使用量计费',
+        });
+      });
+      final info = await _apiWith(adapter)
+          .deviceInfo(_session(), '00:11:22:33:44:55');
+      expect(info!.billingModeText, '按使用量计费');
+      expect(info.operatorName, isNull);
+      expect(info.availableTimeText, isNull);
+      expect(info.displayOperatorName, '浙江正蓝节能科技股份有限公司');
+      expect(
+        info.displayAvailableTimeText,
+        '06:30-08:30 11:30-13:30 16:30-23:30',
+      );
+      expect(info.displayBillingModeText, '按使用量计费');
+    });
+
+    test('设备信息 chargeMode 数值可映射计费方式', () {
+      final usage = QzxyBathDeviceInfo.fromJson({'chargeMode': '17'})!;
+      final timed = QzxyBathDeviceInfo.fromJson({'chargeMode': 0})!;
+      expect(usage.billingModeText, '按使用量计费');
+      expect(timed.billingModeText, '按使用时长计费');
+    });
+
     test('会话失效错误码转成 SessionExpiredException', () async {
       final adapter = _FakeAdapter((_) async {
         return {'success': false, 'errorCode': 8, 'message': '登录已失效，请重新登录'};
@@ -372,6 +429,113 @@ void main() {
       expect(const QzxyBathBalance().text, '--');
       expect(const QzxyBathBalance(money: '').text, '--');
       expect(const QzxyBathBalance(money: '', realMoney: '9.99').text, '9.99');
+    });
+  });
+
+  group('历史账单与申诉接口', () {
+    test('billList 携带月份与账号参数并解析记录', () async {
+      final adapter = _FakeAdapter((_) async {
+        return _ok({
+          'records': [
+            {
+              'consumeBillDTO': {
+                'orderId': '20261225220324',
+                'consumeDate': '2026-12-25 22:03:24',
+                'consumeMoney': '1.95',
+              },
+            },
+          ],
+        });
+      });
+      final bills = await _apiWith(adapter)
+          .billList(_session(), month: '2026-12');
+      expect(bills.single.orderId, '20261225220324');
+      final request = adapter.requests.single;
+      expect(
+        request.path,
+        'https://example.test/order/query/account/bill/list',
+      );
+      expect(request.query['month'], '2026-12');
+      expect(request.query['billRequestType'], '2');
+      expect(request.query['loginCode'], 'LOGINCODE');
+      expect(request.headers['Config-Project'], 'P1');
+    });
+
+    test('billDetail 携带订单号与消费时间并合并详情字段', () async {
+      final base = QzxyBathBill.fromEntry({
+        'consumeBillDTO': {
+          'orderId': '20261225220324',
+          'consumeDate': '2026-12-25 22:03:24',
+          'consumeMoney': '1.95',
+        },
+      })!;
+      final adapter = _FakeAdapter((_) async {
+        return _ok({
+          'consumeBillDTO': {
+            'orderNo': '20261225220324',
+            'consumeMoney': '1.95',
+            'preDeductMoney': '5.00',
+            'tradeSettlement': 1,
+            'runStatus': 1,
+            'canComplain': 1,
+          },
+        });
+      });
+      final detail = await _apiWith(adapter).billDetail(_session(), bill: base);
+      expect(detail.statusText, '已支付,已完成');
+      expect(detail.preDeductText, '5.00元（已结算）');
+      expect(detail.canAppeal, isTrue);
+      final request = adapter.requests.single;
+      expect(
+        request.path,
+        'https://example.test/order/query/account/bill/detail',
+      );
+      expect(request.query['orderId'], '20261225220324');
+      expect(request.query['consumeDate'], '2026-12-25 22:03:24');
+    });
+
+    test('billDetail 缺少订单号或时间时给出可操作提示', () async {
+      final adapter = _FakeAdapter((_) async => _ok({}));
+      final bill = QzxyBathBill.fromEntry({
+        'consumeBillDTO': {'consumeMoney': '1.95'},
+      })!;
+      await expectLater(
+        _apiWith(adapter).billDetail(_session(), bill: bill),
+        throwsA(
+          isA<QzxyBathApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('无法查看详情'),
+          ),
+        ),
+      );
+      expect(adapter.requests, isEmpty);
+    });
+
+    test('checkBillAppeal 查询申诉资格并映射 errorCode 48', () async {
+      final detail = QzxyBathBillDetail.fromData({
+        'consumeDate': '2026-12-25 22:03:24',
+      });
+      final adapter = _FakeAdapter((request) async {
+        if (request.query['dealDate'] == '2026-12-25 22:03:24') {
+          return {'success': false, 'errorCode': 48, 'message': '订单已申诉'};
+        }
+        return _ok([
+          {'orderId': '20261225220324'},
+        ]);
+      });
+      final check = await _apiWith(adapter)
+          .checkBillAppeal(_session(), detail: detail);
+      expect(check.canAppeal, isFalse);
+      expect(check.reason, contains('无法再次申诉'));
+      final request = adapter.requests.single;
+      expect(
+        request.path,
+        'https://example.test/workorder/v3/complain/bill/list',
+      );
+      expect(request.query['loginCode'], 'LOGINCODE');
+      expect(request.query['dealDate'], '2026-12-25 22:03:24');
+      expect(request.query['telPhone'], '13800138000');
     });
   });
 }
