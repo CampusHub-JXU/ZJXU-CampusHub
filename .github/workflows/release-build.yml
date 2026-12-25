@@ -135,7 +135,11 @@ jobs:
               "${stage}/JXU-CampusHub-${RELEASE_TAG}-${abi}.apk"
           done
 
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+          if existing="$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish)"; then
+            if ! jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$existing" >/dev/null; then
+              echo "Refusing to replace a published release or a draft for a different commit." >&2
+              exit 1
+            fi
             gh release upload "${RELEASE_TAG}" \
               "${stage}/JXU-CampusHub-${RELEASE_TAG}-arm64-v8a.apk" \
               "${stage}/JXU-CampusHub-${RELEASE_TAG}-armeabi-v7a.apk" \
