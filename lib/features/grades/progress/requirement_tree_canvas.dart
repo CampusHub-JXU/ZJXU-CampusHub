@@ -25,6 +25,7 @@ class RequirementTreeCanvas extends StatelessWidget {
     required this.roots,
     required this.onLeafTap,
     this.showBackground = true,
+    this.headerBelowToolbar,
   });
 
   final List<RequirementNode> roots;
@@ -32,6 +33,9 @@ class RequirementTreeCanvas extends StatelessWidget {
 
   /// 当外层页面已统一铺设 [GraphAuroraBackground] 时设为 false，避免双层叠加和接缝。
   final bool showBackground;
+
+  /// 紧跟搜索工具栏下方渲染的悬浮头（如主修 GPA 胶囊）。
+  final Widget? headerBelowToolbar;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +64,7 @@ class RequirementTreeCanvas extends StatelessWidget {
                   viewport: size,
                   reduced: reduced,
                   onTap: onLeafTap,
+                  headerBelowToolbar: headerBelowToolbar,
                 ),
               ),
             ),
@@ -143,11 +148,13 @@ class _Graph extends StatefulWidget {
     required this.viewport,
     required this.reduced,
     required this.onTap,
+    this.headerBelowToolbar,
   });
   final List<RequirementNode> nodes;
   final Size viewport;
   final bool reduced;
   final ValueChanged<RequirementNode> onTap;
+  final Widget? headerBelowToolbar;
 
   @override
   State<_Graph> createState() => _GraphState();
@@ -155,6 +162,8 @@ class _Graph extends StatefulWidget {
 
 class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
   final _view = TransformationController();
+  final _searchController = TextEditingController();
+  String _query = '';
   late final _expanded = {widget.nodes.first.id};
   late List<RequirementNode> _nodes;
   late List<int?> _parents;
@@ -247,6 +256,7 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _ticker.dispose();
     _view.dispose();
     super.dispose();
@@ -266,6 +276,100 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
     _view.value = Matrix4.identity();
     // 丢弃 InteractiveViewer 尚未结束的惯性平移。
     setState(() => _revision++);
+  }
+
+  List<RequirementNode> _branchNodes() {
+    final result = <RequirementNode>[];
+    void walk(RequirementNode node) {
+      if (node.children.isEmpty) return;
+      result.add(node);
+      for (final child in node.children) {
+        walk(child);
+      }
+    }
+
+    for (final root in widget.nodes) {
+      walk(root);
+    }
+    return result;
+  }
+
+  bool get _allExpanded {
+    final branches = _branchNodes();
+    return branches.isNotEmpty &&
+        branches.every((n) => _expanded.contains(n.id));
+  }
+
+  void _toggleExpandAll() {
+    final branches = _branchNodes();
+    if (branches.isEmpty) return;
+    final expand = !_allExpanded;
+    _ticker.stop();
+    _branch = null;
+    _expanded.clear();
+    if (expand) {
+      _expanded.addAll(branches.map((n) => n.id));
+    } else {
+      _expanded.add(widget.nodes.first.id);
+    }
+    _layout();
+    _view.value = Matrix4.identity();
+    setState(() => _revision++);
+  }
+
+  List<String>? _ancestorIds(List<RequirementNode> list, String targetId) {
+    for (final node in list) {
+      if (node.id == targetId) return <String>[node.id];
+      final childPath = _ancestorIds(node.children, targetId);
+      if (childPath != null) return <String>[node.id, ...childPath];
+    }
+    return null;
+  }
+
+  void _focusBranch(RequirementNode node) {
+    FocusScope.of(context).unfocus();
+    final path = _ancestorIds(widget.nodes, node.id) ?? <String>[node.id];
+    _ticker.stop();
+    _branch = null;
+    _expanded.addAll(path);
+    _searchController.clear();
+    _query = '';
+    _layout();
+    _view.value = Matrix4.identity();
+    setState(() => _revision++);
+  }
+
+  (
+    List<RequirementNode>,
+    List<({RequirementNode leaf, AcademicProgressCourse course})>,
+  )
+  _searchMatches(String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return (const [], const []);
+    final nodes = <RequirementNode>[];
+    final courses = <({RequirementNode leaf, AcademicProgressCourse course})>[];
+    void walk(RequirementNode node) {
+      if (node.name.toLowerCase().contains(q)) {
+        nodes.add(node);
+      }
+      if (node.children.isEmpty) {
+        for (final course in node.courses) {
+          if (course.courseName.toLowerCase().contains(q) ||
+              course.courseCode.toLowerCase().contains(q)) {
+            courses.add((leaf: node, course: course));
+          }
+        }
+      } else {
+        for (final child in node.children) {
+          walk(child);
+        }
+      }
+    }
+
+    for (final root in widget.nodes) {
+      walk(root);
+    }
+    return (nodes, courses);
   }
 
   void _release(int i, Offset velocity) {
@@ -291,75 +395,191 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
     final cs = Theme.of(context).colorScheme;
     final nodes = _nodes;
     final positions = _physics.positions;
-    return Stack(
-      fit: StackFit.expand,
+    final hasBranches = _branchNodes().isNotEmpty;
+    final allExpanded = hasBranches && _allExpanded;
+    final searching = _query.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InteractiveViewer(
-          key: ValueKey(_revision),
-          transformationController: _view,
-          minScale: .75,
-          maxScale: 4,
-          boundaryMargin: EdgeInsets.all(widget.viewport.longestSide / 2),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: SizedBox.fromSize(
-              size: _physics.size,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _Links(
-                        List.of(positions),
-                        _parents,
-                        nodes,
-                        cs.primary.withValues(alpha: .30),
-                        [
-                          for (var i = 0; i < nodes.length; i++)
-                            _physics.diameter(i) /
-                                2 *
-                                (_branch?.scales[i] ?? 1),
-                        ],
-                      ),
-                    ),
-                  ),
-                  for (final i in [
-                    for (var j = 0; j < nodes.length; j++)
-                      if (_physics.held != j && _branch?.source != j) j,
-                    ?_branch?.source,
-                    ?_physics.held,
-                  ])
-                    Positioned.fromRect(
-                      key: ValueKey(nodes[i].id),
-                      rect: Rect.fromCircle(
-                        center: positions[i],
-                        radius: _physics.diameter(i) / 2,
-                      ),
-                      child: _branch == null
-                          ? _node(i)
-                          : Transform.scale(
-                              scale: _branch!.scales[i],
-                              child: IgnorePointer(
-                                ignoring: i != _branch!.source,
-                                child: _node(i),
-                              ),
-                            ),
-                    ),
-                ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pageMargin,
+            AppSpacing.xs,
+            8,
+            AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: CampusGlassSearchBar(
+                  key: const ValueKey('progress-search-bar'),
+                  controller: _searchController,
+                  compact: true,
+                  hint: '搜索课程或模块',
+                  onChanged: (value) => setState(() => _query = value),
+                  onClear: () => setState(() {
+                    _searchController.clear();
+                    _query = '';
+                  }),
+                ),
               ),
-            ),
+              if (hasBranches) ...[
+                const SizedBox(width: 6),
+                CampusGlassIconButton(
+                  key: const ValueKey('progress-toggle-expand-all'),
+                  label: allExpanded ? '全部收起' : '全部展开',
+                  icon: allExpanded
+                      ? Icons.unfold_less_rounded
+                      : Icons.unfold_more_rounded,
+                  onPressed: _toggleExpandAll,
+                ),
+              ],
+              const SizedBox(width: 6),
+              CampusGlassIconButton(
+                label: '图谱复位',
+                icon: Icons.center_focus_strong_rounded,
+                onPressed: _reset,
+              ),
+            ],
           ),
         ),
-        Positioned(
-          top: 4,
-          right: 8,
-          child: CampusGlassIconButton(
-            label: '图谱复位',
-            icon: Icons.center_focus_strong_rounded,
-            onPressed: _reset,
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              InteractiveViewer(
+                key: ValueKey(_revision),
+                transformationController: _view,
+                minScale: .75,
+                maxScale: 4,
+                boundaryMargin: EdgeInsets.all(widget.viewport.longestSide / 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox.fromSize(
+                    size: _physics.size,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _Links(
+                              List.of(positions),
+                              _parents,
+                              nodes,
+                              cs.primary.withValues(alpha: .30),
+                              [
+                                for (var i = 0; i < nodes.length; i++)
+                                  _physics.diameter(i) /
+                                      2 *
+                                      (_branch?.scales[i] ?? 1),
+                              ],
+                            ),
+                          ),
+                        ),
+                        for (final i in [
+                          for (var j = 0; j < nodes.length; j++)
+                            if (_physics.held != j && _branch?.source != j) j,
+                          ?_branch?.source,
+                          ?_physics.held,
+                        ])
+                          Positioned.fromRect(
+                            key: ValueKey(nodes[i].id),
+                            rect: Rect.fromCircle(
+                              center: positions[i],
+                              radius: _physics.diameter(i) / 2,
+                            ),
+                            child: _branch == null
+                                ? _node(i)
+                                : Transform.scale(
+                                    scale: _branch!.scales[i],
+                                    child: IgnorePointer(
+                                      ignoring: i != _branch!.source,
+                                      child: _node(i),
+                                    ),
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.headerBelowToolbar != null && !searching)
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: widget.headerBelowToolbar!,
+                ),
+              if (searching) _buildSearchResults(context),
+            ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSearchResults(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final (matchedNodes, matchedCourses) = _searchMatches(_query);
+    final total = matchedNodes.length + matchedCourses.length;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.pageMargin,
+          0,
+          AppSpacing.pageMargin,
+          AppSpacing.md,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (widget.viewport.height - 64).clamp(120, 420),
+          ),
+          child: CampusGlassCard(
+            radius: CampusRadius.lg,
+            child: total == 0
+                ? Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Text(
+                      '未找到匹配的课程或模块',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xs,
+                    ),
+                    children: [
+                      for (final node in matchedNodes)
+                        _SearchResultRow(
+                          title: node.name,
+                          meta: node.children.isEmpty
+                              ? '${formatProgressCredits(node.earnedCredits)}/${formatProgressCredits(node.requiredCredits)} 学分'
+                              : '模块 · ${formatProgressCredits(node.earnedCredits)}/${formatProgressCredits(node.requiredCredits)} 学分',
+                          trailing: node.children.isEmpty
+                              ? Icons.chevron_right_rounded
+                              : Icons.account_tree_outlined,
+                          onTap: () => node.children.isEmpty
+                              ? widget.onTap(node)
+                              : _focusBranch(node),
+                        ),
+                      for (final hit in matchedCourses)
+                        _SearchResultRow(
+                          title: hit.course.courseName,
+                          meta: '${hit.leaf.name} · ${hit.course.status.label}',
+                          trailing: Icons.chevron_right_rounded,
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            widget.onTap(hit.leaf);
+                          },
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -644,4 +864,63 @@ class _Links extends CustomPainter {
 
   @override
   bool shouldRepaint(_Links oldDelegate) => true;
+}
+
+class _SearchResultRow extends StatelessWidget {
+  const _SearchResultRow({
+    required this.title,
+    required this.meta,
+    required this.trailing,
+    required this.onTap,
+  });
+
+  final String title;
+  final String meta;
+  final IconData trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.sm + 2,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Icon(trailing, size: 18, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
 }

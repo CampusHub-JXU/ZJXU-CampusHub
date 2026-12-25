@@ -167,6 +167,13 @@ void main() {
     // GPA 读数：教务口径主修绩点 + 来源说明，不写「累计 / 所有课程 GPA」。
     expect(find.text('主修平均学分绩点'), findsOneWidget);
     expect(find.text('3.120'), findsOneWidget);
+    // 搜索工具栏位于 GPA 读数上方。
+    expect(
+      tester
+          .getBottomLeft(find.byKey(const ValueKey('progress-search-bar')))
+          .dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.text('主修平均学分绩点')).dy),
+    );
     // 口径说明不常驻，收进读数行尾的 ⓘ。
     expect(find.textContaining('教务培养方案统计'), findsNothing);
     await tester.tap(find.byTooltip('GPA 口径说明'));
@@ -512,5 +519,55 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('3.120'), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
+
+  testWidgets('一键展开与收起所有嵌套分支', (tester) async {
+    await pumpPage(tester);
+
+    expect(find.text('其他必修课'), findsNothing);
+    expect(find.byTooltip('全部展开'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('全部展开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('其他必修课'), findsOneWidget);
+    expect(find.byTooltip('全部收起'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('全部收起'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('必修课合计'), findsOneWidget);
+    expect(find.text('其他必修课'), findsNothing);
+    expect(find.byTooltip('全部展开'), findsOneWidget);
+  });
+
+  testWidgets('搜索框可定位课程并打开明细弹层，也支持清空与空态', (tester) async {
+    await pumpPage(tester);
+
+    final searchField = find.descendant(
+      of: find.byKey(const ValueKey('progress-search-bar')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(searchField, '高等数学');
+    await tester.pumpAndSettle();
+
+    expect(find.text('高等数学C1'), findsOneWidget);
+    expect(find.textContaining('其他必修课 · 未过'), findsOneWidget);
+
+    await tester.tap(find.text('高等数学C1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CampusBottomSheet), findsOneWidget);
+    expect(find.textContaining('要求 56 学分 · 已获 32 学分'), findsOneWidget);
+
+    // 关闭弹层后测试无匹配结果态
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.enterText(searchField, '不存在的课程XYZ');
+    await tester.pumpAndSettle();
+    expect(find.text('未找到匹配的课程或模块'), findsOneWidget);
+
+    await tester.enterText(searchField, '');
+    await tester.pumpAndSettle();
+    expect(find.text('未找到匹配的课程或模块'), findsNothing);
   });
 }

@@ -366,39 +366,30 @@ class AcademicProgressViewState extends State<AcademicProgressView> {
           fit: StackFit.expand,
           children: [
             const IgnorePointer(child: GraphAuroraBackground()),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 下拉手势只覆盖概览，不抢占下方画布的拖动和双指缩放。
-                RefreshIndicator(
-                  onRefresh: _refreshView,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    child: AcademicProgressOverview(
-                      summary: report.summary,
-                      compact: compact,
-                      statusLine: _refreshing || _refreshFailed
-                          ? RefreshStatusLine(
-                              updatedAt: _updatedAt,
-                              refreshing: _refreshing,
-                              failed: _refreshFailed,
-                              failureMessage: _refreshFailureMessage,
-                              loadingLabel: '正在获取学业情况…',
-                            )
-                          : null,
-                    ),
+            RequirementTreeCanvas(
+              roots: report.roots,
+              showBackground: false,
+              onLeafTap: _showCourses,
+              // 下拉手势只覆盖概览，不抢占下方画布的拖动和双指缩放。
+              headerBelowToolbar: RefreshIndicator(
+                onRefresh: _refreshView,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: AcademicProgressOverview(
+                    summary: report.summary,
+                    compact: compact,
+                    statusLine: _refreshing || _refreshFailed
+                        ? RefreshStatusLine(
+                            updatedAt: _updatedAt,
+                            refreshing: _refreshing,
+                            failed: _refreshFailed,
+                            failureMessage: _refreshFailureMessage,
+                            loadingLabel: '正在获取学业情况…',
+                          )
+                        : null,
                   ),
                 ),
-                Expanded(
-                  child: ClipRect(
-                    child: RequirementTreeCanvas(
-                      roots: report.roots,
-                      showBackground: false,
-                      onLeafTap: _showCourses,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         );
