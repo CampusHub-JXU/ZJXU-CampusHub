@@ -416,7 +416,7 @@ class _GraphState extends State<_Graph> with SingleTickerProviderStateMixin {
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.pageMargin,
             AppSpacing.xs,
-            8,
+            AppSpacing.sm,
             AppSpacing.xs,
           ),
           child: Row(

@@ -264,7 +264,10 @@ class _ScheduleCustomCourseSheetState extends State<ScheduleCustomCourseSheet> {
                     ),
                     if (_nameError != null)
                       Padding(
-                        padding: const EdgeInsets.only(left: 4, top: 4),
+                        padding: const EdgeInsets.only(
+                          left: AppSpacing.xs,
+                          top: AppSpacing.xs,
+                        ),
                         child: Text(
                           _nameError!,
                           style: TextStyle(
