@@ -77,24 +77,56 @@ class _GraphBackground extends StatelessWidget {
     final seed = HSLColor.fromColor(cs.primary);
     Color tone(double shift, double lightness) => seed
         .withHue((seed.hue + shift) % 360)
-        .withSaturation(seed.saturation.clamp(.38, .72))
+        .withSaturation(
+          seed.saturation.clamp(dark ? .38 : .24, dark ? .72 : .48),
+        )
         .withLightness(lightness)
         .toColor();
-    return HomeFluidBackground(
-      downsample: false,
-      themeColor: tone(0, dark ? .24 : .64),
-      monetColors: [
-        tone(16, dark ? .16 : .72),
-        tone(-32, dark ? .28 : .57),
-        tone(4, dark ? .12 : .59),
-      ],
-      isDarkMode: dark,
-      intensity: .65,
-      opacity: 1,
-      animationSpeed: .45,
-      targetFps: 15,
-      idleFps: 12,
-      fallback: fallback,
+    return ColoredBox(
+      color: dark ? cs.surface : Colors.white,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          HomeFluidBackground(
+            downsample: false,
+            themeColor: tone(0, dark ? .24 : .82),
+            monetColors: [
+              tone(16, dark ? .16 : .90),
+              tone(-24, dark ? .28 : .79),
+              tone(4, dark ? .12 : .85),
+            ],
+            isDarkMode: dark,
+            intensity: dark ? .65 : .44,
+            opacity: dark ? 1 : .62,
+            animationSpeed: .45,
+            targetFps: 15,
+            idleFps: 12,
+            fallback: fallback,
+          ),
+          // 顶部柔和渐隐，消除与上方绩点卡片区域之间的水平硬接缝。
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: 96,
+              width: double.infinity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      cs.surface,
+                      cs.surface.withValues(alpha: dark ? .35 : .52),
+                      cs.surface.withValues(alpha: 0),
+                    ],
+                    stops: const [0, .40, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -521,18 +553,24 @@ class _NodeFace extends StatelessWidget {
     final ultra = CampusPrismTheme.ultra(context);
     final dark = cs.brightness == Brightness.dark;
     final tint = hub
-        ? Color.lerp(cs.surface, cs.primary, .44)!
-        : cs.surfaceContainerLowest;
+        ? Color.lerp(
+            dark ? cs.surface : Colors.white,
+            cs.primary,
+            dark ? .44 : .26,
+          )!
+        : (dark ? cs.surfaceContainerLowest : Colors.white);
     return LiquidGlass(
       borderRadius: BorderRadius.circular(radius),
       style: CampusGlassScope.of(context).apply(
         LiquidGlassStyle(
-          tint: tint.withValues(alpha: hub ? .32 : .18),
+          tint: tint.withValues(
+            alpha: dark ? (hub ? .32 : .18) : (hub ? .46 : .52),
+          ),
           blur: 2,
           bevel: radius * (ultra ? .69 : .52),
           refraction: radius * (ultra ? .84 : .58),
-          saturation: 1.08,
-          rim: dark ? .38 : .76,
+          saturation: dark ? 1.08 : 1.22,
+          rim: dark ? .38 : .92,
           rimWidth: ultra ? 1.7 : 1.25,
           rimTail: .18,
           rimFocus: .6,
@@ -541,9 +579,9 @@ class _NodeFace extends StatelessWidget {
       ),
       shadows: [
         BoxShadow(
-          color: cs.shadow.withValues(alpha: dark ? .28 : .12),
-          blurRadius: 12,
-          offset: const Offset(0, 5),
+          color: cs.shadow.withValues(alpha: dark ? .28 : .06),
+          blurRadius: dark ? 12 : 16,
+          offset: Offset(0, dark ? 5 : 6),
         ),
       ],
       child: face,
