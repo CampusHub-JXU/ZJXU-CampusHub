@@ -39,7 +39,18 @@ class RequirementTreeCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (roots.isEmpty) return const Center(child: Text('暂无培养方案数据'));
+    if (roots.isEmpty) {
+      if (headerBelowToolbar == null) {
+        return const Center(child: Text('暂无培养方案数据'));
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          headerBelowToolbar!,
+          const Expanded(child: Center(child: Text('暂无培养方案数据'))),
+        ],
+      );
+    }
     final root =
         roots.where((n) => n.children.isNotEmpty).firstOrNull ?? roots.first;
     final nodes = [

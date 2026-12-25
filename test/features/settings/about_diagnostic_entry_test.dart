@@ -27,7 +27,8 @@ void main() {
       find.text('性能诊断'),
       kPerfDiagnosticsEnabled ? findsOneWidget : findsNothing,
     );
-    // 原有诊断入口不受影响。
+    // 原有诊断入口不受影响（贡献者区块在上方，先滚动到目标位置）。
+    await tester.scrollUntilVisible(find.text('导出诊断报告'), 200);
     expect(find.text('导出诊断报告'), findsOneWidget);
   });
 

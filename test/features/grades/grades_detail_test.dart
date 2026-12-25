@@ -357,7 +357,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('成绩构成与占比'), findsOneWidget);
-      expect(find.text('-- 学分'), findsOneWidget);
+      expect(find.textContaining('-- 学分 · 绩点 3.9 · 考试'), findsOneWidget);
       expect(find.textContaining('临时超时'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
 

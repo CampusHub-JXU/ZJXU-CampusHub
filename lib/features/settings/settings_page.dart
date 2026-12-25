@@ -606,7 +606,7 @@ class _SettingsPageState extends State<SettingsPage>
 
     final String? statusText = switch (state) {
       CalendarSyncControlState.enabled =>
-        _control.isWaitingForIdentity ? '需重新登录' : null,
+        _control.isWaitingForIdentity ? '需重新登录' : '已开启',
       CalendarSyncControlState.off => null,
       CalendarSyncControlState.paused =>
         ZhengfangAuth.instance.verifiedStudentId == null
@@ -620,12 +620,15 @@ class _SettingsPageState extends State<SettingsPage>
       unawaited(nextValue ? _requestEnable() : _startScan());
     }
 
-    return PlainSwitchRow(
-      title: title,
-      subtitle: statusText,
-      value: isEnabled,
-      enabled: !_busy,
-      onChanged: handleToggle,
+    return Semantics(
+      label: title,
+      child: PlainSwitchRow(
+        title: title,
+        subtitle: statusText,
+        value: isEnabled,
+        enabled: !_busy,
+        onChanged: handleToggle,
+      ),
     );
   }
 
