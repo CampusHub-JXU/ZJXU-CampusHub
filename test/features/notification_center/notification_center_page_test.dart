@@ -4,6 +4,10 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:prism_ui/campus.dart';
+import 'package:jxu_campus_hub/shared/widgets/app_filter_chips.dart';
+import 'package:jxu_campus_hub/core/notification/feature_notification_inbox.dart';
 
 import 'package:jxu_campus_hub/core/notice/notice_fetch_service.dart';
 import 'package:jxu_campus_hub/core/notice/notice_model.dart';
@@ -92,6 +96,68 @@ void main() {
     tearDown(() {
       NoticeService.instance.debugReset();
       NoticeSyncStore.instance.debugReset();
+    });
+
+    testWidgets('窄屏双倍字号与未读变化均保留等宽玻璃分段，点击和滑动可切换', (tester) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: const NotificationCenterPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tabs = find.byType(CampusGlassSegmentedControl<int>);
+      expect(tabs, findsOneWidget);
+      final before = tester.getRect(tabs);
+      final inbox = FeatureNotificationInbox.instance;
+      final saved = inbox.items.value;
+      addTearDown(() => inbox.items.value = saved);
+      inbox.items.value = List.generate(
+        101,
+        (i) => FeatureNotificationItem(
+          id: '$i',
+          featureId: 'demo',
+          featureLabel: '提醒',
+          title: '通知$i',
+          body: '内容',
+          createdAt: DateTime(2026),
+        ),
+      );
+      for (final count in [1, 999, 0]) {
+        NoticeSyncStore.instance.unreadSummary.value = NoticeUnreadSummary(
+          count: count,
+          latest: const [],
+        );
+        await tester.pumpAndSettle();
+        expect(find.bySubtype<AppFilterChips>(), findsNothing);
+        expect(tester.getRect(tabs), before);
+        for (final label in ['教务处公告', '实践通知', '应用提醒']) {
+          final text = find.descendant(of: tabs, matching: find.text(label));
+          expect(text, findsOneWidget);
+          expect(
+            tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+            isFalse,
+          );
+        }
+        if (count > 0) {
+          expect(find.byTooltip('全部标为已读（$count 条未读）'), findsOneWidget);
+        }
+      }
+      await tester.tap(find.text('应用提醒'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CampusGlassSegmentedControl<int>>(tabs).value, 2);
+      expect(find.byTooltip('全部标为已读（101 条未读）'), findsOneWidget);
+      await tester.fling(find.byType(TabBarView), const Offset(280, 0), 800);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CampusGlassSegmentedControl<int>>(tabs).value, 1);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('顶栏使用实色，滚动页不创建 BackdropFilter', (tester) async {

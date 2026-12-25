@@ -67,6 +67,34 @@ void main() {
     );
   });
   const path = 'lib/features/demo.dart';
+  test('分段不能拼入计数、强制宽度或降级为旧选择器', () {
+    for (final example in [
+      r"CampusGlassSegmentedControl(items: {0: '通知 · $unread', 1:'首页'})",
+      "CampusGlassSegmentedControl(items: dynamicLabels)",
+      "SizedBox(width: narrow ? 88 : 104, child: CampusGlassSegmentedControl(items: const {0:'周',1:'日'}))",
+      "Container(width: w / 3, child: CampusGlassSegmentedControl(items: const {0:'周',1:'日'}))",
+      "ok ? CampusGlassSegmentedControl(items:const {0:'周',1:'日'}) : AppFilterChips(options: options)",
+      "SegmentedButton<bool>(segments: data)",
+    ]) {
+      expect(
+        checkUiCopy('Widget build()=> $example;', path),
+        isNotEmpty,
+        reason: example,
+      );
+    }
+    expect(
+      checkUiCopy(
+        "Widget build()=> CampusGlassSegmentedControl(items:const {0:'公告',1:'提醒'});",
+        path,
+      ),
+      isEmpty,
+    );
+    expect(
+      checkUiCopy("Widget filters()=> AppFilterChips(options: options);", path),
+      isEmpty,
+    );
+  });
+
   test('拒绝副标题、普通文字和拼接的说明文案，报告行号', () {
     for (final body in [
       "Tile(subtitle: '长按可切换自动模式')",

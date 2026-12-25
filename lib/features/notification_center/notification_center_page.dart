@@ -26,7 +26,6 @@ import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
-import '../../shared/widgets/app_filter_chips.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/app_status_tag.dart';
@@ -84,7 +83,7 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
   }
 
   void _onTabChanged() {
-    if (!_tabController.indexIsChanging) setState(() {});
+    setState(() {});
   }
 
   void _onUnreadChanged() {
@@ -114,9 +113,11 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
 
   @override
   Widget build(BuildContext context) {
-    final canMarkAllRead =
-        (_tabController.index == 0 && _unreadCount > 0) ||
-        (_tabController.index == 2 && _reminderUnreadCount > 0);
+    final unread = switch (_tabController.index) {
+      0 => _unreadCount,
+      2 => _reminderUnreadCount,
+      _ => 0,
+    };
     return Scaffold(
       appBar: GlassTopBar(
         centerTitle: _searchOpen ? false : null,
@@ -143,8 +144,8 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
             ),
           ),
           IconButton(
-            onPressed: canMarkAllRead ? _markAllRead : null,
-            tooltip: '全部标为已读',
+            onPressed: unread > 0 ? _markAllRead : null,
+            tooltip: unread > 0 ? '全部标为已读（$unread 条未读）' : '全部标为已读',
             icon: const Icon(Icons.done_all_rounded),
           ),
         ],
@@ -158,10 +159,10 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
               AppSpacing.lg,
               AppSpacing.xs,
             ),
-            child: _NoticeTabPills(
-              controller: _tabController,
-              unreadCount: _unreadCount,
-              reminderUnreadCount: _reminderUnreadCount,
+            child: CampusGlassSegmentedControl<int>(
+              items: const {0: '教务处公告', 1: '实践通知', 2: '应用提醒'},
+              value: _tabController.index,
+              onChanged: _tabController.animateTo,
             ),
           ),
           const SizedBox(height: 8),
@@ -181,54 +182,6 @@ class _NotificationCenterPageState extends State<NotificationCenterPage>
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 分类切换：教务处公告（带未读数）/ 实践通知 / 应用提醒（汇总各功能提醒）。
-class _NoticeTabPills extends StatelessWidget {
-  const _NoticeTabPills({
-    required this.controller,
-    required this.unreadCount,
-    required this.reminderUnreadCount,
-  });
-
-  final TabController controller;
-  final int unreadCount;
-  final int reminderUnreadCount;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final labels = {
-          0: unreadCount > 0 ? '教务处公告 · $unreadCount' : '教务处公告',
-          1: '实践通知',
-          2: reminderUnreadCount > 0 ? '应用提醒 · $reminderUnreadCount' : '应用提醒',
-        };
-        final segmentWidth = (MediaQuery.sizeOf(context).width - 32) / 3;
-        if (labels.values.every(
-          (label) =>
-              label.runes.length * MediaQuery.textScalerOf(context).scale(14) <=
-              segmentWidth - 8,
-        )) {
-          return CampusGlassSegmentedControl<int>(
-            items: labels,
-            value: controller.index,
-            onChanged: controller.animateTo,
-          );
-        }
-        return AppFilterChips<int>(
-          padding: EdgeInsets.zero,
-          options: [
-            for (final entry in labels.entries)
-              AppFilterOption(entry.key, entry.value),
-          ],
-          selected: controller.index,
-          onSelected: controller.animateTo,
-        );
-      },
     );
   }
 }
@@ -363,7 +316,6 @@ class _AppRemindersTab extends StatelessWidget {
             refresh: () => FeatureNotificationInbox.instance.load(force: true),
           );
         }
-        final cs = Theme.of(context).colorScheme;
         return RefreshIndicator(
           onRefresh: () => FeatureNotificationInbox.instance.load(force: true),
           child: ListView.separated(
@@ -391,26 +343,30 @@ class _AppRemindersTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        if (!item.read) ...[
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: cs.error,
-                              shape: BoxShape.circle,
-                            ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!item.read) ...[
+                                const Badge(smallSize: 7),
+                                const SizedBox(width: AppSpacing.compact),
+                              ],
+                              Flexible(child: AppStatusTag(item.featureLabel)),
+                            ],
                           ),
-                          const SizedBox(width: 6),
+                          Text(
+                            _formatTime(item.createdAt),
+                            style: context.appText.meta,
+                          ),
                         ],
-                        AppStatusTag(item.featureLabel),
-                        const Spacer(),
-                        Text(
-                          _formatTime(item.createdAt),
-                          style: context.appText.meta,
-                        ),
-                      ],
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(

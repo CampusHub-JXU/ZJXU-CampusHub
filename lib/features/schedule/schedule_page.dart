@@ -821,21 +821,16 @@ class _SchedulePageState extends State<SchedulePage>
                             ),
                           ),
                         ),
-                      SizedBox(
-                        width: MediaQuery.sizeOf(context).width < 360
-                            ? 88
-                            : 104,
-                        child: CampusGlassSegmentedControl<ScheduleViewMode>(
-                          items: const {
-                            ScheduleViewMode.week: '周',
-                            ScheduleViewMode.agenda: '日',
-                          },
-                          value: _controller.viewMode,
-                          onChanged: (mode) => _go(
-                            _controller.displayWeek,
-                            _controller.selectedWeekday,
-                            mode: mode,
-                          ),
+                      CampusGlassSegmentedControl<ScheduleViewMode>(
+                        items: const {
+                          ScheduleViewMode.week: '周',
+                          ScheduleViewMode.agenda: '日',
+                        },
+                        value: _controller.viewMode,
+                        onChanged: (mode) => _go(
+                          _controller.displayWeek,
+                          _controller.selectedWeekday,
+                          mode: mode,
                         ),
                       ),
                       if (_controller.courseChangeNotices.isNotEmpty)

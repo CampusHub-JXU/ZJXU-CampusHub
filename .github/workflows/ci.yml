@@ -173,7 +173,7 @@ jobs:
           test/features/notification_center/notification_center_practice_tab_test.dart
           test/features/notification_center/notification_center_page_test.dart
           test/features/dorm_electricity/dorm_electricity_page_test.dart
-      - name: Reject explanatory UI copy and exposed device addresses
+      - name: Reject segmented control fallbacks, dynamic tab labels, fixed widths, unsafe copy and device addresses
         if: ${{ !cancelled() }}
         run: dart tool/check_ui_copy.dart
       - name: Validate What's Changed for the upgrade screen
@@ -183,7 +183,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           test "$(git rev-parse HEAD:packages/prism_ui)" = "$(git -C packages/prism_ui rev-parse HEAD)"
-          flutter test --no-pub --concurrency=1 packages/prism_ui/test/campus/{tokens,menu,glass_level,interactions}_test.dart packages/prism_ui/test/widgets/liquid_glass_host_test.dart
+          flutter test --no-pub --concurrency=1 packages/prism_ui/test/campus/{tokens,menu,glass_level,interactions,gallery}_test.dart packages/prism_ui/test/widgets/liquid_glass_host_test.dart
 
   flutter:
     name: Flutter (${{ matrix.shard.name }})

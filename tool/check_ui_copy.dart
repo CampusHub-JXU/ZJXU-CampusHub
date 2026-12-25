@@ -69,9 +69,92 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
   final constants = <String, StringLiteral>{};
   final uses = <(SimpleIdentifier, _Slot)>[];
 
+  final _segmentScopes = <AstNode>{};
+  final _filterScopes = <AstNode, int>{};
+  final _constantMaps = <String>{};
+
+  bool _stableLabels(Expression? items) {
+    if (items is SimpleIdentifier) return _constantMaps.contains(items.name);
+    if (items is! SetOrMapLiteral) return false;
+    return items.elements.every((entry) {
+      if (entry is MapLiteralEntry) return entry.value is SimpleStringLiteral;
+      // A fixed enum catalog has one label per option; no counters or state.
+      if (entry is ForElement &&
+          entry.forLoopParts is ForEachPartsWithDeclaration &&
+          entry.body is MapLiteralEntry) {
+        final parts = entry.forLoopParts as ForEachPartsWithDeclaration;
+        final item = parts.loopVariable.name.lexeme;
+        final pair = entry.body as MapLiteralEntry;
+        return parts.iterable.toSource().endsWith('.values') &&
+            pair.key.toSource() == item &&
+            pair.value.toSource() == '$item.label';
+      }
+      return false;
+    });
+  }
+
+  void _checkSegments(ArgumentList node) {
+    final items = node.arguments
+        .whereType<NamedArgument>()
+        .where((a) => a.name.lexeme == 'items')
+        .firstOrNull;
+    if (!_stableLabels(items?.argumentExpression)) {
+      findings[node.offset] = '玻璃分段只用固定标题，未读数、数量和进度放在分段外';
+    }
+    for (
+      AstNode? p = node.parent?.parent;
+      p is NamedArgument && p.name.lexeme == 'child';
+      p = p.parent?.parent?.parent
+    ) {
+      final args = p.parent;
+      if (args is! ArgumentList) break;
+      final host = _callee(args.parent);
+      if (const {
+            'SizedBox',
+            'Container',
+            'ConstrainedBox',
+            'LimitedBox',
+            'FractionallySizedBox',
+          }.contains(host) &&
+          args.arguments.whereType<NamedArgument>().any(
+            (a) =>
+                const {
+                  'width',
+                  'widthFactor',
+                  'dimension',
+                  'maxWidth',
+                  'constraints',
+                }.contains(a.name.lexeme) &&
+                a.argumentExpression.toSource() != 'double.infinity',
+          )) {
+        findings[args.offset] = '玻璃分段由父布局和标签决定宽度，禁止外层硬编码宽度或按屏宽分档';
+      }
+    }
+  }
+
   @override
   void visitArgumentList(ArgumentList node) {
     final name = _callee(node.parent);
+    if (const {
+      'SegmentedButton',
+      'TabBar',
+      'CupertinoSegmentedControl',
+      'CupertinoSlidingSegmentedControl',
+    }.contains(name)) {
+      findings[node.offset] = '页面分段使用 CampusGlassSegmentedControl，禁止回退旧控件';
+    }
+    if (name == 'CampusGlassSegmentedControl' || name == 'AppFilterChips') {
+      final scope =
+          node.thisOrAncestorOfType<MethodDeclaration>() ??
+          node.thisOrAncestorOfType<FunctionDeclaration>() ??
+          node.root;
+      if (name == 'CampusGlassSegmentedControl') {
+        _segmentScopes.add(scope);
+        _checkSegments(node);
+      } else {
+        _filterScopes[scope] = node.offset;
+      }
+    }
     if (const {
       'Chip',
       'RawChip',
@@ -87,6 +170,11 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
+    if (node.isConst &&
+        node.initializer is SetOrMapLiteral &&
+        _stableLabels(node.initializer)) {
+      _constantMaps.add(node.name.lexeme);
+    }
     if (node.initializer case final StringLiteral literal) {
       constants[node.name.lexeme] = literal;
     }
@@ -274,6 +362,12 @@ List<String> checkUiCopy(String source, String path) {
   );
   final visitor = _CopyVisitor();
   unit.unit.accept(visitor);
+  for (final scope in visitor._segmentScopes) {
+    final offset = visitor._filterScopes[scope];
+    if (offset != null) {
+      visitor.findings[offset] = '玻璃分段不能按宽度或数据回退 AppFilterChips，独立筛选器请分开构建';
+    }
+  }
   for (final (use, mode) in visitor.uses) {
     final literal = visitor.constants[use.name];
     if (literal != null) visitor.check(literal, mode, use.offset);

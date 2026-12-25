@@ -564,23 +564,15 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         Text('登录趣智校园', style: text.rowTitleStrong),
         const SizedBox(height: AppSpacing.lg),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(
-              value: false,
-              label: Text('密码登录'),
-              icon: Icon(Icons.password_outlined),
-            ),
-            ButtonSegment(
-              value: true,
-              label: Text('验证码登录'),
-              icon: Icon(Icons.sms_outlined),
-            ),
-          ],
-          selected: {_smsMode},
-          onSelectionChanged: snapshot.busy
-              ? null
-              : (selection) => setState(() => _smsMode = selection.first),
+        IgnorePointer(
+          ignoring: snapshot.busy,
+          child: CampusGlassSegmentedControl<bool>(
+            items: const {false: '密码登录', true: '验证码登录'},
+            value: _smsMode,
+            onChanged: (sms) {
+              if (!snapshot.busy) setState(() => _smsMode = sms);
+            },
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
         TextField(
