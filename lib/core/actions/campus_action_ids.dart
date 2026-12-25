@@ -20,6 +20,7 @@ abstract final class CampusActionIds {
 
   static const electricityOpen = 'electricity.open';
   static const electricityRecharge = 'electricity.recharge';
+  static const qzxyBathOpen = 'qzxy-bath.open';
 
   static const libraryOpen = 'library.open';
 

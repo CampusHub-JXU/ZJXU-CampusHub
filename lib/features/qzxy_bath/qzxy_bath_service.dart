@@ -1,0 +1,945 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'qzxy_bath_api.dart';
+import 'qzxy_bath_ble.dart';
+import 'qzxy_bath_flow.dart';
+import 'qzxy_bath_protocol.dart';
+import 'qzxy_bath_store.dart';
+
+const Object _unset = Object();
+
+class QzxyBathSnapshot {
+  const QzxyBathSnapshot({
+    this.initializing = true,
+    this.refreshing = false,
+    this.busy = false,
+    this.progressTitle,
+    this.progressHint,
+    this.sessionExpired = false,
+    this.session,
+    this.device,
+    this.balance,
+    this.updatedAt,
+    this.balanceError,
+    this.bleState,
+    this.bleError,
+    this.hasPendingOpen = false,
+    this.inUse = false,
+    this.startedAt,
+    this.lastConsumeYuan,
+  });
+
+  final bool initializing;
+  final bool refreshing;
+  final bool busy;
+  final String? progressTitle;
+  final String? progressHint;
+  final bool sessionExpired;
+  final QzxyBathSession? session;
+  final QzxyBathBoundDevice? device;
+  final QzxyBathBalance? balance;
+  final DateTime? updatedAt;
+  final String? balanceError;
+  final QzxyBathDeviceState? bleState;
+  final String? bleError;
+  final bool hasPendingOpen;
+  final bool inUse;
+  final DateTime? startedAt;
+  final double? lastConsumeYuan;
+
+  bool get isLoggedIn => session != null;
+
+  QzxyBathSnapshot copyWith({
+    bool? initializing,
+    bool? refreshing,
+    bool? busy,
+    Object? progressTitle = _unset,
+    Object? progressHint = _unset,
+    bool? sessionExpired,
+    Object? session = _unset,
+    Object? device = _unset,
+    Object? balance = _unset,
+    Object? updatedAt = _unset,
+    Object? balanceError = _unset,
+    Object? bleState = _unset,
+    Object? bleError = _unset,
+    bool? hasPendingOpen,
+    bool? inUse,
+    Object? startedAt = _unset,
+    Object? lastConsumeYuan = _unset,
+  }) {
+    return QzxyBathSnapshot(
+      initializing: initializing ?? this.initializing,
+      refreshing: refreshing ?? this.refreshing,
+      busy: busy ?? this.busy,
+      progressTitle: identical(progressTitle, _unset)
+          ? this.progressTitle
+          : progressTitle as String?,
+      progressHint: identical(progressHint, _unset)
+          ? this.progressHint
+          : progressHint as String?,
+      sessionExpired: sessionExpired ?? this.sessionExpired,
+      session: identical(session, _unset)
+          ? this.session
+          : session as QzxyBathSession?,
+      device: identical(device, _unset)
+          ? this.device
+          : device as QzxyBathBoundDevice?,
+      balance: identical(balance, _unset)
+          ? this.balance
+          : balance as QzxyBathBalance?,
+      updatedAt: identical(updatedAt, _unset)
+          ? this.updatedAt
+          : updatedAt as DateTime?,
+      balanceError: identical(balanceError, _unset)
+          ? this.balanceError
+          : balanceError as String?,
+      bleState: identical(bleState, _unset)
+          ? this.bleState
+          : bleState as QzxyBathDeviceState?,
+      bleError: identical(bleError, _unset)
+          ? this.bleError
+          : bleError as String?,
+      hasPendingOpen: hasPendingOpen ?? this.hasPendingOpen,
+      inUse: inUse ?? this.inUse,
+      startedAt: identical(startedAt, _unset)
+          ? this.startedAt
+          : startedAt as DateTime?,
+      lastConsumeYuan: identical(lastConsumeYuan, _unset)
+          ? this.lastConsumeYuan
+          : lastConsumeYuan as double?,
+    );
+  }
+}
+
+class QzxyBathSettleReport {
+  const QzxyBathSettleReport({
+    required this.uploaded,
+    required this.cleared,
+    required this.consumeYuan,
+    required this.uploadError,
+    required this.clearDetail,
+  });
+
+  final bool uploaded;
+  final bool cleared;
+  final double? consumeYuan;
+  final String? uploadError;
+  final String clearDetail;
+}
+
+class _PendingOpen {
+  const _PendingOpen({
+    required this.address,
+    required this.wire,
+    this.orderNo,
+    this.preDeductMoney,
+  });
+
+  final String address;
+  final Uint8List wire;
+  final String? orderNo;
+  final String? preDeductMoney;
+}
+
+/// 洗澡（趣智校园）功能的状态与动作入口。
+///
+/// 会话与绑定设备经 [QzxyBathPersistentStore] 加密落盘；HTTP 走 [QzxyBathApi]；
+/// 蓝牙链路走 [QzxyBathBleTransport]；开阀/停阀状态机在 [QzxyBathWaterFlow]。
+/// 页面只监听本服务的 [QzxyBathSnapshot]，不直接接触协议细节。
+class QzxyBathService extends ChangeNotifier {
+  QzxyBathService({
+    QzxyBathApi? api,
+    QzxyBathPersistentStore? store,
+    QzxyBathBleTransport? transport,
+    Future<bool> Function()? permissionRequester,
+  }) : _api = api ?? QzxyBathApi(),
+       _store = store ?? const SecureQzxyBathStore(),
+       _transport = transport ?? FlutterBluePlusTransport(),
+       _permissionRequester =
+           permissionRequester ?? ensureQzxyBathBlePermissions;
+
+  static final QzxyBathService instance = QzxyBathService();
+
+  final QzxyBathApi _api;
+  final QzxyBathPersistentStore _store;
+  final QzxyBathBleTransport _transport;
+  final Future<bool> Function() _permissionRequester;
+
+  QzxyBathSnapshot _snapshot = const QzxyBathSnapshot();
+  QzxyBathSnapshot get snapshot => _snapshot;
+
+  _PendingOpen? _pendingOpen;
+  String? _deviceInfoRefreshedKey;
+  Future<void>? _refreshFuture;
+  bool _restoredOnce = false;
+  bool _disposed = false;
+
+  void _update(QzxyBathSnapshot next) {
+    _snapshot = next;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_transport.disconnect());
+    super.dispose();
+  }
+
+  /// 从加密存储恢复上次会话与绑定设备。
+  ///
+  /// 只在本次进程首次使用时读盘；页面重复进入不能覆盖内存里的用水中/待重发状态。
+  Future<void> restore() async {
+    if (_restoredOnce) return;
+    _restoredOnce = true;
+    _update(_snapshot.copyWith(initializing: true));
+    QzxyBathStoredState? stored;
+    try {
+      stored = await _store.read();
+    } catch (_) {
+      stored = null;
+    }
+    _update(
+      QzxyBathSnapshot(
+        initializing: false,
+        session: stored?.session,
+        device: stored?.device,
+      ),
+    );
+  }
+
+  Future<void> _persist() async {
+    try {
+      await _store.write(
+        QzxyBathStoredState(
+          session: _snapshot.session,
+          device: _snapshot.device,
+        ),
+      );
+    } catch (_) {
+      // 安全存储暂不可用时仍允许本次使用，下次进入再要求重新登录。
+    }
+  }
+
+  Future<void> _expireSession() async {
+    _pendingOpen = null;
+    _deviceInfoRefreshedKey = null;
+    try {
+      await _transport.disconnect();
+    } catch (_) {}
+    try {
+      await _store.clear();
+    } catch (_) {}
+    _update(const QzxyBathSnapshot(initializing: false, sessionExpired: true));
+  }
+
+  Future<T> _guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on QzxyBathSessionExpiredException catch (error) {
+      await _expireSession();
+      throw QzxyBathApiException(error.message, errorCode: 8);
+    }
+  }
+
+  QzxyBathSession _requireSession() {
+    final session = _snapshot.session;
+    if (session == null || !session.isComplete) {
+      throw const QzxyBathApiException('请先登录趣智校园账号');
+    }
+    return session;
+  }
+
+  QzxyBathBoundDevice _requireDevice() {
+    final device = _snapshot.device;
+    if (device == null) {
+      throw const QzxyBathApiException('请先绑定宿舍热水器');
+    }
+    return device;
+  }
+
+  void _validatePhone(String phone) {
+    if (!RegExp(r'^\d{11}$').hasMatch(phone.trim())) {
+      throw const QzxyBathApiException('请输入 11 位手机号');
+    }
+  }
+
+  // ── 登录 ──
+
+  Future<void> sendSmsCode(String phone) async {
+    _validatePhone(phone);
+    await _guard(() => _api.sendSmsCode(phone.trim()));
+  }
+
+  Future<void> loginWithPassword(String phone, String password) async {
+    _validatePhone(phone);
+    if (password.isEmpty) {
+      throw const QzxyBathApiException('请输入密码');
+    }
+    await _runBusy(() async {
+      final session = await _guard(
+        () => _api.loginWithPassword(phone.trim(), password),
+      );
+      await _transport.disconnect();
+      _pendingOpen = null;
+      await _store.write(QzxyBathStoredState(session: session));
+      _update(
+        QzxyBathSnapshot(
+          initializing: false,
+          session: session,
+          sessionExpired: false,
+        ),
+      );
+    });
+    await refresh();
+  }
+
+  Future<void> loginWithSms(String phone, String smsCode) async {
+    _validatePhone(phone);
+    if (smsCode.trim().isEmpty) {
+      throw const QzxyBathApiException('请输入短信验证码');
+    }
+    await _runBusy(() async {
+      final session = await _guard(
+        () => _api.loginWithSms(phone.trim(), smsCode.trim()),
+      );
+      await _transport.disconnect();
+      _pendingOpen = null;
+      await _store.write(QzxyBathStoredState(session: session));
+      _update(
+        QzxyBathSnapshot(
+          initializing: false,
+          session: session,
+          sessionExpired: false,
+        ),
+      );
+    });
+    await refresh();
+  }
+
+  Future<void> logout() async {
+    _pendingOpen = null;
+    try {
+      await _transport.disconnect();
+    } catch (_) {}
+    try {
+      await _store.clear();
+    } catch (_) {}
+    _update(const QzxyBathSnapshot(initializing: false));
+  }
+
+  // ── 刷新余额与设备状态 ──
+
+  Future<void> refresh() {
+    final existing = _refreshFuture;
+    if (existing != null) return existing;
+    final future = _refreshInner();
+    _refreshFuture = future;
+    return future.whenComplete(() {
+      if (identical(_refreshFuture, future)) _refreshFuture = null;
+    });
+  }
+
+  Future<void> _refreshInner() async {
+    final session = _snapshot.session;
+    if (session == null) return;
+    if (_disposed) return;
+    _update(
+      _snapshot.copyWith(refreshing: true, balanceError: null, bleError: null),
+    );
+    try {
+      try {
+        final balance = await _api.wallet(session);
+        if (_disposed) return;
+        _update(
+          _snapshot.copyWith(
+            balance: balance,
+            updatedAt: DateTime.now(),
+            balanceError: null,
+          ),
+        );
+      } on QzxyBathSessionExpiredException {
+        await _expireSession();
+        return;
+      } catch (error) {
+        if (_disposed) return;
+        _update(
+          _snapshot.copyWith(balanceError: qzxyBathThrowableMessage(error)),
+        );
+      }
+
+      final device = _snapshot.device;
+      if (device == null || _disposed) return;
+      QzxyBathBoundDevice activeDevice;
+      try {
+        activeDevice = await _refreshDeviceInfoIfNeeded(session, device);
+      } on QzxyBathSessionExpiredException {
+        return;
+      }
+      if (_disposed) return;
+      try {
+        final state = await _readState(activeDevice);
+        if (_disposed) return;
+        final pendingDelivered =
+            _pendingOpen != null &&
+            state?.deviceState == QzxyBathDeviceProtocol.stateInOrder;
+        if (pendingDelivered) _pendingOpen = null;
+        _update(
+          _snapshot.copyWith(
+            bleState: state,
+            bleError: state == null
+                ? (_transportError ?? '没读到热水器状态，请靠近水表后重试')
+                : null,
+            hasPendingOpen: _pendingOpen != null,
+            inUse: state == null
+                ? _snapshot.inUse
+                : (state.deviceState == QzxyBathDeviceProtocol.stateInOrder ||
+                      state.deviceState ==
+                          QzxyBathDeviceProtocol.stateCardConsuming ||
+                      (state.deviceState ==
+                              QzxyBathDeviceProtocol.stateSettling &&
+                          _snapshot.inUse)),
+          ),
+        );
+      } on QzxyBathApiException catch (error) {
+        if (_disposed) return;
+        _update(_snapshot.copyWith(bleError: error.message));
+      } catch (error) {
+        if (_disposed) return;
+        _update(_snapshot.copyWith(bleError: qzxyBathThrowableMessage(error)));
+      }
+    } finally {
+      if (!_disposed) _update(_snapshot.copyWith(refreshing: false));
+    }
+  }
+
+  String? get _transportError => _lastLink is QzxyBathBleDeviceLink
+      ? (_lastLink as QzxyBathBleDeviceLink).lastConnectError
+      : null;
+  QzxyBathDeviceLink? _lastLink;
+
+  Future<bool> _ensureBlePermissions() async {
+    final granted = await _permissionRequester();
+    if (!granted) {
+      throw const QzxyBathApiException('需要蓝牙权限才能连接热水器，请在系统设置中允许');
+    }
+    return true;
+  }
+
+  /// 旧版本绑定记录没有保存服务端 `realMac`；刷新时补查一次设备信息并落盘。
+  Future<QzxyBathBoundDevice> _refreshDeviceInfoIfNeeded(
+    QzxyBathSession session,
+    QzxyBathBoundDevice device,
+  ) async {
+    if (normalizeQzxyBathMac(device.info?.realMac ?? '') != null) {
+      return device;
+    }
+    final key =
+        '${session.userId}|${session.accountId}|${device.macAddress}|${device.boundAtMillis}';
+    if (_deviceInfoRefreshedKey == key) return device;
+    _deviceInfoRefreshedKey = key;
+    try {
+      final info = await _api.deviceInfo(session, device.macAddress);
+      if (info == null) return device;
+      final updated = device.copyWith(name: info.title, info: info);
+      if (_disposed) return updated;
+      _update(_snapshot.copyWith(device: updated));
+      await _persist();
+      return updated;
+    } on QzxyBathSessionExpiredException {
+      await _expireSession();
+      rethrow;
+    }
+  }
+
+  String _connectionAddress(QzxyBathBoundDevice device) {
+    return qzxyBathBleConnectionAddress(
+      boundAddress: device.macAddress,
+      realMac: device.info?.realMac,
+      serverMac: device.info?.macAddress,
+    );
+  }
+
+  QzxyBathWaterFlow _createFlow(QzxyBathBoundDevice device) {
+    final link = QzxyBathBleDeviceLink(
+      transport: _transport,
+      address: _connectionAddress(device),
+    );
+    _lastLink = link;
+    return QzxyBathWaterFlow(link: link, gateway: _ServiceGateway(this));
+  }
+
+  Future<QzxyBathDeviceState?> _readState(QzxyBathBoundDevice device) async {
+    await _ensureBlePermissions();
+    final flow = _createFlow(device);
+    return flow.readState();
+  }
+
+  // ── 设备绑定 ──
+
+  Future<QzxyBathDeviceInfo> bindByMac(String rawMac) async {
+    final session = _requireSession();
+    final mac = normalizeQzxyBathMac(rawMac);
+    if (mac == null) {
+      throw const QzxyBathApiException('没有识别到有效的水表编号，请扫水表上的二维码或搜索附近水表');
+    }
+    return _runBusy<QzxyBathDeviceInfo>(() async {
+      final info = await _guard(() => _api.deviceInfo(session, mac));
+      if (info == null) {
+        throw const QzxyBathApiException(
+          '服务端找不到这台热水器，请确认二维码正确或改用「搜索附近水表」；本功能仅支持趣智校园登记的宿舍热水器',
+        );
+      }
+      await _transport.disconnect();
+      _pendingOpen = null;
+      _deviceInfoRefreshedKey = null;
+      final device = QzxyBathBoundDevice(
+        macAddress: mac,
+        name: info.title,
+        info: info,
+        boundAtMillis: DateTime.now().millisecondsSinceEpoch,
+      );
+      _update(
+        _snapshot.copyWith(
+          device: device,
+          bleState: null,
+          bleError: null,
+          inUse: false,
+          startedAt: null,
+        ),
+      );
+      await _persist();
+      return info;
+    });
+  }
+
+  Future<void> unbindDevice() async {
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍后');
+    }
+    try {
+      await _transport.disconnect();
+    } catch (_) {}
+    _pendingOpen = null;
+    _update(
+      _snapshot.copyWith(
+        device: null,
+        bleState: null,
+        bleError: null,
+        inUse: false,
+        startedAt: null,
+        hasPendingOpen: false,
+      ),
+    );
+    await _persist();
+  }
+
+  Future<List<QzxyBathNearbyDevice>> scanNearby() async {
+    _requireSession();
+    await _ensureBlePermissions();
+    return _transport.discover();
+  }
+
+  /// 附近搜索弹层关闭时停掉扫描，不主动断开已建立的连接。
+  Future<void> disconnectScanOnly() async {
+    try {
+      await _transport.stopScan();
+    } catch (_) {}
+  }
+
+  // ── 开关水 ──
+
+  Future<void> startWater() async {
+    final session = _requireSession();
+    final device = _requireDevice();
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍候');
+    }
+    if (_pendingOpen != null) {
+      throw const QzxyBathApiException('上一笔开阀数据还没送到设备，请先点「重发开阀数据」');
+    }
+    await _ensureBlePermissions();
+    await _runBusy(() async {
+      final flow = _createFlow(device);
+      flow.onStep = (step) => _setProgress(step.title, step.hint);
+      final info = device.info;
+      if (info == null) {
+        throw const QzxyBathApiException('缺少设备登记信息，请重新绑定热水器');
+      }
+      final outcome = await _guard(
+        () => flow.open(
+          order: (state) async {
+            _setProgress('正在申请开阀', '服务端校验订单并预扣费用');
+            final order = await _orderOpen(
+              session: session,
+              device: device,
+              info: info,
+              state: state,
+            );
+            final wire = QzxyBathFrame.decodeWireText(
+              order.downData!,
+              expectedFunctionCode: QzxyBathCommand.downRate,
+            );
+            if (wire == null) {
+              throw const QzxyBathApiException('服务端返回的开阀数据无法解析');
+            }
+            _pendingOpen = _PendingOpen(
+              address: _connectionAddress(device),
+              wire: wire,
+              orderNo: order.orderNo,
+              preDeductMoney: order.preDeductMoney,
+            );
+            _update(_snapshot.copyWith(hasPendingOpen: true));
+            return wire;
+          },
+        ),
+      );
+      if (outcome is QzxyBathOpened) {
+        _pendingOpen = null;
+        _update(
+          _snapshot.copyWith(
+            inUse: true,
+            startedAt: DateTime.now(),
+            hasPendingOpen: false,
+            bleError: null,
+            bleState: QzxyBathDeviceState(
+              projectId: 0,
+              deviceId: 0,
+              accountId: 0,
+              snCode: '',
+              deviceState: QzxyBathDeviceProtocol.stateInOrder,
+              randomNumber: '',
+              mainType: 0,
+              subType: 0,
+            ),
+          ),
+        );
+        unawaited(refresh());
+        return;
+      }
+      if (outcome is QzxyBathBlocked) {
+        throw QzxyBathApiException('${outcome.reason}：${outcome.detail}');
+      }
+    });
+  }
+
+  Future<QzxyBathRateOrderData> _orderOpen({
+    required QzxyBathSession session,
+    required QzxyBathBoundDevice device,
+    required QzxyBathDeviceInfo info,
+    required QzxyBathDeviceState state,
+  }) async {
+    final mainType = state.mainType ?? int.tryParse(info.bigTypeId ?? '') ?? 0;
+    final subType = state.subType ?? int.tryParse(info.smallTypeId ?? '') ?? 0;
+    final serverMac =
+        normalizeQzxyBathMac(info.realMac ?? '')?.replaceAll(':', '') ??
+        normalizeQzxyBathMac(info.macAddress ?? '')?.replaceAll(':', '') ??
+        normalizeQzxyBathMac(device.macAddress)?.replaceAll(':', '');
+    final macAddress =
+        (serverMac != null && serverMac.length == 12
+                ? serverMac
+                : device.macAddress.replaceAll(RegExp(r'[^0-9A-Fa-f]'), ''))
+            .toUpperCase();
+    final deviceId = (info.deviceId?.trim().isNotEmpty ?? false)
+        ? info.deviceId!.trim()
+        : state.deviceId.toString();
+    final request = QzxyBathRateOrderRequest(
+      macAddress: macAddress,
+      macTypeHex:
+          '${mainType.toRadixString(16).padLeft(2, '0')}'
+          '${subType.toRadixString(16).padLeft(2, '0')}',
+      protocolType: state.protocolType ?? '',
+      deviceId: deviceId,
+      bigTypeId: info.bigTypeId ?? mainType.toString(),
+      smallTypeId: info.smallTypeId ?? subType.toString(),
+      randomNumber: state.randomNumber,
+    );
+    try {
+      return await _api.rateOrder(session, request, useLegacyFieldNames: true);
+    } on QzxyBathApiException catch (error) {
+      if (error.errorCode != 170) rethrow;
+      // 官方 App 内部按 MyApp.notBLE 走两套字段名；旧口径被拒时用 modern 口径再签一次。
+      // 签名不对时服务端不创建订单，重试不会产生第二笔预扣。
+      return _api.rateOrder(session, request, useLegacyFieldNames: false);
+    }
+  }
+
+  Future<void> resendOpen() async {
+    final pending = _pendingOpen;
+    _requireSession();
+    _requireDevice();
+    if (pending == null) {
+      throw const QzxyBathApiException('没有待重发的开阀数据');
+    }
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍候');
+    }
+    await _ensureBlePermissions();
+    await _runBusy(() async {
+      final link = QzxyBathBleDeviceLink(
+        transport: _transport,
+        address: pending.address,
+      );
+      _lastLink = link;
+      _setProgress('正在重发开阀指令', '请保持手机靠近热水器');
+      if (!await link.reconnect()) {
+        throw QzxyBathApiException(link.lastConnectError ?? '没连上热水器');
+      }
+      final flow = QzxyBathWaterFlow(
+        link: link,
+        gateway: _ServiceGateway(this),
+      );
+      final state = await flow.readState();
+      if (state == null) {
+        throw const QzxyBathApiException('没读到热水器状态，请保持手机靠近水表后再试');
+      }
+      if (state.deviceState == QzxyBathDeviceProtocol.stateInOrder) {
+        // 设备其实已经收到开阀指令（回包超时），直接按已开阀处理。
+        _pendingOpen = null;
+        _update(
+          _snapshot.copyWith(
+            inUse: true,
+            startedAt: DateTime.now(),
+            hasPendingOpen: false,
+            bleState: state,
+            bleError: null,
+          ),
+        );
+        return;
+      }
+      if (state.deviceState != QzxyBathDeviceProtocol.stateIdle) {
+        throw QzxyBathApiException(
+          '热水器当前不能重发开阀数据：${QzxyBathDeviceProtocol.stateText(state.deviceState)}',
+        );
+      }
+      final reply = await link.sendWire(
+        QzxyBathCommand.downRate,
+        pending.wire,
+        QzxyBathWaterFlow.responseTimeoutMillis,
+      );
+      if (reply == null) {
+        throw const QzxyBathApiException(
+          '开阀指令仍没送到热水器。服务端已下单并预扣，请靠近水表再试，或用官方趣智校园处理这一单',
+        );
+      }
+      final response = QzxyBathDeviceProtocol.decodeResponse(
+        QzxyBathFrame.unwrap(reply) ?? reply,
+      );
+      if (response == null || !response.success) {
+        throw QzxyBathApiException(
+          '热水器拒绝了重发的开阀指令（${response?.summary ?? '回包无法解析'}）',
+        );
+      }
+      _pendingOpen = null;
+      _update(
+        _snapshot.copyWith(
+          inUse: true,
+          startedAt: DateTime.now(),
+          hasPendingOpen: false,
+          bleState: state,
+          bleError: null,
+        ),
+      );
+    });
+  }
+
+  Future<QzxyBathSettleReport> stopWater() async {
+    _requireSession();
+    final device = _requireDevice();
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍候');
+    }
+    await _ensureBlePermissions();
+    QzxyBathSettleReport? report;
+    await _runBusy(() async {
+      final flow = _createFlow(device);
+      flow.onStep = (step) => _setProgress(step.title, step.hint);
+      final outcome = await _guard(
+        () => flow.stop(delay: (duration) => Future<void>.delayed(duration)),
+      );
+      if (outcome is QzxyBathBlocked) {
+        if (outcome.kind == QzxyBathBlockedKind.deviceIdle) {
+          _pendingOpen = null;
+          _update(
+            _snapshot.copyWith(
+              inUse: false,
+              startedAt: null,
+              hasPendingOpen: false,
+            ),
+          );
+        }
+        throw QzxyBathApiException('${outcome.reason}：${outcome.detail}');
+      }
+      if (outcome is QzxyBathSettled) {
+        final consumeYuan = _milliToYuan(outcome.consumeMoney);
+        _pendingOpen = null;
+        QzxyBathDeviceState? latest;
+        try {
+          latest = await flow.readState();
+        } catch (_) {}
+        _update(
+          _snapshot.copyWith(
+            inUse: false,
+            startedAt: null,
+            hasPendingOpen: false,
+            lastConsumeYuan: outcome.uploaded ? consumeYuan : null,
+            bleState: latest,
+            bleError: latest == null ? '已停止用水，但没读回设备最新状态，可手动刷新' : null,
+          ),
+        );
+        report = QzxyBathSettleReport(
+          uploaded: outcome.uploaded,
+          cleared: outcome.cleared,
+          consumeYuan: consumeYuan,
+          uploadError: outcome.uploadError,
+          clearDetail: outcome.clearDetail,
+        );
+      }
+    });
+    if (report == null) {
+      throw const QzxyBathApiException('结束用水没有返回结果，请重试');
+    }
+    if (report!.uploaded) {
+      unawaited(refresh());
+    }
+    return report!;
+  }
+
+  /// 显式清除设备上的未结算记录（设备状态 3 时可用）。
+  Future<void> clearDeviceRecord() async {
+    _requireSession();
+    final device = _requireDevice();
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍候');
+    }
+    await _ensureBlePermissions();
+    await _runBusy(() async {
+      final flow = _createFlow(device);
+      flow.onStep = (step) => _setProgress(step.title, step.hint);
+      final state = await flow.readState();
+      if (state == null) {
+        throw QzxyBathApiException(
+          (flow.link is QzxyBathBleDeviceLink
+                  ? (flow.link as QzxyBathBleDeviceLink).lastConnectError
+                  : null) ??
+              '没连上热水器，请靠近水表后重试',
+        );
+      }
+      if (state.deviceState !=
+          QzxyBathDeviceProtocol.stateFinishedUncollected) {
+        throw QzxyBathApiException(
+          '设备当前没有待清除的消费记录（${QzxyBathDeviceProtocol.stateText(state.deviceState)}）',
+        );
+      }
+      final raw = await flow.link.request(
+        QzxyBathCommand.collectConsume,
+        const [0x00],
+        QzxyBathWaterFlow.responseTimeoutMillis,
+      );
+      final response = raw == null
+          ? null
+          : QzxyBathDeviceProtocol.decodeResponse(
+              QzxyBathFrame.unwrap(raw) ?? raw,
+            );
+      if (response == null ||
+          !response.success ||
+          QzxyBathDeviceProtocol.parseConsumption(response.payload) == null) {
+        throw const QzxyBathApiException('没读到设备上的消费记录，请重试');
+      }
+      final result = await flow.clearRecord(record: response.payload);
+      final latest = await flow.readState();
+      _update(
+        _snapshot.copyWith(
+          bleState: latest,
+          inUse: false,
+          startedAt: null,
+          bleError: result.cleared ? null : result.detail,
+        ),
+      );
+      if (!result.cleared) {
+        throw QzxyBathApiException('没能清除设备记录：${result.detail}');
+      }
+    });
+  }
+
+  Future<T> _runBusy<T>(Future<T> Function() action) async {
+    if (_snapshot.busy) {
+      throw const QzxyBathApiException('正在操作中，请稍候');
+    }
+    _update(_snapshot.copyWith(busy: true));
+    try {
+      return await action();
+    } finally {
+      _update(
+        _snapshot.copyWith(
+          busy: false,
+          progressTitle: null,
+          progressHint: null,
+        ),
+      );
+    }
+  }
+
+  void _setProgress(String title, String hint) {
+    _update(_snapshot.copyWith(progressTitle: title, progressHint: hint));
+  }
+
+  double? _milliToYuan(String? milli) {
+    final value = double.tryParse(milli ?? '');
+    return value == null ? null : value / 1000;
+  }
+
+  /// 页面退出时调用：不在用水中就断开蓝牙，把水表让给其他同学。
+  Future<void> handlePageClosed() async {
+    if (_snapshot.inUse || _snapshot.busy) return;
+    try {
+      await _transport.stopScan();
+      await _transport.disconnect();
+    } catch (_) {}
+  }
+
+  QzxyBathApi get api => _api;
+}
+
+class _ServiceGateway implements QzxyBathGateway {
+  _ServiceGateway(this._service);
+
+  final QzxyBathService _service;
+
+  @override
+  Future<QzxyBathUpload> uploadConsume({
+    required String xfData,
+    required String randomNumber,
+    required String protocolType,
+  }) async {
+    final session = _service.snapshot.session;
+    if (session == null) {
+      return const QzxyBathUpload(error: '登录已失效，请重新登录', errorCode: 8);
+    }
+    try {
+      final result = await _service.api.uploadConsume(
+        session,
+        xfData: xfData,
+        randomNumber: randomNumber,
+        protocolType: protocolType,
+      );
+      return QzxyBathUpload(
+        clData: result.clData,
+        consumeMoney: result.consumeMoney,
+      );
+    } on QzxyBathSessionExpiredException catch (error) {
+      await _service._expireSession();
+      return QzxyBathUpload(error: error.message, errorCode: 8);
+    } on QzxyBathApiException catch (error) {
+      return QzxyBathUpload(
+        error: qzxyBathErrorCopy(error.errorCode, error.message),
+        errorCode: error.errorCode,
+      );
+    } catch (error) {
+      return QzxyBathUpload(error: qzxyBathThrowableMessage(error));
+    }
+  }
+}
