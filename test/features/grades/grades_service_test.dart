@@ -24,12 +24,17 @@ import '../../helpers/mock_http_client_adapter.dart';
 import '../../helpers/test_setup.dart';
 import '../../helpers/credential_store_test_ext.dart';
 
-Map<String, Object?> gradeItem({String name = '大学英语', String gpa = '3.8'}) => {
+Map<String, Object?> gradeItem({
+  String name = '大学英语',
+  String gpa = '3.8',
+  String? rank,
+}) => {
   'kcmc': name,
   'cj': '良好',
   'bfzcj': '86',
   'jd': gpa,
   'xf': '2.0',
+  'kccjpm': ?rank,
 };
 
 ResponseBody jsonBody(Object? data, {int statusCode = 200}) {
@@ -187,7 +192,7 @@ void main() {
         expect(options.data, contains('queryModel.showCount=100'));
         expect(options.data, contains('queryModel.currentPage=1'));
         return jsonBody({
-          'items': [gradeItem()],
+          'items': [gradeItem(rank: '5/40')],
         });
       });
       DioClient.instance.dio.httpClientAdapter = adapter;
@@ -198,6 +203,8 @@ void main() {
       expect(result, hasLength(1));
       expect(result.single.courseName, '大学英语');
       expect(result.single.gpaPoints, 3.8);
+      // 教务响应即便带回旧排名键，也不当作排名来源。
+      expect(result.single.yibanRank, '');
     });
 
     group('pagination (showCount=100 per page)', () {

@@ -36,6 +36,7 @@ class GradesDetailSheet extends StatefulWidget {
 
 class _GradesDetailSheetState extends State<GradesDetailSheet> {
   bool _loading = true;
+  bool _showMoreInfo = false;
   GradeDetailResult? _result;
   String? _error;
 
@@ -95,6 +96,23 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
       if (grade.courseRequirement.isNotEmpty) grade.courseRequirement,
       if (grade.academicYear.isNotEmpty && grade.semester.isNotEmpty)
         '${grade.academicYear} ${grade.semester}',
+    ];
+    final primaryInfoRows = <(String, String)>[
+      if (grade.courseCode.isNotEmpty) ('课程代码', grade.courseCode),
+      if (grade.remark.isNotEmpty) ('备注', grade.remark),
+      if (grade.yibanRank.isNotEmpty) ('班排名', grade.yibanRank),
+      if (grade.yibanRank.isNotEmpty) ('排名来源', '易班「我的成绩」'),
+    ];
+    final secondaryInfoRows = <(String, String)>[
+      if (grade.courseCategory.isNotEmpty &&
+          grade.courseCategory != grade.courseRequirement)
+        ('课程类别', grade.courseCategory),
+      if (grade.teachingClassName.isNotEmpty) ('教学班', grade.teachingClassName),
+      if (grade.courseMark.isNotEmpty) ('课程标记', grade.courseMark),
+    ];
+    final visibleInfoRows = [
+      ...primaryInfoRows,
+      if (_showMoreInfo) ...secondaryInfoRows,
     ];
 
     return Padding(
@@ -168,7 +186,65 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
               ),
               if (tags.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Wrap(spacing: AppSpacing.md, runSpacing: AppSpacing.xs, children: [for (final tag in tags) Text(tag, style: text.meta)]),
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final tag in tags) Text(tag, style: text.meta),
+                  ],
+                ),
+              ],
+              if (visibleInfoRows.isNotEmpty ||
+                  secondaryInfoRows.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                CampusCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.xs,
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < visibleInfoRows.length; i++) ...[
+                        if (i > 0) const Divider(height: 1),
+                        _buildInfoRow(visibleInfoRows[i]),
+                      ],
+                      if (secondaryInfoRows.isNotEmpty) ...[
+                        if (visibleInfoRows.isNotEmpty)
+                          const Divider(height: 1),
+                        InkWell(
+                          key: const Key('grades_detail_more_info'),
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.control,
+                          ),
+                          onTap: () =>
+                              setState(() => _showMoreInfo = !_showMoreInfo),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _showMoreInfo ? '收起' : '更多',
+                                    style: text.meta,
+                                  ),
+                                ),
+                                Icon(
+                                  _showMoreInfo
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 20,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ],
               const SizedBox(height: AppSpacing.lg),
               Text(
@@ -181,6 +257,21 @@ class _GradesDetailSheetState extends State<GradesDetailSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildInfoRow((String, String) row) {
+    final text = context.appText;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 112, child: Text(row.$1, style: text.meta)),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: Text(row.$2, style: text.body)),
+        ],
       ),
     );
   }
