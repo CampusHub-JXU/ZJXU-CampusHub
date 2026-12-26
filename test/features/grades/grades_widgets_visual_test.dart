@@ -14,6 +14,7 @@ GradeEntry _entry({
   String? grade,
   double credits = 2,
   double gpa = 3.5,
+  String yibanRank = '',
 }) => GradeEntry(
   courseName: course,
   grade: grade ?? score,
@@ -25,6 +26,7 @@ GradeEntry _entry({
   examType: '',
   assessmentMethod: '考试',
   courseRequirement: '',
+  yibanRank: yibanRank,
 );
 
 void main() {
@@ -59,6 +61,17 @@ void main() {
     expect(tester.widget<Text>(find.text('95')).style?.color, cs.primary);
     expect(tester.widget<Text>(find.text('82')).style?.color, cs.onSurface);
     expect(tester.widget<Text>(find.text('52')).style?.color, cs.error);
+  });
+
+  testWidgets('course row shows yiban class rank', (tester) async {
+    await pumpApp(
+      tester,
+      GradesCourseRow(
+        grade: _entry(course: '数据结构', score: '89', credits: 4, yibanRank: '3'),
+      ),
+    );
+
+    expect(find.text('4 学分  班排名 3  考试  绩点 3.5'), findsOneWidget);
   });
 
   testWidgets('course row colors letter grades by band', (tester) async {

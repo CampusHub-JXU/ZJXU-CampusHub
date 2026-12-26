@@ -325,6 +325,13 @@ void main() {
         semesterCode: '3',
         teachingClassId: 'JXB_DS_1',
         teacherName: '陈教授',
+        collegeName: '信息科学与工程学院',
+        courseCode: 'CS201',
+        courseCategory: '专业核心课',
+        yibanRank: '3',
+        courseMark: '正常',
+        remark: '期末缓考',
+        teachingClassName: '2025-2026-1-数据结构-01',
       );
 
       var attempt = 0;
@@ -358,9 +365,38 @@ void main() {
 
       expect(find.text('成绩构成与占比'), findsOneWidget);
       expect(find.text('-- 学分'), findsOneWidget);
+      expect(find.text('班排名 3'), findsNothing);
+      expect(find.text('班排名'), findsOneWidget);
+      expect(find.text('排名来源'), findsOneWidget);
+      expect(find.text('易班「我的成绩」'), findsOneWidget);
+      // 课程详情只展示该课程的「班排名」，总分班级排名只留在概览卡。
+      expect(find.text('当前总分班级排名'), findsNothing);
+      expect(find.text('共 33 人，第 15 名'), findsNothing);
+      expect(find.text('课程代码'), findsOneWidget);
+      expect(find.text('CS201'), findsOneWidget);
+      expect(find.text('备注'), findsOneWidget);
+      expect(find.text('期末缓考'), findsOneWidget);
+      // 课程类别/教学班/课程标记默认收在「更多」里。
+      expect(find.text('课程类别'), findsNothing);
+      expect(find.text('教学班'), findsNothing);
+      expect(find.text('课程标记'), findsNothing);
+      expect(find.text('更多'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('更多'));
+      await tester.tap(find.text('更多'));
+      await tester.pump();
+      expect(find.text('课程类别'), findsOneWidget);
+      expect(find.text('专业核心课'), findsOneWidget);
+      expect(find.text('教学班'), findsOneWidget);
+      expect(find.text('2025-2026-1-数据结构-01'), findsOneWidget);
+      expect(find.text('课程标记'), findsOneWidget);
+      expect(find.text('正常'), findsOneWidget);
+      expect(find.text('收起'), findsOneWidget);
+      expect(find.textContaining('信息科学与工程学院'), findsOneWidget);
       expect(find.textContaining('临时超时'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('重试'));
       await tester.tap(find.text('重试'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
