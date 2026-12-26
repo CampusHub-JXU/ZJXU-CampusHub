@@ -56,6 +56,12 @@ enum CasService {
   /// [CasSession.ensure]。
   physicalTest('http://jkjy.zjxu.edu.cn/weixin/login.jsp'),
 
+  /// 易班/服务大厅「健康嘉大」的体测入口 CAS 回调。
+  ///
+  /// 与 [physicalTest] 指向同一学生服务平台，但登录回调是根路径
+  /// `/login.jsp`；作为独立通道用于主通道失败回退与测速选路。
+  physicalTestYiban('http://jkjy.zjxu.edu.cn/login.jsp'),
+
   /// 畅行嘉大（zhx）CAS 回调：ticket 校验后站点签发一次性 tokenId。
   /// 资源入口（`/api/cas_wap_login`、`/api/*`）不是 service，禁止传给
   /// [CasSession.ensure]；WebVPN 路由经 `zhx.zjxu.edu.cn` host 映射
