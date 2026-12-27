@@ -15,6 +15,7 @@ abstract final class CampusActionIds {
 
   static const campusCardOpen = 'campus-card.open';
   static const campusCardLoss = 'campus-card.loss';
+  static const campusCardLostFound = 'campus-card.lost-found';
   static const campusCardPayment = 'campus-card.payment';
   static const campusCardRecharge = 'campus-card.recharge';
   static const campusCardResetPassword = 'campus-card.reset-password';
@@ -34,5 +35,8 @@ abstract final class CampusActionIds {
 
   static const oneStopServiceOpen = 'one-stop-service.open';
   static const microLifeOpen = 'micro-life.open';
+  static const smartRepairOpen = 'smart-repair.open';
+  static const mentalHealthOpen = 'mental-health.open';
+  static const jiaAiOpen = 'jia-ai.open';
   static const physicalTestOpen = 'physical-test.open';
 }

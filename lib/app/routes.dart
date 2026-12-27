@@ -205,6 +205,14 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     _appRoute(
+      path: '/campus-card-lost-found',
+      name: 'campus-card-lost-found',
+      builder: (context, state) => const ServiceHallCardRecordsPage(
+        url: ServiceHallCardRecordsPage.lostFoundUrl,
+        title: ServiceHallCardRecordsPage.lostFoundTitleText,
+      ),
+    ),
+    _appRoute(
       path: '/service-hall',
       name: 'service-hall',
       builder: (context, state) => const ServiceHallPage(),
