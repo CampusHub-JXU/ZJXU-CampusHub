@@ -857,7 +857,28 @@ class UnifiedAuthProtectedWebViewPageState
   Widget _buildScaffold(Widget body) {
     return Scaffold(
       appBar: GlassTopBar(
-        automaticallyImplyLeading: true,
+        automaticallyImplyLeading: false,
+        leadingWidth: widget.showHomeButton ? 112 : null,
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CampusGlassIconButton(
+              icon: Icons.arrow_back_rounded,
+              label: '返回',
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            if (widget.showHomeButton)
+              CampusGlassIconButton(
+                icon: Icons.home_outlined,
+                label: '回到首页',
+                onPressed:
+                    widget.onHomePressed ??
+                    () =>
+                        Navigator.of(context)
+                            .popUntil((route) => route.isFirst),
+              ),
+          ],
+        ),
         title: Text(widget.title),
         actions: widget.appBarActions,
       ),

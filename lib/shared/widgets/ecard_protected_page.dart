@@ -144,7 +144,26 @@ class _ServiceHallCardRecordsPageState
     final isBillPage = widget._isBillPage;
     if (_unavailable) {
       return Scaffold(
-        appBar: GlassTopBar(title: Text(widget.title)),
+        appBar: GlassTopBar(
+          automaticallyImplyLeading: false,
+          leadingWidth: 112,
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CampusGlassIconButton(
+                icon: Icons.arrow_back_rounded,
+                label: '返回',
+                onPressed: () => context.pop(),
+              ),
+              CampusGlassIconButton(
+                icon: Icons.home_outlined,
+                label: '回到首页',
+                onPressed: () => context.goNamed('home'),
+              ),
+            ],
+          ),
+          title: Text(widget.title),
+        ),
         body: AppErrorView(
           title: '${widget.title}暂时无法连接',
           message: isBillPage ? '校园卡账单可查看最近 5 笔消费。' : '请稍后重试，或返回上一页重新进入。',

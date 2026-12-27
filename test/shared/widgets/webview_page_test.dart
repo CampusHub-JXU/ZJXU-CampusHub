@@ -422,6 +422,42 @@ void main() {
         -2,
       );
     });
+
+    test('一卡通 login.aspx 与票据回调不占用返回历史', () {
+      expect(
+        isWebViewAuthRedirectHistoryUrl(
+          'http://ecard.zjxu.edu.cn:8013/login.aspx?page=reportLoss',
+        ),
+        isTrue,
+      );
+      expect(
+        isWebViewAuthRedirectHistoryUrl(
+          'http://jdxljk.zjxu.edu.cn/user/web-v2/sso?ticket=ST-1',
+        ),
+        isTrue,
+      );
+      expect(
+        resolveWebViewBackStepOffset([
+          'http://ecard.zjxu.edu.cn:8013/login.aspx?page=reportLoss',
+          'http://ecard.zjxu.edu.cn:8013/login.aspx?page=reportLoss',
+        ], 1),
+        isNull,
+        reason: '只有一卡通登录中转历史时，返回应退出当前页面而不是刷新',
+      );
+      expect(
+        isWebViewAuthRedirectHistoryUrl(
+          'https://webvpn.zjxu.edu.cn/http-8013/77726476706e69737468656265737421f5f4408e237e725a661dc7a99c406d363e/login.aspx?page=reportLoss',
+        ),
+        isTrue,
+      );
+      expect(
+        resolveWebViewBackStepOffset([
+          'https://heling.zjxu.edu.cn/?ticket=ST-1',
+          'https://heling.zjxu.edu.cn/chat',
+        ], 1),
+        isNull,
+      );
+    });
   });
 
   group('selectLoadedWebViewUrl', () {

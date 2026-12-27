@@ -18,13 +18,6 @@ class CampusActionRegistry {
   static const _microLifeUrl =
       'http://jdhq.wap.zjxu.edu.cn/Base/Center/center/account_id/6';
 
-  static const _smartRepairUrl =
-      'http://jdhq.wap.zjxu.edu.cn/base/repairjx/orderList/repairId/2';
-
-  static const _mentalHealthUrl = 'https://jdxljk.zjxu.edu.cn/user/web-v2/sso';
-
-  static const _jiaAiUrl = 'https://heling.zjxu.edu.cn/chat';
-
   static const _oneStopServiceUrl =
       'https://webvpn.zjxu.edu.cn/https/77726476706e69737468656265737421e3e05b84692a62486b468ca88d1b203b/';
 
@@ -95,11 +88,6 @@ class CampusActionRegistry {
       id: CampusActionIds.campusCardLoss,
       title: '校园卡挂失解挂',
       target: RouteActionTarget('campus-card-loss'),
-    ),
-    const CampusAction(
-      id: CampusActionIds.campusCardLostFound,
-      title: '校园卡拾遗',
-      target: RouteActionTarget('campus-card-lost-found'),
     ),
     const CampusAction(
       id: CampusActionIds.campusCardPayment,
@@ -204,45 +192,17 @@ class CampusActionRegistry {
     const CampusAction(
       id: CampusActionIds.smartRepairOpen,
       title: '智能报修',
-      // 智能报修 H5 可直接在应用内打开，保留官方列表、表单与图片上传流程。
-      target: RouteActionTarget(
-        'external-webview',
-        extra: <String, Object?>{
-          'title': '智能报修',
-          'url': _smartRepairUrl,
-          'showWebViewBottomBackButton': true,
-        },
-      ),
+      target: RouteActionTarget('smart-repair'),
     ),
     const CampusAction(
       id: CampusActionIds.mentalHealthOpen,
       title: '心理健康',
-      target: RouteActionTarget(
-        'external-webview',
-        extra: <String, Object?>{
-          'title': '心理健康',
-          'url': _mentalHealthUrl,
-          'requireUnifiedAuthProtection': true,
-          'warmUpAsResource': true,
-          'loginDescription': '心理健康平台需先完成统一认证',
-          'showWebViewBottomBackButton': true,
-        },
-      ),
+      target: RouteActionTarget('mental-health'),
     ),
     const CampusAction(
       id: CampusActionIds.jiaAiOpen,
       title: '嘉大AI',
-      target: RouteActionTarget(
-        'external-webview',
-        extra: <String, Object?>{
-          'title': '嘉大AI',
-          'url': _jiaAiUrl,
-          'requireUnifiedAuthProtection': true,
-          'warmUpAsResource': true,
-          'loginDescription': '嘉大AI 需先完成统一认证',
-          'showWebViewBottomBackButton': true,
-        },
-      ),
+      target: RouteActionTarget('jia-ai'),
     ),
     const CampusAction(
       id: CampusActionIds.physicalTestOpen,

@@ -177,17 +177,6 @@ class AppFeaturesConfig {
       keywords: ['支付', '二维码', '校园卡'],
     ),
     const FeatureEntryDefinition(
-      id: 'campus-card-lost-found',
-      title: '校园卡拾遗',
-      subtitle: '查看校园卡拾遗消息',
-      icon: Icons.inventory_2_outlined,
-      accentColor: Color(0xFF6D4C41),
-      primaryActionId: 'campus-card.lost-found',
-      sortOrder: 43,
-      category: FeatureEntryCategory.life,
-      keywords: ['校园卡', '一卡通', '拾遗', '失物', '招领'],
-    ),
-    const FeatureEntryDefinition(
       id: 'dorm-electricity',
       title: '宿舍电费',
       subtitle: '查询寝室剩余电量与低电量提醒',

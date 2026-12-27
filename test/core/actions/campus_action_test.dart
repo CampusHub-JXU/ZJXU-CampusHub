@@ -38,7 +38,6 @@ void main() {
         CampusActionIds.campusCardOpen,
         CampusActionIds.campusCardPayment,
         CampusActionIds.campusCardLoss,
-        CampusActionIds.campusCardLostFound,
         CampusActionIds.campusCardRecharge,
         CampusActionIds.campusCardResetPassword,
         CampusActionIds.electricityOpen,
@@ -59,41 +58,23 @@ void main() {
       }
     });
 
-    test('服务大厅移植入口配置正确的路由与受保护 WebView 参数', () {
+    test('服务大厅移植入口配置正确路由', () {
       RouteActionTarget targetOf(String id) =>
           CampusActionRegistry.instance.findById(id)!.target
               as RouteActionTarget;
 
-      final smartRepair = targetOf(CampusActionIds.smartRepairOpen);
-      expect(smartRepair.routeName, 'external-webview');
       expect(
-        smartRepair.extra?['url'],
-        'http://jdhq.wap.zjxu.edu.cn/base/repairjx/orderList/repairId/2',
+        targetOf(CampusActionIds.smartRepairOpen).routeName,
+        'smart-repair',
       );
-      expect(smartRepair.extra?['title'], '智能报修');
-
-      final mentalHealth = targetOf(CampusActionIds.mentalHealthOpen);
-      expect(mentalHealth.routeName, 'external-webview');
       expect(
-        mentalHealth.extra?['url'],
-        'https://jdxljk.zjxu.edu.cn/user/web-v2/sso',
+        targetOf(CampusActionIds.mentalHealthOpen).routeName,
+        'mental-health',
       );
-      expect(mentalHealth.extra?['requireUnifiedAuthProtection'], isTrue);
-      expect(mentalHealth.extra?['warmUpAsResource'], isTrue);
-
-      final jiaAi = targetOf(CampusActionIds.jiaAiOpen);
-      expect(jiaAi.routeName, 'external-webview');
-      expect(jiaAi.extra?['url'], 'https://heling.zjxu.edu.cn/chat');
-      expect(jiaAi.extra?['requireUnifiedAuthProtection'], isTrue);
-      expect(jiaAi.extra?['warmUpAsResource'], isTrue);
-
+      expect(targetOf(CampusActionIds.jiaAiOpen).routeName, 'jia-ai');
       expect(
         targetOf(CampusActionIds.campusCardLoss).routeName,
         'campus-card-loss',
-      );
-      expect(
-        targetOf(CampusActionIds.campusCardLostFound).routeName,
-        'campus-card-lost-found',
       );
     });
   });
