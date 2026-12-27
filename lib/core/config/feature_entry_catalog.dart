@@ -155,6 +155,17 @@ class AppFeaturesConfig {
       keywords: ['校园卡', '余额', '充值'],
     ),
     const FeatureEntryDefinition(
+      id: 'campus-card-loss',
+      title: '挂失解挂',
+      subtitle: '校园卡丢失先挂失，找回后解挂',
+      icon: Icons.report_gmailerrorred_outlined,
+      accentColor: Color(0xFFE53935),
+      primaryActionId: 'campus-card.loss',
+      sortOrder: 41,
+      category: FeatureEntryCategory.life,
+      keywords: ['校园卡', '一卡通', '挂失', '解挂', '丢卡'],
+    ),
+    const FeatureEntryDefinition(
       id: 'campus-card-payment',
       title: '付款码',
       subtitle: '扫码支付',

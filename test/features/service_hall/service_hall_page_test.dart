@@ -261,6 +261,56 @@ void main() {
     );
   });
 
+  test('一卡通服务大厅子页面按 page 参数生成准确标题', () {
+    expect(
+      ServiceHallCardRecordsPage.titleForUri(
+        Uri.parse(ServiceHallCardRecordsPage.defaultUrl),
+      ),
+      '校园卡消费记录',
+    );
+    expect(
+      ServiceHallCardRecordsPage.titleForUri(
+        Uri.parse(ServiceHallCardRecordsPage.reportLossUrl),
+      ),
+      '校园卡挂失解挂',
+    );
+    expect(
+      ServiceHallCardRecordsPage.titleForUri(
+        Uri.parse(ServiceHallCardRecordsPage.lostFoundUrl),
+      ),
+      '校园卡拾遗',
+    );
+    expect(
+      ServiceHallCardRecordsPage.routeExtraForUri(
+        Uri.parse(ServiceHallCardRecordsPage.reportLossUrl),
+      ),
+      {'url': ServiceHallCardRecordsPage.reportLossUrl, 'title': '校园卡挂失解挂'},
+    );
+  });
+
+  testWidgets('挂失解挂准备失败时展示对应标题与返回动作', (tester) async {
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: '2024001',
+    );
+    ServiceHallCardRecordsPage.debugPrepareEntryOverride = (
+      _, {
+      required forceWebVpn,
+    }) async => throw StateError('unavailable');
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ServiceHallCardRecordsPage(
+          url: ServiceHallCardRecordsPage.reportLossUrl,
+          title: ServiceHallCardRecordsPage.reportLossTitleText,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('校园卡挂失解挂暂时无法连接'), findsOneWidget);
+    expect(find.text('返回上一页'), findsOneWidget);
+    expect(find.text('打开校园卡账单'), findsNothing);
+  });
+
   testWidgets('注册系统回调只在原主机和路径上升级到 HTTPS', (tester) async {
     ServiceHallPage.debugPrepareEntryOverride = () async =>
         ServiceHallPage.homeUrl;

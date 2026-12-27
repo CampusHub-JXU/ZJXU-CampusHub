@@ -197,6 +197,14 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const CampusCardBillPage(),
     ),
     _appRoute(
+      path: '/campus-card-loss',
+      name: 'campus-card-loss',
+      builder: (context, state) => const ServiceHallCardRecordsPage(
+        url: ServiceHallCardRecordsPage.reportLossUrl,
+        title: ServiceHallCardRecordsPage.reportLossTitleText,
+      ),
+    ),
+    _appRoute(
       path: '/service-hall',
       name: 'service-hall',
       builder: (context, state) => const ServiceHallPage(),
@@ -204,11 +212,22 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/service-hall/card-records',
       name: 'service-hall-card-records',
-      builder: (context, state) => ServiceHallCardRecordsPage(
-        url: state.extra is String
-            ? state.extra! as String
-            : ServiceHallCardRecordsPage.defaultUrl,
-      ),
+      builder: (context, state) {
+        final extra = state.extra;
+        if (extra is Map) {
+          final url = extra['url'];
+          final title = extra['title'];
+          return ServiceHallCardRecordsPage(
+            url: url is String ? url : ServiceHallCardRecordsPage.defaultUrl,
+            title: title is String
+                ? title
+                : ServiceHallCardRecordsPage.titleText,
+          );
+        }
+        return ServiceHallCardRecordsPage(
+          url: extra is String ? extra : ServiceHallCardRecordsPage.defaultUrl,
+        );
+      },
     ),
     _appRoute(
       path: '/library',

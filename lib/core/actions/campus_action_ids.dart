@@ -14,6 +14,7 @@ abstract final class CampusActionIds {
   static const secondClassroomOpen = 'second-classroom.open';
 
   static const campusCardOpen = 'campus-card.open';
+  static const campusCardLoss = 'campus-card.loss';
   static const campusCardPayment = 'campus-card.payment';
   static const campusCardRecharge = 'campus-card.recharge';
   static const campusCardResetPassword = 'campus-card.reset-password';
