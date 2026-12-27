@@ -37,7 +37,8 @@ class QzxyBathPage extends StatefulWidget {
   State<QzxyBathPage> createState() => _QzxyBathPageState();
 }
 
-class _QzxyBathPageState extends State<QzxyBathPage> {
+class _QzxyBathPageState extends State<QzxyBathPage>
+    with WidgetsBindingObserver {
   late final QzxyBathService _service;
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -46,13 +47,39 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
   bool _sendingSms = false;
   int _smsCountdown = 0;
   Timer? _countdownTimer;
+  bool _appInBackground = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _service = widget.service ?? QzxyBathService.instance;
+    _service.handlePageOpened();
     _service.addListener(_onServiceChanged);
     unawaited(_bootstrap());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        if (_appInBackground) return;
+        _appInBackground = true;
+        unawaited(_service.handlePageClosed());
+        break;
+      case AppLifecycleState.resumed:
+        if (!_appInBackground) return;
+        _appInBackground = false;
+        _service.handlePageOpened();
+        if (_service.snapshot.session != null) {
+          unawaited(_service.refreshAfterResume());
+        }
+        break;
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -70,6 +97,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _service.removeListener(_onServiceChanged);
     unawaited(_service.handlePageClosed());
@@ -435,7 +463,6 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
     final current = _service.snapshot;
     if (!identical(current.device, before.device) ||
         !identical(current.bleState, before.bleState) ||
-        !_service.meterConnected ||
         current.busy ||
         current.refreshing) {
       _toast('水表状态已变化，请刷新后核对');
@@ -769,6 +796,8 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
     } else {
       final ready = _service.readyToStart;
       final checking = snapshot.refreshing || snapshot.busy;
+      final hasFreshState =
+          snapshot.bleState != null && snapshot.bleError == null;
       actions.add(
         DetailAction(
           icon: ready
@@ -778,7 +807,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
               ? '开始用水'
               : checking
               ? '正在连接…'
-              : _service.meterConnected
+              : hasFreshState
               ? '刷新状态'
               : '连接水表',
           primary: true,
@@ -847,7 +876,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        _StatusTile(snapshot: snapshot, connected: _service.meterConnected),
+        _StatusTile(snapshot: snapshot),
         const SizedBox(height: AppSpacing.lg),
         DetailActionGrid(actions: actions),
         if (state3 && !blocked && !snapshot.busy)
@@ -878,8 +907,7 @@ class _QzxyBathPageState extends State<QzxyBathPage> {
 enum _DeviceOption { qr, nearby, unbind }
 
 class _StatusTile extends StatelessWidget {
-  const _StatusTile({required this.snapshot, required this.connected});
-  final bool connected;
+  const _StatusTile({required this.snapshot});
 
   final QzxyBathSnapshot snapshot;
 
@@ -904,15 +932,15 @@ class _StatusTile extends StatelessWidget {
       icon = Icons.water_drop_rounded;
       color = cs.primary;
     } else if (failure != null) {
-      label = connected ? '未读到水表状态' : '未连接热水器';
+      label = snapshot.bleState != null ? '未读到水表状态' : '未连接热水器';
       icon = Icons.bluetooth_disabled_rounded;
       color = cs.error;
-    } else if (!snapshot.refreshing && connected && snapshot.bleState != null) {
+    } else if (!snapshot.refreshing && snapshot.bleState != null) {
       final state = snapshot.bleState!.deviceState;
       switch (state) {
         case QzxyBathDeviceProtocol.stateIdle:
           label = '设备空闲';
-          hint = '蓝牙已连接';
+          hint = '蓝牙已释放，用时再连';
           icon = Icons.check_circle_outline_rounded;
           color = cs.primary;
         case QzxyBathDeviceProtocol.stateFinishedUncollected:
@@ -949,7 +977,7 @@ class _StatusTile extends StatelessWidget {
       icon = Icons.bluetooth_searching_rounded;
       color = cs.onSurfaceVariant;
     } else {
-      label = connected ? '未读到水表状态' : '未连接热水器';
+      label = snapshot.bleState != null ? '未读到水表状态' : '未连接热水器';
       icon = Icons.help_outline_rounded;
       color = cs.onSurfaceVariant;
     }

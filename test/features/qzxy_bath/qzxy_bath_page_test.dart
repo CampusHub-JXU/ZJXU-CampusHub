@@ -111,7 +111,13 @@ class _PageFakeTransport implements QzxyBathBleTransport {
   String? get connectedAddress => _connected ? _address : null;
 
   @override
-  Future<void> connect(String address) async {
+  Future<void> connect(
+    String address, {
+    bool Function()? shouldContinue,
+  }) async {
+    if (shouldContinue != null && !shouldContinue()) {
+      throw const QzxyBathBleException('页面已退到后台，已取消连接热水器');
+    }
     if (connectionFailure case final String failure) {
       throw QzxyBathBleException(failure);
     }
@@ -355,8 +361,9 @@ void main() {
     await tester.tap(find.text('连接水表'));
     await tester.pumpAndSettle();
     expect(find.text('设备空闲'), findsOneWidget);
-    expect(find.text('蓝牙已连接'), findsOneWidget);
+    expect(find.text('蓝牙已释放，用时再连'), findsOneWidget);
     expect(find.text('开始用水'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
     await transport.disconnect();
     transport.onDisconnected!();
     await tester.pump();
@@ -558,6 +565,43 @@ void main() {
     expect(find.text('登录已过期，请重新登录趣智校园账号'), findsOneWidget);
     expect(find.text('登录趣智校园'), findsOneWidget);
     expect(store.state, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('页面切后台立即断开蓝牙，回前台刷新后再次释放', (tester) async {
+    final api = _PageFakeApi();
+    final transport = _PageFakeTransport();
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, transport: transport, store: store);
+    await _pumpPage(tester, service);
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(find.text('蓝牙已释放，用时再连'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
+    final exchangesBefore = transport.exchanges;
+
+    // 模拟底层仍被占用，验证切后台会真正释放连接。
+    await transport.connect('C0:11:22:33:44:55');
+    expect(transport.connectedAddress, isNotNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(transport.connectedAddress, isNull);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(transport.exchanges, greaterThan(exchangesBefore));
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
