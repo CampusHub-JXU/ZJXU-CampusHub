@@ -143,6 +143,7 @@ class _PageFakeTransport implements QzxyBathBleTransport {
       qzxyBathHexToBytes(text.startsWith('#') ? text.substring(1) : text)!,
     );
     if (frame?.functionCode == QzxyBathCommand.downRate) {
+      deviceState = 1;
       return _wrappedResponse(QzxyBathCommand.downRate, [0x80]);
     }
     if (frame?.functionCode != QzxyBathCommand.queryDevice) return null;
@@ -570,7 +571,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('页面切后台立即断开蓝牙，回前台刷新后再次释放', (tester) async {
+  testWidgets('页面空闲时切后台释放蓝牙，回前台刷新后再次释放', (tester) async {
     final api = _PageFakeApi();
     final transport = _PageFakeTransport();
     final store = MemoryQzxyBathStore(
@@ -605,5 +606,47 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('用水中切后台、回前台和退出页面都不释放蓝牙连接', (tester) async {
+    final api = _PageFakeApi();
+    final transport = _PageFakeTransport();
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, transport: transport, store: store);
+    await _pumpPage(tester, service);
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
+
+    await service.startWater();
+    await tester.pumpAndSettle();
+    expect(service.snapshot.inUse, isTrue);
+    expect(find.text('用水中'), findsOneWidget);
+    expect(find.textContaining('保持蓝牙连接中'), findsOneWidget);
+    expect(transport.connectedAddress, isNotNull);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(transport.connectedAddress, isNotNull);
+    expect(service.snapshot.inUse, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(service.snapshot.inUse, isTrue);
+    expect(find.text('用水中'), findsOneWidget);
+    expect(transport.connectedAddress, isNotNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    // 退出页面时仍在用水，连接必须保留到「结束用水」结算完成。
+    expect(transport.connectedAddress, isNotNull);
   });
 }

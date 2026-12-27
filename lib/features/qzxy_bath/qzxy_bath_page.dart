@@ -928,7 +928,7 @@ class _StatusTile extends StatelessWidget {
       icon = Icons.bluetooth_connected_rounded;
     } else if (snapshot.inUse) {
       label = snapshot.matchesMeterAccount ? '用水中' : '设备正在使用中';
-      if (!snapshot.matchesMeterAccount) hint = '未核实用水账号';
+      hint = snapshot.matchesMeterAccount ? '保持蓝牙连接中，结束用水后释放' : '未核实用水账号';
       icon = Icons.water_drop_rounded;
       color = cs.primary;
     } else if (failure != null) {

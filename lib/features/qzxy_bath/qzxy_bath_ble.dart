@@ -519,6 +519,8 @@ class QzxyBathBleDeviceLink implements QzxyBathDeviceLink {
   final bool Function()? canConnect;
   String? lastConnectError;
 
+  Future<bool> ensureConnected() => _ensureConnected();
+
   Future<bool> _ensureConnected() async {
     if (transport.connectedAddress?.toUpperCase() == address.toUpperCase()) {
       return true;
