@@ -180,10 +180,10 @@ class AppFeaturesConfig {
     const FeatureEntryDefinition(
       id: 'campus-drinking-water',
       title: '扫码打水',
-      subtitle: '打开支付宝扫一扫使用校园饮水设备',
+      subtitle: '微信或支付宝扫码使用饮水设备',
       icon: Icons.water_drop_outlined,
       accentColor: Color(0xFF00ACC1),
-      primaryActionId: CampusActionIds.campusWaterScan,
+      primaryActionId: CampusActionIds.campusWaterOpen,
       sortOrder: 46,
       category: FeatureEntryCategory.life,
       keywords: ['打水', '饮水', '接水', '开水', '热水', '卡博士', '饮水机'],

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
 import 'campus_action.dart';
@@ -43,10 +42,42 @@ class CampusActionExecutor {
         return const CampusActionResult(CampusActionStatus.success);
       case WechatActionTarget(:final url, :final searchKeyword):
         return _executeWechat(context, action, url, searchKeyword);
+      case WechatScanActionTarget():
+        return _executeWechatScan();
       case final ExternalAppActionTarget target:
         return _executeExternalApp(context, action, target);
       case ExternalUrlActionTarget(:final url):
         return _executeExternalUrl(context, action, url);
+    }
+  }
+
+  Future<CampusActionResult> _executeWechatScan() async {
+    final result = await WechatLauncher.instance.openUrlDetailed(
+      'weixin://scanqrcode',
+    );
+    switch (result.status) {
+      case WechatLaunchStatus.launched:
+        return const CampusActionResult(CampusActionStatus.success);
+      case WechatLaunchStatus.notInstalled:
+        return const CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: '未检测到微信，请先安装微信或改用支付宝扫一扫',
+        );
+      case WechatLaunchStatus.unsupportedUrl:
+        return const CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: '无法打开微信扫一扫，请手动打开微信扫描饮水机二维码',
+        );
+      case WechatLaunchStatus.noHandler:
+      case WechatLaunchStatus.launchFailed:
+      case WechatLaunchStatus.channelUnavailable:
+        final fallback = await WechatLauncher.instance.openWeChatApp();
+        return CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: fallback.status == WechatLaunchStatus.launched
+              ? '未能直接进入微信扫一扫，已打开微信，请手动点击扫一扫'
+              : '无法打开微信，请手动打开微信扫一扫扫描饮水机二维码',
+        );
     }
   }
 

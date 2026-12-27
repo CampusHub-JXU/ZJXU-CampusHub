@@ -18,6 +18,8 @@ abstract final class CampusActionIds {
   static const campusCardRecharge = 'campus-card.recharge';
   static const campusCardResetPassword = 'campus-card.reset-password';
 
+  static const campusWaterOpen = 'campus-water.open';
+  static const campusWaterWechatScan = 'campus-water.wechat-scan';
   static const campusWaterScan = 'campus-water.scan';
 
   static const electricityOpen = 'electricity.open';

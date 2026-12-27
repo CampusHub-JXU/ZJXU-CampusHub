@@ -163,6 +163,12 @@ internal class AndroidWeChatLaunchGateway(
     }
 
     override fun resolveHandler(url: String): Any? {
+        // Android 微信没有稳定公开的 weixin://scanqrcode 入口；
+        // 官方 launcher 接受扫码快捷方式 extra，可直接进入扫一扫。
+        if (url == "weixin://scanqrcode") {
+            resolveWeChatScanShortcut()?.let { return it }
+        }
+
         val uri = Uri.parse(url)
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             setPackage(WeChatLaunchPlanner.WECHAT_PACKAGE)
@@ -175,6 +181,24 @@ internal class AndroidWeChatLaunchGateway(
         val activityInfo = resolveInfo.activityInfo
         if (activityInfo == null || !activityInfo.exported) {
             Log.w(WeChatLaunchPlanner.TAG, "wechat handler missing or not exported")
+            return null
+        }
+        return ResolvedTarget(intent)
+    }
+
+    private fun resolveWeChatScanShortcut(): ResolvedTarget? {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setClassName(
+                WeChatLaunchPlanner.WECHAT_PACKAGE,
+                "com.tencent.mm.ui.LauncherUI",
+            )
+            putExtra("LauncherUI.From.Scaner.Shortcut", true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val resolveInfo = queryResolveActivity(intent)
+        val activityInfo = resolveInfo?.activityInfo
+        if (activityInfo == null || !activityInfo.exported) {
+            Log.w(WeChatLaunchPlanner.TAG, "wechat scan shortcut handler missing or not exported")
             return null
         }
         return ResolvedTarget(intent)

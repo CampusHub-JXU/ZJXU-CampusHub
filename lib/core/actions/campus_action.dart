@@ -51,6 +51,11 @@ class WechatActionTarget extends CampusActionTarget {
   final String? searchKeyword;
 }
 
+/// 微信扫一扫（无人话术降级）：由执行器调用微信原生扫一扫入口。
+class WechatScanActionTarget extends CampusActionTarget {
+  const WechatScanActionTarget();
+}
+
 /// 仅供注册表定义固定的受信应用入口，不接受调用者传入的 URI。
 final class ExternalAppActionTarget extends CampusActionTarget {
   const ExternalAppActionTarget({

@@ -21,8 +21,10 @@ void main() {
       (entry) => entry.id == 'campus-drinking-water',
     );
     expect(water.category, FeatureEntryCategory.life);
-    expect(water.primaryActionId, CampusActionIds.campusWaterScan);
-    expect(water.primaryActionId, 'campus-water.scan');
+    expect(water.primaryActionId, CampusActionIds.campusWaterOpen);
+    expect(water.primaryActionId, 'campus-water.open');
+    expect(water.subtitle, contains('微信'));
+    expect(water.keywords, contains('卡博士'));
     expect(entries, AppFeaturesConfig.entries);
     expect(
       entries.map((entry) => entry.sortOrder),

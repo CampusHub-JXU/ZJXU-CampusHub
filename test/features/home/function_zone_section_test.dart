@@ -5,11 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:prism_ui/campus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
 
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
+import 'package:jxu_campus_hub/features/campus_water/campus_water_page.dart';
 import 'package:jxu_campus_hub/features/home/function_zone/function_zone_section.dart';
 import 'package:jxu_campus_hub/core/config/service_hub_usage_store.dart';
 import 'package:jxu_campus_hub/shared/widgets/app_icon_badge.dart';
@@ -135,47 +133,53 @@ void main() {
   );
 
   for (final brightness in Brightness.values) {
-    testWidgets('扫码打水搜索、点击、常用与置顶 $brightness', (tester) async {
+    testWidgets('扫码打水搜索、进入入口、常用与置顶 $brightness', (tester) async {
       const id = 'campus-drinking-water';
       final store = ServiceHubUsageStore.instance;
-      addTearDown(debugResetExternalUrlLauncher);
-      final calls = <Uri>[];
-      debugUrlLauncherOverride =
-          (uri, {mode = LaunchMode.platformDefault}) async {
-            calls.add(uri);
-            return true;
-          };
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(brightness: brightness),
-          home: const Scaffold(
-            body: SingleChildScrollView(child: FunctionZoneSection()),
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const Scaffold(
+              body: SingleChildScrollView(child: FunctionZoneSection()),
+            ),
           ),
+          GoRoute(
+            path: '/campus-water',
+            name: 'campus-water',
+            builder: (context, state) => const CampusWaterPage(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: ThemeData(brightness: brightness),
+          routerConfig: router,
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       final tile = find.text('扫码打水');
       expect(tile, findsOneWidget);
       for (final query in ['打水', '饮水', '卡博士']) {
-        await tester.enterText(find.byType(TextField), query);
+        await tester.enterText(find.byType(EditableText), query);
         await tester.pumpAndSettle();
         expect(tile, findsOneWidget);
       }
       await tester.tap(tile);
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-      expect(calls, [
-        Uri.parse('alipays://platformapi/startapp?appId=10000007'),
-      ]);
+      expect(find.text('微信扫一扫'), findsOneWidget);
+      expect(find.text('支付宝扫一扫'), findsOneWidget);
       expect(store.snapshot.usageById[id]?.visitCount, 1);
-      expect(find.text('卡博士'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '');
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '');
       await tester.pumpAndSettle();
       expect(tile, findsNWidgets(2));
       await tester.longPress(tile.first);
       await tester.pumpAndSettle();
       expect(store.snapshot.isPinned(id), isTrue);
-      expect(calls, hasLength(1));
     });
   }
 
