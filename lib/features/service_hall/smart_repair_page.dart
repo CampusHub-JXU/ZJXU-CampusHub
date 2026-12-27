@@ -34,8 +34,16 @@ class SmartRepairPage extends StatelessWidget {
       onHomePressed: () => context.goNamed('home'),
       customCss: _hideDuplicateHeaderCss,
       topNotice: outsideHours
-          ? Material(
-              color: theme.colorScheme.secondaryContainer,
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                border: Border(
+                  bottom: BorderSide(
+                    color: theme.colorScheme.outlineVariant,
+                    width: 0.7,
+                  ),
+                ),
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.lg,
@@ -47,14 +55,14 @@ class SmartRepairPage extends StatelessWidget {
                     Icon(
                       Icons.info_outline,
                       size: 18,
-                      color: theme.colorScheme.onSecondaryContainer,
+                      color: theme.colorScheme.primary,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
                         '当前不在日常报修受理时间（07:30–17:03）。此时点击“我要报修”只会提示非受理时段；紧急维修请拨越秀 83641099、梁林 83643832。',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSecondaryContainer,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),

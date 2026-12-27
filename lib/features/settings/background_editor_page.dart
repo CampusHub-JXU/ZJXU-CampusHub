@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/personalization_controller.dart';
+import '../../shared/widgets/glass_top_bar.dart';
 
 /// 背景编辑器入参（PRD §18）：待编辑图片绝对路径 + 当前正式状态的变换。
 class BackgroundEditorArgs {
@@ -71,10 +73,28 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
     final ratio = MediaQuery.sizeOf(context).aspectRatio;
     return Scaffold(
       backgroundColor: Colors.black,
+      appBar: GlassTopBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        automaticallyImplyLeading: false,
+        leading: CampusGlassIconButton(
+          icon: Icons.close_rounded,
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text('调整壁纸'),
+        actions: [
+          CampusGlassIconButton(
+            icon: Icons.check_rounded,
+            label: '应用',
+            onPressed: _confirm,
+          ),
+        ],
+      ),
       body: SafeArea(
+        top: false,
         child: Column(
           children: [
-            _buildHeader(context),
             Expanded(
               child: Center(
                 child: LayoutBuilder(
@@ -110,44 +130,6 @@ class _BackgroundEditorPageState extends State<BackgroundEditorPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.sm,
-        AppSpacing.sm,
-        AppSpacing.sm,
-        AppSpacing.xs,
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: '取消',
-            color: Colors.white,
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          const Expanded(
-            child: Text(
-              '调整壁纸',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: '确认',
-            color: Colors.white,
-            icon: const Text('应用', style: TextStyle(color: Colors.white)),
-            onPressed: _confirm,
-          ),
-        ],
       ),
     );
   }
