@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:prism_ui/campus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dio/dio.dart';
@@ -189,6 +191,61 @@ void main() {
 
     expect(find.text('登录后查看报名状态'), findsOneWidget);
     expect(find.text('登录统一认证'), findsOneWidget);
+  });
+
+  testWidgets('切换筛选时不被旧筛选的在途刷新挡住网络请求', (tester) async {
+    final service = _BlockingSecondClassroomService();
+    final cache = _MemoryCacheStore();
+    await cache.saveActivities(
+      const SecondClassroomActivityQuery(
+        status: SecondClassroomActivityStatus.all,
+      ),
+      [_activity.copyWith(title: '缓存活动')],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SecondClassroomPage(
+          service: service,
+          authEnsurer: _testAuth,
+          subscriptionService: _testSubscriptionService(),
+          cacheStore: cache,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(service.searchStarts, 1);
+    expect(find.text('榜样分享活动'), findsOneWidget);
+
+    // 下拉刷新（同一筛选）在途，第二次请求被闸门挂起。
+    final refresh = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator).first,
+    );
+    final pendingRefresh = refresh.onRefresh();
+    await tester.pump();
+    expect(service.searchStarts, 2);
+
+    await tester.tap(find.byTooltip('活动状态'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('全部').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(service.searchStarts, 3);
+    expect(find.text('榜样分享活动'), findsOneWidget);
+
+    service.secondSearchGate.complete();
+    await tester.pumpAndSettle();
+    await pendingRefresh;
+
+    expect(service.searchStarts, 3);
+    expect(
+      service.queries.any(
+        (query) => query.status == SecondClassroomActivityStatus.all,
+      ),
+      isTrue,
+    );
+    expect(find.text('榜样分享活动'), findsOneWidget);
   });
 
   testWidgets('status chip and filter sheet update the query', (tester) async {
@@ -754,6 +811,20 @@ class _FakeSecondClassroomService extends SecondClassroomService {
 
   @override
   String imageUrl(String imageId) => '';
+}
+
+class _BlockingSecondClassroomService extends _FakeSecondClassroomService {
+  final Completer<void> secondSearchGate = Completer<void>();
+  int searchStarts = 0;
+
+  @override
+  Future<SecondClassroomActivityPage> searchActivities(
+    SecondClassroomActivityQuery query,
+  ) async {
+    final call = ++searchStarts;
+    if (call == 2) await secondSearchGate.future;
+    return super.searchActivities(query);
+  }
 }
 
 final _activity = SecondClassroomActivity(
