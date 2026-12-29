@@ -108,6 +108,12 @@ class LibrarySession {
     final startEpoch = _authEpoch;
     final readOverride = debugTokenReadOverride;
     for (var attempt = 1; attempt <= debugMaxAttempts; attempt++) {
+      // 登出 / 切号 / 重登后，旧 WebView 的令牌捕获已无意义：立即停止重试，
+      // 避免页面关闭后仍空转轮询并对已释放的 WebView 反复读取。
+      if (startEpoch != _authEpoch || startAccount != auth.currentAccount) {
+        AppLogger.instance.webview(LogLevel.info, '图书馆令牌捕获停止：统一认证身份已变化');
+        return;
+      }
       final cached = accessToken;
       if (cached != null && cached.isNotEmpty) return;
       try {
