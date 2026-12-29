@@ -210,6 +210,28 @@ void main() {
     expect(find.text('统一认证会话已变化，请重试'), findsOneWidget);
   });
 
+  testWidgets('登出后清除上一账号已展示的借阅列表', (tester) async {
+    LibrarySession.instance.debugSetAccessToken('token-account-a');
+    final adapter = MockHttpClientAdapter();
+    adapter.registerJson('GET', '/user/borrows', <String, Object?>{
+      'items': <Object?>[_borrowItem()],
+      'page': 1,
+      'pageSize': 100,
+      'nextUrl': '',
+    });
+    LibraryService.instance.dio.httpClientAdapter = adapter;
+
+    await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('高等数学'), findsOneWidget);
+
+    await UnifiedAuthService.instance.markLoggedOut();
+    await tester.pumpAndSettle();
+
+    expect(find.text('高等数学'), findsNothing);
+    expect(find.text('未登录图书馆'), findsOneWidget);
+  });
+
   testWidgets('切换账号后旧账号在途借阅结果被拒绝', (tester) async {
     LibrarySession.instance.debugSetAccessToken('token-account-a');
     final pending = Completer<ResponseBody>();

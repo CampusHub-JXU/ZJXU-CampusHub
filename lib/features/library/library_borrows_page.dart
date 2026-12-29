@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/unified_auth.dart';
 import '../../core/network/webvpn_compat.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -38,7 +39,32 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
   @override
   void initState() {
     super.initState();
+    UnifiedAuthService.instance.addListener(_onAuthChanged);
     unawaited(_fetch());
+  }
+
+  @override
+  void dispose() {
+    UnifiedAuthService.instance.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    _gen++;
+    final loggedIn = UnifiedAuthService.instance.isLoggedIn;
+    setState(() {
+      _page = null;
+      _updatedAt = null;
+      _loading = false;
+      _refreshFailed = false;
+      _token = null;
+      _tokenGuard = null;
+      _renewing.clear();
+      _error = loggedIn
+          ? const LibrarySessionChangedException()
+          : const LibraryApiException(_notLoggedIn);
+    });
   }
 
   /// 与 `LibraryService._mapDioError` 的 401 文案一致；命中即清缓存令牌。
