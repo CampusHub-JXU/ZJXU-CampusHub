@@ -47,6 +47,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
 
   bool _history = false;
   String? _token;
+  LibrarySessionGuard? _tokenGuard;
 
   // 缓存优先：已有数据时刷新不换骨架、不替换列表；仅首次（无数据）显示骨架 /
   // 整页错误。[_gen] 让切换分段 / 重复刷新后的旧结果被丢弃。
@@ -63,6 +64,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     final token = await _resolveToken(guard);
     LibrarySession.instance.ensureGuard(guard);
     _token = token;
+    _tokenGuard = guard;
     if (token == null || token.isEmpty) {
       throw const LibraryApiException(_notLoggedIn);
     }
@@ -155,8 +157,8 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
 
   Future<void> _renew(LibraryBorrowItem item) async {
     final token = _token;
-    if (token == null || token.isEmpty) return;
-    final guard = LibrarySession.instance.captureGuard();
+    final guard = _tokenGuard;
+    if (token == null || token.isEmpty || guard == null) return;
     setState(() => _renewing.add(item.renewId));
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -171,6 +173,8 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     } on LibraryApiException catch (error) {
       if (error.message == _expiredTokenMessage) {
         LibrarySession.instance.clearToken();
+        _token = null;
+        _tokenGuard = null;
       }
       if (messenger != null) AppFeedback.toastOn(messenger, error.message);
     } on LibrarySessionChangedException catch (error) {

@@ -172,6 +172,44 @@ void main() {
     expect(adapter.requestLog, isEmpty);
   });
 
+  testWidgets('切换账号后不能再用旧账号令牌续借', (tester) async {
+    LibrarySession.instance.debugSetAccessToken('token-account-a');
+    final renewTokens = <Object?>[];
+    final adapter = MockHttpClientAdapter();
+    adapter.registerJson('GET', '/user/borrows', <String, Object?>{
+      'items': <Object?>[_borrowItem()],
+      'page': 1,
+      'pageSize': 100,
+      'nextUrl': '',
+    });
+    adapter.register('POST', '/book/renew', (options) async {
+      renewTokens.add(options.headers['Authorization']);
+      return ResponseBody.fromString(
+        '{"code":"200"}',
+        200,
+        headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>['application/json'],
+        },
+      );
+    });
+    LibraryService.instance.dio.httpClientAdapter = adapter;
+
+    await tester.pumpWidget(const MaterialApp(home: LibraryBorrowsPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('高等数学'), findsOneWidget);
+
+    UnifiedAuthService.instance.debugSetSession(
+      active: true,
+      account: 'TEST_LIB_ACCOUNT_2',
+    );
+    LibraryTokenReader.debugReadOverride = (url) async => null;
+    await tester.tap(find.text('续借'));
+    await tester.pumpAndSettle();
+
+    expect(renewTokens, isEmpty);
+    expect(find.text('统一认证会话已变化，请重试'), findsOneWidget);
+  });
+
   testWidgets('切换账号后旧账号在途借阅结果被拒绝', (tester) async {
     LibrarySession.instance.debugSetAccessToken('token-account-a');
     final pending = Completer<ResponseBody>();
