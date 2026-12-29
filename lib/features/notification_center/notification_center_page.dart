@@ -620,7 +620,7 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
           !outcome.skipped &&
           outcome.fetchStatus == NoticeFetchStatus.unavailable;
     });
-    await NoticeSyncStore.instance.reload();
+    await _reloadFromDisk();
   }
 
   void _openNotice(Notice notice) {
