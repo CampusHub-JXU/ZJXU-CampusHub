@@ -1106,6 +1106,18 @@ class AcademicCasSsoAdapter {
     return uri.path.isEmpty ? '/' : uri.path;
   }
 
+  /// 已认证教务落地页路径白名单。
+  ///
+  /// 学校开启强制评教时，`index_initMenu.html` 会 302 到学生评教页
+  /// `/jwglxt/xspjgl/xspj_cxXspjIndex.html`；该页同样带有真实
+  /// `sessionUserKey`，必须视为合法已认证落地页，否则会在二次探针上失败。
+  static bool _isAuthenticatedAcademicLandingPath(String path) {
+    final lower = path.toLowerCase();
+    return lower.contains('/xtgl/index_initmenu.html') ||
+        lower.contains('/xtgl/index_cxyhxxindex.html') ||
+        lower.contains('/xspjgl/xspj_cxxspjindex.html');
+  }
+
   Future<String?> _verifyAcademicIdentity({
     required CasRoute route,
     required IsolatedAuthSession academicSession,
@@ -1116,7 +1128,7 @@ class AcademicCasSsoAdapter {
   }) async {
     final fromLanding = extractVerifiedStudentIdFromAcademicPage(landingHtml);
     if (fromLanding != null &&
-        (landingUri.path.toLowerCase().contains('/xtgl/index_initmenu.html') ||
+        (_isAuthenticatedAcademicLandingPath(landingUri.path) ||
             looksLikeAuthenticatedAcademicHtml(landingHtml))) {
       return fromLanding;
     }

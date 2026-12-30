@@ -344,6 +344,76 @@ void main() {
     expect(zfCookies.map((c) => c.name), contains('JSESSIONID'));
   });
 
+  test('CAS 登录落到强制学生评教页时仍正向验证学号并提交', () async {
+    await seedActiveCas(casAccount: 'ECARD888');
+    final casAdapter = MockHttpClientAdapter()
+      ..register('GET', '/cas/login', (options) async {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://newca.zjxu.edu.cn/casClient/login/jw?ticket=ST-EVAL',
+            ],
+          },
+        );
+      })
+      ..register('GET', '/casClient/login/jw', (options) async {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              'https://jwzx.zjxu.edu.cn/jwglxt/zfssologin'
+                  '?verify=eval&userName=2025000123',
+            ],
+          },
+        );
+      });
+    final academicAdapter = MockHttpClientAdapter()
+      ..register('GET', '/jwglxt/zfssologin', (options) async {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [
+              '/jwglxt/xspjgl/xspj_cxXspjIndex.html?gnmkdm=index&layout=default',
+            ],
+          },
+        );
+      })
+      ..register('GET', '/jwglxt/xspjgl/xspj_cxXspjIndex.html', (
+        options,
+      ) async {
+        return ResponseBody.fromString(
+          '<html><head><title>&nbsp;</title></head><body>'
+          '<form id="requestMap">'
+          '<input type="hidden" id="sessionUserKey" value="2025000123" />'
+          '<input type="hidden" id="gnmkdmKey" value="N105515" />'
+          '</form>'
+          '<script>window.location.href="/jwglxt/xspjgl/xspj_cxXspjIndex.html";</script>'
+          '</body></html>',
+          200,
+        );
+      })
+      ..register('GET', '/jwglxt/xtgl/index_initMenu.html', (options) async {
+        return ResponseBody.fromString('<html>no user key</html>', 200);
+      })
+      ..register('GET', '/jwglxt/xtgl/index_cxYhxxIndex.html', (options) async {
+        return ResponseBody.fromString('<html>no xh</html>', 200);
+      });
+
+    DioClient.instance.unifiedAuthDio.httpClientAdapter = casAdapter;
+    DioClient.instance.dio.httpClientAdapter = academicAdapter;
+
+    final result = await AcademicCasSsoAdapter.instance
+        .establishAcademicSession(syncWebViewCookies: false);
+
+    expect(result, isA<AcademicCasSsoSuccess>());
+    expect((result as AcademicCasSsoSuccess).studentId, '2025000123');
+    expect(ZhengfangAuth.instance.verifiedStudentId, '2025000123');
+  });
+
   test('CAS 会话已过期（返回 200 登录表单）时返回 casSessionExpired', () async {
     await seedActiveCas();
     final casAdapter = MockHttpClientAdapter()
