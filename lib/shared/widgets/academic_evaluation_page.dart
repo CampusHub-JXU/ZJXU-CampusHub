@@ -5,10 +5,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/campus.dart';
 
-import '../../core/auth/academic_cas_sso_adapter.dart';
 import '../../core/auth/academic_evaluation.dart';
 import '../../core/auth/academic_web_entry_preparer.dart';
-import '../../core/auth/unified_auth.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/webview_direct_route.dart';
@@ -19,8 +17,6 @@ import 'glass_top_bar.dart';
 import 'webview_page.dart';
 
 enum _EvaluationPageStatus { preparing, ready, unavailable, needsLogin }
-
-enum _ReloginEvaluationOutcome { success, stillRequired, failed }
 
 /// 学生评教页：用 App 外壳承载学校评教 H5，并明确标注学校强制要求。
 ///
@@ -34,7 +30,7 @@ class AcademicEvaluationPage extends StatefulWidget {
     this.selectedMode = ZhengfangMode.direct,
     this.preparer,
     this.webViewDirectRoute,
-    this.reloginAction,
+    this.refreshAction,
   });
 
   final String? initialUrl;
@@ -44,8 +40,8 @@ class AcademicEvaluationPage extends StatefulWidget {
   final AcademicWebEntryPreparer? preparer;
   final WebViewDirectRoute? webViewDirectRoute;
 
-  /// 测试注入：模拟“退出教务登录并重新登录后的状态确认”。
-  final Future<bool> Function()? reloginAction;
+  /// 测试注入：模拟“刷新评教页并确认服务端已解除拦截”。
+  final Future<bool> Function()? refreshAction;
 
   @override
   State<AcademicEvaluationPage> createState() => _AcademicEvaluationPageState();
@@ -66,6 +62,8 @@ class _AcademicEvaluationPageState extends State<AcademicEvaluationPage> {
   bool _domChecked = false;
   bool _domCompleted = false;
   bool _completionPopped = false;
+  bool _refreshCheckPending = false;
+  Timer? _refreshWatchdog;
   int _generation = 0;
   CancelToken? _prepareToken;
   Key _webViewKey = UniqueKey();
@@ -115,6 +113,8 @@ class _AcademicEvaluationPageState extends State<AcademicEvaluationPage> {
   @override
   void dispose() {
     _cancelInflight('academic evaluation page disposed');
+    _refreshWatchdog?.cancel();
+    _refreshWatchdog = null;
     final leaseFuture = _leaseFuture;
     _leaseFuture = null;
     if (leaseFuture != null) {
@@ -259,13 +259,79 @@ class _AcademicEvaluationPageState extends State<AcademicEvaluationPage> {
     if (!mounted) return;
     _webViewController = controller;
     final path = Uri.tryParse(currentUrl.trim())?.path ?? '';
-    if (!AcademicEvaluation.isEvaluationPath(path)) return;
+    final isEvalPage = AcademicEvaluation.isEvaluationPath(path);
+    if (_refreshCheckPending) {
+      _refreshCheckPending = false;
+      _refreshWatchdog?.cancel();
+      _refreshWatchdog = null;
+      await _completeRefreshCheck(controller, isEvaluationPage: isEvalPage);
+      return;
+    }
+    if (!isEvalPage) return;
     final completed = await _probeEvaluationCompleted(controller);
     if (!mounted || completed == null) return;
     setState(() {
       _domChecked = true;
       _domCompleted = completed;
     });
+  }
+
+  Future<void> _completeRefreshCheck(
+    InAppWebViewController controller, {
+    required bool isEvaluationPage,
+  }) async {
+    if (!mounted) return;
+    bool? domCompleted;
+    if (isEvaluationPage) {
+      domCompleted = await _probeEvaluationCompleted(controller);
+      final checked = domCompleted;
+      if (!mounted) return;
+      if (checked != null) {
+        setState(() {
+          _domChecked = true;
+          _domCompleted = checked;
+        });
+      }
+      if (checked == false) {
+        setState(() => _checking = false);
+        AppFeedback.toast(context, '刷新后仍有课程未完成评教，请完成全部课程后再试');
+        return;
+      }
+    }
+
+    AcademicWebEntryResult result;
+    try {
+      result = await _preparer.prepare(
+        useWebVpn: widget.selectedMode == ZhengfangMode.webVpn,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.webview(
+        LogLevel.warn,
+        '刷新评教页后确认状态异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      setState(() => _checking = false);
+      AppFeedback.toast(context, '刷新后确认评教状态失败，请稍后重试');
+      return;
+    }
+    if (!mounted) return;
+    if (result is AcademicWebEntryReady) {
+      _popCompletedOnce();
+      return;
+    }
+    setState(() => _checking = false);
+    if (result is AcademicWebEntryNeedsEvaluation) {
+      AppFeedback.toast(
+        context,
+        domCompleted == true
+            ? '刷新后学校系统仍未解除评教限制，请稍等片刻后再点「我已完成」'
+            : '刷新后仍未检测到评教完成，请完成全部课程后再试',
+      );
+      return;
+    }
+    AppFeedback.toast(context, '刷新后无法确认评教状态，请稍后重试');
   }
 
   void _popCompletedOnce() {
@@ -276,79 +342,63 @@ class _AcademicEvaluationPageState extends State<AcademicEvaluationPage> {
     });
   }
 
-  /// 学校评教完成后不会自动退出，必须重新登录教务会话才会解除拦截。
-  Future<_ReloginEvaluationOutcome> _reloginAndVerify() async {
-    final unified = UnifiedAuthService.instance;
-    if (!unified.isLoggedIn) return _ReloginEvaluationOutcome.failed;
-    final zf = ZhengfangAuth.instance;
+  Future<void> _onCompletedPressed() async {
+    if (_checking) return;
+    final injected = widget.refreshAction;
+    if (injected != null) {
+      setState(() => _checking = true);
+      bool completed;
+      try {
+        completed = await injected();
+      } catch (error, stackTrace) {
+        AppLogger.instance.webview(
+          LogLevel.warn,
+          '刷新评教页确认状态异常',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        completed = false;
+      }
+      if (!mounted) return;
+      if (completed) {
+        _popCompletedOnce();
+        return;
+      }
+      setState(() => _checking = false);
+      AppFeedback.toast(context, '刷新后仍未检测到评教完成，请完成全部课程后再试');
+      return;
+    }
+
+    final controller = _webViewController;
+    if (controller == null) {
+      AppFeedback.toast(context, '评教页尚未加载完成，请稍候再试');
+      return;
+    }
+    setState(() => _checking = true);
+    _refreshCheckPending = true;
+    _refreshWatchdog?.cancel();
+    _refreshWatchdog = Timer(const Duration(seconds: 15), () {
+      if (!mounted || !_refreshCheckPending) return;
+      _refreshCheckPending = false;
+      setState(() => _checking = false);
+      AppFeedback.toast(context, '刷新评教页超时，请检查网络后重试');
+    });
     try {
-      await zf.logout();
-      if (zf.isLoggedIn) {
-        await zf.markLoggedOut();
-      }
-      final sso = await zf.establishSessionViaCas(automatic: false);
-      if (sso is! AcademicCasSsoSuccess) {
-        return _ReloginEvaluationOutcome.failed;
-      }
-      final result = await _preparer.prepare(
-        useWebVpn: widget.selectedMode == ZhengfangMode.webVpn,
-      );
-      if (result is AcademicWebEntryReady) {
-        return _ReloginEvaluationOutcome.success;
-      }
-      if (result is AcademicWebEntryNeedsEvaluation) {
-        return _ReloginEvaluationOutcome.stillRequired;
-      }
-      return _ReloginEvaluationOutcome.failed;
+      await controller.reload();
     } catch (error, stackTrace) {
       AppLogger.instance.webview(
         LogLevel.warn,
-        '评教完成后重新登录教务异常',
+        '刷新学生评教页失败',
         error: error,
         stackTrace: stackTrace,
       );
-      return _ReloginEvaluationOutcome.failed;
-    }
-  }
-
-  Future<void> _onCompletedPressed() async {
-    if (_checking) return;
-    setState(() => _checking = true);
-    final controller = _webViewController;
-    if (controller != null) {
-      final completed = await _probeEvaluationCompleted(controller);
+      _refreshCheckPending = false;
+      _refreshWatchdog?.cancel();
+      _refreshWatchdog = null;
       if (!mounted) return;
-      if (completed != null) {
-        setState(() {
-          _domChecked = true;
-          _domCompleted = completed;
-        });
-        if (!completed) {
-          setState(() => _checking = false);
-          AppFeedback.toast(context, '仍有课程未完成评教，请完成全部课程后再试');
-          return;
-        }
-      }
+      setState(() => _checking = false);
+      AppFeedback.toast(context, '刷新评教页失败，请稍后重试');
     }
-
-    final injected = widget.reloginAction;
-    final outcome = injected != null
-        ? (await injected()
-              ? _ReloginEvaluationOutcome.success
-              : _ReloginEvaluationOutcome.failed)
-        : await _reloginAndVerify();
-    if (!mounted) return;
-    if (outcome == _ReloginEvaluationOutcome.success) {
-      _popCompletedOnce();
-      return;
-    }
-    setState(() => _checking = false);
-    AppFeedback.toast(
-      context,
-      outcome == _ReloginEvaluationOutcome.stillRequired
-          ? '重新登录后学校仍提示评教未完成，请确认全部课程已提交后再试'
-          : '重新登录教务失败，请返回重新登录教务系统后再试',
-    );
   }
 
   Widget _buildEvaluationNotice(BuildContext context) {
@@ -356,11 +406,10 @@ class _AcademicEvaluationPageState extends State<AcademicEvaluationPage> {
     final foreground = theme.colorScheme.onSecondaryContainer;
     final completed = _domChecked && _domCompleted;
     final message = completed
-        ? '已检测到全部课程评教已提交。学校要求重新登录教务系统后才会解除拦截，'
-              '请点击右侧按钮重新登录。'
+        ? '已检测到全部课程评教已提交，点击右侧按钮刷新并进入教务系统。'
         : '学生评教是学校必填项，未完成将无法进入教务系统，这不是 App 故障。'
-              '完成全部评教后点右侧按钮。';
-    final buttonLabel = _checking ? '处理中' : (completed ? '重新登录' : '我已完成');
+              '完成全部评教后点右侧按钮刷新确认。';
+    final buttonLabel = _checking ? '刷新中' : (completed ? '进入教务系统' : '我已完成');
     return Material(
       color: theme.colorScheme.secondaryContainer,
       child: Padding(

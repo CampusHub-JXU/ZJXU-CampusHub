@@ -94,14 +94,14 @@ void main() {
     expect(find.text('我已完成'), findsOneWidget);
   });
 
-  testWidgets('点击我已完成并重新登录成功后返回 true', (tester) async {
+  testWidgets('点击我已完成并刷新确认成功后返回 true', (tester) async {
     final preparer = _FakePreparer([
       AcademicWebEntryReady(
         url: _evaluationUrl,
         headers: const <String, String>{},
       ),
     ]);
-    var reloginCalls = 0;
+    var refreshCalls = 0;
     bool? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -116,8 +116,8 @@ void main() {
                         initialUrl: _evaluationUrl,
                         preparer: preparer,
                         webViewDirectRoute: _fakeRoute(),
-                        reloginAction: () async {
-                          reloginCalls++;
+                        refreshAction: () async {
+                          refreshCalls++;
                           return true;
                         },
                       ),
@@ -138,7 +138,7 @@ void main() {
     await tester.tap(find.text('我已完成'));
     await _settle(tester);
 
-    expect(reloginCalls, 1);
+    expect(refreshCalls, 1);
     expect(result, isTrue);
   });
 
@@ -181,22 +181,22 @@ void main() {
     expect(find.textContaining('学生评教是学校必填项'), findsOneWidget);
   });
 
-  testWidgets('重新登录失败时留在评教页并提示', (tester) async {
+  testWidgets('刷新确认失败时留在评教页并提示', (tester) async {
     final preparer = _FakePreparer([
       AcademicWebEntryNeedsEvaluation(
         url: _evaluationUrl,
         headers: const <String, String>{},
       ),
     ]);
-    var reloginCalls = 0;
+    var refreshCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: AcademicEvaluationPage(
           initialUrl: _evaluationUrl,
           preparer: preparer,
           webViewDirectRoute: _fakeRoute(),
-          reloginAction: () async {
-            reloginCalls++;
+          refreshAction: () async {
+            refreshCalls++;
             return false;
           },
         ),
@@ -207,7 +207,7 @@ void main() {
     await tester.tap(find.text('我已完成'));
     await _settle(tester);
 
-    expect(reloginCalls, 1);
+    expect(refreshCalls, 1);
     expect(find.byType(AcademicEvaluationPage), findsOneWidget);
     expect(find.byType(WebViewPage), findsOneWidget);
   });
