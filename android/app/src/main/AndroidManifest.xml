@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT"/>
+    <!-- vivo / iQOO OriginOS：跳转原子组件库中本应用的组件详情页（vivo 官方 JUMP_ORIGIN）。 -->
+    <uses-permission android:name="com.bbk.launcher2.permission.JUMP_ORIGIN"/>
     <!-- 应用内一键更新：调起系统安装器需要该权限；是否真正允许安装仍由系统
          「未知来源」设置与用户确认决定，绝不静默安装。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -500,10 +502,13 @@
             </intent-filter>
         </activity>
         <!-- 桌面组件：三种固定尺寸共用一份渲染（CampusWidgetRenderer）。
-             中组件沿用旧类名 CampusWidgetProvider，保证已放置的旧实例继续存活。 -->
+             中组件沿用旧类名 CampusWidgetProvider，保证已放置的旧实例继续存活。
+             exported=true 对齐 vivo 原子组件规范（APPWIDGET_UPDATE 为系统受保护广播）；
+             三组 vivo_widget / vivoWidgetVersion / vivo.widget.description 为 OriginOS
+             原子组件库与桌面识别/展示组件所必需的元数据，缺失会无法放置或显示。 -->
         <receiver
             android:name=".widget.CampusWidgetSmallProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/campus_widget_small_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -511,10 +516,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/campus_widget_small_info" />
+            <meta-data
+                android:name="vivo_widget"
+                android:value="true" />
+            <meta-data
+                android:name="vivoWidgetVersion"
+                android:value="1" />
+            <meta-data
+                android:name="vivo.widget.description"
+                android:resource="@string/campus_widget_small_description" />
         </receiver>
         <receiver
             android:name=".widget.CampusWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/campus_widget_medium_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -522,10 +536,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/campus_widget_info" />
+            <meta-data
+                android:name="vivo_widget"
+                android:value="true" />
+            <meta-data
+                android:name="vivoWidgetVersion"
+                android:value="1" />
+            <meta-data
+                android:name="vivo.widget.description"
+                android:resource="@string/campus_widget_medium_description" />
         </receiver>
         <receiver
             android:name=".widget.CampusWidgetLargeProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/campus_widget_large_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -533,6 +556,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/campus_widget_large_info" />
+            <meta-data
+                android:name="vivo_widget"
+                android:value="true" />
+            <meta-data
+                android:name="vivoWidgetVersion"
+                android:value="1" />
+            <meta-data
+                android:name="vivo.widget.description"
+                android:resource="@string/campus_widget_large_description" />
         </receiver>
         <!-- 桌面组件自走时重渲（不导出）：AlarmManager 的课程边界 / 午夜 / 进度闹钟、
              快照插件的 ACTION_REFRESH（均为显式组件），以及系统时间 / 时区 / 日期变化、

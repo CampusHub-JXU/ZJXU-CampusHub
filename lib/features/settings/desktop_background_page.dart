@@ -204,6 +204,8 @@ class _DesktopBackgroundPageState extends State<DesktopBackgroundPage>
         AppFeedback.toast(context, '当前桌面不支持一键添加。若桌面有小组件列表，可搜索「嘉兴大学」');
       case CampusWidgetPinResult.rejected:
         AppFeedback.toast(context, '桌面未接受一键添加请求，可查看系统桌面的小组件列表');
+      case CampusWidgetPinResult.pickerOpened:
+        AppFeedback.toast(context, '已打开系统桌面组件库，请选择「嘉兴大学」组件添加到桌面');
       case CampusWidgetPinResult.permissionDenied:
         AppFeedback.toast(
           context,

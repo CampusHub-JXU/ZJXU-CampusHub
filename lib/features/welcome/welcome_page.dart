@@ -512,6 +512,7 @@ class _WelcomePageState extends State<WelcomePage> with WidgetsBindingObserver {
         CampusWidgetPinResult.requested => '已向桌面发送请求，尚未确认添加。若无弹窗，可查看系统小组件列表',
         CampusWidgetPinResult.unsupported => '不支持一键添加。若桌面有小组件列表，可手动添加',
         CampusWidgetPinResult.rejected => '桌面未接受一键添加请求，可查看系统小组件列表',
+        CampusWidgetPinResult.pickerOpened => '已打开系统桌面组件库，请选择「嘉兴大学」组件添加到桌面',
         CampusWidgetPinResult.permissionDenied =>
           '小米桌面禁止创建快捷方式。请开启「创建桌面快捷方式」后重试',
         CampusWidgetPinResult.error => '未能添加。若桌面有小组件列表，可手动添加',

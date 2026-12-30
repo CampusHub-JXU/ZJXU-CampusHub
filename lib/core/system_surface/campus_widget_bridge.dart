@@ -26,6 +26,7 @@ enum CampusWidgetPinResult {
   permissionDenied,
   unsupported,
   rejected,
+  pickerOpened,
   error;
 
   static CampusWidgetPinResult fromPlatformValue(Object? value) {
@@ -34,6 +35,7 @@ enum CampusWidgetPinResult {
       'permission_denied' => CampusWidgetPinResult.permissionDenied,
       'unsupported' => CampusWidgetPinResult.unsupported,
       'rejected' => CampusWidgetPinResult.rejected,
+      'picker_opened' => CampusWidgetPinResult.pickerOpened,
       _ => CampusWidgetPinResult.error,
     };
   }
