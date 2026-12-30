@@ -91,16 +91,17 @@ void main() {
     expect(find.byType(WebViewPage), findsOneWidget);
     expect(find.textContaining('学生评教是学校必填项'), findsOneWidget);
     expect(find.textContaining('不是 App 故障'), findsOneWidget);
-    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('我已完成'), findsOneWidget);
   });
 
-  testWidgets('点击已完成且服务端确认后返回 true', (tester) async {
+  testWidgets('点击我已完成并重新登录成功后返回 true', (tester) async {
     final preparer = _FakePreparer([
       AcademicWebEntryReady(
         url: _evaluationUrl,
         headers: const <String, String>{},
       ),
     ]);
+    var reloginCalls = 0;
     bool? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -115,6 +116,10 @@ void main() {
                         initialUrl: _evaluationUrl,
                         preparer: preparer,
                         webViewDirectRoute: _fakeRoute(),
+                        reloginAction: () async {
+                          reloginCalls++;
+                          return true;
+                        },
                       ),
                     ),
                   );
@@ -130,10 +135,10 @@ void main() {
     await _settle(tester);
     expect(find.byType(AcademicEvaluationPage), findsOneWidget);
 
-    await tester.tap(find.text('已完成'));
+    await tester.tap(find.text('我已完成'));
     await _settle(tester);
 
-    expect(preparer.calls, 1);
+    expect(reloginCalls, 1);
     expect(result, isTrue);
   });
 
@@ -176,28 +181,33 @@ void main() {
     expect(find.textContaining('学生评教是学校必填项'), findsOneWidget);
   });
 
-  testWidgets('评教仍未完成时留在评教页并提示', (tester) async {
+  testWidgets('重新登录失败时留在评教页并提示', (tester) async {
     final preparer = _FakePreparer([
       AcademicWebEntryNeedsEvaluation(
         url: _evaluationUrl,
         headers: const <String, String>{},
       ),
     ]);
+    var reloginCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: AcademicEvaluationPage(
           initialUrl: _evaluationUrl,
           preparer: preparer,
           webViewDirectRoute: _fakeRoute(),
+          reloginAction: () async {
+            reloginCalls++;
+            return false;
+          },
         ),
       ),
     );
     await _settle(tester);
 
-    await tester.tap(find.text('已完成'));
+    await tester.tap(find.text('我已完成'));
     await _settle(tester);
 
-    expect(preparer.calls, 1);
+    expect(reloginCalls, 1);
     expect(find.byType(AcademicEvaluationPage), findsOneWidget);
     expect(find.byType(WebViewPage), findsOneWidget);
   });

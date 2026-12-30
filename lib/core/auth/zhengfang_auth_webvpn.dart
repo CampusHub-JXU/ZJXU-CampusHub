@@ -128,11 +128,11 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
     return AcademicEntrySessionStatus.unknown;
   }
   if (status == 200) {
-    if (AcademicEvaluation.looksLikeEvaluationHtml(html)) {
-      return AcademicEntrySessionStatus.studentEvaluationRequired;
-    }
     if (looksLikeAuthenticatedAcademicHtml(html)) {
       return AcademicEntrySessionStatus.authenticated;
+    }
+    if (AcademicEvaluation.looksLikeEvaluationHtml(html)) {
+      return AcademicEntrySessionStatus.studentEvaluationRequired;
     }
     return AcademicEntrySessionStatus.unknown;
   }

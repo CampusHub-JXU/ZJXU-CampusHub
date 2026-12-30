@@ -50,7 +50,9 @@ class AcademicEvaluation {
     final lower = html.toLowerCase();
     if (lower.isEmpty) return false;
     if (lower.contains('/xtgl/index_initmenu.html') ||
-        lower.contains('/xtgl/index_cxyhxxindex.html')) {
+        lower.contains('/xtgl/index_cxyhxxindex.html') ||
+        lower.contains('/kbcx/xskbcx_cxxskbcxindex.html') ||
+        lower.contains('/xsxxxggl/xsgrxxwh_cxxsgrxx.html')) {
       return false;
     }
     return lower.contains('requestmap') &&
@@ -65,5 +67,21 @@ class AcademicEvaluation {
     return lower.contains('/xtgl/index_initmenu.html') ||
         lower.contains('/xtgl/index_cxyhxxindex.html') ||
         isEvaluationPath(path);
+  }
+
+  /// 根据评教页 DOM 计数判断是否已经没有待评课程。
+  ///
+  /// 学校评教页会输出 `jwglxt.wp`（未评数）、`jwglxt.bc`（保存数）、
+  /// `jwglxt.tj`（提交数）；只要未评数为 0 即表示全部已提交，不能再把入口
+  /// 重定向当成“评教未完成”。没有 `wp` 字段时才退回观察到的行状态。
+  static bool? isEvaluationCompleted({
+    int? pendingCount,
+    bool hasPendingRows = false,
+    bool allRowsSubmitted = false,
+  }) {
+    if (pendingCount != null) return pendingCount == 0;
+    if (hasPendingRows) return false;
+    if (allRowsSubmitted) return true;
+    return null;
   }
 }

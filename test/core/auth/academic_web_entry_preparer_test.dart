@@ -773,6 +773,29 @@ void main() {
       expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
     });
 
+    test('200 正常学生菜单含评教链接 -> authenticated，不误判为评教拦截', () async {
+      final adapter = await prepareDirectAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        '<html><body><form id="requestMap">'
+            '<input type="hidden" id="sessionUserKey" value="x" />'
+            '<input type="hidden" id="gnmkdmKey" value="N105515" />'
+            '</form>'
+            '<a data-url="/kbcx/xskbcx_cxXskbcxIndex.html">学生课表查询</a>'
+            '<a data-url="/xspjgl/xspj_cxXspjIndex.html">学生评教</a>'
+            '</body></html>',
+      );
+
+      final result = await ZhengfangAuth.instance.probeTrustedEntrySession(
+        mode: ZhengfangMode.direct,
+        requestUrl: _trustedXs,
+      );
+
+      expect(result, AcademicEntrySessionStatus.authenticated);
+      expect(ZhengfangAuth.instance.studentEvaluationRequired, isFalse);
+    });
+
     test('200 强制评教跳转页 -> studentEvaluationRequired', () async {
       final adapter = await prepareDirectAdapter();
       adapter.registerText(
