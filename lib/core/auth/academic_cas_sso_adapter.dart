@@ -13,6 +13,7 @@ import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
 import 'cas_routed_access.dart';
 import 'academic_request_identity.dart';
+import 'academic_evaluation.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
 import 'auth_recovery_state_store.dart';
@@ -1112,10 +1113,18 @@ class AcademicCasSsoAdapter {
   /// `/jwglxt/xspjgl/xspj_cxXspjIndex.html`；该页同样带有真实
   /// `sessionUserKey`，必须视为合法已认证落地页，否则会在二次探针上失败。
   static bool _isAuthenticatedAcademicLandingPath(String path) {
-    final lower = path.toLowerCase();
-    return lower.contains('/xtgl/index_initmenu.html') ||
-        lower.contains('/xtgl/index_cxyhxxindex.html') ||
-        lower.contains('/xspjgl/xspj_cxxspjindex.html');
+    return AcademicEvaluation.isAuthenticatedLandingPath(path);
+  }
+
+  static void _noteEvaluationLanding(Uri landingUri, String landingHtml) {
+    if (AcademicEvaluation.isEvaluationPath(landingUri.path) ||
+        AcademicEvaluation.looksLikeEvaluationHtml(landingHtml)) {
+      ZhengfangAuth.instance.markStudentEvaluationRequired(
+        url: AcademicEvaluation.defaultUrl,
+      );
+    } else {
+      ZhengfangAuth.instance.clearStudentEvaluationRequired();
+    }
   }
 
   Future<String?> _verifyAcademicIdentity({
@@ -1130,6 +1139,7 @@ class AcademicCasSsoAdapter {
     if (fromLanding != null &&
         (_isAuthenticatedAcademicLandingPath(landingUri.path) ||
             looksLikeAuthenticatedAcademicHtml(landingHtml))) {
+      _noteEvaluationLanding(landingUri, landingHtml);
       return fromLanding;
     }
 
@@ -1176,7 +1186,10 @@ class AcademicCasSsoAdapter {
       }
       final body = resp.data ?? '';
       final extracted = extractVerifiedStudentIdFromAcademicPage(body);
-      if (extracted != null) return extracted;
+      if (extracted != null) {
+        _noteEvaluationLanding(Uri.parse(verifyUrl), body);
+        return extracted;
+      }
       AppLogger.instance.auth(
         LogLevel.info,
         '教务学号验证未提取 path=${Uri.parse(verifyUrl).path} '

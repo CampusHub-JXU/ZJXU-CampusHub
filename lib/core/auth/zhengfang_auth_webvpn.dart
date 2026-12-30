@@ -11,6 +11,9 @@ enum AcademicEntrySessionStatus {
   /// 明确落在统一认证 CAS 登录入口，需要统一认证登录。
   unifiedLoginRequired,
 
+  /// 教务会话有效，但被学校强制学生评教页拦住（不是登录失效）。
+  studentEvaluationRequired,
+
   /// 无法证明（未知状态 / 网络异常 / 跨域或不可识别的跳转 / 无成功签名的 200）。
   unknown,
   connectionFailed,
@@ -107,6 +110,13 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
   }
 
   if (status == 302 || status == 303) {
+    if (AcademicEvaluation.isEvaluationLocation(
+      requestUri: requestUri,
+      location: location,
+      webVpn: mode == ZhengfangMode.webVpn,
+    )) {
+      return AcademicEntrySessionStatus.studentEvaluationRequired;
+    }
     if (redirect != null && location.isNotEmpty) {
       final target = requestUri.resolveUri(redirect);
       final authenticated = mode == ZhengfangMode.webVpn
@@ -118,6 +128,9 @@ AcademicEntrySessionStatus classifyAcademicEntryResponse({
     return AcademicEntrySessionStatus.unknown;
   }
   if (status == 200) {
+    if (AcademicEvaluation.looksLikeEvaluationHtml(html)) {
+      return AcademicEntrySessionStatus.studentEvaluationRequired;
+    }
     if (looksLikeAuthenticatedAcademicHtml(html)) {
       return AcademicEntrySessionStatus.authenticated;
     }
@@ -304,6 +317,13 @@ extension ZhengfangAuthSessionExtension on ZhengfangAuth {
         location: location,
         html: response.data ?? '',
       );
+      if (classified == AcademicEntrySessionStatus.studentEvaluationRequired) {
+        markStudentEvaluationRequired(
+          url: CasRoute(mode).url(AcademicEvaluation.defaultUrl),
+        );
+      } else if (classified == AcademicEntrySessionStatus.authenticated) {
+        clearStudentEvaluationRequired();
+      }
       if (classified != AcademicEntrySessionStatus.unknown) return classified;
       if (status >= 500 && status < 600) {
         return AcademicEntrySessionStatus.schoolBackendError;

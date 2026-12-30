@@ -412,6 +412,11 @@ void main() {
     expect(result, isA<AcademicCasSsoSuccess>());
     expect((result as AcademicCasSsoSuccess).studentId, '2025000123');
     expect(ZhengfangAuth.instance.verifiedStudentId, '2025000123');
+    expect(ZhengfangAuth.instance.studentEvaluationRequired, isTrue);
+    expect(
+      ZhengfangAuth.instance.studentEvaluationUrl,
+      contains('xspj_cxXspjIndex.html'),
+    );
   });
 
   test('CAS 会话已过期（返回 200 登录表单）时返回 casSessionExpired', () async {

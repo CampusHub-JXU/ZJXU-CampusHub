@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/academic_evaluation.dart';
 import '../../core/auth/academic_web_entry_preparer.dart';
 import '../../core/network/webvpn_compat.dart';
 import '../../core/auth/academic_cas_sso_adapter.dart';
@@ -19,6 +20,7 @@ import '../../core/network/webview_direct_route.dart';
 import 'glass_top_bar.dart';
 import 'app_error_view.dart';
 import 'app_feedback.dart';
+import 'academic_evaluation_page.dart';
 import 'auth_required_view.dart';
 import 'login_shell.dart';
 import 'webview_page.dart';
@@ -36,6 +38,9 @@ enum AcademicEntryPageStatus {
 
   /// 需要教务会话。
   needsAcademicLogin,
+
+  /// 教务会话有效，但学校强制要求先完成学生评教。
+  needsStudentEvaluation,
 
   /// 暂不可用：可手动重试。
   unavailable,
@@ -125,6 +130,12 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
   bool _casHandoff = false;
   int _networkPreparationRetries = 0;
   bool _webViewPositiveConfirmed = false;
+
+  String _evaluationUrl = '';
+  Map<String, String> _evaluationHeaders = const <String, String>{};
+  ZhengfangMode _evaluationMode = ZhengfangMode.direct;
+  bool _evaluationAutoOpened = false;
+  bool _evaluationPromptInFlight = false;
 
   WebViewDirectRoute get _directRoute =>
       widget.webViewDirectRoute ?? WebViewDirectRoute.instance;
@@ -318,6 +329,8 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
         _showUnifiedRequired();
       case AcademicWebEntryNeedsAcademicLogin():
         _showAcademicRequired();
+      case final AcademicWebEntryNeedsEvaluation evaluation:
+        _showStudentEvaluation(evaluation);
       case AcademicWebEntryUnavailable(:final message):
         _showError(message, retryable: true);
       case AcademicWebEntryDenied(:final message):
@@ -335,6 +348,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
         snap?.vpnActive == true || snap?.isBypassBlocked == true;
     _networkHandoverPending = false;
     _webViewPositiveConfirmed = false;
+    _evaluationAutoOpened = false;
     _readyUrl = ready.url;
     _activeMode = ready.selectedMode;
     _readyHeaders = ready.headers;
@@ -379,6 +393,70 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       if (!mounted) return;
       unawaited(_presentAcademicLogin());
     });
+  }
+
+  void _showStudentEvaluation(AcademicWebEntryNeedsEvaluation evaluation) {
+    if (!mounted) return;
+    setState(() {
+      _status = AcademicEntryPageStatus.needsStudentEvaluation;
+      _evaluationUrl = evaluation.url;
+      _evaluationHeaders = evaluation.headers;
+      _evaluationMode = evaluation.selectedMode;
+      _errorMessage = '';
+      _errorRetryable = false;
+    });
+    _autoOpenEvaluationPage();
+  }
+
+  void _showStudentEvaluationFromWebView() {
+    if (!mounted) return;
+    setState(() {
+      _status = AcademicEntryPageStatus.needsStudentEvaluation;
+      _evaluationUrl = '';
+      _evaluationHeaders = const <String, String>{};
+      _evaluationMode = _activeMode;
+      _errorMessage = '';
+      _errorRetryable = false;
+    });
+    _autoOpenEvaluationPage();
+  }
+
+  void _autoOpenEvaluationPage() {
+    if (_evaluationAutoOpened) return;
+    _evaluationAutoOpened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_openEvaluationPage());
+    });
+  }
+
+  Future<void> _openEvaluationPage() async {
+    if (!mounted || _evaluationPromptInFlight) return;
+    _evaluationPromptInFlight = true;
+    bool completed = false;
+    try {
+      completed = await showAcademicEvaluationPage(
+        context,
+        initialUrl: _evaluationUrl.isEmpty ? null : _evaluationUrl,
+        initialHeaders: _evaluationHeaders,
+        selectedMode: _evaluationMode,
+        preparer: widget.preparer,
+        webViewDirectRoute: widget.webViewDirectRoute,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.webview(
+        LogLevel.warn,
+        '学生评教页打开异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      _evaluationPromptInFlight = false;
+    }
+    if (!mounted) return;
+    if (completed) {
+      await _prepare(resetRecovery: true);
+    }
   }
 
   Future<void> _presentUnifiedLogin() async {
@@ -467,6 +545,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
       );
       return NavigationActionPolicy.CANCEL;
     }
+    if (AcademicEvaluation.isEvaluationUrl(uri)) {
+      _showStudentEvaluationFromWebView();
+      return NavigationActionPolicy.CANCEL;
+    }
     if (_casHandoff && !WebVpnCompat.isAcademicProxy(uri)) {
       if (!AcademicCasSsoAdapter.isTrustedSsoUri(uri)) {
         _showError('统一认证跳转到了非受信入口', retryable: true);
@@ -509,6 +591,10 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
     }
 
     final uri = Uri.tryParse(currentUrl.trim());
+    if (uri != null && AcademicEvaluation.isEvaluationUrl(uri)) {
+      _showStudentEvaluationFromWebView();
+      return false;
+    }
     final academicProxy = uri != null && WebVpnCompat.isAcademicProxy(uri);
     if (_activeMode == ZhengfangMode.direct && academicProxy) {
       unawaited(
@@ -799,6 +885,18 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
             buttonLabel: '登录教务系统',
             onAction: _onManualAcademicLogin,
             icon: Icons.school_outlined,
+          ),
+        );
+      case AcademicEntryPageStatus.needsStudentEvaluation:
+        return _scaffold(
+          AuthRequiredView(
+            title: '需要完成学生评教',
+            message:
+                '学校要求先完成学生评教，未完成时无法进入教务系统。'
+                '这是学校流程要求，不是本 App 故障；完成全部评教后返回即可继续。',
+            buttonLabel: '去完成评教',
+            onAction: () => unawaited(_openEvaluationPage()),
+            icon: Icons.assignment_outlined,
           ),
         );
       case AcademicEntryPageStatus.unavailable:

@@ -142,6 +142,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     _touchSessionRevision();
     _sessionActive = false;
     currentStudentId = null;
+    clearStudentEvaluationRequired();
 
     _invalidateAllChallenges();
     _notifyAuthListeners();
@@ -303,10 +304,17 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
   bool isLoginSuccess(int? statusCode, String location, String html) {
     if (statusCode == 302 || statusCode == 303) {
       if (isZhengfangLoginEntryUrl(location)) return false;
+      if (AcademicEvaluation.isEvaluationLocation(
+        requestUri: Uri.parse(_loginPageUrl),
+        location: location,
+      )) {
+        return true;
+      }
       return isZhengfangAuthenticatedUrl(location);
     }
     return html.contains('/xtgl/index_initMenu.html') ||
-        html.contains('/xtgl/index_cxYhxxIndex.html');
+        html.contains('/xtgl/index_cxYhxxIndex.html') ||
+        AcademicEvaluation.looksLikeEvaluationHtml(html);
   }
 
   @visibleForTesting
@@ -372,6 +380,7 @@ extension ZhengfangAuthDirectExtension on ZhengfangAuth {
     currentStudentId = null;
     _retainedStudentId = null;
     _sessionRevision = 0;
+    clearStudentEvaluationRequired();
     _invalidateAllChallenges();
   }
 }

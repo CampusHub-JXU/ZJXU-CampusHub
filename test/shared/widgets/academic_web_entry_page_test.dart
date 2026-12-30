@@ -15,6 +15,7 @@ import 'package:jxu_campus_hub/shared/widgets/app_error_view.dart';
 import 'package:jxu_campus_hub/shared/widgets/login_widget.dart';
 import 'package:jxu_campus_hub/shared/widgets/auth_required_view.dart';
 import 'package:jxu_campus_hub/shared/widgets/webview_page.dart';
+import 'package:jxu_campus_hub/shared/widgets/academic_evaluation_page.dart';
 import 'package:jxu_campus_hub/shared/widgets/academic_web_entry_page.dart';
 
 import '../../helpers/test_setup.dart';
@@ -343,6 +344,30 @@ void main() {
     expect(find.byType(AuthRequiredView), findsOneWidget);
     expect(find.text('需要登录后继续'), findsOneWidget);
     expect(find.text('登录教务系统'), findsOneWidget);
+  });
+
+  testWidgets('NeedsEvaluation：自动进入学生评教页并展示学校必填说明', (tester) async {
+    final preparer = _FakePreparer([
+      () async => AcademicWebEntryNeedsEvaluation(
+        url:
+            'https://jwzx.zjxu.edu.cn/jwglxt/xspjgl/xspj_cxXspjIndex.html'
+            '?gnmkdm=index&layout=default',
+        headers: const {'Referer': 'test'},
+      ),
+    ]);
+    final key = GlobalKey<AcademicWebEntryPageState>();
+    await _pumpPage(tester, preparer: preparer, key: key);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(find.byType(AcademicEvaluationPage), findsOneWidget);
+    expect(find.textContaining('不是 App 故障'), findsOneWidget);
+    expect(
+      key.currentState!.debugStatus,
+      AcademicEntryPageStatus.needsStudentEvaluation,
+    );
+    expect(find.byType(AppErrorView), findsNothing);
   });
 
   testWidgets('Unavailable：错误视图可重试，无自动 WebVPN 兜底', (tester) async {
