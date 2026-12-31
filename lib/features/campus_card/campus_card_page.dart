@@ -24,8 +24,10 @@ import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import 'campus_card_bill_page.dart';
 import 'campus_card_consumption.dart';
 import 'campus_card_service.dart';
+import '../../shared/widgets/ecard_protected_page.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/app_tile_surface.dart';
 
 class CampusCardPage extends StatefulWidget {
   const CampusCardPage({super.key});
@@ -427,6 +429,8 @@ class _CampusCardPageState extends State<CampusCardPage> {
           _buildReadout(context, balance, lastUpdated),
           const SizedBox(height: AppSpacing.lg),
           _buildActionGrid(context),
+          const SizedBox(height: AppSpacing.sm),
+          _buildCampusCardLossEntry(context),
           const SizedBox(height: AppSpacing.lg),
           _buildConsumptionSection(context),
         ],
@@ -791,6 +795,39 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   // ── Action Grid ─────────────────────────────────────────────────────────
 
+  Widget _buildCampusCardLossEntry(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = context.appText;
+    return AppTileSurface(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      onTap: _openCampusCardLossPage,
+      child: Row(
+        children: [
+          Icon(Icons.report_gmailerrorred_outlined, size: 20, color: cs.error),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('校园卡挂失解挂', style: text.rowTitle),
+                const SizedBox(height: 2),
+                Text('卡片丢失先挂失，找回后解挂', style: text.meta),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: cs.onSurfaceVariant,
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 付款码 / 账单 / 充值 三等宽格：付款码是主动作（primary 实底），其余
   /// 两格走亚克力瓦片；与寝室电费页共用 [DetailActionGrid]。
   Widget _buildActionGrid(BuildContext context) {
@@ -834,6 +871,22 @@ class _CampusCardPageState extends State<CampusCardPage> {
     }
     if (!mounted) return;
     setState(_seedConsumptionStateFromCache);
+  }
+
+  Future<void> _openCampusCardLossPage() async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.pushNamed('campus-card-loss');
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ServiceHallCardRecordsPage(
+            url: ServiceHallCardRecordsPage.reportLossUrl,
+            title: ServiceHallCardRecordsPage.reportLossTitleText,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _openCampusCardWebView({required String title}) async {

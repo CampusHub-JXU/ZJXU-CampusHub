@@ -109,6 +109,7 @@ class WebViewPage extends StatefulWidget {
     this.onHomePressed,
     this.appBarActions = const [],
     this.topNotice,
+    this.customCss,
   });
 
   final String title;
@@ -132,6 +133,9 @@ class WebViewPage extends StatefulWidget {
   final VoidCallback? onHomePressed;
   final List<Widget> appBarActions;
   final Widget? topNotice;
+
+  /// 可选：向目标网页注入自定义 CSS（只用于内部页面的外壳适配，不改业务逻辑）。
+  final String? customCss;
 
   @override
   State<WebViewPage> createState() => _WebViewPageState();
@@ -354,6 +358,31 @@ class _WebViewPageState extends State<WebViewPage> {
       scripts.add(
         UserScript(
           source: buildDesktopWebViewAdapterScript(mode: _desktopLayoutMode),
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+        ),
+      );
+    }
+    final customCss = widget.customCss?.trim();
+    if (customCss != null && customCss.isNotEmpty) {
+      scripts.add(
+        UserScript(
+          source:
+              '''
+(function() {
+  var css = ${jsonEncode(customCss)};
+  function inject() {
+    if (!document.head) return;
+    var style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
+''',
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
         ),
       );
@@ -936,22 +965,23 @@ class _WebViewPageState extends State<WebViewPage> {
       child: Scaffold(
         appBar: GlassTopBar(
           automaticallyImplyLeading: !hasCustomLeading,
-          // 顶栏左边距 12dp，返回和首页各占 48dp。
-          leadingWidth: showBackButton && showHomeButton ? 108 : null,
+          // 顶栏左侧与 GlassTopBar 默认返回键使用同一套玻璃按钮，
+          // 避免 WebView 页面看起来像另一套界面。
+          leadingWidth: showBackButton && showHomeButton ? 112 : null,
           leading: hasCustomLeading
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (showBackButton)
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back),
-                        tooltip: _canGoBackInWebView ? '后退' : '返回',
+                      CampusGlassIconButton(
+                        icon: Icons.arrow_back_rounded,
+                        label: _canGoBackInWebView ? '后退' : '返回',
                         onPressed: _handleAppBackPressed,
                       ),
                     if (showHomeButton)
-                      IconButton(
-                        icon: const Icon(Icons.home_outlined),
-                        tooltip: '回到首页',
+                      CampusGlassIconButton(
+                        icon: Icons.home_outlined,
+                        label: '回到首页',
                         onPressed: widget.showHomeButton
                             ? _returnToCampusHome
                             : _popRoute,

@@ -24,6 +24,8 @@ import '../features/notice/notice_detail_page.dart';
 import '../features/sjjx_notice/sjjx_notice_list_page.dart';
 import '../features/service_hall/service_hall_page.dart';
 import '../features/service_hall/service_hall_card_records_page.dart';
+import '../features/service_hall/service_hall_cas_web_pages.dart';
+import '../features/service_hall/smart_repair_page.dart';
 import '../features/notification_center/notification_center_page.dart';
 import '../features/exam/exam_page.dart';
 import '../features/exam/exam_service.dart';
@@ -198,6 +200,14 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const CampusCardBillPage(),
     ),
     _appRoute(
+      path: '/campus-card-loss',
+      name: 'campus-card-loss',
+      builder: (context, state) => const ServiceHallCardRecordsPage(
+        url: ServiceHallCardRecordsPage.reportLossUrl,
+        title: ServiceHallCardRecordsPage.reportLossTitleText,
+      ),
+    ),
+    _appRoute(
       path: '/service-hall',
       name: 'service-hall',
       builder: (context, state) => const ServiceHallPage(),
@@ -205,11 +215,37 @@ final GoRouter appRouter = GoRouter(
     _appRoute(
       path: '/service-hall/card-records',
       name: 'service-hall-card-records',
-      builder: (context, state) => ServiceHallCardRecordsPage(
-        url: state.extra is String
-            ? state.extra! as String
-            : ServiceHallCardRecordsPage.defaultUrl,
-      ),
+      builder: (context, state) {
+        final extra = state.extra;
+        if (extra is Map) {
+          final url = extra['url'];
+          final title = extra['title'];
+          return ServiceHallCardRecordsPage(
+            url: url is String ? url : ServiceHallCardRecordsPage.defaultUrl,
+            title: title is String
+                ? title
+                : ServiceHallCardRecordsPage.titleText,
+          );
+        }
+        return ServiceHallCardRecordsPage(
+          url: extra is String ? extra : ServiceHallCardRecordsPage.defaultUrl,
+        );
+      },
+    ),
+    _appRoute(
+      path: '/smart-repair',
+      name: 'smart-repair',
+      builder: (context, state) => const SmartRepairPage(),
+    ),
+    _appRoute(
+      path: '/mental-health',
+      name: 'mental-health',
+      builder: (context, state) => const MentalHealthPage(),
+    ),
+    _appRoute(
+      path: '/jia-ai',
+      name: 'jia-ai',
+      builder: (context, state) => const JiaAiPage(),
     ),
     _appRoute(
       path: '/library',
@@ -460,6 +496,8 @@ Widget buildExternalWebViewPage(BuildContext context, GoRouterState state) {
       loginDescription: extra['loginDescription'] as String? ?? '需要先完成统一认证',
       emulateDingTalkEnvironment: extra['emulateDingTalkEnvironment'] == true,
       showWebViewBottomBackButton: extra['showWebViewBottomBackButton'] == true,
+      showHomeButton: extra['showHomeButton'] == true,
+      allowCampusCasHandoff: extra['allowCampusCasHandoff'] == true,
       warmUpAsResource: warmUpAsResource,
       onHomePressed: () => context.goNamed('home'),
     );
@@ -470,6 +508,8 @@ Widget buildExternalWebViewPage(BuildContext context, GoRouterState state) {
     enableLoginQuickFill: extra['enableLoginQuickFill'] == true,
     emulateDingTalkEnvironment: extra['emulateDingTalkEnvironment'] == true,
     showWebViewBottomBackButton: extra['showWebViewBottomBackButton'] == true,
+    showHomeButton: extra['showHomeButton'] == true,
+    customCss: extra['customCss'] as String?,
     onHomePressed: () => context.goNamed('home'),
   );
 }

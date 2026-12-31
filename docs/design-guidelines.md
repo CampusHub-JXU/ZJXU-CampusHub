@@ -45,6 +45,14 @@
 *   **不得用边框 / 阴影偷偷替换旧分隔线**：删掉一条装饰线后，也不许换成 `BoxDecoration.border` 细线或阴影「补上」分隔感。
 *   **静态守卫（有界自动兜底，≠ 规范范围）**：规范**禁止一切**装饰性分隔线（见上）；检测器只是有界的自动兜底，**不**声称能识别「任何一条线」。`tools/architecture/check_decorative_dividers.dart` + `test/structure/decorative_dividers_test.dart` 默认拦截：`Divider(` / `VerticalDivider(`，以及已证明的 API widget 细线形态——宿主 `Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` 的完整平衡实参区间内含细尺寸（`width` / `height` 取 `0.5|1|1.0`）+ 可见绘制（`color:` / `decoration:`），或其直接 `child:` 为细盒子（`Container` / `AnimatedContainer` / `ColoredBox` / `DecoratedBox` / `SizedBox`）。字面量与注释经词法遮蔽（保留偏移 / 换行），字符串插值内部代码整体遮蔽属已知盲区。`BorderSide` / `Border` / `TableBorder` / `CustomPainter.drawLine` 等**功能性线条**不在自动拦截范围，靠人工审计语义（图表连线、时间轴、表格网格、输入 / 焦点 / 轮廓）。豁免为窄范围：`decorativeDividerAllowlist` 每条带理由 + 数量上限，且**必须当前仍命中**（站点删除后因「豁免已过期」失败，强制随 PR73 移除畅行专项条目）。精确清单、分类与已知盲区见 `docs/decorative-divider-audit.md`。
 
+### 1.3 页面外壳与顶栏一致性（硬约束）
+
+*   **统一外壳**：所有可从功能区/路由进入的业务页面统一使用 `GlassTopBar`，或使用 `WebViewPage` / `UnifiedAuthProtectedWebViewPage` 的统一 WebView 外壳；禁止裸 `AppBar` 或自绘另一套顶部栏。仅 A 型 Tab 页（首页、我的）、启动/欢迎/强制更新/启动恢复等全屏流程允许不渲染标准顶栏，并且必须在结构测试中登记例外。
+*   **统一顶栏操作**：返回、首页、更多操作统一使用 `CampusGlassIconButton` / `CampusGlassAction`，加载态、错误态、空态与正常内容态保持同一套顶栏结构和按钮位置；WebView 页不得只给内容态换一套按钮。
+*   **统一视觉语言**：新模块只使用主题 `ColorScheme` 语义色、`context.appText`/主题字阶、`AppSpacing`/`AppRadius`、`CampusButton`、`AppCard`/`AppTileSurface`、`AppBanner` 等共享组件，不引入独立配色、字体或第三套按钮体系。
+*   **外部 H5 外壳**：嵌入第三方/校内 H5 时保留官方业务内容，但原生顶栏、加载/错误态、页面提示条、返回行为必须使用 App 统一外壳；H5 自带重复头部应隐藏或适配，页面业务限制（如受理时段）用原生中性提示条说明，不改写官方业务规则。
+*   **静态守卫**：`test/structure/ui_shell_consistency_test.dart` 拦截裸 `AppBar` 与未使用统一外壳且未登记例外的 `Scaffold` 页面，新增模块必须随 PR 通过该测试。
+
 ---
 
 ## 2. 材质与层级约束 (Material & Elevation)
