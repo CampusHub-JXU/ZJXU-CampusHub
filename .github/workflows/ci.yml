@@ -172,7 +172,10 @@ jobs:
   flutter:
     name: Flutter (${{ matrix.shard.name }})
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true'
+    # 不用 job 级 if 跳过矩阵：否则矩阵不展开，check 名退化为字面量
+    # "Flutter (${{ matrix.shard.name }})"，分支保护的 Flutter (core & shared) /
+    # Flutter (features) 必过 context 永远缺席，纯 Worker/文档 PR 会死锁。
+    # 改为矩阵照常展开、无 Flutter 改动时 step 级跳过并报 success。
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -186,18 +189,25 @@ jobs:
             analyze: false
             paths: test/features
     steps:
-      - uses: actions/checkout@v5
+      - name: Skip Flutter suite (no Flutter changes)
+        if: ${{ github.event_name != 'workflow_dispatch' && needs.changes.outputs.flutter != 'true' }}
+        run: echo "No Flutter-related changes; reporting shard success for required check context."
+      - if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true' }}
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: subosito/flutter-action@v2
+      - if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true' }}
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: flutter pub get
-      - if: matrix.shard.analyze
+      - if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true' }}
+        run: flutter pub get
+      - if: ${{ matrix.shard.analyze && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true') }}
         run: flutter analyze --no-pub
-      - run: flutter test --no-pub --concurrency=1 ${{ matrix.shard.paths }}
+      - if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true' }}
+        run: flutter test --no-pub --concurrency=1 ${{ matrix.shard.paths }}
 
   android:
     name: Android Unit Tests

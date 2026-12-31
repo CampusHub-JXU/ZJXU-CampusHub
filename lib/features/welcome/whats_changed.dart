@@ -1,9 +1,9 @@
 /// Shared by the upgrade screen and the release draft. Match pubspec.yaml.
-const whatsChangedVersion = '1.6.1';
-const whatsChangedBuild = 2083;
+const whatsChangedVersion = '1.6.2';
+const whatsChangedBuild = 2084;
 const whatsChanged = [
-  '登录、畅行嘉大与趣智校园等页面迁至 CampusUI',
-  '学业进度新增搜索、一键展开，绩点移至搜索栏下方',
-  '新增统一日期时间滚轮选择器，清理冗余 AI 入口',
-  '更新检查移至「关于」，并在「我的」提示新版本',
+  '洗澡页历史账单平铺内嵌，清理故障反馈与多余文案',
+  '寝室电费主页做减法，设置统一收进右上角齿轮',
+  '考试安排改为轻卡片并按日期与开始时间排序',
+  '新增公众号一键直达，修复手动输入水表弹层红屏',
 ];
