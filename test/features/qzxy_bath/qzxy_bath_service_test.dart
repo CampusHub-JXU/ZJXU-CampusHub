@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -98,6 +99,7 @@ class _FakeTransport implements QzxyBathBleTransport {
   String? _address;
   bool _connected = false;
   int connectCalls = 0;
+  int disconnectCalls = 0;
   final List<(int, List<int>)> sent = [];
   Future<Uint8List?> Function(int functionCode, List<int> payload)? onExchange;
   List<QzxyBathNearbyDevice> nearby = const [];
@@ -109,7 +111,13 @@ class _FakeTransport implements QzxyBathBleTransport {
   String? get connectedAddress => _connected ? _address : null;
 
   @override
-  Future<void> connect(String address) async {
+  Future<void> connect(
+    String address, {
+    bool Function()? shouldContinue,
+  }) async {
+    if (shouldContinue != null && !shouldContinue()) {
+      throw const QzxyBathBleException('页面已退到后台，已取消连接热水器');
+    }
     connectCalls++;
     _address = normalizeQzxyBathMac(address) ?? address;
     _connected = true;
@@ -117,6 +125,7 @@ class _FakeTransport implements QzxyBathBleTransport {
 
   @override
   Future<void> disconnect() async {
+    disconnectCalls++;
     _connected = false;
     _address = null;
   }
@@ -152,6 +161,8 @@ class _FakeApi extends QzxyBathApi {
   int deviceInfoCalls = 0;
   bool expireWallet = false;
   int walletCalls = 0;
+  Completer<void>? walletStarted;
+  Completer<void>? walletGate;
   int uploadCalls = 0;
   int? uploadErrorCode;
   QzxyBathConsumeResult consumeResult = const QzxyBathConsumeResult(
@@ -159,6 +170,9 @@ class _FakeApi extends QzxyBathApi {
   );
   final List<bool> rateOrderLegacyAttempts = [];
   bool failLegacySignature = false;
+  bool failRateOrder = false;
+  Completer<void>? rateOrderStarted;
+  Completer<void>? rateOrderGate;
 
   @override
   Future<void> sendSmsCode(String phone) async {}
@@ -179,6 +193,9 @@ class _FakeApi extends QzxyBathApi {
     if (expireWallet) {
       throw const QzxyBathSessionExpiredException();
     }
+    walletStarted?.complete();
+    final gate = walletGate;
+    if (gate != null) await gate.future;
     return balance;
   }
 
@@ -200,6 +217,12 @@ class _FakeApi extends QzxyBathApi {
     rateOrderLegacyAttempts.add(useLegacyFieldNames);
     if (useLegacyFieldNames && failLegacySignature) {
       throw const QzxyBathApiException('签名校验未通过', errorCode: 170);
+    }
+    rateOrderStarted?.complete();
+    final gate = rateOrderGate;
+    if (gate != null) await gate.future;
+    if (failRateOrder) {
+      throw const QzxyBathApiException('服务暂时不可用', errorCode: 500);
     }
     return QzxyBathRateOrderData(
       downData: _downDataHex(),
@@ -436,8 +459,10 @@ void main() {
       );
       await service.restore();
       await service.refresh();
-      expect(transport.connectedAddress, 'C0:11:22:33:44:55');
       expect(service.snapshot.bleState?.deviceState, 0);
+      expect(service.readyToStart, isTrue);
+      expect(transport.connectCalls, 1);
+      expect(transport.connectedAddress, isNull);
     });
 
     test('旧绑定记录刷新时补查 realMac 并用于蓝牙连接', () async {
@@ -480,8 +505,9 @@ void main() {
       expect(service.snapshot.device?.name, '热水-新设备名');
       expect(service.snapshot.device?.info?.realMac, 'C0:AA:BB:CC:DD:EE');
       expect(store.state?.device?.info?.realMac, 'C0:AA:BB:CC:DD:EE');
-      expect(transport.connectedAddress, 'C0:AA:BB:CC:DD:EE');
       expect(service.snapshot.bleState?.deviceState, 0);
+      expect(transport.connectCalls, 1);
+      expect(transport.connectedAddress, isNull);
     });
 
     test('刷新时读取余额和蓝牙设备状态', () async {
@@ -508,6 +534,8 @@ void main() {
       expect(service.snapshot.bleState?.deviceState, 0);
       expect(service.snapshot.bleError, isNull);
       expect(service.snapshot.refreshing, isFalse);
+      expect(service.readyToStart, isTrue);
+      expect(transport.connectedAddress, isNull);
     });
 
     test('余额接口返回登录失效时清空会话', () async {
@@ -579,6 +607,8 @@ void main() {
       expect(api.rateOrderLegacyAttempts, [true, false]);
       expect(service.snapshot.inUse, isTrue);
       expect(service.snapshot.hasPendingOpen, isFalse);
+      expect(service.snapshot.matchesMeterAccount, isTrue);
+      expect(transport.connectedAddress, isNotNull);
       expect(
         transport.sent.any((item) => item.$1 == QzxyBathCommand.downRate),
         isTrue,
@@ -586,6 +616,7 @@ void main() {
       await service.refresh();
       expect(service.snapshot.inUse, isTrue);
       expect(service.snapshot.bleState?.deviceState, 1);
+      expect(transport.connectedAddress, isNotNull);
     });
 
     test('水表留着上一位记录时，开始用水先自动补结算并清除旧记录再开阀', () async {
@@ -711,6 +742,7 @@ void main() {
         transport.sent.where((r) => r.$1 == QzxyBathCommand.clearConsume),
         isEmpty,
       );
+      expect(transport.connectedAddress, isNull);
     });
 
     test('结束用水状态 3 直接采集上报并清记录', () async {
@@ -747,6 +779,7 @@ void main() {
       expect(service.snapshot.bleState?.deviceState, 0);
       expect(api.uploadCalls, 1);
       await service.refresh();
+      expect(transport.connectedAddress, isNull);
     });
 
     test('上报 226 重试后仍失败时保留设备记录并返回失败报告', () async {
@@ -782,6 +815,7 @@ void main() {
         isEmpty,
       );
       expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
     });
 
     test('未授权蓝牙时刷新记录连接提示，开阀抛出权限提示', () async {
@@ -826,6 +860,443 @@ void main() {
       expect(service.snapshot.session, isNull);
       expect(service.snapshot.device, isNull);
       expect(store.state, isNull);
+    });
+  });
+
+  group('共享水表连接生命周期', () {
+    _FakeTransport stateTransport({required int Function() readState}) {
+      return _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          if (functionCode == QzxyBathCommand.queryDevice) {
+            return _wrappedResponse(functionCode, _statePayload(readState()));
+          }
+          if (functionCode == QzxyBathCommand.downRate) {
+            return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+    }
+
+    test('开阀回包超时先保留连接，重发成功后继续用水且不中断连接', () async {
+      final api = _FakeApi();
+      var state = 0;
+      var failDownRate = true;
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          if (functionCode == QzxyBathCommand.queryDevice) {
+            return _wrappedResponse(functionCode, _statePayload(state));
+          }
+          if (functionCode == QzxyBathCommand.downRate) {
+            if (failDownRate) return null;
+            state = 1;
+            return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await expectLater(
+        service.startWater(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(service.snapshot.hasPendingOpen, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      failDownRate = false;
+      await service.resendOpen();
+      expect(service.snapshot.inUse, isTrue);
+      expect(service.snapshot.hasPendingOpen, isFalse);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      await service.handlePageClosed();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+    });
+
+    test('待重发开阀时退出页面会释放空闲连接', () async {
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          if (functionCode == QzxyBathCommand.queryDevice) {
+            return _wrappedResponse(functionCode, _statePayload(0));
+          }
+          if (functionCode == QzxyBathCommand.downRate) return null;
+          return null;
+        };
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await expectLater(
+        service.startWater(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(service.snapshot.hasPendingOpen, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+
+      await service.handlePageClosed();
+      expect(service.snapshot.inUse, isFalse);
+      expect(service.snapshot.hasPendingOpen, isTrue);
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('清除设备记录后立即断开蓝牙', () async {
+      var state = 3;
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(functionCode, _statePayload(state));
+            case QzxyBathCommand.collectConsume:
+              return _wrappedResponse(functionCode, _consumptionPayload());
+            case QzxyBathCommand.clearConsume:
+              state = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.clearDeviceRecord();
+      expect(service.snapshot.bleState?.deviceState, 0);
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('用水中切后台、退出页面和恢复刷新都不释放连接，结算成功后才释放', () async {
+      var state = 0;
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(functionCode, _statePayload(state));
+            case QzxyBathCommand.downRate:
+              state = 1;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.endRate:
+              state = 3;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.collectConsume:
+              return _wrappedResponse(functionCode, _consumptionPayload());
+            case QzxyBathCommand.clearConsume:
+              state = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.startWater();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      await service.refresh();
+      expect(service.snapshot.inUse, isTrue);
+      expect(service.snapshot.bleState?.deviceState, 1);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      // 用水期间切后台/锁屏/退出页面：必须保持蓝牙连接，不能停水。
+      await service.handlePageClosed();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      // 回到前台刷新状态仍应保持连接。
+      service.handlePageOpened();
+      await service.refreshAfterResume();
+      expect(service.snapshot.inUse, isTrue);
+      expect(service.snapshot.bleState?.deviceState, 1);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      // 停阀、采集、上报、清记录全部完成后才释放连接。
+      final report = await service.stopWater();
+      expect(report.uploaded, isTrue);
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+      expect(transport.disconnectCalls, greaterThan(0));
+      await service.refresh();
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('停阀失败后仍在用水态时不释放连接，重试结算成功后才释放', () async {
+      var state = 0;
+      var failQuery = false;
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              if (failQuery) return null;
+              return _wrappedResponse(functionCode, _statePayload(state));
+            case QzxyBathCommand.downRate:
+              state = 1;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.endRate:
+              state = 3;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.collectConsume:
+              return _wrappedResponse(functionCode, _consumptionPayload());
+            case QzxyBathCommand.clearConsume:
+              state = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.startWater();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      failQuery = true;
+      await expectLater(
+        service.stopWater(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      failQuery = false;
+      final report = await service.stopWater();
+      expect(report.uploaded, isTrue);
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+      await service.refresh();
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('用水中禁止退出登录、解绑和清除记录，不会切断连接', () async {
+      var state = 0;
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          if (functionCode == QzxyBathCommand.queryDevice) {
+            return _wrappedResponse(functionCode, _statePayload(state));
+          }
+          if (functionCode == QzxyBathCommand.downRate) {
+            state = 1;
+            return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: _FakeApi(),
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.startWater();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      await expectLater(service.logout(), throwsA(isA<QzxyBathApiException>()));
+      await expectLater(
+        service.unbindDevice(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      await expectLater(
+        service.clearDeviceRecord(),
+        throwsA(isA<QzxyBathApiException>()),
+      );
+      expect(service.snapshot.inUse, isTrue);
+      expect(service.snapshot.session, isNotNull);
+      expect(service.snapshot.device, isNotNull);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+    });
+
+    test('用水中登录态失效时也不断开连接、不清空会话，停阀结算后再处理', () async {
+      var state = 0;
+      final api = _FakeApi();
+      final transport = _FakeTransport()
+        ..onExchange = (functionCode, payload) async {
+          switch (functionCode) {
+            case QzxyBathCommand.queryDevice:
+              return _wrappedResponse(functionCode, _statePayload(state));
+            case QzxyBathCommand.downRate:
+              state = 1;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.endRate:
+              state = 3;
+              return _wrappedResponse(functionCode, [0x80]);
+            case QzxyBathCommand.collectConsume:
+              return _wrappedResponse(functionCode, _consumptionPayload());
+            case QzxyBathCommand.clearConsume:
+              state = 0;
+              return _wrappedResponse(functionCode, [0x80]);
+          }
+          return null;
+        };
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      await service.startWater();
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      api.expireWallet = true;
+      await service.refresh();
+      expect(service.snapshot.inUse, isTrue);
+      expect(service.snapshot.session, isNotNull);
+      expect(service.snapshot.device, isNotNull);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+
+      final report = await service.stopWater();
+      expect(report.uploaded, isTrue);
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+
+      await service.refresh();
+      expect(service.snapshot.sessionExpired, isTrue);
+      expect(service.snapshot.session, isNull);
+    });
+
+    test('开阀流程进行中关闭页面，开阀成功后保持连接', () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      final api = _FakeApi()
+        ..rateOrderStarted = started
+        ..rateOrderGate = gate;
+      final transport = stateTransport(readState: () => 0);
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      final starting = service.startWater();
+      await started.future;
+      expect(service.snapshot.busy, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+
+      final closing = service.handlePageClosed();
+      gate.complete();
+      await starting;
+      await closing;
+      expect(service.snapshot.inUse, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+      expect(transport.disconnectCalls, 0);
+    });
+
+    test('开阀流程进行中关闭页面，开阀失败后释放连接', () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      final api = _FakeApi()
+        ..failRateOrder = true
+        ..rateOrderStarted = started
+        ..rateOrderGate = gate;
+      final transport = stateTransport(readState: () => 0);
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      final starting = service.startWater();
+      await started.future;
+      expect(service.snapshot.busy, isTrue);
+      expect(transport.connectedAddress, isNotNull);
+
+      final closing = service.handlePageClosed();
+      gate.complete();
+      await expectLater(starting, throwsA(isA<QzxyBathApiException>()));
+      await closing;
+      expect(service.snapshot.inUse, isFalse);
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('刷新在余额阶段时关闭页面，后续不再连接水表', () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      final api = _FakeApi()
+        ..walletStarted = started
+        ..walletGate = gate;
+      final transport = stateTransport(readState: () => 0);
+      final service = _boundService(
+        api: api,
+        transport: transport,
+        store: MemoryQzxyBathStore(
+          state: QzxyBathStoredState(session: _session, device: _boundDevice),
+        ),
+      );
+      await service.restore();
+      final refreshing = service.refresh();
+      await started.future;
+      expect(transport.connectedAddress, isNull);
+
+      final closing = service.handlePageClosed();
+      gate.complete();
+      await refreshing;
+      await closing;
+      expect(transport.connectCalls, 0);
+      expect(transport.connectedAddress, isNull);
+
+      service.handlePageOpened();
+      await service.refreshAfterResume();
+      expect(transport.connectCalls, 1);
+      expect(service.snapshot.bleState?.deviceState, 0);
+      expect(transport.connectedAddress, isNull);
+    });
+
+    test('页面退到后台后底层链路不会再发起新连接', () async {
+      final transport = _FakeTransport();
+      final link = QzxyBathBleDeviceLink(
+        transport: transport,
+        address: 'C0:11:22:33:44:55',
+        canConnect: () => false,
+      );
+      expect(await link.reconnect(), isFalse);
+      expect(transport.connectCalls, 0);
+      expect(transport.connectedAddress, isNull);
+      expect(link.lastConnectError, contains('后台'));
     });
   });
 }

@@ -70,8 +70,6 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
       _deviceController.text = device.name;
       _addressController.text = device.info?.locationText ?? device.name;
     }
-    final phone = snapshot.session?.telephone ?? '';
-    if (phone.isNotEmpty) _phoneController.text = phone;
   }
 
   @override
@@ -82,6 +80,45 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
     _opinionController.dispose();
     _phoneController.dispose();
     super.dispose();
+  }
+
+  void _fillAccountPhone() {
+    final phone = widget.service.snapshot.session?.telephone.trim() ?? '';
+    if (phone.isEmpty) {
+      _toast('当前账号未记录手机号，请手动输入');
+      return;
+    }
+    setState(() => _phoneController.text = phone);
+  }
+
+  Widget _buildPhoneInput(AppTypography text) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('联系电话（可选，将公开显示）', style: text.rowTitleStrong)),
+            TextButton(
+              key: const Key('bath-fill-account-phone'),
+              onPressed: _submitting ? null : _fillAccountPhone,
+              child: const Text('填入账号手机号'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        TextField(
+          controller: _phoneController,
+          enabled: !_submitting,
+          keyboardType: TextInputType.phone,
+          maxLength: 11,
+          decoration: const InputDecoration(
+            hintText: '自愿填写 11 位手机号，将出现在公开 Issue 中',
+            prefixIcon: Icon(Icons.phone_android_outlined),
+            counterText: '',
+          ),
+        ),
+      ],
+    );
   }
 
   void _toast(String message) {
@@ -221,7 +258,9 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
       context,
       title: '确认提交反馈',
       message:
-          '内容将发布到 CampusHub 公开 GitHub Issue，请勿填写密码等敏感信息。\n\n如需官方运营商上门维修，请同时拨打官方客服 ${QzxyBathHelpPage.officialServicePhone}，或前往趣智校园小程序提交故障报修。',
+          '内容将发布到 CampusHub 公开 GitHub Issue，供开发者跟进（不会直接提交给运营商），请勿填写密码等敏感信息。'
+          '${submission.description.contains('联系电话：') ? '\n\n注意：你填写的联系电话也会一并公开。' : ''}'
+          '\n\n如需官方运营商上门维修，请同时拨打官方客服 ${QzxyBathHelpPage.officialServicePhone}，或前往趣智校园小程序提交故障报修。',
       confirmLabel: '确认提交',
     );
     if (!mounted || !confirmed) {
@@ -329,6 +368,7 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
             ..._buildOpinionForm(text),
           const SizedBox(height: AppSpacing.lg),
           CampusButton.icon(
+            key: const Key('bath-feedback-submit'),
             onPressed: _submitting ? null : _submit,
             icon: _submitting
                 ? CampusSpinner(
@@ -438,20 +478,8 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
                 alignLabelWithHint: true,
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text('联系电话', style: text.rowTitleStrong),
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _phoneController,
-              enabled: !_submitting,
-              keyboardType: TextInputType.phone,
-              maxLength: 11,
-              decoration: const InputDecoration(
-                hintText: '11 位手机号，便于联系',
-                prefixIcon: Icon(Icons.phone_android_outlined),
-                counterText: '',
-              ),
-            ),
+            const SizedBox(height: AppSpacing.md),
+            _buildPhoneInput(text),
           ],
         ),
       ),
@@ -478,20 +506,8 @@ class _QzxyBathFeedbackPageState extends State<QzxyBathFeedbackPage> {
                 alignLabelWithHint: true,
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text('联系电话（可选）', style: text.rowTitleStrong),
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _phoneController,
-              enabled: !_submitting,
-              keyboardType: TextInputType.phone,
-              maxLength: 11,
-              decoration: const InputDecoration(
-                hintText: '11 位手机号',
-                prefixIcon: Icon(Icons.phone_android_outlined),
-                counterText: '',
-              ),
-            ),
+            const SizedBox(height: AppSpacing.md),
+            _buildPhoneInput(text),
           ],
         ),
       ),

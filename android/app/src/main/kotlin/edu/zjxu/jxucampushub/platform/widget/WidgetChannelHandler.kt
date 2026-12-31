@@ -23,6 +23,7 @@ import edu.zjxu.jxucampushub.widget.CampusWidgetTheme
 import java.io.ByteArrayOutputStream
 import edu.zjxu.jxucampushub.platform.MiuiShortcutPermission
 import edu.zjxu.jxucampushub.platform.PinRequestResult
+import edu.zjxu.jxucampushub.platform.VivoOriginWidgets
 import edu.zjxu.jxucampushub.widget.CampusWidgetKind
 import edu.zjxu.jxucampushub.widget.CampusWidgetPinReceiver
 import edu.zjxu.jxucampushub.widget.CampusWidgetStore
@@ -41,7 +42,8 @@ class WidgetStatusJniSnapshot(
  * 桌面组件原生服务（由 Dart 经 JNIgen 直调）：接收无凭据快照、请求固定组件、读取状态与渲染预览。
  *
  * `requestPin` 参数 `size` ∈ small / medium / large，返回
- * `requested` / `unsupported` / `rejected` / `error`。`requested` 只表示请求已交给
+ * `requested` / `unsupported` / `rejected` / `permission_denied` / `picker_opened` / `error`。
+ * `requested` 只表示请求已交给
  * launcher；组件落在哪一页 / 哪个格子由 launcher 决定，本 App 无法控制。
  */
 @Keep
@@ -184,6 +186,12 @@ class WidgetChannelHandler(private val activity: Activity) {
     }
 
     private fun requestCampusWidgetPin(kind: CampusWidgetKind): PinRequestResult {
+        // vivo / iQOO OriginOS 的第三方一键加桌需通过原子组件平台审核，
+        // 未审核包会被桌面静默忽略；优先跳官方原子组件库详情页让用户直接添加，
+        // 跳转失败再走原生 requestPinAppWidget。
+        if (VivoOriginWidgets.openWidgetLibrary(activity, kind.providerClass.name)) {
+            return PinRequestResult.PICKER_OPENED
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return PinRequestResult.UNSUPPORTED
         return try {
             val manager = AppWidgetManager.getInstance(activity)
@@ -208,17 +216,28 @@ class WidgetChannelHandler(private val activity: Activity) {
         }
     }
 
-    /** 用户在桌面确认添加后，launcher 触发该广播（显式组件、不可变）。 */
+    /**
+     * 用户在桌面确认添加后，launcher 触发该广播（显式组件）。
+     *
+     * Android 12+ 使用 FLAG_MUTABLE：vivo 原子组件文档明确要求可变 PendingIntent，
+     * launcher 需要把新增的 appWidgetId 等 extras 填进回调 Intent；IMMUTABLE 会丢
+     * extras 甚至被部分厂商 launcher 拒绝。
+     */
     private fun pinSuccessCallback(kind: CampusWidgetKind): PendingIntent {
         val intent = Intent(activity, CampusWidgetPinReceiver::class.java).apply {
-            action = CampusWidgetPinReceiver.ACTION_PIN_RESULT
+            action = CampusWidgetPinReceiver.ACTION_APPWIDGET_PINNED
             putExtra(CampusWidgetPinReceiver.EXTRA_SIZE, kind.code)
+        }
+        val mutability = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
         }
         return PendingIntent.getBroadcast(
             activity,
             kind.ordinal,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or mutability,
         )
     }
 }

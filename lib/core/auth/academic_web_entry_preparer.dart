@@ -7,6 +7,7 @@ import '../network/campus_network_controller.dart';
 import '../network/dio_client.dart';
 import '../network/route_failure.dart';
 import 'academic_cas_sso_adapter.dart';
+import 'academic_evaluation.dart';
 import 'academic_request_identity.dart';
 import 'cas_routed_access.dart';
 import 'auth_failure.dart';
@@ -33,6 +34,24 @@ class AcademicWebEntryReady extends AcademicWebEntryResult {
   @override
   String toString() =>
       'AcademicWebEntryReady(mode=$selectedMode, url=$url, '
+      '${headers.length} header(s))';
+}
+
+/// 教务会话有效，但学校要求先完成学生评教，需要先打开评教页面。
+class AcademicWebEntryNeedsEvaluation extends AcademicWebEntryResult {
+  AcademicWebEntryNeedsEvaluation({
+    required this.url,
+    required Map<String, String> headers,
+    this.selectedMode = ZhengfangMode.direct,
+  }) : headers = Map<String, String>.unmodifiable(headers);
+
+  final String url;
+  final Map<String, String> headers;
+  final ZhengfangMode selectedMode;
+
+  @override
+  String toString() =>
+      'AcademicWebEntryNeedsEvaluation(mode=$selectedMode, url=$url, '
       '${headers.length} header(s))';
 }
 
@@ -352,9 +371,16 @@ class AcademicWebEntryPreparer {
       final guard = afterAwait();
       if (guard != null) return guard;
     }
-    final resolvedUrl = CasRoute(mode).url(targetUrl);
-    final probeResult = _interpretProbe(probe);
-    if (probeResult != null) return probeResult;
+    final evaluationRequired =
+        probe == AcademicEntrySessionStatus.studentEvaluationRequired;
+    final resolvedUrl = CasRoute(mode)
+        .url(evaluationRequired ? AcademicEvaluation.defaultUrl : targetUrl);
+    if (evaluationRequired) {
+      ZhengfangAuth.instance.markStudentEvaluationRequired(url: resolvedUrl);
+    } else {
+      final probeResult = _interpretProbe(probe);
+      if (probeResult != null) return probeResult;
+    }
 
     try {
       await _cookieSyncer(
@@ -392,7 +418,20 @@ class AcademicWebEntryPreparer {
     final headerGuard = afterAwait();
     if (headerGuard != null) return headerGuard;
 
-    AppLogger.instance.auth(LogLevel.info, '教务 H5 入口就绪 [${mode.name}]');
+    AppLogger.instance.auth(
+      LogLevel.info,
+      evaluationRequired
+          ? '教务 H5 入口被强制学生评教拦截 [${mode.name}]'
+          : '教务 H5 入口就绪 [${mode.name}]',
+    );
+    if (evaluationRequired) {
+      return AcademicWebEntryNeedsEvaluation(
+        url: resolvedUrl,
+        headers: headers,
+        selectedMode: mode,
+      );
+    }
+    ZhengfangAuth.instance.clearStudentEvaluationRequired();
     return AcademicWebEntryReady(
       url: resolvedUrl,
       headers: headers,
@@ -408,6 +447,8 @@ class AcademicWebEntryPreparer {
         return const AcademicWebEntryNeedsAcademicLogin();
       case AcademicEntrySessionStatus.unifiedLoginRequired:
         return const AcademicWebEntryNeedsUnifiedLogin();
+      case AcademicEntrySessionStatus.studentEvaluationRequired:
+        return null;
       case AcademicEntrySessionStatus.unknown:
       case AcademicEntrySessionStatus.webVpnRequired:
         return const AcademicWebEntryUnavailable('无法确认教务会话状态');

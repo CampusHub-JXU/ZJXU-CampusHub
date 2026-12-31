@@ -217,7 +217,13 @@ class _PageFakeTransport implements QzxyBathBleTransport {
   String? get connectedAddress => _connected ? _address : null;
 
   @override
-  Future<void> connect(String address) async {
+  Future<void> connect(
+    String address, {
+    bool Function()? shouldContinue,
+  }) async {
+    if (shouldContinue != null && !shouldContinue()) {
+      throw const QzxyBathBleException('页面已退到后台，已取消连接热水器');
+    }
     if (connectionFailure case final String failure) {
       throw QzxyBathBleException(failure);
     }
@@ -477,8 +483,9 @@ void main() {
     await tester.tap(find.text('连接水表'));
     await tester.pumpAndSettle();
     expect(find.text('设备空闲'), findsOneWidget);
-    expect(find.text('蓝牙已连接'), findsOneWidget);
+    expect(find.text('蓝牙已释放，用时再连'), findsOneWidget);
     expect(find.text('开始用水'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
     await transport.disconnect();
     transport.onDisconnected!();
     await tester.pump();
@@ -762,6 +769,43 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('页面空闲时切后台释放蓝牙，回前台刷新后再次释放', (tester) async {
+    final api = _PageFakeApi();
+    final transport = _PageFakeTransport();
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, transport: transport, store: store);
+    await _pumpPage(tester, service);
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(find.text('蓝牙已释放，用时再连'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
+    final exchangesBefore = transport.exchanges;
+
+    // 模拟底层仍被占用，验证切后台会真正释放连接。
+    await transport.connect('C0:11:22:33:44:55');
+    expect(transport.connectedAddress, isNotNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(transport.connectedAddress, isNull);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(transport.exchanges, greaterThan(exchangesBefore));
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('设备信息缺失时洗澡页展示本校默认的运营商、时段与计费方式', (tester) async {
     final api = _PageFakeApi();
     final service = _buildService(
@@ -935,7 +979,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('故障报修表单预填设备与手机号，确认后提交并展示 Issue 结果', (tester) async {
+  testWidgets('故障报修默认不预填手机号，显式填入后随 Issue 提交', (tester) async {
     final api = _PageFakeApi();
     final service = _buildService(
       api: api,
@@ -965,15 +1009,19 @@ void main() {
         .toList();
     expect(fields[0].controller?.text, '热水-嘉兴大学-学生公寓HX6-1层-111房');
     expect(fields[1].controller?.text, contains('学生公寓HX6'));
-    expect(fields[3].controller?.text, '13800138000');
+    expect(fields[3].controller?.text, isEmpty);
 
     await tester.enterText(find.byType(TextField).at(2), '水表不出热水');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('提交'),
-      300,
+      find.byKey(const Key('bath-feedback-submit')),
+      250,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('提交'));
+    await tester.ensureVisible(find.byKey(const Key('bath-feedback-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bath-feedback-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('确认提交反馈'), findsOneWidget);
@@ -987,7 +1035,7 @@ void main() {
     expect(fault.title, contains('[洗澡故障报修] 洗澡'));
     expect(fault.description, contains('故障设备：热水-嘉兴大学-学生公寓HX6-1层-111房'));
     expect(fault.description, contains('故障描述：水表不出热水'));
-    expect(fault.description, contains('联系电话：13800138000'));
+    expect(fault.description, isNot(contains('联系电话：')));
     expect(find.text('提交成功'), findsOneWidget);
     expect(find.textContaining('#123'), findsOneWidget);
     await tester.tap(find.text('完成'));
@@ -1003,12 +1051,29 @@ void main() {
     await tester.tap(find.text('意见反馈'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '希望增加用水时长统计');
+    await tester.ensureVisible(
+      find.byKey(const Key('bath-fill-account-phone')),
+    );
+    await tester.tap(find.byKey(const Key('bath-fill-account-phone')));
+    await tester.pump();
+    expect(
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .last
+          .controller
+          ?.text,
+      '13800138000',
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('提交'),
-      300,
+      find.byKey(const Key('bath-feedback-submit')),
+      250,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('提交'));
+    await tester.ensureVisible(find.byKey(const Key('bath-feedback-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bath-feedback-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('确认提交反馈'), findsOneWidget);
@@ -1020,11 +1085,54 @@ void main() {
     expect(opinion.type, FeedbackType.feature);
     expect(opinion.title, contains('[洗澡意见反馈]'));
     expect(opinion.description, contains('意见内容：希望增加用水时长统计'));
+    expect(opinion.description, contains('联系电话：13800138000'));
     expect(find.text('提交成功'), findsOneWidget);
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('用水中切后台、回前台和退出页面都不释放蓝牙连接', (tester) async {
+    final api = _PageFakeApi();
+    final transport = _PageFakeTransport();
+    final store = MemoryQzxyBathStore(
+      state: const QzxyBathStoredState(
+        session: _session,
+        device: QzxyBathBoundDevice(
+          macAddress: 'C0:11:22:33:44:55',
+          name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
+          info: _deviceInfo,
+        ),
+      ),
+    );
+    final service = _buildService(api: api, transport: transport, store: store);
+    await _pumpPage(tester, service);
+    expect(find.text('设备空闲'), findsOneWidget);
+    expect(transport.connectedAddress, isNull);
+
+    await service.startWater();
+    await tester.pumpAndSettle();
+    expect(service.snapshot.inUse, isTrue);
+    expect(find.text('用水中'), findsOneWidget);
+    expect(find.textContaining('保持蓝牙连接中'), findsOneWidget);
+    expect(transport.connectedAddress, isNotNull);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(transport.connectedAddress, isNotNull);
+    expect(service.snapshot.inUse, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(service.snapshot.inUse, isTrue);
+    expect(find.text('用水中'), findsOneWidget);
+    expect(transport.connectedAddress, isNotNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    // 退出页面时仍在用水，连接必须保留到「结束用水」结算完成。
+    expect(transport.connectedAddress, isNotNull);
   });
 }
