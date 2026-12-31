@@ -367,46 +367,13 @@ class _QzxyBathPageState extends State<QzxyBathPage>
 
   Future<void> _showManualInput() async {
     if (_service.snapshot.busy) return;
-    final controller = TextEditingController();
+    // 控制器归弹层 State 所有：SpringRoute 的 Future 在 pop 时即完成，而退场动画
+    // 期间输入框仍在 Overlay 内挂载，不能在 await 后立即 dispose 外部控制器。
     final raw = await AppFeedback.sheet<String>(
       context,
       scrollControlled: true,
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.roomy,
-          0,
-          AppSpacing.roomy,
-          AppSpacing.lg + MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('手动输入水表编号', style: sheetContext.appText.rowTitleStrong),
-            const SizedBox(height: AppSpacing.md),
-            CampusTextField(
-              controller: controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.characters,
-              hint: '12 位水表编号',
-              prefixIcon: const Icon(Icons.tag_rounded),
-              onSubmitted: (value) =>
-                  Navigator.of(sheetContext).pop(value.trim()),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SizedBox(
-              width: double.infinity,
-              child: CampusButton(
-                onPressed: () =>
-                    Navigator.of(sheetContext).pop(controller.text.trim()),
-                child: const Text('查询并绑定'),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _ManualMeterInputSheet(),
     );
-    controller.dispose();
     if (!mounted || raw == null || raw.isEmpty) return;
     await _bindMac(raw);
   }
@@ -1248,6 +1215,61 @@ class _CollapsibleDeviceDetailsState extends State<_CollapsibleDeviceDetails> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 手动输入水表编号弹层：控制器生命周期跟随弹层 State，退场动画结束卸载后再销毁。
+class _ManualMeterInputSheet extends StatefulWidget {
+  const _ManualMeterInputSheet();
+
+  @override
+  State<_ManualMeterInputSheet> createState() => _ManualMeterInputSheetState();
+}
+
+class _ManualMeterInputSheetState extends State<_ManualMeterInputSheet> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.roomy,
+        0,
+        AppSpacing.roomy,
+        AppSpacing.lg + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('手动输入水表编号', style: context.appText.rowTitleStrong),
+          const SizedBox(height: AppSpacing.md),
+          CampusTextField(
+            controller: _controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            hint: '12 位水表编号',
+            prefixIcon: const Icon(Icons.tag_rounded),
+            onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            width: double.infinity,
+            child: CampusButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(_controller.text.trim()),
+              child: const Text('查询并绑定'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
