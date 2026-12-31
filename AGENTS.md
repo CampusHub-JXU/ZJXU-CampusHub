@@ -64,4 +64,6 @@
 - 不做脱离运行的抽象代码 Review 或多模型对抗挑刺。算力和 Token 优先用于确定性约束与实机、测试验证（Proof）。
 - 主对话（Gemini）只做全局调度，派活给 Astra / DeepSeek 执行，不亲自写业务代码。并行编辑前协调文件归属。
 - 新增架构或工具链长期约定才更新 AGENTS.md；普通功能变化写到相应文档或代码。不要因为修改一句规范而要求同步重写整套 docs。
+- PR 自动合并仅限作者为 `FHfanshu` 的 PR（用户本人或 agent 代用户创建）：使用 `gh pr merge <num> --auto --squash` 排队等必过 CI 通过后自动合入，不加 `--admin` 绕过检查。其他贡献者/维护者（如 `ctlliao123` 等）的 PR 一律不执行 `--auto` 或代为合入，除非用户明确指定合入该 PR。
+
 - 安全与真实设备数据的历史事件不作为常驻开发程序。确实要操作相关设备时再读 @docs/agents/device-data-disclaimer.md。
