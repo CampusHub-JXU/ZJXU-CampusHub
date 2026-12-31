@@ -97,9 +97,9 @@ void main() {
     await tester.pump();
 
     expect(find.text('高等数学'), findsOneWidget);
-    expect(find.text('7/1 周三'), findsOneWidget);
-    expect(find.text('14:00-16:00'), findsOneWidget);
-    expect(find.text('座号 15'), findsOneWidget);
+    expect(find.textContaining('7/1 周三'), findsOneWidget);
+    expect(find.textContaining('14:00-16:00'), findsOneWidget);
+    expect(find.textContaining('座号 15'), findsOneWidget);
     expect(find.text('期末考试'), findsNothing);
     expect(find.text('登录后查看考试安排'), findsNothing);
     final page = const MaterialApp(home: ExamPage());
@@ -446,7 +446,7 @@ void main() {
       matching: find.byType(Scrollable),
     );
     await tester.scrollUntilVisible(
-      find.text('座号 8'),
+      find.textContaining('座号 8'),
       320,
       scrollable: scrollable,
     );
@@ -459,10 +459,42 @@ void main() {
       isNull,
     );
     expect(
-      tester.getBottomLeft(find.text('座号 8')).dy,
+      tester.getBottomLeft(find.textContaining('座号 8')).dy,
       lessThanOrEqualTo(640 - 48 - 24),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('同组考试按日期与开始时间升序排列，去掉地点括号长备注', (tester) async {
+    ZhengfangAuth.instance.debugSetSession(
+      active: true,
+      studentId: '2025000001',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExamPage(
+          fetchExams: ({bool forceRefresh = false}) async => [
+            ExamEntry.fromJson({
+              ...examItem(),
+              'kcmc': '下午场',
+              'kssj': '第19周 周一(2027-01-11) 13:55-14:55',
+              'cdmc': '子良楼107（公共计算机实验室一）',
+            }),
+            ExamEntry.fromJson({
+              ...examItem(),
+              'kcmc': '上午场',
+              'kssj': '第19周 周一(2027-01-11) 10:40-11:40',
+            }),
+          ],
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('上午场'));
+    final morningY = tester.getTopLeft(find.text('上午场')).dy;
+    final afternoonY = tester.getTopLeft(find.text('下午场')).dy;
+    expect(morningY, lessThan(afternoonY));
+    expect(find.textContaining('公共计算机实验室'), findsNothing);
+    expect(find.textContaining('子良楼107 平湖校区  座号 15'), findsOneWidget);
   });
 
   testWidgets('有数据时下拉刷新会强制重新获取', (tester) async {

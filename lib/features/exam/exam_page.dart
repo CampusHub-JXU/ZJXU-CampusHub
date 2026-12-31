@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:prism_ui/campus.dart' show CampusCard;
 
 import '../../core/auth/academic_request_identity.dart';
 import '../../core/preferences/preferred_campus.dart';
@@ -10,8 +9,6 @@ import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
-import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/network_error_toast.dart';
@@ -361,10 +358,17 @@ class _ExamPageState extends State<ExamPage> {
               : upcoming)
           .add(exam);
     }
+    int compareTime(ExamEntry a, ExamEntry b) {
+      final byDate = a.examDate!.compareTo(b.examDate!);
+      return byDate != 0 ? byDate : a.startTime.compareTo(b.startTime);
+    }
+
+    upcoming.sort(compareTime);
+    past.sort((a, b) => compareTime(b, a));
     final groups = [
-      if (upcoming.isNotEmpty) ('即将到来', upcoming),
-      if (undated.isNotEmpty) ('时间待定', undated),
-      if (past.isNotEmpty) ('已结束', past),
+      if (upcoming.isNotEmpty) ('即将到来', upcoming, false),
+      if (undated.isNotEmpty) ('时间待定', undated, false),
+      if (past.isNotEmpty) ('已结束', past, true),
     ];
 
     return RefreshIndicator(
@@ -377,17 +381,16 @@ class _ExamPageState extends State<ExamPage> {
             sliver: SliverList.list(
               children: [
                 _buildRefreshStatus(),
-                for (final (index, (title, exams)) in groups.indexed) ...[
-                  SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.xl),
-                  PlainSectionHeader('$title（${exams.length}）'),
-                  for (final (i, exam) in exams.indexed) ...[
-                    if (i > 0) const SizedBox(height: AppSpacing.sm),
-                    _examCard(
-                      exam,
-                      upcoming: exams == upcoming,
-                      dimmed: exams == past,
-                    ),
-                  ],
+                for (final (index, (title, exams, dimmed))
+                    in groups.indexed) ...[
+                  SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.md),
+                  PlainSectionHeader(title),
+                  PlainListGroup(
+                    children: [
+                      for (final exam in exams)
+                        _examRow(exam, upcoming: !dimmed, dimmed: dimmed),
+                    ],
+                  ),
                 ],
               ],
             ),
@@ -411,87 +414,43 @@ class _ExamPageState extends State<ExamPage> {
   );
 
   static const _listPadding = EdgeInsets.fromLTRB(
-    AppSpacing.pageMargin,
-    AppSpacing.sm,
-    AppSpacing.pageMargin,
+    AppSpacing.listGutter,
+    AppSpacing.xs,
+    AppSpacing.listGutter,
     AppSpacing.xl,
   );
 
-  Widget _examCard(
+  Widget _examRow(
     ExamEntry exam, {
     required bool upcoming,
     required bool dimmed,
   }) {
-    final text = context.appText;
     final cs = Theme.of(context).colorScheme;
     final date = exam.examDate;
     final location = _location(exam);
-    return CampusCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: AppSpacing.sm,
-        children: [
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                exam.courseName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: dimmed
-                    ? text.rowTitle.copyWith(color: cs.onSurfaceVariant)
-                    : text.rowTitle,
-              ),
-              if (exam.isRetake)
-                const AppStatusTag('重修', tone: AppStatusTone.attention),
-            ],
-          ),
-          if (date != null)
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  '${date.month}/${date.day} 周${'一二三四五六日'[date.weekday - 1]}',
-                  style: text.secondary,
-                ),
-                if (exam.timeRange.isNotEmpty)
-                  Text(
-                    exam.timeRange,
-                    style: text.rowTitle.copyWith(
-                      color: dimmed ? cs.onSurfaceVariant : cs.onSurface,
-                      fontFeatures: text.numValue.fontFeatures,
-                    ),
-                  ),
-                if (upcoming)
-                  AppStatusTag(
-                    exam.countdownLabel,
-                    tone: exam.daysUntil == 0
-                        ? AppStatusTone.attention
-                        : AppStatusTone.positive,
-                  ),
-              ],
-            ),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.xs,
-            children: [
-              Text(location.isEmpty ? '地点待定' : location, style: text.secondary),
-              if (exam.seatNumber.isNotEmpty)
-                Text('座号 ${exam.seatNumber}', style: text.rowTitle),
-            ],
-          ),
-        ],
-      ),
+    final info = <String>[
+      if (date != null) ...[
+        '${date.month}/${date.day} 周${'一二三四五六日'[date.weekday - 1]}',
+        if (exam.timeRange.isNotEmpty) exam.timeRange,
+      ],
+      location.isEmpty ? '地点待定' : location,
+      if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
+    ];
+    return PlainListRow(
+      title: exam.courseName,
+      titleColor: dimmed ? cs.onSurfaceVariant : null,
+      titleBadge: exam.isRetake ? '重修' : null,
+      subtitle: info.join('  '),
+      value: upcoming ? exam.countdownLabel : null,
+      emphasizeValue: upcoming && exam.daysUntil <= 1,
+      showChevron: false,
     );
   }
 
   String _location(ExamEntry exam) {
     final preferred = PreferredCampusScope.of(context);
-    final room = stripPreferredCampusPrefix(exam.location, preferred);
+    final cleanRoom = exam.location.replaceAll(RegExp(r'（[^）]*）'), '').trim();
+    final room = stripPreferredCampusPrefix(cleanRoom, preferred);
     final campus = exam.campus.trim();
     if (room.isNotEmpty && preferred.matches(campus)) {
       return room;
