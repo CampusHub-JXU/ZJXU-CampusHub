@@ -224,7 +224,9 @@ void main() {
     },
   );
 
-  testWidgets('recharge tile opens xiaofubao page in WeChat', (tester) async {
+  testWidgets('recharge tile jumps directly to campus card official account', (
+    tester,
+  ) async {
     final gateway = _FakeWechatGateway();
     WechatLauncher.instance.setGatewayForTesting(gateway);
     final clipboard = _mockClipboard();
@@ -234,20 +236,11 @@ void main() {
     await tester.tap(find.text('充值'));
     await tester.pumpAndSettle();
 
-    expect(gateway.urls, hasLength(1));
+    expect(gateway.officialAccountUsernames, ['gh_e3a27e5de853']);
+    expect(gateway.urls, isEmpty);
     expect(gateway.openAppCalls, 0);
-    expect(gateway.urls.single, contains('webapp.xiaofubao.com'));
-    expect(
-      find.text('已请求打开微信，若未直达请复制关键词到微信「搜一搜」搜索「嘉兴大学校园卡」充值'),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(SnackBarAction, '复制关键词'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(SnackBarAction, '复制关键词'));
-    await tester.pumpAndSettle();
-
-    expect(clipboard.single, '嘉兴大学校园卡');
-    expect(find.text('关键词已复制'), findsOneWidget);
+    expect(clipboard, isEmpty);
+    expect(find.text('已请求跳转微信「嘉兴大学校园卡」，未关注请先搜索关注'), findsOneWidget);
   });
 
   testWidgets('recharge failure auto-copies link and copy action copies url', (
@@ -1725,6 +1718,8 @@ class _FakeWechatGateway implements WechatGateway {
 
   final urls = <String>[];
   int openAppCalls = 0;
+  final officialAccountUsernames = <String>[];
+  WechatLaunchResult? openOfficialAccountResult;
 
   @override
   Future<WechatLaunchResult> openUrl(String sanitizedUrl) async {
@@ -1736,6 +1731,12 @@ class _FakeWechatGateway implements WechatGateway {
   Future<WechatLaunchResult> openApp() async {
     openAppCalls++;
     return openAppResult;
+  }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    officialAccountUsernames.add(username);
+    return openOfficialAccountResult ?? openUrlResult;
   }
 }
 

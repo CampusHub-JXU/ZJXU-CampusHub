@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/app_bootstrap_controller.dart';
 import '../../core/actions/campus_action_executor.dart';
+import '../../core/wechat/wechat_launcher.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/config/app_config.dart';
 import '../../core/logging/app_logger.dart';
@@ -960,9 +961,10 @@ class _CampusCardPageState extends State<CampusCardPage> {
       context,
       url: AppConfig.xiaofubaoRechargeUri.toString(),
       title: '一卡通充值',
-      // 校付宝充值服务在「嘉兴大学校园卡」服务号内；拉起失败复制关键词，
-      // 让用户到微信「搜一搜」直达服务号（粘链接打不开）。
+      // 优先 BIZSHORTCUT 直达「嘉兴大学校园卡」服务号会话页（底部有充值/消费码）；
+      // 直达未发出时降级复制关键词并拉起微信。
       searchKeyword: '嘉兴大学校园卡',
+      officialAccountUsername: WechatOfficialAccounts.campusCard,
       successMessage: '已请求打开微信，若未直达请复制关键词到微信「搜一搜」搜索「嘉兴大学校园卡」充值',
       failureMessage: '未能拉起微信，「嘉兴大学校园卡」已复制，请在微信「搜一搜」粘贴搜索',
       autoCopyOnFailure: true,

@@ -34,6 +34,11 @@ class _FakeWechatGateway implements WechatGateway {
     openAppCalls++;
     return openAppResult;
   }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    return openUrlResult;
+  }
 }
 
 void main() {

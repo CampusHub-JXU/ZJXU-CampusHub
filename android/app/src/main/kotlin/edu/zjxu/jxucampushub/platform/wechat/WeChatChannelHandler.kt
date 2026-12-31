@@ -29,6 +29,16 @@ class WeChatChannelHandler(private val activity: Activity) {
     }
 
     @Keep
+    fun openOfficialAccount(username: String): WeChatJniResult {
+        val result = planner.openOfficialAccount(username)
+        return WeChatJniResult(
+            status = result.status,
+            route = result.route,
+            detail = result.detail,
+        )
+    }
+
+    @Keep
     fun openWeChatApp(): WeChatJniResult {
         val result = planner.openWeChatApp()
         return WeChatJniResult(

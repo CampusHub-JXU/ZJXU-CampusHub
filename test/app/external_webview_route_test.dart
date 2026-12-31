@@ -164,6 +164,7 @@ void main() {
       'http://jdhq.wap.zjxu.edu.cn/Base/Center/center/account_id/6',
     );
     expect(wechat.searchKeyword, '嘉大微生活');
+    expect(wechat.officialAccountUsername, 'gh_8f1b1cd49ee8');
   });
 
   testWidgets('注册表中的校务服务入口经 WebVPN 资源预热加载', (tester) async {

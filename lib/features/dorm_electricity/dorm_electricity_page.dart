@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/actions/campus_action_executor.dart';
+import '../../core/wechat/wechat_launcher.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/notification/app_notification_service.dart';
@@ -384,9 +385,9 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       context,
       url: DormElectricityService.rechargeUrl,
       title: '电费充值',
-      // 电费充值在「嘉大微生活」公众号内；拉起失败复制关键词，用户到
-      // 微信「搜一搜」直达公众号（粘链接打不开）。
+      // 优先直达「嘉大微生活」公众号会话页；未发出时降级复制关键词。
       searchKeyword: '嘉大微生活',
+      officialAccountUsername: WechatOfficialAccounts.microLife,
       successMessage: '已请求打开微信，若未直达请复制关键词到微信「搜一搜」搜索「嘉大微生活」充值',
       failureMessage: '未能拉起微信，「嘉大微生活」已复制，请在微信「搜一搜」粘贴搜索',
       autoCopyOnFailure: true,

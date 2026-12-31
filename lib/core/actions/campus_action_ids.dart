@@ -37,6 +37,7 @@ abstract final class CampusActionIds {
 
   static const oneStopServiceOpen = 'one-stop-service.open';
   static const microLifeOpen = 'micro-life.open';
+  static const landeliWashOpen = 'landeli-wash.open';
   static const smartRepairOpen = 'smart-repair.open';
   static const mentalHealthOpen = 'mental-health.open';
   static const physicalTestOpen = 'physical-test.open';
