@@ -191,49 +191,17 @@ class YibanTermGrades {
 
   bool get isEmpty => courses.isEmpty;
 
-  /// 由「成绩总分超过班级 xx% 的同学」估算班级人数与名次。
+  /// 概览卡直接展示的总分百分比文案（学校官方口径），如 `超过班级 69.7% 同学`。
   ///
-  /// 班级人数一定是整数，百分比通常由“超过的人数 ÷ 班级总人数”四舍五入到
-  /// 两位小数得到。按班级人数约 30 人的先验，在 20–45 人中寻找使百分比误差
-  /// 最小的整数分数 `超过人数/总人数`；误差并列时优先贴近 30 人。名次按
-  /// `总人数 - 超过人数` 计算（超过的人数不包含本人）。
-  ({int total, int rank})? estimateClassRank() {
-    final exceededPercent = double.tryParse(percentile.trim());
-    if (exceededPercent == null ||
-        !exceededPercent.isFinite ||
-        exceededPercent < 0 ||
-        exceededPercent > 100) {
-      return null;
-    }
-
-    int? bestTotal;
-    int? bestExceeded;
-    var bestScore = double.infinity;
-    for (var total = 20; total <= 45; total++) {
-      final exceeded = (exceededPercent * total / 100)
-          .round()
-          .clamp(0, total)
-          .toInt();
-      final actualPercent = exceeded * 100 / total;
-      final error = (actualPercent - exceededPercent).abs();
-      // 先最小化百分比误差，再在误差相近时贴近 30 人。
-      final score = error + (total - 30).abs() * 0.00001;
-      if (score < bestScore) {
-        bestScore = score;
-        bestTotal = total;
-        bestExceeded = exceeded;
-      }
-    }
-    if (bestTotal == null || bestExceeded == null) return null;
-    final rank = (bestTotal - bestExceeded).clamp(1, bestTotal).toInt();
-    return (total: bestTotal, rank: rank);
-  }
-
-  /// 概览卡直接展示的当前总分班级排名文案，如 `共 33 人，第 15 名`。
+  /// 百分比四舍五入后不能唯一反推班级人数与名次（例如 50% 在 24 人班和
+  /// 30 人班都成立），因此不在这里估算「共 N 人，第 X 名」误导用户。
   String get classRankSummary {
-    final estimated = estimateClassRank();
-    if (estimated == null) return '';
-    return '共 ${estimated.total} 人，第 ${estimated.rank} 名';
+    final value = percentile.trim();
+    final parsed = double.tryParse(value);
+    if (parsed == null || !parsed.isFinite || parsed < 0 || parsed > 100) {
+      return '';
+    }
+    return '超过班级 $value% 同学';
   }
 
   YibanCourseRank? findCourse(GradeEntry grade) {

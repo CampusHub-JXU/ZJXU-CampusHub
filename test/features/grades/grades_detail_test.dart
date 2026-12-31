@@ -372,6 +372,7 @@ void main() {
       // 课程详情只展示该课程的「班排名」，总分班级排名只留在概览卡。
       expect(find.text('当前总分班级排名'), findsNothing);
       expect(find.text('共 33 人，第 15 名'), findsNothing);
+      expect(find.textContaining('超过班级'), findsNothing);
       expect(find.text('课程代码'), findsOneWidget);
       expect(find.text('CS201'), findsOneWidget);
       expect(find.text('备注'), findsOneWidget);

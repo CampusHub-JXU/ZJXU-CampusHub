@@ -171,31 +171,32 @@ void main() {
         expect(merged.first.yibanRank, '5');
         expect(merged.first.courseName, 'Java 语言程序设计');
         expect(merged.last.yibanRank, '');
-        // 总分班级排名只保存在学期统计里，不附加到单门课程条目上。
+        // 总分统计只保存在学期统计里，展示官方百分比而不猜测班级人数/名次。
         expect(
           snapshot.terms['2025-2026|2']!.classRankSummary,
-          '共 33 人，第 10 名',
+          '超过班级 69.7% 同学',
         );
         expect(
           const YibanTermGrades(
             ref: YibanTermRef(academicYear: '2026-2027', semester: '1'),
             percentile: '54.55',
-          ).estimateClassRank(),
-          (total: 33, rank: 15),
+          ).classRankSummary,
+          '超过班级 54.55% 同学',
         );
-        expect(
-          const YibanTermGrades(
-            ref: YibanTermRef(academicYear: '2025-2026', semester: '1'),
-            percentile: '72.73',
-          ).estimateClassRank(),
-          (total: 33, rank: 9),
-        );
+        // 回归：50% 在 24 人班与 30 人班都成立，不能把班级人数和名次写死成 30 人。
         expect(
           const YibanTermGrades(
             ref: YibanTermRef(academicYear: '2025-2026', semester: '2'),
             percentile: '50',
-          ).estimateClassRank(),
-          (total: 30, rank: 15),
+          ).classRankSummary,
+          '超过班级 50% 同学',
+        );
+        expect(
+          const YibanTermGrades(
+            ref: YibanTermRef(academicYear: '2025-2026', semester: '2'),
+            percentile: '101',
+          ).classRankSummary,
+          '',
         );
         expect(
           const YibanTermGrades(
@@ -318,7 +319,7 @@ void main() {
 
     expect(find.text('Java 语言程序设计'), findsOneWidget);
     expect(find.textContaining('班排名 5'), findsOneWidget);
-    expect(find.text('当前总分班级排名：共 33 人，第 10 名'), findsOneWidget);
+    expect(find.text('当前总分班级排名：超过班级 69.7% 同学'), findsOneWidget);
   });
 
   testWidgets('shows in-app authorization action when yiban auth is required', (
