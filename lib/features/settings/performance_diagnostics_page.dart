@@ -233,9 +233,7 @@ class _PerformanceDiagnosticsPageState
       appBar: const GlassTopBar(title: Text('性能诊断')),
       body: const AppEmptyView(
         title: '性能诊断未启用',
-        message:
-            '这是内部诊断工具，需要以 '
-            '--dart-define=JXU_PERF_DIAGNOSTICS=true 构建才会启用。',
+        message: '需以 --dart-define=JXU_PERF_DIAGNOSTICS=true 构建启用。',
         icon: Icons.monitor_heart_outlined,
       ),
     );

@@ -317,7 +317,7 @@ class _CampusCardBillPageState extends State<CampusCardBillPage> {
         ],
         const SizedBox(height: AppSpacing.lg),
         Text(
-          '近七日指最近七个有消费的日期；数据来自官方校园卡账单。',
+          '仅统计最近 7 个有消费的日期。',
           style: context.appText.meta.copyWith(height: 1.4),
         ),
       ],

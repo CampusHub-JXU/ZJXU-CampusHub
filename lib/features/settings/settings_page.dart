@@ -755,8 +755,7 @@ class _SettingsPageState extends State<SettingsPage>
         title: '关闭课表日历同步',
         message:
             '扫描会先关闭同步，不会删除任何日程。\n\n'
-            '将只读扫描本应用在全部历史账号与学期写入系统日历的遗留日程，'
-            '再由你确认是否清理；不会影响其他应用或系统日历中的其他事件。',
+            '仅处理本应用写入的遗留日程，不影响其他日历事件',
         confirmLabel: '关闭并扫描',
         destructive: true,
       );
@@ -916,11 +915,7 @@ class _SettingsPageState extends State<SettingsPage>
           children: [
             Text('开启课表日历同步', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              '将把课表写入系统日历，仅在应用前台同步，用于系统日历查看（不含提醒，课前提醒请使用「课前提醒」）。\n\n'
-              '推荐使用本应用的专属本地日历；部分系统日历应用可能不显示它，也可以改选其他可写日历。\n\n'
-              '手动编辑已写入的事件后，下一次课表同步会覆盖这些修改。',
-            ),
+            const Text('写入系统日历（不含提醒），部分系统日历应用可能不显示，下一次课表同步会覆盖手动修改。'),
             const SizedBox(height: AppSpacing.lg),
             CampusButton(
               onPressed: () =>

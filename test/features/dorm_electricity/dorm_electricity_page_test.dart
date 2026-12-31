@@ -372,12 +372,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(gateway.callCount, 1);
-    // 通栏刷新按钮已移除：刷新收进状态行尾的小图标；充值是三格里的主动作。
+    // 刷新收进状态行尾的小图标；主操作只剩一个充值按钮，无重复入口。
     expect(find.text('刷新电量'), findsNothing);
     expect(find.byTooltip('刷新电量'), findsOneWidget);
     expect(find.text('充值'), findsOneWidget);
-    expect(find.text('低电提醒'), findsOneWidget);
-    expect(find.text('寝室'), findsOneWidget);
+    expect(find.text('低电提醒'), findsNothing);
+    expect(find.text('低电量预警'), findsNothing);
+    expect(find.text('寝室'), findsNothing);
     expect(find.widgetWithText(FilledButton, '去微信充值'), findsNothing);
 
     gateway.gate = Completer<void>();
@@ -403,7 +404,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('读数显示原始余额，低电提醒 / 寝室瓦片与 ⋮ 都能进寝室设置', (tester) async {
+  testWidgets('读数显示原始余额，右上角设置入口直达设置页，主页无重复假磁贴', (tester) async {
     const config = DormRoomConfig(
       areaId: '3',
       buildingId: '114',
@@ -437,28 +438,18 @@ void main() {
 
     expect(find.text('66.60'), findsOneWidget);
     expect(find.textContaining('满电 100 度'), findsNothing);
-    expect(find.text('微信'), findsOneWidget);
-    expect(find.text('未开启'), findsOneWidget);
-    // AppBar 只剩 ⋮：原「选择寝室」直达图标已并入第三格瓦片。
-    expect(find.byTooltip('选择寝室'), findsNothing);
+    expect(find.text('微信'), findsNothing);
+    expect(find.text('未开启'), findsNothing);
+    expect(find.text('低电提醒'), findsNothing);
+    expect(find.byTooltip('更多操作'), findsNothing);
+    expect(find.byTooltip('电费设置'), findsOneWidget);
 
-    Future<void> expectOpensSettings(Future<void> Function() open) async {
-      await open();
-      await tester.pumpAndSettle();
-      expect(find.text('寝室设置占位页'), findsOneWidget);
-      router.pop();
-      await tester.pumpAndSettle();
-      expect(find.text('剩余电量'), findsOneWidget);
-    }
-
-    await expectOpensSettings(() => tester.tap(find.text('低电提醒')));
-    await expectOpensSettings(() => tester.tap(find.text('寝室')));
-    await expectOpensSettings(() async {
-      await tester.tap(find.byTooltip('更多操作'));
-      await tester.pumpAndSettle();
-      expect(find.text('刷新电量'), findsOneWidget);
-      await tester.tap(find.text('选择寝室'));
-    });
+    await tester.tap(find.byTooltip('电费设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('寝室设置占位页'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('剩余电量'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -526,12 +517,16 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 900));
-        final material = tester.widget<Material>(
+        final box = tester.widget<DecoratedBox>(
           find
-              .ancestor(of: find.text('充值'), matching: find.byType(Material))
+              .descendant(
+                of: find.byType(CampusButton),
+                matching: find.byType(DecoratedBox),
+              )
               .first,
         );
-        return material.color;
+        final deco = box.decoration as ShapeDecoration;
+        return deco.color;
       }
 
       final red = await buttonColorFor(const Color(0xFFB3261E));
@@ -594,10 +589,10 @@ void main() {
     expect(find.text('尚未配置寝室'), findsNothing);
     expect(find.text('--'), findsOneWidget);
     expect(find.text('正在获取电量…'), findsOneWidget);
-    final recharge = tester.widget<InkWell>(
-      find.ancestor(of: find.text('充值'), matching: find.byType(InkWell)).first,
+    final recharge = tester.widget<CampusButton>(
+      find.ancestor(of: find.text('充值'), matching: find.byType(CampusButton)),
     );
-    expect(recharge.onTap, isNotNull);
+    expect(recharge.onPressed, isNotNull);
 
     gateway.gate!.complete();
     gateway.gate = null;

@@ -78,9 +78,7 @@ bool hasUnknownOwnershipOwned(CalendarLegacyCleanupScan scan) => scan.calendars
 ///
 /// 只读来源可能属于其他日历提供方或系统账户，本应用无法代其删除，因此**不承诺**
 /// 用户一定能在 App 内删掉，只引导到系统日历或提供方处理。
-const String kReadOnlyManualHint =
-    '请在系统日历中查看上方日历；只读日历需先恢复可写权限或联系日历提供方处理。'
-    '处理后重新扫描，确认遗留已解决再开启同步。';
+const String kReadOnlyManualHint = '只读日历请在系统日历中处理后再重新扫描。';
 
 /// 归属未知日历的手动处理指引：不承诺重新授权后一定变为可写。
 const String kUnknownOwnershipManualHint = '重新授权或确认日历可访问后，再扫描。';
@@ -194,11 +192,7 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
           AppSpacing.xl,
           AppSpacing.xs,
         ),
-        child: Text(
-          '未带当前应用标记的事件（其他应用，或无法确认归属的副本）不会被扫描或计数，'
-          '也不能自动清理；如需处理请在系统日历中核对。',
-          style: text.meta,
-        ),
+        child: Text('未带当前应用标记的事件不会扫描，请在系统日历中核对。', style: text.meta),
       ),
       if (canCleanup || staleOnly)
         Padding(
@@ -210,8 +204,7 @@ class CalendarLegacyCleanupPreviewSheet extends StatelessWidget {
           ),
           child: Text(
             staleOnly
-                ? '系统日历中已无带当前应用标记的事件，但本地仍有过期记录；'
-                      '确认后仅清除这些记录，不写入系统日历。'
+                ? '系统日历已无标记事件，确认后仅清理本地过期记录。'
                 : incomplete
                 ? '仅清理本次扫描确认的部分，其他未确认的范围仍会保留。'
                 : '将删除本次扫描确认的、本应用写入的全部遗留日程（含历史账号），'

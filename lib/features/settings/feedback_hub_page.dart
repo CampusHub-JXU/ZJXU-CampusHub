@@ -167,10 +167,7 @@ class _FeedbackHubPageState extends State<FeedbackHubPage> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.xs,
                   ),
-                  child: Text(
-                    '仅保存提交成功的 Issue 链接；补充截图或评论需登录 GitHub。',
-                    style: text.meta,
-                  ),
+                  child: Text('补充截图或评论需登录 GitHub。', style: text.meta),
                 ),
               ],
             ),

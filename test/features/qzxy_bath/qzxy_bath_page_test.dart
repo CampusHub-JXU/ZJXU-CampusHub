@@ -7,15 +7,12 @@ import 'package:prism_ui/campus.dart';
 import 'package:jxu_campus_hub/app/theme.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_api.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_bills.dart';
-import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_bills_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_ble.dart';
-import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_feedback_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_page.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_nearby_sheet.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_protocol.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_service.dart';
 import 'package:jxu_campus_hub/features/qzxy_bath/qzxy_bath_store.dart';
-import 'package:jxu_campus_hub/features/settings/feedback_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _session = QzxyBathSession(
@@ -46,27 +43,6 @@ Uint8List _consumptionPayload({int accountId = 9}) {
     ..setUint32(11, 7)
     ..setUint32(15, accountId);
   return payload;
-}
-
-class _FakeFeedbackService extends FeedbackService {
-  final List<FeedbackSubmission> submissions = [];
-
-  @override
-  Future<FeedbackEnvironment> collectEnvironment() async =>
-      const FeedbackEnvironment(
-        appVersion: 'v1.6.0+1',
-        osInfo: 'test',
-        buildMode: 'debug',
-      );
-
-  @override
-  Future<FeedbackSubmitResult> submit(FeedbackSubmission submission) async {
-    submissions.add(submission);
-    return const FeedbackSubmitResult(
-      issueNumber: 123,
-      issueUrl: 'https://github.com/CampusHub-JXU/ZJXU-CampusHub/issues/123',
-    );
-  }
 }
 
 class _PageFakeApi extends QzxyBathApi {
@@ -897,7 +873,7 @@ void main() {
     expect(await pending, isFalse);
   });
 
-  testWidgets('洗澡页底部入口可打开使用帮助与问题反馈', (tester) async {
+  testWidgets('洗澡页底部内嵌历史账单并保留精简帮助入口，去掉反馈与客服', (tester) async {
     final api = _PageFakeApi();
     final service = _buildService(
       api: api,
@@ -919,24 +895,22 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('历史账单'), findsOneWidget);
-    expect(find.text('问题反馈与故障报修'), findsOneWidget);
+    expect(find.text('问题反馈与故障报修'), findsNothing);
+    expect(find.text('问题反馈'), findsNothing);
     await tester.ensureVisible(find.text('搜索不到设备怎么办？'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('搜索不到设备怎么办？'));
     await tester.pumpAndSettle();
     expect(find.text('使用帮助'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('15915345825'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('15915345825'), findsOneWidget);
-    expect(find.textContaining('下一位同学连接水表时会先上传并结算'), findsOneWidget);
+    expect(find.text('先预扣，结束后按实际用量结算'), findsOneWidget);
+    expect(find.text('官方客服'), findsNothing);
+    expect(find.text('15915345825'), findsNothing);
+    expect(find.textContaining('客服电话'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
 
-  testWidgets('历史账单按月加载、筛选消费/充值并可打开详情查看申诉', (tester) async {
+  testWidgets('历史账单直接平铺在洗澡主页，可翻月并点开详情后返回主页', (tester) async {
     final consume = QzxyBathBill.fromEntry({
       'consumeBillDTO': {
         'orderId': '20261225220324',
@@ -963,166 +937,35 @@ void main() {
         state: const QzxyBathStoredState(session: _session, device: null),
       ),
     );
-    await service.restore();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: QzxyBathBillsPage(
-          service: service,
-          now: () => DateTime(2026, 12, 25),
-        ),
-      ),
+    await _pumpPage(tester, service);
+
+    // 消费与充值记录同月直接平铺在主页，不再跳二级页、不再分 Tab 筛选。
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('bath-bill-20261225220324')),
     );
     await tester.pumpAndSettle();
-    expect(api.lastBillMonth, '2026-12');
+    expect(api.lastBillMonth, isNotNull);
     expect(find.text('历史账单'), findsOneWidget);
-    expect(find.text('2026年12月'), findsOneWidget);
-    expect(find.text('订单号：20261225220324'), findsOneWidget);
     expect(find.text('-1.95元'), findsOneWidget);
-    expect(find.text('微信充值'), findsNothing);
-
-    await tester.tap(find.text('充值'));
-    await tester.pumpAndSettle();
-    expect(find.text('订单号：R20261220'), findsOneWidget);
     expect(find.text('+15.00元'), findsOneWidget);
-    expect(find.text('微信充值'), findsOneWidget);
 
-    await tester.tap(find.text('消费'));
+    // 翻月触发重拉对应月份。
+    final firstMonth = api.lastBillMonth;
+    await tester.tap(find.byTooltip('上一个月'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('热水-学生公寓HX6-1层-111房'));
+    expect(api.lastBillMonth, isNotNull);
+    expect(api.lastBillMonth, isNot(firstMonth));
+
+    // 点开单条账单看详情，返回后仍停留在洗澡主页。
+    await tester.tap(find.byKey(const ValueKey('bath-bill-20261225220324')));
     await tester.pumpAndSettle();
     expect(api.billDetailCalls, 1);
     expect(find.text('账单详情'), findsOneWidget);
-    expect(find.text('已支付,已完成'), findsOneWidget);
-    expect(find.text('5.00元（已结算）'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('对此订单发起申诉'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('对此订单发起申诉'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(api.appealChecks, 1);
-    expect(find.text('暂不可申诉'), findsOneWidget);
-    expect(find.textContaining('无法再次申诉'), findsOneWidget);
-    await tester.tap(find.text('知道了'));
-    await tester.pumpAndSettle();
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('故障报修默认不预填手机号，显式填入后随 Issue 提交', (tester) async {
-    final api = _PageFakeApi();
-    final service = _buildService(
-      api: api,
-      store: MemoryQzxyBathStore(
-        state: const QzxyBathStoredState(
-          session: _session,
-          device: QzxyBathBoundDevice(
-            macAddress: 'C0:11:22:33:44:55',
-            name: '热水-嘉兴大学-学生公寓HX6-1层-111房',
-            info: _deviceInfo,
-          ),
-        ),
-      ),
-    );
-    await service.restore();
-    final feedback = _FakeFeedbackService();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: QzxyBathFeedbackPage(service: service, feedbackService: feedback),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('问题反馈'), findsOneWidget);
-    final fields = tester
-        .widgetList<TextField>(find.byType(TextField))
-        .toList();
-    expect(fields[0].controller?.text, '热水-嘉兴大学-学生公寓HX6-1层-111房');
-    expect(fields[1].controller?.text, contains('学生公寓HX6'));
-    expect(fields[3].controller?.text, isEmpty);
-
-    await tester.enterText(find.byType(TextField).at(2), '水表不出热水');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('bath-feedback-submit')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.byKey(const Key('bath-feedback-submit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('bath-feedback-submit')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('确认提交反馈'), findsOneWidget);
-    await tester.tap(find.text('确认提交'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    expect(feedback.submissions, hasLength(1));
-    final fault = feedback.submissions.single;
-    expect(fault.type, FeedbackType.bug);
-    expect(fault.title, contains('[洗澡故障报修] 洗澡'));
-    expect(fault.description, contains('故障设备：热水-嘉兴大学-学生公寓HX6-1层-111房'));
-    expect(fault.description, contains('故障描述：水表不出热水'));
-    expect(fault.description, isNot(contains('联系电话：')));
-    expect(find.text('提交成功'), findsOneWidget);
-    expect(find.textContaining('#123'), findsOneWidget);
-    await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(
-      find.text('意见反馈'),
-      -300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.text('意见反馈'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('意见反馈'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), '希望增加用水时长统计');
-    await tester.ensureVisible(
-      find.byKey(const Key('bath-fill-account-phone')),
-    );
-    await tester.tap(find.byKey(const Key('bath-fill-account-phone')));
-    await tester.pump();
-    expect(
-      tester
-          .widgetList<TextField>(find.byType(TextField))
-          .last
-          .controller
-          ?.text,
-      '13800138000',
-    );
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('bath-feedback-submit')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.byKey(const Key('bath-feedback-submit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('bath-feedback-submit')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('确认提交反馈'), findsOneWidget);
-    await tester.tap(find.text('确认提交'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(feedback.submissions, hasLength(2));
-    final opinion = feedback.submissions.last;
-    expect(opinion.type, FeedbackType.feature);
-    expect(opinion.title, contains('[洗澡意见反馈]'));
-    expect(opinion.description, contains('意见内容：希望增加用水时长统计'));
-    expect(opinion.description, contains('联系电话：13800138000'));
-    expect(find.text('提交成功'), findsOneWidget);
-    await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
+    expect(find.text('账单详情'), findsNothing);
+    expect(find.text('历史账单'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

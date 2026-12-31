@@ -385,10 +385,41 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
     return false;
   }
 
+  String _visibleTextOf(StringLiteral node) {
+    if (node is SimpleStringLiteral) return node.value;
+    if (node is StringInterpolation) {
+      final buffer = StringBuffer();
+      for (final element in node.elements) {
+        if (element is InterpolationString) {
+          buffer.write(element.value);
+        } else {
+          buffer.write('xx');
+        }
+      }
+      return buffer.toString();
+    }
+    return node.stringValue ?? '';
+  }
+
   void check(StringLiteral literal, _Slot mode, int offset) {
     final raw = literal.stringValue ?? literal.toSource();
-    final value = raw.replaceAll(RegExp(r'''[\s'"\u200b]+'''), '');
-    if (value.isEmpty || _status.contains(raw)) return;
+    final value = _visibleTextOf(literal)
+        .replaceAll(RegExp(r'''[\s'"\u200b]+'''), '');
+    if (value.isEmpty) return;
+    // 反小论文：单行多句说明或超长句子同样拦截（弹窗 message 不豁免，折叠详情豁免）。
+    if (!_collapsed(literal)) {
+      final sentenceMarks = RegExp(r'[。；;！？]').allMatches(value).length;
+      final runes = value.runes.length;
+      if (runes >= 24 && sentenceMarks >= 2) {
+        findings[offset] = 'UI 文案最多一句短提示，多句解释请收进文档站';
+        return;
+      }
+      if (runes >= 56) {
+        findings[offset] = 'UI 文案过长（≥56 字），请精简为一句话';
+        return;
+      }
+    }
+    if (_status.contains(raw)) return;
     if (RegExp(r'(^|[·•])(待确认|已确认|已显示)(?:[0-9]+|\$.*)?$').hasMatch(value)) {
       findings[offset] = '禁止确认状态胶囊，请使用未读红点和逐条确认';
       return;
