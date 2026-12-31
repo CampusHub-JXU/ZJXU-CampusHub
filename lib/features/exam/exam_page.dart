@@ -1,18 +1,19 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart' show CampusCard;
 
 import '../../core/auth/academic_request_identity.dart';
 import '../../core/preferences/preferred_campus.dart';
 import '../../shared/widgets/preferred_campus_scope.dart';
 import '../../core/auth/zhengfang_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
+import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/auth_required_view.dart';
 import '../../shared/widgets/login_shell.dart';
 import '../../shared/widgets/network_error_toast.dart';
-import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import '../../shared/widgets/skeleton_box.dart';
 import '../../core/academic/exam_model.dart';
@@ -383,14 +384,15 @@ class _ExamPageState extends State<ExamPage> {
                 _buildRefreshStatus(),
                 for (final (index, (title, exams, dimmed))
                     in groups.indexed) ...[
-                  SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.md),
-                  PlainSectionHeader(title),
-                  PlainListGroup(
-                    children: [
-                      for (final exam in exams)
-                        _examRow(exam, upcoming: !dimmed, dimmed: dimmed),
-                    ],
+                  SizedBox(height: index == 0 ? AppSpacing.sm : AppSpacing.lg),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Text(title, style: context.appText.group),
                   ),
+                  for (final (i, exam) in exams.indexed) ...[
+                    if (i > 0) const SizedBox(height: AppSpacing.sm),
+                    _examCard(exam, upcoming: !dimmed, dimmed: dimmed),
+                  ],
                 ],
               ],
             ),
@@ -414,36 +416,78 @@ class _ExamPageState extends State<ExamPage> {
   );
 
   static const _listPadding = EdgeInsets.fromLTRB(
-    AppSpacing.listGutter,
+    AppSpacing.pageMargin,
     AppSpacing.xs,
-    AppSpacing.listGutter,
+    AppSpacing.pageMargin,
     AppSpacing.xl,
   );
 
-  Widget _examRow(
+  Widget _examCard(
     ExamEntry exam, {
     required bool upcoming,
     required bool dimmed,
   }) {
+    final text = context.appText;
     final cs = Theme.of(context).colorScheme;
     final date = exam.examDate;
     final location = _location(exam);
-    final info = <String>[
-      if (date != null) ...[
-        '${date.month}/${date.day} 周${'一二三四五六日'[date.weekday - 1]}',
-        if (exam.timeRange.isNotEmpty) exam.timeRange,
-      ],
+    final dateTimeText = date == null
+        ? '时间待定'
+        : [
+            '${date.month}/${date.day} 周${'一二三四五六日'[date.weekday - 1]}',
+            if (exam.timeRange.isNotEmpty) exam.timeRange,
+          ].join('  ');
+    final placeText = [
       location.isEmpty ? '地点待定' : location,
       if (exam.seatNumber.isNotEmpty) '座号 ${exam.seatNumber}',
-    ];
-    return PlainListRow(
-      title: exam.courseName,
-      titleColor: dimmed ? cs.onSurfaceVariant : null,
-      titleBadge: exam.isRetake ? '重修' : null,
-      subtitle: info.join('  '),
-      value: upcoming ? exam.countdownLabel : null,
-      emphasizeValue: upcoming && exam.daysUntil <= 1,
-      showChevron: false,
+    ].join('  ');
+    final today = exam.daysUntil == 0;
+
+    return CampusCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  exam.courseName,
+                  style: dimmed
+                      ? text.rowTitle.copyWith(color: cs.onSurfaceVariant)
+                      : text.rowTitle,
+                ),
+              ),
+              if (exam.isRetake || upcoming) ...[
+                const SizedBox(width: 10),
+                Text(
+                  [
+                    if (exam.isRetake) '重修',
+                    if (upcoming) exam.countdownLabel,
+                  ].join('  '),
+                  style: text.meta.copyWith(
+                    color: today ? cs.primary : cs.onSurfaceVariant,
+                    fontWeight: today ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Text(
+            dateTimeText,
+            style: text.secondary.copyWith(
+              color: dimmed ? cs.onSurfaceVariant : cs.onSurface,
+              fontFeatures: text.numValue.fontFeatures,
+            ),
+          ),
+          Text(
+            placeText,
+            style: text.secondary.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 
