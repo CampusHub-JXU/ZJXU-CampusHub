@@ -13,6 +13,7 @@ beforeEach(() => {
   globalThis.caches = {default: {
     match: async key => cache.get(key)?.clone(),
     put: async (key, value) => {cache.set(key, value.clone());},
+    delete: async key => {cache.delete(key);},
   }};
   globalThis.fetch = async (url, init) => {
     calls.push({url, init});
@@ -76,12 +77,14 @@ test('diagnostics cannot escape a Markdown fence', () => {
 });
 
 test('best effort cache limits an IP to five requests, keys do not contain the raw IP', async () => {
-  for (let i = 0; i < 5; i++) assert.equal((await worker.fetch(request(), env)).status, 201);
-  assert.equal((await worker.fetch(request(), env)).status, 429);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await worker.fetch(request({...payload, title: `反馈测试 ${i}`}), env)).status, 201);
+  }
+  assert.equal((await worker.fetch(request({...payload, title: '反馈测试 5'}), env)).status, 429);
   assert.equal(calls.length, 5);
   let cacheKey;
   globalThis.caches = {default: {match: async key => {cacheKey = key;}, put: async () => {}}};
-  await worker.fetch(request(), env);
+  await worker.fetch(request({...payload, title: '缓存降级重试'}), env);
   assert.ok(!cacheKey.includes('192.0.2.1'));
 });
 
@@ -120,4 +123,74 @@ test('health and CORS work without storage; removed V2 APIs are unavailable', as
   assert.equal((await worker.fetch(new Request('https://feedback.example.invalid/health'), {})).status, 200);
   assert.equal((await worker.fetch(new Request('https://feedback.example.invalid/api/feedback', {method: 'OPTIONS'}), {})).status, 204);
   assert.equal((await worker.fetch(new Request('https://feedback.example.invalid/api/v2/updates'), {})).status, 404);
+});
+
+test('CORS only echoes allowlisted origins and blocks cross-origin browser spam', async () => {
+  const nativeResponse = await worker.fetch(request(), env);
+  assert.equal(nativeResponse.status, 201);
+  assert.equal(nativeResponse.headers.get('Access-Control-Allow-Origin'), null);
+
+  const allowedOrigin = 'https://campushub-jxu.github.io';
+  const webResponse = await worker.fetch(request({...payload, title: '官网网页反馈'}, {Origin: allowedOrigin, 'CF-Connecting-IP': '192.0.2.20'}), env);
+  assert.equal(webResponse.status, 201);
+  assert.equal(webResponse.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
+
+  const preflightOk = await worker.fetch(new Request('https://feedback.example.invalid/api/feedback', {
+    method: 'OPTIONS', headers: {Origin: allowedOrigin},
+  }), env);
+  assert.equal(preflightOk.status, 204);
+  assert.equal(preflightOk.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
+
+  const evil = 'https://evil.example';
+  const blockedPost = await worker.fetch(request(payload, {Origin: evil, 'CF-Connecting-IP': '192.0.2.21'}), env);
+  assert.equal(blockedPost.status, 403);
+  assert.equal(blockedPost.headers.get('Access-Control-Allow-Origin'), null);
+
+  const preflightBad = await worker.fetch(new Request('https://feedback.example.invalid/api/feedback', {
+    method: 'OPTIONS', headers: {Origin: evil},
+  }), env);
+  assert.equal(preflightBad.status, 403);
+  assert.equal(preflightBad.headers.get('Access-Control-Allow-Origin'), null);
+  assert.equal(calls.length, 2);
+});
+
+test('rate limiter fails closed on cache errors without creating GitHub issues', async () => {
+  globalThis.caches = {default: {
+    match: async () => { throw new Error('cache unavailable'); },
+    put: async () => {},
+  }};
+  const response = await worker.fetch(request(), env);
+  assert.equal(response.status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test('global daily cap stops cross-IP bot bursts', async () => {
+  const limitedEnv = {...env, GLOBAL_DAILY_MAX: '3'};
+  for (let i = 0; i < 3; i++) {
+    const response = await worker.fetch(request(
+      {...payload, title: `反馈标题${i}`},
+      {'CF-Connecting-IP': `192.0.2.${50 + i}`},
+    ), limitedEnv);
+    assert.equal(response.status, 201);
+  }
+  const over = await worker.fetch(request({...payload, title: '第四条'}, {'CF-Connecting-IP': '192.0.2.99'}), limitedEnv);
+  assert.equal(over.status, 429);
+  assert.equal(calls.length, 3);
+});
+
+test('duplicate content is deduplicated within 24h, and failed GitHub calls release the marker', async () => {
+  assert.equal((await worker.fetch(request(payload, {'CF-Connecting-IP': '192.0.2.60'}), env)).status, 201);
+  const dup = await worker.fetch(request(payload, {'CF-Connecting-IP': '192.0.2.61'}), env);
+  assert.equal(dup.status, 409);
+  assert.equal(calls.length, 1);
+
+  // 模拟建单失败：失败后同文案允许重试，不被去重永久卡住
+  globalThis.fetch = async (url, init) => {
+    calls.push({url, init});
+    return new Response('upstream rejected', {status: 403});
+  };
+  const retryBody = {...payload, title: '建单失败后的重试'};
+  assert.equal((await worker.fetch(request(retryBody, {'CF-Connecting-IP': '192.0.2.62'}), env)).status, 502);
+  assert.equal((await worker.fetch(request(retryBody, {'CF-Connecting-IP': '192.0.2.62'}), env)).status, 502);
+  assert.equal(calls.length, 3);
 });

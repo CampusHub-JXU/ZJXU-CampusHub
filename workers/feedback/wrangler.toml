@@ -13,7 +13,14 @@ workers_dev = true
 GITHUB_OWNER = "CampusHub-JXU"
 GITHUB_REPO = "ZJXU-CampusHub"
 # 维护者配置 GITHUB_TOKEN 并验收后，改为 false 再部署。
+# 止损开关：任何时候改回 "true" 立即暂停建单。
 PAUSE_SUBMISSIONS = "true"
+
+# 网页跨域白名单默认为官网 https://campushub-jxu.github.io 与本机 5173/4173 调试端口，
+# 原生 App 请求不带 Origin 不受影响。额外网页来源可用逗号分隔配置：
+# ALLOWED_ORIGINS = "https://example.com"
+# 每日自动建单全局上限（按单数据中心近似计数，默认 30）：
+# GLOBAL_DAILY_MAX = "30"
 
 # ── 密钥（不写入本文件，通过 cf workers secrets update 注入）────────
 #   在 Cloudflare Dashboard → Settings → Variables and Secrets 配置 GITHUB_TOKEN
@@ -23,3 +30,5 @@ PAUSE_SUBMISSIONS = "true"
 # 可选 Secret：FEEDBACK_CLIENT_KEY
 #   设置后，客户端除 X-App-Client 头外还需携带匹配的 X-Client-Key；
 #   未设置时仅校验 X-App-Client: jxu-campushub。
+#   注意：开启前须确认客户端编译时已注入 --dart-define=JXU_FEEDBACK_CLIENT_KEY=...，
+#   否则官方发布包未携带 X-Client-Key 会被 403 拒绝。
