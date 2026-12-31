@@ -12,6 +12,7 @@ import 'package:jxu_campus_hub/core/actions/campus_deep_link.dart';
 import 'package:jxu_campus_hub/core/config/feature_entry_catalog.dart';
 import 'package:jxu_campus_hub/core/wechat/wechat_launcher.dart';
 import 'package:jxu_campus_hub/shared/widgets/external_url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 void main() {
@@ -476,6 +477,7 @@ void main() {
     tearDown(debugResetExternalUrlLauncher);
 
     testWidgets('shuatiOpen launches external shuatipwa url', (tester) async {
+      SharedPreferences.setMockInitialValues({});
       final launched = <Uri>[];
       debugUrlLauncherOverride =
           (uri, {mode = LaunchMode.platformDefault}) async {
@@ -484,25 +486,13 @@ void main() {
           };
 
       late CampusActionResult result;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () async {
-                  result = await CampusActionExecutor.instance.execute(
-                    context,
-                    CampusActionIds.shuatiOpen,
-                  );
-                },
-                child: const Text('go'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('go'));
-      await tester.pump();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.runAsync(() async {
+        result = await CampusActionExecutor.instance.execute(
+          tester.element(find.byType(Scaffold)),
+          CampusActionIds.shuatiOpen,
+        );
+      });
 
       expect(result.status, CampusActionStatus.success);
       expect(launched, [Uri.parse('https://fhfanshu.github.io/shuatipwa/')]);

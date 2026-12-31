@@ -7,9 +7,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../shared/widgets/copy_text_feedback.dart';
 import '../../shared/widgets/external_url_launcher.dart';
-import 'campus_action.dart';
-import 'campus_action_registry.dart';
+import '../shuati/shuati_legacy_recovery.dart';
 import '../wechat/wechat_launcher.dart';
+import 'campus_action.dart';
+import 'campus_action_ids.dart';
+import 'campus_action_registry.dart';
 
 /// CampusAction 执行器（PRD 0.7.0 §6）。
 ///
@@ -34,6 +36,14 @@ class CampusActionExecutor {
     }
     if (!context.mounted) {
       return const CampusActionResult(CampusActionStatus.failed);
+    }
+
+    // 12-17 改为外链网页后，旧原生刷题库仍留在应用文档目录；点刷题时给一次导出恢复机会。
+    if (action.id == CampusActionIds.shuatiOpen) {
+      final proceed = await ShuatiLegacyRecovery.confirmIfNeeded(context);
+      if (!proceed || !context.mounted) {
+        return const CampusActionResult(CampusActionStatus.success);
+      }
     }
 
     switch (action.target) {
