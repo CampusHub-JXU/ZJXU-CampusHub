@@ -891,9 +891,7 @@ class AcademicWebEntryPageState extends State<AcademicWebEntryPage> {
         return _scaffold(
           AuthRequiredView(
             title: '需要完成学生评教',
-            message:
-                '学校要求先完成学生评教，未完成时无法进入教务系统。'
-                '这是学校流程要求，不是本 App 故障；完成全部评教后返回即可继续。',
+            message: '学校要求先完成学生评教后才能进入教务系统。',
             buttonLabel: '去完成评教',
             onAction: () => unawaited(_openEvaluationPage()),
             icon: Icons.assignment_outlined,

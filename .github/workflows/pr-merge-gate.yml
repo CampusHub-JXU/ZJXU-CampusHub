@@ -1,0 +1,68 @@
+name: Author Merge Gate
+
+# 服务端硬约束：仅 FHfanshu 自己的 PR 可在 CI 通过后自动合并；
+# 其他作者的 PR 必须获得 FHfanshu 对「当前 head SHA」的 APPROVE 才放行。
+# 他人推送新 commit 后，旧 Approve 的 commit_id 不匹配，本检查自动重新标红。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    branches: [main]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+jobs:
+  author-merge-gate:
+    name: author-merge-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Evaluate author and owner approval
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          pr_json="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          head_sha="$(jq -r '.head.sha' <<<"$pr_json")"
+          author="$(jq -r '.user.login' <<<"$pr_json")"
+          base_ref="$(jq -r '.base.ref' <<<"$pr_json")"
+
+          conclusion="success"
+          title="Author is FHfanshu"
+          summary="Owner-authored PR; required CI checks still apply."
+
+          if [[ "$base_ref" != "main" ]]; then
+            conclusion="failure"
+            title="Base branch is not main"
+            summary="PRs targeting $base_ref are outside auto-merge policy."
+          elif [[ "$author" != "FHfanshu" ]]; then
+            approved="$(gh api "repos/$REPO/pulls/$PR_NUMBER/reviews" --paginate \
+              | jq --arg head "$head_sha" '
+                  map(select(.user.login == "FHfanshu" and .commit_id == $head and (.state == "APPROVED" or .state == "CHANGES_REQUESTED")))
+                  | sort_by(.id) | last | (.state == "APPROVED")
+                ')"
+            if [[ "$approved" == "true" ]]; then
+              conclusion="success"
+              title="Approved by FHfanshu on latest commit"
+              summary="FHfanshu approved commit $head_sha."
+            else
+              conclusion="failure"
+              title="Blocked until FHfanshu approves"
+              summary="Author is $author. FHfanshu must APPROVE commit $head_sha to unlock merge."
+            fi
+          fi
+
+          gh api "repos/$REPO/check-runs" \
+            -f name="author-merge-gate" \
+            -f head_sha="$head_sha" \
+            -f status="completed" \
+            -f conclusion="$conclusion" \
+            -f "output[title]=$title" \
+            -f "output[summary]=$summary" >/dev/null
+          echo "author-merge-gate=$conclusion ($title)"

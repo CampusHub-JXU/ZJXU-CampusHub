@@ -60,7 +60,7 @@ class SmartRepairPage extends StatelessWidget {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        '当前不在日常报修受理时间（07:30–17:03）。此时点击“我要报修”只会提示非受理时段；紧急维修请拨越秀 83641099、梁林 83643832。',
+                        '非报修受理时段（07:30–17:03），紧急维修：越秀 83641099，梁林 83643832。',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

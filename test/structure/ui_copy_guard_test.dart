@@ -216,8 +216,26 @@ void main() {
       checkUiCopy(r"Widget f() => Text('$a · $b');", path).join('\n'),
       contains('禁止使用「·」'),
     );
+    expect(checkUiCopy(r"final r = RegExp(r'^[\s·/\-]+');", path), isEmpty);
+  });
+
+  test('反小论文：拦截单行多句说明与超长句子，不误伤插值文案', () {
+    for (final body in [
+      "Text('第一句说明已经写完了。第二句继续解释为什么这样处理。')",
+      "AppFeedback.confirm(context, message: '水表上有一条未结算记录。先上传清除旧记录再预扣费用，请稍后操作。')",
+      "Text('${'啊' * 60}')",
+    ]) {
+      final errors = checkUiCopy('void build() {\n  $body;\n}', path);
+      expect(errors, hasLength(1), reason: body);
+      expect(errors.single, contains('文案'));
+    }
     expect(
-      checkUiCopy(r"final r = RegExp(r'^[\s·/\-]+');", path),
+      checkUiCopy(r"""
+        void build() {
+          Text('教师：${course.teacherName.isEmpty ? scheduleUnknownText : course.teacherName}');
+          Text('先预扣，结束后按实际用量结算');
+        }
+        """, path),
       isEmpty,
     );
   });

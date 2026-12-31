@@ -67,7 +67,7 @@ void main() {
         );
     await pump(false);
     expect(find.text('360 W'), findsOneWidget);
-    expect(find.text('24小时(W)'), findsOneWidget);
+    expect(find.text('24小时'), findsOneWidget);
     await pump(true);
     expect(find.text('-- W'), findsOneWidget);
     expect(find.text('刷新失败，显示历史数据'), findsOneWidget);
@@ -113,7 +113,7 @@ void main() {
       );
 
       expect(find.text('用电趋势'), findsOneWidget);
-      expect(find.textContaining('覆盖 '), findsOneWidget);
+      expect(find.textContaining('覆盖 '), findsNothing);
       expect(find.textContaining('约可用 '), findsOneWidget);
       expect(find.text('点按或滑动曲线查看读数'), findsNothing);
 
@@ -144,13 +144,13 @@ void main() {
       expect(rightRect.right, lessThanOrEqualTo(chartBox.right));
 
       // Switch range -> selection resets and 7-day metric is shown.
-      await tester.tap(find.text('近7日(度)'));
+      await tester.tap(find.text('7天'));
       await tester.pumpAndSettle();
       expect(find.text('点按或滑动曲线查看读数'), findsNothing);
       expect(find.text('近 7 日累计'), findsOneWidget);
 
       // Switch to 30-day range.
-      await tester.tap(find.text('近30日(度)'));
+      await tester.tap(find.text('30天'));
       await tester.pumpAndSettle();
       expect(find.text('近 30 日累计'), findsOneWidget);
       expect(tester.takeException(), isNull);

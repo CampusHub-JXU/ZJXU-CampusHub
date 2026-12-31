@@ -197,7 +197,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
       context,
       title: '确认公开提交',
       message:
-          '正文${submission.contact.isEmpty ? '' : '、联系方式'}${submission.diagnostics == null ? '' : '、已预览的诊断日志'}将发布到公开 GitHub Issue，任何人可见。请确认已移除个人敏感信息。',
+          '正文${submission.contact.isEmpty ? '' : '、联系方式'}${submission.diagnostics == null ? '' : '、已预览的诊断日志'}将发布到公开 GitHub Issue，请移除敏感信息。',
       confirmLabel: '确认公开并提交',
     );
     if (!confirmed || !mounted) {
@@ -401,10 +401,10 @@ class _FeedbackPageState extends State<FeedbackPage> {
             padding: AppLayout.contentPadding,
             children: [
               Text(
-                '无需 GitHub 账号。反馈正文和自愿提供的联系方式将公开显示在 GitHub，任何人可见。请勿填写学号、密码或 Cookie 等敏感信息。',
+                '反馈正文和选填的联系方式将公开展示在 GitHub，请勿填写敏感信息。',
                 style: context.appText.secondary,
               ),
-              if (_draftFailed) const Text('本机草稿存储不可用，请复制文本备份；仍可提交反馈。'),
+              if (_draftFailed) const Text('草稿不可用，请自行复制备份'),
               const SizedBox(height: 16),
               IgnorePointer(
                 ignoring: _submitting || !_draftReady,
@@ -469,11 +469,11 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 maxLength: 80,
                 textInputAction: TextInputAction.done,
                 label: '联系方式（可选）',
-                hint: 'QQ 或邮箱（将公开，任何人可见）',
+                hint: '联系方式（选填，将公开）',
               ),
               const SizedBox(height: 16),
               Text(
-                '提交后可在 GitHub 查看进度；补充截图或评论需要登录 GitHub。',
+                '提交后可在 GitHub 查看进度，补充评论需登录。',
                 style: context.appText.secondary,
               ),
               const SizedBox(height: kPlainListGroupGap),

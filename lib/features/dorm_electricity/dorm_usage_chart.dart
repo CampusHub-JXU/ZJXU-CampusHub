@@ -5,15 +5,14 @@ import 'package:prism_ui/campus.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/app_status_tag.dart';
 import '../../shared/widgets/app_tile_surface.dart';
 import '../../shared/widgets/plain_list.dart';
 import 'dorm_usage_history.dart';
 
 enum _UsageRange {
-  day24h('24小时(W)'),
-  days7('近7日(度)'),
-  days30('近30日(度)');
+  day24h('24小时'),
+  days7('7天'),
+  days30('30天');
 
   const _UsageRange(this.label);
   final String label;
@@ -121,7 +120,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
         ? null
         : latest;
 
-    final (samples, xLabels, rangeCoverage) = _buildChartSeries(
+    final (samples, xLabels, _) = _buildChartSeries(
       now,
       today,
       recentStart,
@@ -136,29 +135,9 @@ class _DormUsageChartState extends State<DormUsageChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              const Expanded(child: PlainSectionHeader('用电趋势')),
-              if (rangeCoverage != null && rangeCoverage > 0) ...[
-                const SizedBox(width: AppSpacing.sm),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: Text(
-                    '覆盖 $rangeCoverage%',
-                    maxLines: 1,
-                    style: text.meta.copyWith(
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.78),
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          child: PlainSectionHeader('用电趋势'),
         ),
         AppTileSurface(
           blurred: false,
@@ -229,10 +208,10 @@ class _DormUsageChartState extends State<DormUsageChart> {
       final numPart = current == null ? '--' : current.watts.toStringAsFixed(0);
       final dayStr = dayTotal.coverage == Duration.zero
           ? '--'
-          : '${dayTotal.kwh.toStringAsFixed(2)}°';
+          : '${dayTotal.kwh.toStringAsFixed(2)} 度';
       final weekStr = weekTotal.coverage == Duration.zero
           ? '--'
-          : '${weekTotal.kwh.toStringAsFixed(1)}°';
+          : '${weekTotal.kwh.toStringAsFixed(1)} 度';
       final valueColor = current == null ? cs.outlineVariant : cs.onSurface;
       final unitColor = current == null
           ? cs.outlineVariant
@@ -275,11 +254,13 @@ class _DormUsageChartState extends State<DormUsageChart> {
                     ),
                   ),
                   if (estimatedDays != null)
-                    AppStatusTag(
+                    Text(
                       '约可用 ${estimatedDays.toStringAsFixed(1)} 天',
-                      tone: estimatedDays < 2
-                          ? AppStatusTone.attention
-                          : AppStatusTone.positive,
+                      style: text.meta.copyWith(
+                        color: estimatedDays < 2
+                            ? cs.error
+                            : cs.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ),
@@ -289,7 +270,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
                   children: [
                     const TextSpan(text: '今日 '),
                     TextSpan(text: dayStr, style: valueStyle),
-                    const TextSpan(text: ' 7日 '),
+                    const TextSpan(text: '  近7天 '),
                     TextSpan(text: weekStr, style: valueStyle),
                   ],
                 ),
@@ -304,16 +285,6 @@ class _DormUsageChartState extends State<DormUsageChart> {
               !stale) ...[
             const SizedBox(height: AppSpacing.xs),
             Text('等待下次采样', style: text.meta),
-          ] else if (current != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              current.watts == 0
-                  ? '最近区间未观测到耗电'
-                  : '${(current.watts / 1000).toStringAsFixed(3)} 度/小时',
-              style: text.meta.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
           ],
         ],
       );
@@ -357,10 +328,7 @@ class _DormUsageChartState extends State<DormUsageChart> {
               ),
             ),
             if (avgPerDay != null)
-              AppStatusTag(
-                '日均 ${avgPerDay.toStringAsFixed(2)} 度',
-                tone: AppStatusTone.neutral,
-              ),
+              Text('日均 ${avgPerDay.toStringAsFixed(2)} 度', style: text.meta),
           ],
         ),
         Text('近 $daysCount 日累计', style: text.meta),

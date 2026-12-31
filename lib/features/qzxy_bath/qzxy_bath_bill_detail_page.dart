@@ -138,9 +138,7 @@ class _QzxyBathBillDetailPageState extends State<QzxyBathBillDetailPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '该订单在趣智校园服务端当前可申诉。官方申诉提交需在趣智校园小程序或 App 内完成；已为你整理好订单信息，复制后前往官方渠道提交即可。',
-              ),
+              const Text('可复制订单信息到趣智校园小程序申诉。'),
               const SizedBox(height: AppSpacing.md),
               SelectableText(_appealText(), style: dialogContext.appText.meta),
             ],
@@ -286,7 +284,7 @@ class _QzxyBathBillDetailPageState extends State<QzxyBathBillDetailPage> {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              '账单数据来自趣智校园服务端；如金额或时间有疑问，可先核对订单号再发起申诉。',
+              '有疑问可先核对订单号再申诉。',
               textAlign: TextAlign.center,
               style: text.meta,
             ),

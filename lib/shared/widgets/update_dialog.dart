@@ -305,7 +305,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
             if (!_releaseMatchesManaged) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
-                '现有更新与 v${release!.version} 不同；可取消现有更新，或重新下载该版本。',
+                '当前版本与 v${release!.version} 不同，可重新下载。',
                 style: context.appText.secondary,
               ),
             ],
@@ -333,7 +333,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       return Text('当前没有可继续的更新，请关闭后重新检查更新。', style: text.meta);
     }
     if (!_hasCanonicalAsset && !_state.phase.isActive) {
-      return Text('该版本未提供可校验的安装包，无法应用内下载；可通过下方按钮前往下载页。', style: text.meta);
+      return Text('该版本未提供可校验的安装包，请前往下载页下载。', style: text.meta);
     }
 
     final phase = _phase;

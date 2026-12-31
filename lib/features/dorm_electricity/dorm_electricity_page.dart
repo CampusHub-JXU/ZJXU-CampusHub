@@ -106,8 +106,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
   /// 骨架，确认未配置后才切空态，不闪一下空态再闪数据。
   bool _configResolved = false;
   bool _requiresUnifiedAuth = false;
-  bool _alertEnabled = false;
-  double _alertThreshold = DormElectricityService.defaultAlertThreshold;
   String? _error;
 
   /// 最近一次观察到的统一认证身份：仅用于识别真实的身份推进（登出 /
@@ -206,8 +204,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     _hasConfig = false;
     _error = null;
     _requiresUnifiedAuth = false;
-    _alertEnabled = false;
-    _alertThreshold = DormElectricityService.defaultAlertThreshold;
     _refreshing = false;
     _loading = identity.account != null;
     // 未登录直接确认「无配置」回落空态；新身份先骨架，等配置结果再定。
@@ -251,10 +247,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
 
     final hasConfig = await _service.hasRoomConfig();
     if (!_isCaptureCurrent(capture)) return;
-    final alertEnabled = await _service.getAlertEnabled();
-    if (!_isCaptureCurrent(capture)) return;
-    final alertThreshold = await _service.getAlertThreshold();
-    if (!_isCaptureCurrent(capture)) return;
 
     if (!hasConfig) {
       // 未配置 / 未登录 / 无主配置：回落到既有空态，不保留旧身份的任何
@@ -265,8 +257,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
         _visibleReadingAt = null;
         _requiresUnifiedAuth = false;
         _error = null;
-        _alertEnabled = false;
-        _alertThreshold = DormElectricityService.defaultAlertThreshold;
         _usageBackgroundEnabled = false;
         _configResolved = true;
         _loading = false;
@@ -276,8 +266,6 @@ class _DormElectricityPageState extends State<DormElectricityPage>
 
     _hasConfig = true;
     _configResolved = true;
-    _alertEnabled = alertEnabled;
-    _alertThreshold = alertThreshold;
 
     final settingRevision = _usageSettingRevision;
     try {
@@ -410,31 +398,11 @@ class _DormElectricityPageState extends State<DormElectricityPage>
       appBar: GlassTopBar(
         title: const Text('寝室电费'),
         actions: [
-          Builder(
-            builder: (anchor) => CampusGlassIconButton(
-              key: StandardComponentType.moreButton.key,
-              icon: Icons.more_vert,
-              label: '更多操作',
-              onPressed: () async {
-                final action =
-                    await showCampusGlassMenu<_DormElectricityMenuAction>(
-                      anchor,
-                      expressive: true,
-                      anchorGap: 8,
-                      items: const {
-                        _DormElectricityMenuAction.refresh: '刷新电量',
-                        _DormElectricityMenuAction.chooseRoom: '选择寝室',
-                      },
-                    );
-                if (!anchor.mounted || action == null) return;
-                switch (action) {
-                  case _DormElectricityMenuAction.refresh:
-                    unawaited(_refresh());
-                  case _DormElectricityMenuAction.chooseRoom:
-                    unawaited(_openSettings());
-                }
-              },
-            ),
+          CampusGlassIconButton(
+            key: const Key('dorm_electricity_settings'),
+            icon: Icons.settings_outlined,
+            label: '电费设置',
+            onPressed: () => unawaited(_openSettings()),
           ),
         ],
       ),
@@ -474,84 +442,35 @@ class _DormElectricityPageState extends State<DormElectricityPage>
         AppSpacing.xl,
       ),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.sm,
-            AppSpacing.xs,
-            0,
-            0,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: AppSpacing.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DetailReadout(
-                      label: '剩余电量',
-                      valueText: _service.formatElectricity(value),
-                      unit: '度',
-                      muted: value == null,
-                      trailing: _buildStatus(cs, value, skeleton),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    if (skeleton)
-                      const SkeletonBox(height: 6, radius: AppRadius.control)
-                    else
-                      DetailLevelBar(
-                        fraction: value == null ? 0 : value / 100,
-                        color: _isLow(value) ? cs.error : cs.primary,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              RefreshStatusLine(
-                updatedAt: _service.lastUpdated,
-                refreshing: busy,
-                failed: _error != null,
-                prefix: null,
-                loadingLabel: '正在获取电量…',
-                onRefresh: _refresh,
-                refreshTooltip: '刷新电量',
-              ),
-              if (showBanner)
-                Padding(
-                  padding: const EdgeInsets.only(
-                    top: AppSpacing.xs,
-                    right: AppSpacing.sm,
-                  ),
-                  child: _buildErrorBanner(),
-                ),
-            ],
-          ),
+        DetailReadout(
+          label: '剩余电量',
+          valueText: _service.formatElectricity(value),
+          unit: '度',
+          muted: value == null,
+          trailing: _buildStatus(cs, value, skeleton),
         ),
+        RefreshStatusLine(
+          updatedAt: _service.lastUpdated,
+          refreshing: busy,
+          failed: _error != null,
+          prefix: null,
+          loadingLabel: '正在获取电量…',
+          onRefresh: _refresh,
+          refreshTooltip: '刷新电量',
+        ),
+        if (showBanner)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: _buildErrorBanner(),
+          ),
         const SizedBox(height: AppSpacing.lg),
-        DetailActionGrid(
-          actions: [
-            DetailAction(
-              icon: Icons.account_balance_wallet_outlined,
-              title: '充值',
-              subtitle: '微信',
-              onTap: _openRecharge,
-              primary: true,
-            ),
-            DetailAction(
-              icon: Icons.notifications_outlined,
-              title: '低电提醒',
-              subtitle: _alertEnabled
-                  ? '低于 ${_alertThreshold.toInt()} 度'
-                  : '未开启',
-              onTap: _openSettings,
-            ),
-            DetailAction(
-              icon: Icons.home_outlined,
-              title: '寝室',
-              onTap: _openSettings,
-            ),
-          ],
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: CampusButton(
+            onPressed: _openRecharge,
+            child: const Text('充值'),
+          ),
         ),
         const SizedBox(height: AppSpacing.xl),
         if (_hasConfig)
@@ -572,39 +491,15 @@ class _DormElectricityPageState extends State<DormElectricityPage>
 
   bool _isLow(double? value) => value != null && value < 20;
 
-  /// 标签行尾的电量状态：小圆点 + 文字，偏低 / 不足转 error 色。
+  /// 标签行尾的电量状态：纯文字，偏低 / 不足转 error 色。
   Widget? _buildStatus(ColorScheme cs, double? value, bool skeleton) {
     if (skeleton) return const SkeletonBox(width: 40, height: 14);
     if (value == null) return null;
-    final color = _isLow(value) ? cs.error : cs.primary;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              _isLow(value) ? Icons.battery_alert_rounded : Icons.bolt_rounded,
-              size: 16,
-              color: color,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              _statusLabelFor(value),
-              style: context.appText.meta.copyWith(
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ],
-        ),
+    return Text(
+      _statusLabelFor(value),
+      style: context.appText.meta.copyWith(
+        fontWeight: FontWeight.w600,
+        color: _isLow(value) ? cs.error : cs.onSurfaceVariant,
       ),
     );
   }
@@ -641,5 +536,3 @@ class _DormElectricityPageState extends State<DormElectricityPage>
     await _load(forceRefresh: true);
   }
 }
-
-enum _DormElectricityMenuAction { refresh, chooseRoom }

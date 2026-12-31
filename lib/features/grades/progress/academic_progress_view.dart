@@ -583,8 +583,7 @@ class AcademicProgressOverview extends StatelessWidget {
 
   /// 说明本读数与「课程成绩」分段的计算口径差异，避免把两个不同来源的值
   /// 当成同一个 GPA。常态不铺说明文字，收进读数行尾的 ⓘ 按需查看。
-  static const String sourceNote =
-      '这是教务培养方案统计的主修 GPA；「课程成绩」里的绩点按所选学期（选「全部」则跨学期）在本地计算，两者可能不同。';
+  static const String sourceNote = '主修 GPA 来自教务培养方案统计；课程绩点按所选学期本地计算';
 
   static void _showSourceNote(BuildContext context, {String statTime = ''}) {
     AppFeedback.sheet<void>(

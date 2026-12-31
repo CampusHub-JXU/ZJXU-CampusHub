@@ -1,27 +1,10 @@
 name: CI
 
 on:
+  # PR 不加顶层 paths 过滤：分支保护要求必过 check 上报结果，纯文档等改动
+  # 由下方 Detect Changes 把下游重活标为 skipped，保证 required checks 齐全。
   pull_request:
     branches: [main, master]
-    paths:
-      - '.github/workflows/ci.yml'
-      - 'tool/whats_changed.dart'
-      - 'tool/check_ui_copy.dart'
-      - 'tool/check_ui_delta.dart'
-      - 'tool/check_gallery_aot.py'
-      - '.gitmodules'
-      - 'analysis_options.yaml'
-      - 'lib/**'
-      - 'test/**'
-      - 'integration_test/**'
-      - 'android/**'
-      - 'packages/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'assets/**'
-      - 'shaders/**'
-      - 'tools/*_native_tests/**'
-      - 'workers/**'
   push:
     branches: [main, master]
     paths:

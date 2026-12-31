@@ -16,10 +16,9 @@ import '../../shared/widgets/plain_list.dart';
 import '../../shared/widgets/qr_scanner_page.dart';
 import '../../shared/widgets/refresh_status_line.dart';
 import 'qzxy_bath_api.dart';
-import 'qzxy_bath_bills_page.dart';
 import 'qzxy_bath_ble.dart';
-import 'qzxy_bath_feedback_page.dart';
 import 'qzxy_bath_help_page.dart';
+import 'qzxy_bath_inline_bills.dart';
 import 'qzxy_bath_nearby_sheet.dart';
 import 'qzxy_bath_protocol.dart';
 import 'qzxy_bath_service.dart';
@@ -320,22 +319,6 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     }
   }
 
-  Future<void> _openBills() async {
-    if (_service.snapshot.busy) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => QzxyBathBillsPage(service: _service)),
-    );
-  }
-
-  Future<void> _openFeedback() async {
-    if (_service.snapshot.busy) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => QzxyBathFeedbackPage(service: _service),
-      ),
-    );
-  }
-
   Future<void> _openHelp() async {
     await Navigator.of(
       context,
@@ -343,23 +326,21 @@ class _QzxyBathPageState extends State<QzxyBathPage>
   }
 
   Widget _buildMoreSection(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return PlainListGroup(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PlainListRow(
-          leading: Icon(Icons.receipt_long_outlined, color: cs.primary),
-          title: '历史账单',
-          onTap: () => unawaited(_openBills()),
-        ),
-        PlainListRow(
-          leading: Icon(Icons.build_circle_outlined, color: cs.secondary),
-          title: '问题反馈与故障报修',
-          onTap: () => unawaited(_openFeedback()),
-        ),
-        PlainListRow(
-          leading: Icon(Icons.help_outline_rounded, color: cs.tertiary),
-          title: '搜索不到设备怎么办？',
-          onTap: () => unawaited(_openHelp()),
+        if (_service.snapshot.isLoggedIn) ...[
+          QzxyBathInlineBills(service: _service),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+        PlainListGroup(
+          children: [
+            PlainListRow(
+              leading: const Icon(Icons.help_outline_rounded),
+              title: '搜索不到设备怎么办？',
+              onTap: () => unawaited(_openHelp()),
+            ),
+          ],
         ),
       ],
     );
@@ -382,7 +363,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     final confirmed = await AppFeedback.confirm(
       context,
       title: '解绑当前水表？',
-      message: '解绑后需要重新扫码或搜索附近水表绑定，不会退出当前趣智校园账号。',
+      message: '解绑后需重新绑定，不影响当前账号登录。',
       confirmLabel: '解绑',
       destructive: true,
     );
@@ -394,7 +375,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     final confirmed = await AppFeedback.confirm(
       context,
       title: '退出趣智校园账号？',
-      message: '退出后会清除本机保存的登录态和已绑定水表；重新登录需要再次输入账号信息。',
+      message: '退出后需重新登录并绑定水表。',
       confirmLabel: '退出登录',
       destructive: true,
     );
@@ -436,7 +417,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     final confirmed = await AppFeedback.confirm(
       context,
       title: '处理旧记录并开始用水？',
-      message: '水表上留着一条未结算记录。会先把它上传结算并清除——服务端按记录归属处理，不会把别人的消费记到你的账户——随后按正常流程预扣费用并开始新的用水。',
+      message: '先结算清除水表上的旧记录，再预扣开始用水。',
       confirmLabel: '处理并开始',
     );
     if (!mounted || !confirmed) return;
@@ -477,7 +458,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
           context,
           title: '服务端提示余额不足',
           message:
-              '${qzxyBathErrorCopy(apiError.errorCode, apiError.message)}\n\n可以前往官方趣智校园 App 或微信小程序充值，返回本页刷新余额后再试；也可以现在再试一次（若上一笔预扣尚未结算，通常需要稍等再试）。',
+              '${qzxyBathErrorCopy(apiError.errorCode, apiError.message)}\n可去官方趣智校园充值或稍后重试',
           confirmLabel: '继续使用',
           cancelLabel: '取消',
         );
@@ -500,7 +481,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     final confirmed = await AppFeedback.confirm(
       context,
       title: '确认是你的用水记录？',
-      message: '水表有一笔待结算记录。请先在趣智校园核对订单。确认后会提交结算。',
+      message: '水表有一笔待结算记录，结算后开始用水。',
       confirmLabel: '确认结算',
     );
     if (!mounted || !confirmed) return;
@@ -552,7 +533,7 @@ class _QzxyBathPageState extends State<QzxyBathPage>
     final confirmed = await AppFeedback.confirm(
       context,
       title: '清除设备记录？',
-      message: '只会清掉水表上遗留的未结算记录，不会退回已经扣除的费用。仅当确认这条记录无法结算（例如上一位用户遗留）时再操作。',
+      message: '只清除水表遗留记录，不退已扣费用。',
       confirmLabel: '清除记录',
       destructive: true,
     );
