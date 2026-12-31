@@ -45,7 +45,7 @@ abstract interface class QzxyBathBleTransport {
 
   String? get connectedAddress;
 
-  Future<void> connect(String address);
+  Future<void> connect(String address, {bool Function()? shouldContinue});
 
   Future<void> disconnect();
 
@@ -117,13 +117,18 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
   String? get connectedAddress => isConnected ? _address : null;
 
   @override
-  Future<void> connect(String address) async {
+  Future<void> connect(
+    String address, {
+    bool Function()? shouldContinue,
+  }) async {
     final normalized = normalizeQzxyBathMac(address) ?? address;
     if (connectedAddress == normalized) return;
     await disconnect();
+    _ensureConnectAllowed(shouldContinue);
     await _ensureBluetoothReady();
 
     final device = await _resolveDevice(normalized);
+    _ensureConnectAllowed(shouldContinue);
     try {
       try {
         await device.connect(
@@ -132,17 +137,21 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
           mtu: 247,
         );
       } catch (error) {
-        if (_isBlePermissionError(error)) rethrow;
+        if (error is QzxyBathBleException || _isBlePermissionError(error)) {
+          rethrow;
+        }
         // 个别机型/固件拒绝 MTU 协商，退回默认 MTU 再试一次。
         try {
           await device.disconnect();
         } catch (_) {}
+        _ensureConnectAllowed(shouldContinue);
         await device.connect(
           license: License.nonprofit,
           timeout: _connectTimeout,
           mtu: null,
         );
       }
+      _ensureConnectAllowed(shouldContinue);
       final services = await device.discoverServices(
         subscribeToServicesChanged: false,
       );
@@ -174,6 +183,7 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
         throw const QzxyBathBleException('蓝牙已连接，未找到水表数据通道');
       }
       await notifyChar.setNotifyValue(true, timeout: 2);
+      _ensureConnectAllowed(shouldContinue);
       _notifySubscription = notifyChar.onValueReceived.listen(_onNotification);
 
       _device = device;
@@ -201,6 +211,12 @@ class FlutterBluePlusTransport implements QzxyBathBleTransport {
         throw const QzxyBathBleException('需要蓝牙/附近设备权限才能连接热水器，请在系统设置中允许后重试');
       }
       throw QzxyBathBleException(bathConnectionMessage('连接热水器失败：$error'));
+    }
+  }
+
+  void _ensureConnectAllowed(bool Function()? shouldContinue) {
+    if (shouldContinue != null && !shouldContinue()) {
+      throw const QzxyBathBleException('页面已退到后台，已取消连接热水器');
     }
   }
 
@@ -492,18 +508,34 @@ abstract interface class QzxyBathDeviceLink {
 
 /// 把字节流传输层适配成流程层要的「发帧 → 校验功能码 → 返回原始回包」。
 class QzxyBathBleDeviceLink implements QzxyBathDeviceLink {
-  QzxyBathBleDeviceLink({required this.transport, required this.address});
+  QzxyBathBleDeviceLink({
+    required this.transport,
+    required this.address,
+    this.canConnect,
+  });
 
   final QzxyBathBleTransport transport;
   final String address;
+  final bool Function()? canConnect;
   String? lastConnectError;
+
+  Future<bool> ensureConnected() => _ensureConnected();
 
   Future<bool> _ensureConnected() async {
     if (transport.connectedAddress?.toUpperCase() == address.toUpperCase()) {
       return true;
     }
+    if (canConnect != null && !canConnect!()) {
+      lastConnectError = '页面已退到后台，已停止连接热水器';
+      return false;
+    }
     try {
-      await transport.connect(address);
+      await transport.connect(address, shouldContinue: canConnect);
+      if (canConnect != null && !canConnect!()) {
+        await transport.disconnect();
+        lastConnectError = '页面已退到后台，已停止连接热水器';
+        return false;
+      }
       lastConnectError = null;
       return true;
     } catch (error) {
