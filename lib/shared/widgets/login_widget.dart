@@ -631,18 +631,24 @@ class _LoginWidgetState extends State<LoginWidget> {
           _revealError();
       }
     } on DioException catch (error) {
-      if (!mounted) return;
+      if (!mounted || token.isCancelled) return;
       setState(() {
         _loading = false;
         _error = _friendlyNetworkMessage(error, fallback: '登录未完成，请重试');
       });
+      // 提交开始时 challenge 已被单次消费；网络异常后必须换新验证码，
+      // 否则用户下一次点击只会拿到「验证码已失效」。
+      _captchaCtrl.clear();
+      await _refreshCaptcha(preserveError: true);
       _revealError();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || token.isCancelled) return;
       setState(() {
         _loading = false;
         _error = _friendlyNetworkMessage(error, fallback: '登录未完成，请重试');
       });
+      _captchaCtrl.clear();
+      await _refreshCaptcha(preserveError: true);
       _revealError();
     } finally {
       token.cancel('Login finished');

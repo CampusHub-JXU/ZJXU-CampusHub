@@ -709,6 +709,105 @@ void main() {
     },
   );
 
+  testWidgets(
+    'login network failure refreshes consumed captcha challenge before retry',
+    (tester) async {
+      var loaderCalls = 0;
+      final submittedIds = <String>[];
+      var loginCalls = 0;
+
+      await tester.pumpWidget(
+        buildChallengeSubject(
+          challengeLoader: ({cancelToken}) async {
+            loaderCalls++;
+            return challenge('challenge-net-$loaderCalls');
+          },
+          challengeLoginHandler:
+              ({
+                required challengeId,
+                required username,
+                required password,
+                required captcha,
+                cancelToken,
+              }) async {
+                loginCalls++;
+                submittedIds.add(challengeId);
+                if (loginCalls == 1) {
+                  throw DioException(
+                    requestOptions: RequestOptions(
+                      path: '/jwglxt/xtgl/login_slogin.html',
+                    ),
+                    type: DioExceptionType.connectionTimeout,
+                  );
+                }
+                return LoginFailure('用户名或密码错误');
+              },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).at(2), 'abcd');
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
+      await tester.pumpAndSettle();
+
+      expect(submittedIds, ['challenge-net-1']);
+      expect(loaderCalls, 2);
+      expect(find.textContaining('验证码已失效'), findsNothing);
+
+      await tester.enterText(find.byType(TextField).at(2), 'efgh');
+      await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
+      await tester.pumpAndSettle();
+
+      expect(submittedIds, ['challenge-net-1', 'challenge-net-2']);
+      expect(loaderCalls, 3);
+      expect(find.text('用户名或密码错误'), findsOneWidget);
+    },
+  );
+
+  testWidgets('unexpected login exception also refreshes consumed challenge', (
+    tester,
+  ) async {
+    var loaderCalls = 0;
+    final submittedIds = <String>[];
+
+    await tester.pumpWidget(
+      buildChallengeSubject(
+        challengeLoader: ({cancelToken}) async {
+          loaderCalls++;
+          return challenge('challenge-generic-$loaderCalls');
+        },
+        challengeLoginHandler:
+            ({
+              required challengeId,
+              required username,
+              required password,
+              required captcha,
+              cancelToken,
+            }) async {
+              submittedIds.add(challengeId);
+              if (submittedIds.length == 1) {
+                throw StateError('unexpected failure');
+              }
+              return LoginSuccess();
+            },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(2), 'abcd');
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
+    await tester.pumpAndSettle();
+
+    expect(submittedIds, ['challenge-generic-1']);
+    expect(loaderCalls, 2);
+
+    await tester.enterText(find.byType(TextField).at(2), 'efgh');
+    await tester.tap(find.widgetWithText(CampusButton, '登录教务系统'));
+    await tester.pumpAndSettle();
+
+    expect(submittedIds, ['challenge-generic-1', 'challenge-generic-2']);
+  });
+
   // ── 记住账号并自动登录（academic 域） ─────────────────────────────────
 
   testWidgets(
