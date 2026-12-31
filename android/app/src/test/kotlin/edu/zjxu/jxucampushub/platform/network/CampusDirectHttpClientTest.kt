@@ -493,9 +493,9 @@ class CampusDirectHttpClientTest {
             ),
         )
         for (removedHost in listOf("job.zjxu.edu.cn", "jdxljk.zjxu.edu.cn", "sjjx.zjxu.edu.cn")) {
-            assertFalse(
+            assertEquals(
+                false,
                 CampusDirectHttpClient.isCleartextRequestAllowed(removedHost, "/"),
-                "removed cleartext host $removedHost must be rejected",
             )
         }
     }
