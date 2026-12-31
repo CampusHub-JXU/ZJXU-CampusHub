@@ -246,6 +246,28 @@ bool isWebViewAuthRedirectHistoryUrl(String currentUrl) {
   if (host == 'newca.zjxu.edu.cn' && path.startsWith('/casclient/')) {
     return true;
   }
+  // 一卡通受保护页会先经过 login.aspx 再跳业务页；返回该历史项会立刻
+  // 再次自动前进，表现为「点返回只是刷新」。
+  if (host == 'ecard.zjxu.edu.cn' &&
+      (path.isEmpty || path == '/' || path.endsWith('/login.aspx'))) {
+    return true;
+  }
+  if (host == 'webvpn.zjxu.edu.cn' &&
+      path.contains('/http-8013/') &&
+      (path.endsWith('/login.aspx') ||
+          RegExp(r'/http-8013/[^/]+/?$').hasMatch(path))) {
+    return true;
+  }
+  // CAS 回调票据只用于建立会话，不能作为可退回的业务历史页。
+  if (uri.queryParametersAll['ticket']?.isNotEmpty ?? false) {
+    return true;
+  }
+  if (RegExp(
+    r'(?:^|[?&])ticket=',
+    caseSensitive: false,
+  ).hasMatch(uri.fragment)) {
+    return true;
+  }
   if (host == _serviceHallHost && path.endsWith('/ssologin.html')) {
     return true;
   }

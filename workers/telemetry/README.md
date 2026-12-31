@@ -12,8 +12,23 @@
 
 ## 隐私边界与原子性
 
-1. **匿名边界**：客户端按日生成随机令牌，服务端仅存储 `SHA-256("${day}:${dailyToken}")` 用于当日去重，并在 14 天后清理 `dau_seen` 明细；不采集或存储 IP、User-Agent、学号或硬件标识。
-2. **原子去重计数**：`POST /api/v1/dau` 使用单次 `DB.batch([...])` 事务执行 `INSERT OR IGNORE INTO dau_seen` 与 `INSERT INTO dau_daily ... SELECT ... WHERE changes() > 0 ON CONFLICT DO UPDATE`，确保去重记录与日活增量严格一致、不会因半途失败产生漏计。
+1. **匿名边界**：客户端按日生成随机令牌，服务端仅存储 `SHA-256("${day}:${dailyToken}")` 用于当日去重，并在 14 天后清理 `dau_seen` 明细；不存储明文 IP、User-Agent、学号或硬件标识。
+2. **原子去重与防刷计数**：`POST /api/v1/dau` 使用单次 `DB.batch([...])` 事务执行「IP 窗口桶自增 → 读取窗口计数与当日 DAU → 条件满足时 `INSERT OR IGNORE INTO dau_seen` → `changes() > 0` 时自增 `dau_daily`」，确保限流、去重与日活增量严格一致、不会半途漏计或超限写入。
+3. **限流表隐私**：`dau_rate_bucket` 只保存 `SHA-256("dau-rate:v1:${salt}:${day}:${ip}")`（按日轮换盐）、窗口起始毫秒与计数，不保存明文 IP，超过 48 小时的桶自动清理；只信任 Cloudflare 边缘写入的 `CF-Connecting-IP`，忽略客户端可伪造的 `X-Forwarded-For`。
+
+## DAU 上报防刷与限流（Issue #81）
+
+上报接口对现有客户端协议保持完全兼容（仍只需 `X-App-Client: jxu-campushub` 与原 JSON 字段），不强制新密钥头，因此**不会让已发布版本客户端失效**。在此之上增加三层保护：
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `DAU_RATE_MAX_PER_WINDOW` | `120` | 单个来源 IP 每 10 分钟固定窗口最多允许的请求次数（超限返回 `429` 与 `Retry-After`，窗口内正常重复 token 也去重） |
+| `DAU_MAX_DAILY_INSERTS` | `100000` | 单个自然日（UTC+8）允许新增的去重活跃 token 总数上限（防分布式/换 IP 刷量，超出返回 `429`，次日恢复；远低于全校真实活跃量级风险时可下调） |
+| `TELEMETRY_RATE_SALT` | `jxu-campushub`（内置前缀） | 可选 Secret：用于 IP 哈希加盐，防止彩虹表反推小规模校园出口 IP；可随时轮换，只影响限流桶键 |
+
+限流存储不可用（如 D1 建表/写入失败）时接口 **fail-closed**（返回 `503` 或事务回滚），不会在限流失效时继续敞开写入。
+
+管理端 `/api/v1/dau/summary` 与 `/api/v1/dau/export.csv` 仍沿用原 `TELEMETRY_ADMIN_TOKEN` Bearer Token / Cloudflare Access JWT 鉴权，不受本次修改影响。
 
 ## 鉴权配置（二选一或同时启用）
 
@@ -45,8 +60,8 @@ cd workers/telemetry
 npm run check
 npm test
 
-# 初始化 D1 表结构（首次部署，按 schema.sql 执行建表 SQL）
-cf d1 query cac0a098-1040-4ac9-b0d8-6c83df3c7675 --sql "CREATE TABLE IF NOT EXISTS dau_daily (...)"
+# 初始化 D1 表结构（首次部署执行 schema.sql；Worker 冷启动也会自动 CREATE IF NOT EXISTS 限流表）
+cf d1 query cac0a098-1040-4ac9-b0d8-6c83df3c7675 --file schema.sql
 
 # 部署 Worker（使用 cf CLI）
 cf deploy

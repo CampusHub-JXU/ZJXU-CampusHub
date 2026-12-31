@@ -53,6 +53,7 @@ class QzxyBathSettled extends QzxyBathFlowOutcome {
     required this.cleared,
     required this.clearLabel,
     required this.clearDetail,
+    this.foreignRecord = false,
   });
 
   final bool uploaded;
@@ -62,6 +63,10 @@ class QzxyBathSettled extends QzxyBathFlowOutcome {
   final bool cleared;
   final String? clearLabel;
   final String clearDetail;
+
+  /// 这笔记录属于水表上的上一位使用者，不是当前登录账号的消费。
+  /// 官方小程序会在下一位同学连接时顺便结算旧记录；金额不能算到当前账号。
+  final bool foreignRecord;
 }
 
 class QzxyBathBlocked extends QzxyBathFlowOutcome {
@@ -136,11 +141,19 @@ class QzxyBathWaterFlow {
   }
 
   /// 开阀的蓝牙侧：读状态 → 校验空闲 → 把调用方下单拿到的 downData 写进设备。
+  ///
+  /// 共享水表上若压着上一位同学的未结算记录（官方口径：下一位同学连接时
+  /// 上传该记录并清除），会先按记录归属补结算并清掉旧记录，再读取新的空闲
+  /// 状态下单；旧记录不会记为当前账号的消费，也不会阻断开始用水。
   Future<QzxyBathFlowOutcome> open({
     required Future<Uint8List> Function(QzxyBathDeviceState state) order,
+    int verifyDelayMillis = 700,
+    int clearTimeoutMillis = 4000,
+    int maxClearAttempts = 12,
+    Future<void> Function(Duration)? delay,
   }) async {
     _step('正在确认热水器状态', '确认设备空闲，准备开阀');
-    final state = await readState();
+    var state = await readState();
     if (state == null) {
       final detail = link is QzxyBathBleDeviceLink
           ? ((link as QzxyBathBleDeviceLink).lastConnectError ??
@@ -151,6 +164,41 @@ class QzxyBathWaterFlow {
         detail,
         kind: QzxyBathBlockedKind.noState,
       );
+    }
+    if (state.deviceState == QzxyBathDeviceProtocol.stateFinishedUncollected) {
+      final pending = await stop(
+        verifyDelayMillis: verifyDelayMillis,
+        clearTimeoutMillis: clearTimeoutMillis,
+        maxClearAttempts: maxClearAttempts,
+        delay: delay,
+        initialState: state,
+      );
+      if (pending is QzxyBathBlocked) return pending;
+      if (pending is QzxyBathSettled) {
+        if (!pending.uploaded) {
+          return QzxyBathBlocked(
+            '上一条用水记录还没结算',
+            '${pending.uploadError ?? '结算失败'}；设备记录已保留，可稍后重试',
+            kind: QzxyBathBlockedKind.other,
+          );
+        }
+        if (!pending.cleared) {
+          return QzxyBathBlocked(
+            '旧消费记录还没清除',
+            '${pending.clearDetail}；请靠近水表再试，或稍后用官方小程序处理',
+            kind: QzxyBathBlockedKind.other,
+          );
+        }
+        _step('正在确认热水器状态', '旧记录已处理，准备开阀');
+        state = await readState();
+        if (state == null) {
+          return const QzxyBathBlocked(
+            '没连上热水器',
+            '旧记录已处理，但没读回水表状态，请靠近水表后再试',
+            kind: QzxyBathBlockedKind.noState,
+          );
+        }
+      }
     }
     if (state.deviceState != QzxyBathDeviceProtocol.stateIdle) {
       return QzxyBathBlocked(
@@ -246,12 +294,19 @@ class QzxyBathWaterFlow {
     }
 
     if (ready.deviceState != QzxyBathDeviceProtocol.stateFinishedUncollected) {
-      if (!_ownsState(ready)) return _unverified;
-      _step('正在关闭阀门', '正在停水，请稍等');
-      // 停止指令被拒也不当场退出：设备可能已经结算完，继续读状态判断真实结果。
-      await link.request(QzxyBathCommand.endRate, const [
-        0x00,
-      ], responseTimeoutMillis);
+      final beingUsed =
+          ready.deviceState == QzxyBathDeviceProtocol.stateInOrder ||
+          ready.deviceState == QzxyBathDeviceProtocol.stateCardConsuming;
+      // 别人正在放水/刷卡时不能替对方停阀；上一位使用者留下的状态 6 只等待结算，
+      // 状态 3 的旧记录由后续官方口径的「上传结算再清除」处理。
+      if (beingUsed && !_ownsState(ready)) return _unverified;
+      if (_ownsState(ready)) {
+        _step('正在关闭阀门', '正在停水，请稍等');
+        // 停止指令被拒也不当场退出：设备可能已经结算完，继续读状态判断真实结果。
+        await link.request(QzxyBathCommand.endRate, const [
+          0x00,
+        ], responseTimeoutMillis);
+      }
 
       _step('正在等待账单生成', '水已停，正在生成消费记录');
       var lastState = ready.deviceState;
@@ -296,7 +351,6 @@ class QzxyBathWaterFlow {
       );
     }
 
-    if (!_ownsState(ready)) return _unverified;
     _step('正在读取消费记录', '正在读取本次用量和金额');
     var collectRaw = await link.request(QzxyBathCommand.collectConsume, const [
       0x00,
@@ -312,7 +366,10 @@ class QzxyBathWaterFlow {
         kind: QzxyBathBlockedKind.noRecord,
       );
     }
-    if (!_ownsRecord(collectReply.payload)) return _unverified;
+    // 官方小程序允许下一位同学连接时顺便上传并清除上一位留下的记录。
+    // 这里不再用当前登录账号阻断上传，只标记记录归属，避免把旧记录的金额
+    // 显示成当前用户本次消费；真正上传时服务端按记录内嵌归属结算。
+    var foreignRecord = !_ownsRecord(collectReply.payload);
     var record = collectReply.payload;
     var xfData = QzxyBathFrame.uploadXfData(collectRaw);
     if (xfData == null) {
@@ -349,19 +406,23 @@ class QzxyBathWaterFlow {
               ? null
               : QzxyBathFrame.uploadXfData(retryRaw);
           if (retryReply != null && retryReply.success && retryXfData != null) {
-            if (!_ownsState(fresh) || !_ownsRecord(retryReply.payload)) {
-              return _unverified;
-            }
-            final prior = QzxyBathDeviceProtocol.parseConsumption(record)!;
+            final prior = QzxyBathDeviceProtocol.parseConsumption(record);
             final next = QzxyBathDeviceProtocol.parseConsumption(
               retryReply.payload,
-            )!;
+            );
+            if (prior == null || next == null) return _unverified;
+            // 重连后必须仍是同一条记录（同一时间序号、账号归属与次数），
+            // 不能把期间换上的另一条账单当原记录上传。
             if (prior.timeId != next.timeId ||
-                prior.useCount != next.useCount) {
+                prior.useCount != next.useCount ||
+                prior.projectId != next.projectId ||
+                prior.deviceId != next.deviceId ||
+                prior.accountId != next.accountId) {
               return _unverified;
             }
             ready = fresh;
             record = retryReply.payload;
+            foreignRecord = !_ownsRecord(retryReply.payload);
             xfData = retryXfData;
             _step('正在重新提交结算', '已重新读取记录，马上完成');
             upload = await _safeUpload(
@@ -384,6 +445,7 @@ class QzxyBathWaterFlow {
         cleared: false,
         clearLabel: null,
         clearDetail: '设备记录已保留，可重试结算',
+        foreignRecord: foreignRecord,
       );
     }
 
@@ -401,6 +463,7 @@ class QzxyBathWaterFlow {
       record: record,
       clDataPlain: clDataPlain,
       clDataWire: clDataWire,
+      allowForeign: foreignRecord,
       verifyDelayMillis: verifyDelayMillis,
       clearTimeoutMillis: clearTimeoutMillis,
       maxAttempts: maxClearAttempts,
@@ -414,6 +477,7 @@ class QzxyBathWaterFlow {
       cleared: cleared.cleared,
       clearLabel: cleared.label,
       clearDetail: cleared.detail,
+      foreignRecord: foreignRecord,
     );
   }
 
@@ -438,13 +502,16 @@ class QzxyBathWaterFlow {
     required List<int> record,
     Uint8List? clDataPlain,
     Uint8List? clDataWire,
+    bool allowForeign = false,
     int verifyDelayMillis = 700,
     int clearTimeoutMillis = 4000,
     int maxAttempts = 12,
     Future<void> Function(Duration)? delay,
   }) async {
     final wait = delay ?? (Duration duration) => Future<void>.delayed(duration);
-    if (!_ownsRecord(record)) {
+    // 显式放弃记录仍要求归属当前账号；只有「已上传结算成功」的旧记录由
+    // stop() 传入 allowForeign: true 放行清除，确保不会无账可查地抹掉别人的账单。
+    if (!allowForeign && !_ownsRecord(record)) {
       return const QzxyBathClearResult(
         cleared: false,
         label: null,
@@ -458,7 +525,7 @@ class QzxyBathWaterFlow {
     ).take(maxAttempts);
     var last = '设备记录还没清掉';
     for (final candidate in candidates) {
-      if (!_ownsRecord(record)) break;
+      if (!allowForeign && !_ownsRecord(record)) break;
       _step('正在清理设备记录', '马上完成，请稍等');
       final raw = candidate.wire != null
           ? await link.sendWire(
@@ -511,7 +578,7 @@ class QzxyBathWaterFlow {
 
   String _blockedHint(int deviceState) => switch (deviceState) {
     QzxyBathDeviceProtocol.stateFinishedUncollected =>
-      '设备上有一条未结算的用水记录。点「结束用水」走一遍结算并清除，或稍后用官方小程序处理',
+      '水表上有一条未结算的消费记录，处理旧记录后即可开始用水',
     QzxyBathDeviceProtocol.stateSettling => '上一条用水记录还在写入（结算中），等几秒再试',
     QzxyBathDeviceProtocol.stateInOrder ||
     QzxyBathDeviceProtocol.stateCardConsuming => '有人正在使用这台热水器，请稍后再试',

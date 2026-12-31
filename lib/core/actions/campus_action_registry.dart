@@ -103,6 +103,11 @@ class CampusActionRegistry {
       target: RouteActionTarget('campus-card'),
     ),
     const CampusAction(
+      id: CampusActionIds.campusCardLoss,
+      title: '校园卡挂失解挂',
+      target: RouteActionTarget('campus-card-loss'),
+    ),
+    const CampusAction(
       id: CampusActionIds.campusCardPayment,
       title: '付款码',
       target: RouteActionTarget('campus-card-payment'),
@@ -201,6 +206,21 @@ class CampusActionRegistry {
       // 后勤 H5 属微信生态：直接拉起微信打开，直达失败时复制「嘉大微生活」
       // 供搜一搜兜底（与电费充值同一模式），不再走应用内 WebView。
       target: WechatActionTarget(_microLifeUrl, searchKeyword: '嘉大微生活'),
+    ),
+    const CampusAction(
+      id: CampusActionIds.smartRepairOpen,
+      title: '智能报修',
+      target: RouteActionTarget('smart-repair'),
+    ),
+    const CampusAction(
+      id: CampusActionIds.mentalHealthOpen,
+      title: '心理健康',
+      target: RouteActionTarget('mental-health'),
+    ),
+    const CampusAction(
+      id: CampusActionIds.jiaAiOpen,
+      title: '嘉大AI',
+      target: RouteActionTarget('jia-ai'),
     ),
     const CampusAction(
       id: CampusActionIds.physicalTestOpen,

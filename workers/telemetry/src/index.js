@@ -12,12 +12,17 @@ import { renderDashboardHtml } from './dashboard.js';
  *
  * 隐私边界：
  *   - 仅保存按日轮换匿名令牌的 SHA-256 哈希用于当日去重（14 天后清理），
- *     不采集也不持久化 IP、User-Agent、学号、账号或硬件标识。
+ *     不持久化明文 IP、User-Agent、学号、账号或硬件标识；
+ *   - 防刷限流表只保存按日加盐哈希后的 IP 摘要与窗口计数，48 小时内自动清理。
  */
 
 const APP_CLIENT_HEADER = 'jxu-campushub';
 const MAX_BODY_BYTES = 4 * 1024;
 const RETENTION_DAYS = 14;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_RETENTION_MS = 48 * 3600 * 1000;
+const DEFAULT_RATE_MAX_PER_WINDOW = 120;
+const DEFAULT_MAX_DAILY_INSERTS = 100000;
 const MAX_RANGE_DAYS = 366;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
@@ -42,14 +47,58 @@ const DASHBOARD_CSP = [
 
 let jwksCache = { url: '', expiresAt: 0, keys: [] };
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       ...JSON_HEADERS,
       'Access-Control-Allow-Origin': '*',
+      ...extraHeaders,
     },
   });
+}
+
+let rateTableCache = new WeakMap();
+
+function resetRateTableCacheForTest() {
+  rateTableCache = new WeakMap();
+}
+
+async function ensureRateLimitTable(db) {
+  let promise = rateTableCache.get(db);
+  if (!promise) {
+    promise = Promise.resolve(
+      db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS dau_rate_bucket (
+             window_start_ms INTEGER NOT NULL,
+             ip_hash TEXT NOT NULL,
+             hits INTEGER NOT NULL DEFAULT 0,
+             updated_at TEXT NOT NULL,
+             PRIMARY KEY (window_start_ms, ip_hash)
+           )`,
+        )
+        .run(),
+    ).catch((err) => {
+      rateTableCache.delete(db);
+      throw err;
+    });
+    rateTableCache.set(db, promise);
+  }
+  await promise;
+}
+
+function positiveIntEnv(value, fallback) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** 距下一个 Asia/Shanghai 自然日零点的秒数（用于日上限 Retry-After）。 */
+function secondsToNextShanghaiMidnight(now) {
+  const nextDay = shiftDay(shanghaiDay(now), 1);
+  const [y, m, d] = nextDay.split('-').map(Number);
+  const nextMidnightUtcMs = Date.UTC(y, m - 1, d) - 8 * 3600 * 1000;
+  return Math.max(1, Math.ceil((nextMidnightUtcMs - now.getTime()) / 1000));
 }
 
 function handleOptions() {
@@ -278,16 +327,56 @@ async function handleDauPost(request, env, now) {
     return json({ ok: false, error: 'Day out of window' }, 400);
   }
 
+  const maxPerWindow = positiveIntEnv(
+    env.DAU_RATE_MAX_PER_WINDOW,
+    DEFAULT_RATE_MAX_PER_WINDOW,
+  );
+  const maxDailyInserts = positiveIntEnv(
+    env.DAU_MAX_DAILY_INSERTS,
+    DEFAULT_MAX_DAILY_INSERTS,
+  );
+  const windowStartMs = Math.floor(now.getTime() / RATE_WINDOW_MS) * RATE_WINDOW_MS;
+  // 只信 Cloudflare 边缘注入的 CF-Connecting-IP，忽略可伪造的 X-Forwarded-For；
+  // 按日轮换哈希盐（可配置 TELEMETRY_RATE_SALT 加强不可关联性），不落盘明文 IP。
+  const clientIp = request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
+  const salt = env.TELEMETRY_RATE_SALT?.trim() || APP_CLIENT_HEADER;
+
+  try {
+    await ensureRateLimitTable(env.DB);
+  } catch {
+    // fail-closed：限流表不可用时宁可暂不计数，也不放开无限制写入。
+    return json({ ok: false, error: 'Rate limit storage unavailable' }, 503);
+  }
+
   const tokenHash = await sha256Hex(`${day}:${dailyToken}`);
+  const ipHash = await sha256Hex(`dau-rate:v1:${salt}:${today}:${clientIp}`);
   const updatedAt = now.toISOString();
 
-  // 使用单次 D1 batch 事务保证去重写入与日活计数自增的原子性：
-  // 只有 INSERT OR IGNORE 实际新增一行时，changes() > 0 才自增 dau_daily；
-  // 若第二步失败，整个事务回滚，避免 dau_seen 落盘但 dau_daily 漏计。
+  // 单次 D1 batch 原子事务：
+  // 1) 原子自增当前 IP 的窗口请求计数；
+  // 2) 读取自增后的窗口计数与当日已计数 DAU；
+  // 3) 仅当未超窗口限流且未触单日总量上限时才 INSERT OR IGNORE 去重 token；
+  // 4) 仅当第 3 步实际插入新 token（changes() > 0）时才自增 dau_daily。
+  // 任何一步失败整个事务回滚，超限请求不会写入伪造活跃数。
   const batchResults = await env.DB.batch([
     env.DB.prepare(
-      'INSERT OR IGNORE INTO dau_seen (day, token_hash) VALUES (?1, ?2)',
-    ).bind(day, tokenHash),
+      `INSERT INTO dau_rate_bucket (window_start_ms, ip_hash, hits, updated_at)
+       VALUES (?1, ?2, 1, ?3)
+       ON CONFLICT(window_start_ms, ip_hash) DO UPDATE SET
+         hits = hits + 1,
+         updated_at = excluded.updated_at`,
+    ).bind(windowStartMs, ipHash, updatedAt),
+    env.DB.prepare(
+      `SELECT
+         (SELECT hits FROM dau_rate_bucket WHERE window_start_ms = ?1 AND ip_hash = ?2) AS window_hits,
+         (SELECT COALESCE(SUM(active_count), 0) FROM dau_daily WHERE day = ?3) AS day_count`,
+    ).bind(windowStartMs, ipHash, day),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO dau_seen (day, token_hash)
+       SELECT ?1, ?2
+       WHERE (SELECT hits FROM dau_rate_bucket WHERE window_start_ms = ?3 AND ip_hash = ?4) <= ?5
+         AND (SELECT COALESCE(SUM(active_count), 0) FROM dau_daily WHERE day = ?1) < ?6`,
+    ).bind(day, tokenHash, windowStartMs, ipHash, maxPerWindow, maxDailyInserts),
     env.DB.prepare(
       `INSERT INTO dau_daily (day, active_count, updated_at)
        SELECT ?1, 1, ?2 WHERE changes() > 0
@@ -297,16 +386,41 @@ async function handleDauPost(request, env, now) {
     ).bind(day, updatedAt),
   ]);
 
-  const counted = (batchResults?.[0]?.meta?.changes ?? 0) > 0;
+  const stateRow = batchResults?.[1]?.results?.[0] ?? {};
+  const windowHits = Number(stateRow.window_hits ?? 0);
+  const dayCountBefore = Number(stateRow.day_count ?? 0);
+  const counted = (batchResults?.[2]?.meta?.changes ?? 0) > 0;
 
-  // 短期去重明细按保留窗口清理，不留存长期明细。
-  const cutoffDay = shiftDay(today, -RETENTION_DAYS);
+  const pruneCutoffDay = shiftDay(today, -RETENTION_DAYS);
+  const pruneWindowBeforeMs = now.getTime() - RATE_RETENTION_MS;
+  // 短期去重明细与过期限流桶定期清理，失败不影响本次上报结果。
   try {
-    await env.DB.prepare('DELETE FROM dau_seen WHERE day < ?1')
-      .bind(cutoffDay)
-      .run();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM dau_seen WHERE day < ?1').bind(pruneCutoffDay),
+      env.DB.prepare(
+        'DELETE FROM dau_rate_bucket WHERE window_start_ms < ?1',
+      ).bind(pruneWindowBeforeMs),
+    ]);
   } catch {
-    // 清理失败不影响本次上报结果
+    // 清理失败不影响结果
+  }
+
+  if (windowHits > maxPerWindow) {
+    const windowEndMs = windowStartMs + RATE_WINDOW_MS;
+    const retryAfter = Math.max(1, Math.ceil((windowEndMs - now.getTime()) / 1000));
+    return json(
+      { ok: false, error: 'Rate limit exceeded' },
+      429,
+      { 'Retry-After': String(retryAfter) },
+    );
+  }
+
+  if (!counted && dayCountBefore >= maxDailyInserts) {
+    return json(
+      { ok: false, error: 'Daily insertion cap reached' },
+      429,
+      { 'Retry-After': String(secondsToNextShanghaiMidnight(now)) },
+    );
   }
 
   return json({ ok: true, counted, day });
@@ -518,6 +632,7 @@ export async function handleRequest(request, env, now = new Date(), options = {}
 
 export function resetAccessJwksCacheForTest() {
   jwksCache = { url: '', expiresAt: 0, keys: [] };
+  resetRateTableCacheForTest();
 }
 
 export default {

@@ -55,7 +55,7 @@ void main() {
           const Offset(30, 0),
         );
         await tester.pump();
-        await tester.tap(find.byTooltip('确认'));
+        await tester.tap(find.byTooltip('应用'));
         await tester.pumpAndSettle();
       },
     );

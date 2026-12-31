@@ -12,7 +12,7 @@ import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_error_view.dart';
 import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import '../../shared/widgets/webview_page.dart';
-import 'service_hall_card_records_page.dart';
+import '../../shared/widgets/ecard_protected_page.dart';
 
 class ServiceHallPage extends StatefulWidget {
   const ServiceHallPage({super.key});
@@ -74,7 +74,10 @@ class _ServiceHallPageState extends State<ServiceHallPage> {
     if (!ServiceHallCardRecordsPage.isCardRecordsUri(uri)) return null;
     if (!mounted) return NavigationActionPolicy.CANCEL;
     unawaited(
-      context.pushNamed('service-hall-card-records', extra: uri.toString()),
+      context.pushNamed(
+        'service-hall-card-records',
+        extra: ServiceHallCardRecordsPage.routeExtraForUri(uri),
+      ),
     );
     return NavigationActionPolicy.CANCEL;
   }
