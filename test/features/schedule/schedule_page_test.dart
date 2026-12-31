@@ -229,6 +229,51 @@ void main() {
     );
   });
 
+  testWidgets('翻到其他周不沿用星期选择高亮，仅本周今天保持实心标记', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 914));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await mixedPage(tester);
+    final today = DateTime.now().weekday;
+    final otherDay = today == 1 ? 2 : 1;
+
+    Color? circleColor(int week, int day) {
+      final dayCell = find.descendant(
+        of: find.byKey(ValueKey('week-grid-$week')),
+        matching: find.byKey(ValueKey('schedule-day-$day')),
+      );
+      final circle = find.descendant(
+        of: dayCell,
+        matching: find.byType(Container),
+      );
+      final decoration =
+          tester.widget<Container>(circle.first).decoration as BoxDecoration?;
+      return decoration?.color;
+    }
+
+    expect(circleColor(1, today), isNotNull);
+    expect(circleColor(1, otherDay), isNull);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('week-grid-1')),
+        matching: find.byKey(ValueKey('schedule-day-$otherDay')),
+      ),
+    );
+    await tester.pump();
+    final todayColor = circleColor(1, today);
+    final selectedColor = circleColor(1, otherDay);
+    expect(todayColor, isNotNull);
+    expect(selectedColor, isNotNull);
+    expect(selectedColor, isNot(todayColor));
+
+    await tester.drag(find.byType(PageView), const Offset(-600, 0));
+    await advance(tester);
+    expect(find.text('第 2 周'), findsOneWidget);
+    for (var day = 1; day <= 7; day++) {
+      expect(circleColor(2, day), isNull, reason: '第2周星期$day不应沿用星期高亮');
+    }
+  });
+
   testWidgets('周视图考试块顶部放科目，底部放考场与时间', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
