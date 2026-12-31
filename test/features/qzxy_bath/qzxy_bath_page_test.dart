@@ -414,6 +414,40 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('手动输入水表弹层在退场动画期间不访问已销毁的输入控制器', (tester) async {
+    final api = _PageFakeApi();
+    final service = _buildService(api: api, store: MemoryQzxyBathStore());
+    await _pumpPage(tester, service);
+
+    await tester.enterText(find.byType(TextField).at(0), '13800138000');
+    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.tap(find.widgetWithText(CampusButton, '登录'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('手动输入'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('手动输入'));
+    await tester.pumpAndSettle();
+    expect(find.text('手动输入水表编号'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '123456789012');
+    await tester.pump();
+
+    // 触发关闭后逐帧推进弹簧退场动画（用户也可通过点遮罩/返回键走同一路径）。
+    Navigator.of(tester.element(find.text('查询并绑定'))).pop('123456789012');
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text('手动输入水表编号'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('旧项目绑定进入选表页，下拉查询余额不连接占位设备', (tester) async {
     final api = _PageFakeApi();
     final transport = _PageFakeTransport();
