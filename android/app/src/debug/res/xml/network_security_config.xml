@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">jdhq.wap.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">ecard.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">job.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">jdxljk.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">jdhq.wap.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">ecard.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">lxxt.zjxu.edu.cn</domain>
         <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
-        <!-- 与 main 变体保持一致：教务处 CAS 回调使用明文 HTTP。 -->
+        <!-- 与 main 变体保持一致：教务处 CAS 回调使用明文 HTTP，仅路径前缀放行。 -->
         <domain includeSubdomains="false">jwc.zjxu.edu.cn</domain>
         <domain includeSubdomains="false">zhx.zjxu.edu.cn</domain>
     </domain-config>

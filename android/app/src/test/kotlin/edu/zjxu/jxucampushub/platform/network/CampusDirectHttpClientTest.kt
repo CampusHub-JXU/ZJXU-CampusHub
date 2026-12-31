@@ -486,6 +486,18 @@ class CampusDirectHttpClientTest {
                 "/weixin/login.jsp",
             ),
         )
+        assertFalse(
+            CampusDirectHttpClient.isCleartextRequestAllowed(
+                "sub.ecard.zjxu.edu.cn",
+                "/",
+            ),
+        )
+        for (removedHost in listOf("job.zjxu.edu.cn", "jdxljk.zjxu.edu.cn", "sjjx.zjxu.edu.cn")) {
+            assertEquals(
+                false,
+                CampusDirectHttpClient.isCleartextRequestAllowed(removedHost, "/"),
+            )
+        }
     }
 
     @Test
