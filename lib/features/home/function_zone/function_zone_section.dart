@@ -108,6 +108,14 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
     return false;
   }
 
+  /// NEW 标识只在未点过该入口时出现；点过一次后写入访问计数并持久化，
+  /// 本机和后续重启都不再展示 NEW。
+  bool _showsNewBadge(FeatureEntryDefinition entry) {
+    if (!entry.isNew) return false;
+    final visits = _usageStore.snapshot.usageById[entry.id]?.visitCount ?? 0;
+    return visits == 0;
+  }
+
   Future<void> _openEntry(FeatureEntryDefinition entry) async {
     FocusScope.of(context).unfocus();
     unawaited(FeatureNotificationInbox.instance.markFeatureRead(entry.id));
@@ -340,6 +348,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
           entry: entry,
           pinned: pinned,
           hasBadge: hasBadge,
+          showNewBadge: _showsNewBadge(entry),
           statsText: _resolveStats(entry),
           onTap: () => unawaited(_openEntry(entry)),
           onLongPress: () => unawaited(_togglePinned(entry)),
@@ -353,6 +362,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
         entry: entry,
         pinned: pinned,
         hasBadge: hasBadge,
+        showNewBadge: _showsNewBadge(entry),
         onTap: () => unawaited(_openEntry(entry)),
         onLongPress: () => unawaited(_togglePinned(entry)),
       ),
@@ -433,6 +443,7 @@ class _FunctionZoneSectionState extends State<FunctionZoneSection> {
               entry: primaryEntry,
               pinned: snapshot.isPinned(primaryEntry.id),
               hasBadge: _hasUnreadBadge(primaryEntry.id),
+              showNewBadge: _showsNewBadge(primaryEntry),
               statsText: _resolveStats(primaryEntry),
               onTap: () => unawaited(_openEntry(primaryEntry)),
               onLongPress: () => unawaited(_togglePinned(primaryEntry)),
@@ -748,6 +759,7 @@ class _LargeFunctionTile extends StatelessWidget {
     required this.entry,
     required this.pinned,
     required this.hasBadge,
+    required this.showNewBadge,
     required this.statsText,
     required this.onTap,
     required this.onLongPress,
@@ -756,6 +768,7 @@ class _LargeFunctionTile extends StatelessWidget {
   final FeatureEntryDefinition entry;
   final bool pinned;
   final bool hasBadge;
+  final bool showNewBadge;
   final String? statsText;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -794,7 +807,7 @@ class _LargeFunctionTile extends StatelessWidget {
                     child: Icon(entry.icon, size: 34, color: iconColor),
                   ),
                   const Spacer(),
-                  if (entry.isNew) ...[
+                  if (showNewBadge) ...[
                     _NewFeatureTag(color: entry.accentColor),
                     const SizedBox(width: 4),
                   ],
@@ -839,6 +852,7 @@ class _WideFunctionTile extends StatelessWidget {
     required this.entry,
     required this.pinned,
     required this.hasBadge,
+    required this.showNewBadge,
     required this.statsText,
     required this.onTap,
     required this.onLongPress,
@@ -847,6 +861,7 @@ class _WideFunctionTile extends StatelessWidget {
   final FeatureEntryDefinition entry;
   final bool pinned;
   final bool hasBadge;
+  final bool showNewBadge;
   final String? statsText;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -902,7 +917,7 @@ class _WideFunctionTile extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (entry.isNew) ...[
+                        if (showNewBadge) ...[
                           const SizedBox(width: 4),
                           _NewFeatureTag(color: entry.accentColor),
                         ],
@@ -979,6 +994,7 @@ class _SmallFunctionTile extends StatelessWidget {
     required this.entry,
     required this.pinned,
     required this.hasBadge,
+    required this.showNewBadge,
     required this.onTap,
     required this.onLongPress,
   });
@@ -986,6 +1002,7 @@ class _SmallFunctionTile extends StatelessWidget {
   final FeatureEntryDefinition entry;
   final bool pinned;
   final bool hasBadge;
+  final bool showNewBadge;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -1037,15 +1054,15 @@ class _SmallFunctionTile extends StatelessWidget {
               if (pinned)
                 Positioned(
                   top: 0,
-                  left: entry.isNew ? 0 : null,
-                  right: entry.isNew ? null : 0,
+                  left: showNewBadge ? 0 : null,
+                  right: showNewBadge ? null : 0,
                   child: Icon(
                     Icons.push_pin_rounded,
                     size: 11,
                     color: cs.primary,
                   ),
                 ),
-              if (entry.isNew)
+              if (showNewBadge)
                 Positioned(
                   top: 0,
                   right: 0,

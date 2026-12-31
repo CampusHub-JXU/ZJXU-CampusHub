@@ -109,6 +109,26 @@ void main() {
     },
   );
 
+  testWidgets('NEW 标识在用户点过洗澡入口后消隐且重启保持', (tester) async {
+    final store = ServiceHubUsageStore.instance;
+    await store.restore();
+    await _pumpSection(tester);
+    expect(find.text('NEW'), findsWidgets);
+
+    await store.recordVisit('qzxy-bath');
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('NEW'), findsNothing);
+
+    // 模拟重启：重新实例化读取逻辑（SharedPreferences 已持久化）。
+    store.debugReset();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await store.restore();
+    await _pumpSection(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('NEW'), findsNothing);
+  });
+
   testWidgets(
     'pinning an entry promotes it to wide tile at top with pin icon',
     (tester) async {

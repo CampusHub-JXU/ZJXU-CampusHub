@@ -204,7 +204,7 @@ class CampusActionRegistry {
     ),
     const CampusAction(
       id: CampusActionIds.smartRepairOpen,
-      title: '智能报修',
+      title: '寝室报修',
       target: RouteActionTarget('smart-repair'),
     ),
     const CampusAction(

@@ -6,7 +6,6 @@ import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/glass_top_bar.dart';
 import '../../shared/widgets/app_banner.dart';
-import '../../shared/widgets/app_empty_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 
 import 'package:prism_ui/campus.dart';
@@ -786,33 +785,44 @@ class _QzxyBathPageState extends State<QzxyBathPage>
             ),
           ),
         const SizedBox(height: AppSpacing.lg),
-        AppEmptyView(
-          title: snapshot.device == null ? '还没有绑定宿舍热水器' : '已绑定项目，待选择水表',
-          icon: Icons.shower_outlined,
-          actionLabel: '搜索附近水表',
-          onAction: snapshot.busy ? null : _openNearbySheet,
-        ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
+        Row(
           children: [
-            CampusButton.icon(
-              variant: CampusButtonVariant.secondary,
-              onPressed: snapshot.busy ? null : _bindQr,
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text('扫描水表码'),
+            Icon(
+              Icons.shower_outlined,
+              size: 22,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                snapshot.device == null ? '还没有绑定宿舍热水器' : '已绑定项目，待选择水表',
+                style: text.rowTitleStrong,
+              ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
-        Center(
-          child: TextButton(
-            onPressed: snapshot.busy ? null : _showManualInput,
-            child: Text('手动输入水表编号', style: text.meta),
-          ),
+        const SizedBox(height: AppSpacing.sm),
+        DetailActionGrid(
+          actions: [
+            DetailAction(
+              icon: Icons.bluetooth_searching_rounded,
+              title: '搜索水表',
+              primary: true,
+              onTap: snapshot.busy ? () {} : _openNearbySheet,
+            ),
+            DetailAction(
+              icon: Icons.qr_code_scanner_rounded,
+              title: '扫码绑定',
+              onTap: snapshot.busy ? () {} : _bindQr,
+            ),
+            DetailAction(
+              icon: Icons.pin_outlined,
+              title: '手动输入',
+              onTap: snapshot.busy ? () {} : _showManualInput,
+            ),
+          ],
         ),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.xxl),
         _buildMoreSection(context),
       ],
     );
@@ -946,36 +956,18 @@ class _QzxyBathPageState extends State<QzxyBathPage>
             ),
           ),
         const SizedBox(height: AppSpacing.lg),
-        _BathRow(
-          icon: Icons.shower_outlined,
-          color: Theme.of(context).colorScheme.primary,
-          title: bathDeviceLabel(device.name),
-          detail: switch (info?.locationText) {
-            final String location when !device.name.contains(location) =>
-              '已绑定：${bathDeviceLabel(location)}',
-            _ => '已绑定：${macSuffix(device.macAddress)}',
-          },
-          action: TextButton(
-            onPressed: snapshot.busy ? null : _showDeviceOptions,
-            child: const Text('更换'),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (info != null) ...[
-          _DeviceDetailCard(info: info),
-          const SizedBox(height: AppSpacing.md),
-        ],
         _StatusTile(snapshot: snapshot),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.md),
         DetailActionGrid(actions: actions),
         if (state3 && snapshot.matchesMeterAccount && !snapshot.busy)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: CampusButton.icon(
+                variant: CampusButtonVariant.secondary,
                 onPressed: _clearDeviceRecord,
-                icon: const Icon(Icons.delete_sweep_outlined),
+                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
                 label: const Text('清除设备记录'),
               ),
             ),
@@ -988,6 +980,26 @@ class _QzxyBathPageState extends State<QzxyBathPage>
               style: text.meta,
             ),
           ),
+        const SizedBox(height: AppSpacing.lg),
+        _BathRow(
+          icon: Icons.shower_outlined,
+          color: Theme.of(context).colorScheme.primary,
+          title: bathDeviceLabel(device.name),
+          detail: switch (info?.locationText) {
+            final String location when !device.name.contains(location) =>
+              '已绑定：${bathDeviceLabel(location)}',
+            _ => '已绑定：${macSuffix(device.macAddress)}',
+          },
+          action: CampusButton(
+            variant: CampusButtonVariant.secondary,
+            onPressed: snapshot.busy ? null : _showDeviceOptions,
+            child: const Text('更换'),
+          ),
+        ),
+        if (info != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          _DeviceDetailCard(info: info),
+        ],
         const SizedBox(height: AppSpacing.lg),
         _buildMoreSection(context),
       ],

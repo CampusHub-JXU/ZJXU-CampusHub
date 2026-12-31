@@ -400,14 +400,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.walletCalls, before + 1);
     expect(api.rateOrderCalls, 0);
-    expect(find.text('扫描水表码'), findsOneWidget);
-    expect(find.text('搜索附近水表'), findsOneWidget);
+    expect(find.text('扫码绑定'), findsOneWidget);
+    expect(find.text('搜索水表'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('手动输入水表编号'),
+      find.text('手动输入'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('手动输入水表编号'), findsOneWidget);
+    expect(find.text('手动输入'), findsOneWidget);
     expect(store.state?.session?.loginCode, 'LOGINCODE');
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -432,7 +432,7 @@ void main() {
     );
     await _pumpPage(tester, service);
     expect(find.text('已绑定项目，待选择水表'), findsOneWidget);
-    expect(find.text('搜索附近水表'), findsOneWidget);
+    expect(find.text('搜索水表'), findsOneWidget);
     expect(find.text('开始用水'), findsNothing);
     final before = api.walletCalls;
     await tester.drag(find.text('热水余额'), const Offset(0, 400));
