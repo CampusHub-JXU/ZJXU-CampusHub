@@ -1661,4 +1661,83 @@ void main() {
       await expectLater(service.fetchSnapshot(), throwsA(isA<StateError>()));
     });
   });
+
+  group('体测双通道（学生服务平台 + 易班健康嘉大）', () {
+    test('主通道失败时自动切换易班通道，并优先复用成功通道', () async {
+      var yibanCalls = 0;
+      final adapter = MockHttpClientAdapter()
+        ..registerText('GET', '/weixin/main.jsp', '<html><p>维护中</p></html>');
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter))
+        ..debugYibanFetcher = () async {
+          yibanCalls++;
+          return const [
+            PhysicalTestRecord(
+              academicYear: '2025-2026-2',
+              totalScore: '55.0',
+              grade: '及格',
+              items: [
+                PhysicalTestItem(
+                  name: '50 米跑',
+                  result: '7.2 秒',
+                  score: '100',
+                  level: '优秀',
+                ),
+              ],
+            ),
+          ];
+        };
+
+      final first = await service.fetchSnapshot(forceRefresh: true);
+      expect(first.records, hasLength(1));
+      expect(first.records.single.academicYear, '2025-2026-2');
+      expect(yibanCalls, 1);
+      expect(adapter.requestLog, ['GET /weixin/main.jsp']);
+
+      final second = await service.fetchSnapshot(forceRefresh: true);
+      expect(second.records, hasLength(1));
+      expect(yibanCalls, 2);
+      // 第二次直接走已成功且更快的易班通道，不再撞主通道故障。
+      expect(adapter.requestLog, ['GET /weixin/main.jsp']);
+    });
+
+    test('主备通道都失败时不返回空快照', () async {
+      var yibanCalls = 0;
+      final adapter = MockHttpClientAdapter()
+        ..registerText('GET', '/weixin/main.jsp', '<html><p>维护中</p></html>');
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter))
+        ..debugYibanFetcher = () async {
+          yibanCalls++;
+          throw StateError('易班健康嘉大暂不可用');
+        };
+
+      await expectLater(
+        service.fetchSnapshot(forceRefresh: true),
+        throwsA(isA<StateError>()),
+      );
+      expect(yibanCalls, 1);
+      expect(adapter.requestLog, ['GET /weixin/main.jsp']);
+    });
+
+    test('易班健康嘉大通道的真实 HTTP 流程复用同一体测查询接口', () async {
+      var menuCalls = 0;
+      final adapter = _happyPathAdapter(
+        onMenu: (_) {
+          menuCalls++;
+          if (menuCalls == 1) {
+            throw StateError('主通道维护中');
+          }
+        },
+      );
+      final service = PhysicalTestService.instance
+        ..debugSetDio(_dioWith(adapter))
+        ..debugEnableYibanChannel = true;
+
+      final snapshot = await service.fetchSnapshot(forceRefresh: true);
+      expect(snapshot.records, hasLength(2));
+      expect(snapshot.records.first.academicYear, '2025-2026-2');
+      expect(menuCalls, 2);
+    });
+  });
 }

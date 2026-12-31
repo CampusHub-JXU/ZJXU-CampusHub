@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,30 @@ class _PhysicalTestFailure extends StateError {
       });
 
   final _PhysicalTestFailureKind kind;
+}
+
+/// 体测取数通道：学生服务平台直连/WebVPN，以及易班「健康嘉大」入口。
+///
+/// 两者最终查询同一个学生服务平台 `/spQuery`，但 CAS 登录回调不同：
+/// * [studentPlatform]：`/weixin/login.jsp`（原体测模块通道）；
+/// * [yibanHealth]：`/login.jsp`（易班服务大厅「健康嘉大」跳转使用的入口）。
+enum PhysicalTestChannel { studentPlatform, yibanHealth }
+
+extension on PhysicalTestChannel {
+  CasService get service => switch (this) {
+    PhysicalTestChannel.studentPlatform => CasService.physicalTest,
+    PhysicalTestChannel.yibanHealth => CasService.physicalTestYiban,
+  };
+
+  PhysicalTestChannel get other => switch (this) {
+    PhysicalTestChannel.studentPlatform => PhysicalTestChannel.yibanHealth,
+    PhysicalTestChannel.yibanHealth => PhysicalTestChannel.studentPlatform,
+  };
+
+  String get logName => switch (this) {
+    PhysicalTestChannel.studentPlatform => '学生服务平台',
+    PhysicalTestChannel.yibanHealth => '易班健康嘉大',
+  };
 }
 
 /// 体测成绩原生数据服务。
@@ -84,6 +109,21 @@ class PhysicalTestService {
   DateTime Function() debugNow = DateTime.now;
 
   Dio? _debugDio;
+
+  /// 测试注入：只替换易班「健康嘉大」备用通道的抓取，主通道仍走 Dio。
+  @visibleForTesting
+  Future<List<PhysicalTestRecord>> Function()? debugYibanFetcher;
+
+  /// 测试注入：允许通过 [debugSetDio] 走真实易班备用通道 HTTP 流程。
+  @visibleForTesting
+  bool debugEnableYibanChannel = false;
+
+  String? _channelAccount;
+  PhysicalTestChannel? _preferredChannel;
+  final Map<PhysicalTestChannel, Duration> _channelLatencies = {};
+  DateTime? _lastChannelProbeAt;
+  bool _channelProbeInFlight = false;
+  static const _channelProbeInterval = Duration(minutes: 15);
 
   @visibleForTesting
   void debugSetDio(Dio? dio) => _debugDio = dio;
@@ -172,14 +212,190 @@ class PhysicalTestService {
   }
 
   Future<List<PhysicalTestRecord>> _fetchRemote(_SessionGuard guard) async {
+    _resetChannelStateIfAccountChanged(guard.account);
+    // 单测通过 debugSetDio 注入主通道 mock 且未注入备用通道时，保持单通道
+    // 语义，避免失败用例意外访问真实易班备用通道。
+    final fallbackEnabled =
+        debugYibanFetcher != null || debugEnableYibanChannel;
+    final channels = _debugDio != null && !fallbackEnabled
+        ? const [PhysicalTestChannel.studentPlatform]
+        : _orderedChannels();
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final channel in channels) {
+      final stopwatch = Stopwatch()..start();
+      try {
+        final records = await _runChannelFetch(guard, channel);
+        stopwatch.stop();
+        _ensureGuard(guard);
+        _recordChannelLatency(guard.account, channel, stopwatch.elapsed);
+        unawaited(_probeOtherChannel(guard, channel, records));
+        return records;
+      } catch (error, stack) {
+        stopwatch.stop();
+        logFailure('${channel.logName}通道', error);
+        firstError ??= error;
+        firstStack ??= stack;
+        if (!_isGuardCurrent(guard)) {
+          Error.throwWithStackTrace(error, stack);
+        }
+      }
+    }
+    Error.throwWithStackTrace(firstError!, firstStack ?? StackTrace.current);
+  }
+
+  Future<List<PhysicalTestRecord>> _runChannelFetch(
+    _SessionGuard guard,
+    PhysicalTestChannel channel,
+  ) async {
+    if (channel == PhysicalTestChannel.yibanHealth &&
+        debugYibanFetcher != null) {
+      return debugYibanFetcher!();
+    }
+    return _fetchRemoteViaChannel(guard, channel);
+  }
+
+  void _resetChannelStateIfAccountChanged(String account) {
+    if (_channelAccount == account) return;
+    _channelAccount = account;
+    _preferredChannel = null;
+    _channelLatencies.clear();
+    _lastChannelProbeAt = null;
+    _channelProbeInFlight = false;
+  }
+
+  List<PhysicalTestChannel> _orderedChannels() {
+    final preferred = _preferredChannel;
+    if (preferred != null) return [preferred, preferred.other];
+    final measured = _channelLatencies.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    return [
+      for (final entry in measured) entry.key,
+      for (final channel in PhysicalTestChannel.values)
+        if (!_channelLatencies.containsKey(channel)) channel,
+    ];
+  }
+
+  void _recordChannelLatency(
+    String account,
+    PhysicalTestChannel channel,
+    Duration elapsed,
+  ) {
+    _resetChannelStateIfAccountChanged(account);
+    _channelLatencies[channel] = elapsed;
+    final fastest = _channelLatencies.entries.reduce(
+      (best, next) => next.value < best.value ? next : best,
+    );
+    _preferredChannel = fastest.key;
+    AppLogger.instance.network(
+      LogLevel.info,
+      '体测通道耗时 ${channel.logName}=${elapsed.inMilliseconds}ms '
+      '首选=${fastest.key.logName}',
+    );
+  }
+
+  bool _isGuardCurrent(_SessionGuard guard) {
+    final auth = UnifiedAuthService.instance;
+    return guard ==
+        (
+          account: auth.verifiedAccount,
+          revision: auth.sessionRevision,
+          epoch: auth.durableEpoch,
+        );
+  }
+
+  /// 后台测速并相互核对另一通道；不阻塞当前页面展示，失败仅记录日志。
+  Future<void> _probeOtherChannel(
+    _SessionGuard guard,
+    PhysicalTestChannel succeeded,
+    List<PhysicalTestRecord> primaryRecords,
+  ) async {
+    if (Platform.environment['FLUTTER_TEST'] == 'true' ||
+        _debugDio != null ||
+        debugYibanFetcher != null ||
+        debugEnableYibanChannel ||
+        debugSnapshotFetcher != null ||
+        _channelProbeInFlight) {
+      return;
+    }
+    final now = debugNow();
+    final lastProbe = _lastChannelProbeAt;
+    if (lastProbe != null &&
+        now.difference(lastProbe) < _channelProbeInterval) {
+      return;
+    }
+    _channelProbeInFlight = true;
+    _lastChannelProbeAt = now;
+    final other = succeeded.other;
+    final stopwatch = Stopwatch()..start();
+    try {
+      final otherRecords = await _fetchRemoteViaChannel(guard, other);
+      stopwatch.stop();
+      if (!_isGuardCurrent(guard)) return;
+      _recordChannelLatency(guard.account, other, stopwatch.elapsed);
+      final consistent = _samePhysicalTestRecords(primaryRecords, otherRecords);
+      AppLogger.instance.network(
+        LogLevel.info,
+        '体测双通道核实${consistent ? '一致' : '不一致'} '
+        '主=${succeeded.logName} 对照=${other.logName}',
+      );
+    } catch (error) {
+      AppLogger.instance.network(
+        LogLevel.info,
+        '体测备用通道 ${other.logName} 探测失败：${failureMessage(error)}',
+      );
+    } finally {
+      _channelProbeInFlight = false;
+    }
+  }
+
+  static bool _samePhysicalTestRecords(
+    List<PhysicalTestRecord> a,
+    List<PhysicalTestRecord> b,
+  ) => _recordsSignature(a) == _recordsSignature(b);
+
+  static String _recordsSignature(List<PhysicalTestRecord> records) {
+    final rows = <Map<String, dynamic>>[];
+    for (final record in records) {
+      final items =
+          record.items
+              .map(
+                (item) => {
+                  'name': item.name.trim(),
+                  'result': item.result.trim(),
+                  'score': item.score.trim(),
+                  'level': item.level.trim(),
+                },
+              )
+              .toList()
+            ..sort(
+              (x, y) => '${x['name']}|${x['result']}'.compareTo(
+                '${y['name']}|${y['result']}',
+              ),
+            );
+      rows.add({
+        'year': record.academicYear.trim(),
+        'total': record.totalScore.trim(),
+        'grade': record.grade.trim(),
+        'items': items,
+      });
+    }
+    rows.sort((x, y) => '${x['year']}'.compareTo('${y['year']}'));
+    return jsonEncode(rows);
+  }
+
+  Future<List<PhysicalTestRecord>> _fetchRemoteViaChannel(
+    _SessionGuard guard,
+    PhysicalTestChannel channel,
+  ) async {
     // 先确认统一认证会话（未登录立即失败，不初始化网络层）。
-    final route = await _prepareSession();
+    final route = await _prepareSession(channel);
     if (_debugDio == null) {
       await DioClient.instance.ensureInitialized();
     }
     _ensureGuard(guard);
 
-    final identity = await _fetchIdentity(guard, route);
+    final identity = await _fetchIdentity(guard, route, channel);
 
     (Object, StackTrace)? firstFailure;
     void rememberFailure(Object error, StackTrace stack) {
@@ -189,13 +405,13 @@ class PhysicalTestService {
     final currentRecord = await _loadAvailable(
       guard,
       '当前成绩',
-      () => _fetchCurrentRecord(guard, route, identity),
+      () => _fetchCurrentRecord(guard, route, identity, channel),
       onFailure: rememberFailure,
     );
     final yearEntries = await _loadAvailable(
       guard,
       '历年列表',
-      () => _fetchYearEntries(guard, route, identity),
+      () => _fetchYearEntries(guard, route, identity, channel),
       onFailure: rememberFailure,
     );
 
@@ -203,6 +419,7 @@ class PhysicalTestService {
       guard: guard,
       route: route,
       identity: identity,
+      channel: channel,
       currentRecord: currentRecord,
       yearEntries: yearEntries ?? const [],
       onFailure: rememberFailure,
@@ -217,7 +434,7 @@ class PhysicalTestService {
     }
     AppLogger.instance.network(
       LogLevel.info,
-      '体测成绩加载成功，共 ${records.length} 条学年记录',
+      '体测成绩加载成功（${channel.logName}），共 ${records.length} 条学年记录',
     );
     return records;
   }
@@ -279,22 +496,24 @@ class PhysicalTestService {
   /// 会话与选路：经共享 [CasRoutedAccess]（CAS service 校验 → 按目标 origin
   /// 直连/WebVPN 判定 → WebVPN 时用真实 CAS 回调链补网关会话），不读写全局
   /// `ZhengfangAuth.mode`。
-  Future<CasRoute> _prepareSession() => CasRoutedAccess.prepare(
-    service: CasService.physicalTest,
-    targetUrl: _siteHomeUrl,
-  );
+  Future<CasRoute> _prepareSession(PhysicalTestChannel channel) =>
+      CasRoutedAccess.prepare(
+        service: channel.service,
+        targetUrl: _siteHomeUrl,
+      );
 
-  /// 有界认证重试：第一次命中登录页/登录跳转时恢复会话（重验 CAS service，含
-  /// WebVPN 网关，绝不 `markLoggedOut`）并重试一次；仍然 bounce 则抛
-  /// [CasAuthExpiredException]。
+  /// 有界认证重试：第一次命中登录页/登录跳转时恢复会话（重验当前通道的
+  /// CAS service，含 WebVPN 网关，绝不 `markLoggedOut`）并重试一次；仍然
+  /// bounce 则抛 [CasAuthExpiredException]。
   Future<Response<List<int>>> _withBoundedAuthRetry({
     required _SessionGuard guard,
     required CasRoute route,
+    required PhysicalTestChannel channel,
     required Future<Response<List<int>>> Function() send,
   }) {
     return CasRoutedAccess.withRecoverOnce(
       route: route,
-      service: CasService.physicalTest,
+      service: channel.service,
       attempt: () => _checkedResponse(guard, send),
       beforeRecover: () {
         _ensureGuard(guard);
@@ -327,11 +546,12 @@ class PhysicalTestService {
   Future<PhysicalTestIdentity> _fetchIdentity(
     _SessionGuard guard,
     CasRoute route,
+    PhysicalTestChannel channel,
   ) async {
     var recovered = false;
     return CasRoutedAccess.withRecoverOnce(
       route: route,
-      service: CasService.physicalTest,
+      service: channel.service,
       attempt: () async {
         final response = await _checkedResponse(
           guard,
@@ -368,10 +588,12 @@ class PhysicalTestService {
     _SessionGuard guard,
     CasRoute route,
     PhysicalTestIdentity identity,
+    PhysicalTestChannel channel,
   ) async {
     final response = await _postQuery(
       guard: guard,
       route: route,
+      channel: channel,
       pathAndQuery: _queryPath,
       body: {
         'method': _methodCurrent,
@@ -388,10 +610,12 @@ class PhysicalTestService {
     _SessionGuard guard,
     CasRoute route,
     PhysicalTestIdentity identity,
+    PhysicalTestChannel channel,
   ) async {
     final response = await _postQuery(
       guard: guard,
       route: route,
+      channel: channel,
       pathAndQuery: _yearListPath,
       body: {'stuNo': identity.stuNo, 'schoolid': identity.schoolid},
     );
@@ -406,6 +630,7 @@ class PhysicalTestService {
     required _SessionGuard guard,
     required CasRoute route,
     required PhysicalTestIdentity identity,
+    required PhysicalTestChannel channel,
     required PhysicalTestRecord? currentRecord,
     required List<PhysicalTestYearEntry> yearEntries,
     required void Function(Object, StackTrace) onFailure,
@@ -445,7 +670,12 @@ class PhysicalTestService {
           },
         ).toString();
         parsed = await _loadAvailable(guard, '历年明细', () async {
-          final response = await _getResource(guard, route, detailPath);
+          final response = await _getResource(
+            guard,
+            route,
+            detailPath,
+            channel,
+          );
           return parsePhysicalTestScorePage(_decodeHtml(response));
         }, onFailure: onFailure);
       }
@@ -575,10 +805,12 @@ class PhysicalTestService {
     _SessionGuard guard,
     CasRoute route,
     String pathAndQuery,
+    PhysicalTestChannel channel,
   ) {
     return _withBoundedAuthRetry(
       guard: guard,
       route: route,
+      channel: channel,
       send: () => _sendResource(route, pathAndQuery),
     );
   }
@@ -597,6 +829,7 @@ class PhysicalTestService {
   Future<Response<List<int>>> _postQuery({
     required _SessionGuard guard,
     required CasRoute route,
+    required PhysicalTestChannel channel,
     required String pathAndQuery,
     required Map<String, String> body,
   }) {
@@ -605,6 +838,7 @@ class PhysicalTestService {
     return _withBoundedAuthRetry(
       guard: guard,
       route: route,
+      channel: channel,
       send: () async {
         var current = url;
         var method = 'POST';
@@ -712,13 +946,21 @@ class PhysicalTestService {
   }
 
   static bool _isSiteLogin(Uri uri) {
-    final site = Uri.parse(CasService.physicalTest.serviceUrl);
-    final proxy = Uri.parse(
-      CasRoute(ZhengfangMode.webVpn).url(site.toString()),
-    );
     final path = uri.path.split(';').first;
-    return (_sameOrigin(uri, site) && path == site.path) ||
-        (_sameOrigin(uri, proxy) && path == proxy.path);
+    for (final service in const [
+      CasService.physicalTest,
+      CasService.physicalTestYiban,
+    ]) {
+      final site = Uri.parse(service.serviceUrl);
+      final proxy = Uri.parse(
+        CasRoute(ZhengfangMode.webVpn).url(site.toString()),
+      );
+      if ((_sameOrigin(uri, site) && path == site.path) ||
+          (_sameOrigin(uri, proxy) && path == proxy.path)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static bool _isLoginTarget(Uri uri) =>
@@ -859,11 +1101,18 @@ class PhysicalTestService {
   @visibleForTesting
   void debugReset() {
     debugSnapshotFetcher = null;
+    debugYibanFetcher = null;
+    debugEnableYibanChannel = false;
     debugCacheStore = null;
     debugNow = DateTime.now;
     _debugDio = null;
     _cachedSnapshot = null;
     _cachedGuard = null;
+    _channelAccount = null;
+    _preferredChannel = null;
+    _channelLatencies.clear();
+    _lastChannelProbeAt = null;
+    _channelProbeInFlight = false;
   }
 }
 
