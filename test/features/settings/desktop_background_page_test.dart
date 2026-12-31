@@ -207,6 +207,16 @@ void main() {
     expect(find.textContaining('若桌面有小组件列表'), findsOneWidget);
   });
 
+  testWidgets('vivo/iQOO 打开系统组件库时提示在组件库中添加', (tester) async {
+    widgetGateway.pinResult = CampusWidgetPinResult.pickerOpened;
+    await pumpDesktopBackgroundPage(tester);
+
+    await tapRow(tester, '中 4×2 今日课表');
+
+    expect(find.textContaining('已打开系统桌面组件库'), findsOneWidget);
+    expect(find.textContaining('选择「嘉兴大学」组件添加到桌面'), findsOneWidget);
+  });
+
   testWidgets('固定被拒绝时提示并可跳转快捷方式权限设置', (tester) async {
     widgetGateway.pinResult = CampusWidgetPinResult.permissionDenied;
     await pumpDesktopBackgroundPage(tester);
