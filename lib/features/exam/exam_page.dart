@@ -444,10 +444,13 @@ class _ExamPageState extends State<ExamPage> {
     final today = exam.daysUntil == 0;
 
     return CampusCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
+        spacing: AppSpacing.compact,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -461,7 +464,7 @@ class _ExamPageState extends State<ExamPage> {
                 ),
               ),
               if (exam.isRetake || upcoming) ...[
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.sm),
                 Text(
                   [
                     if (exam.isRetake) '重修',
