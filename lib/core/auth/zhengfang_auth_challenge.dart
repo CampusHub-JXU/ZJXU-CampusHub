@@ -1025,8 +1025,15 @@ extension ZhengfangAuthChallengeExtension on ZhengfangAuth {
         location: location,
         html: response.data ?? '',
       );
+      if (classified == AcademicEntrySessionStatus.studentEvaluationRequired) {
+        markStudentEvaluationRequired(url: AcademicEvaluation.defaultUrl);
+      } else if (classified == AcademicEntrySessionStatus.authenticated) {
+        clearStudentEvaluationRequired();
+      }
       var verdict = switch (classified) {
         AcademicEntrySessionStatus.authenticated => _PostLoginVerdict.verified,
+        AcademicEntrySessionStatus.studentEvaluationRequired =>
+          _PostLoginVerdict.verified,
         AcademicEntrySessionStatus.academicLoginRequired =>
           _PostLoginVerdict.bounced,
         AcademicEntrySessionStatus.unifiedLoginRequired =>

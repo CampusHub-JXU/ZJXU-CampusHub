@@ -17,19 +17,33 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // Register first so test-owned teardown runs before the suite directory is removed.
   tearDownAll(() async {
     IOOverrides.global = previous;
-    try {
-      await isolatedTemp.delete(recursive: true);
-    } on PathNotFoundException {
-      return;
-    } on PathAccessException catch (error) {
-      // flutter_tester can still hold an SQLite handle at suite teardown on Windows.
-      if (!Platform.isWindows || error.osError?.errorCode != 32) rethrow;
-      stderr.writeln(
-        'Temporary test directory still busy: ${isolatedTemp.path}',
-      );
-    }
+    await _deleteIsolatedTemp(isolatedTemp);
   });
   await testMain();
+}
+
+/// Best-effort cleanup: a late async write from a test can briefly recreate a
+/// file while the directory tree is being removed (Linux reports ENOTEMPTY,
+/// Windows can report a sharing violation). Retry a few times and never turn
+/// a leftover temp directory into a suite-level test failure.
+Future<void> _deleteIsolatedTemp(Directory dir) async {
+  const maxAttempts = 5;
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on PathNotFoundException {
+      return;
+    } on FileSystemException catch (error) {
+      if (attempt == maxAttempts) {
+        stderr.writeln(
+          'Temporary test directory cleanup skipped: ${dir.path} ($error)',
+        );
+        return;
+      }
+      await Future<void>.delayed(Duration(milliseconds: 20 * attempt));
+    }
+  }
 }
 
 final class _IsolatedTempOverrides extends IOOverrides {

@@ -56,7 +56,7 @@ class ScheduleDayHeaders extends StatelessWidget {
                             scheduleWeekdayLabels[day - 1],
                             style: TextStyle(
                               fontSize: 12,
-                              color: now ? s.brand : s.ink2,
+                              color: now || selected ? s.brand : s.ink2,
                             ),
                           ),
                           Container(
@@ -65,9 +65,11 @@ class ScheduleDayHeaders extends StatelessWidget {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: selected
+                              // 真实“今天”用实心品牌圆；选中日使用浅底，且周视图
+                              // 非当前周不传入 selectedDay，避免同星期日期被当成今天。
+                              color: now
                                   ? s.brand
-                                  : now
+                                  : selected
                                   ? s.brandTint
                                   : null,
                             ),
@@ -76,9 +78,9 @@ class ScheduleDayHeaders extends StatelessWidget {
                               child: Text(
                                 '${date.day}',
                                 style: TextStyle(
-                                  color: selected
+                                  color: now
                                       ? Theme.of(context).colorScheme.onPrimary
-                                      : now
+                                      : selected
                                       ? s.brand
                                       : s.ink1,
                                   fontWeight: FontWeight.w700,

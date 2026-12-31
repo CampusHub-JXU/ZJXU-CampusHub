@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 
 /**
  * 「固定到桌面」类请求（快捷方式 / 桌面组件）的统一结果码，Dart 侧按字符串映射。
@@ -18,7 +19,62 @@ internal enum class PinRequestResult(val code: String) {
     UNSUPPORTED("unsupported"),
     REJECTED("rejected"),
     PERMISSION_DENIED("permission_denied"),
+    PICKER_OPENED("picker_opened"),
     ERROR("error"),
+}
+
+/**
+ * vivo / iQOO OriginOS 原子组件库入口。
+ *
+ * OriginOS 对第三方应用的一键加桌（requestPinAppWidget）有原子组件平台审核门槛，
+ * 未上架审核的包常出现 launcher 静默忽略请求或直接返回不支持。vivo 官方提供
+ * 显式的原子组件库详情页跳转（JUMP_ORIGIN）：端内点击添加时先打开组件库让
+ * 用户直接点「添加组件」，跳转失败再回退原生 requestPinAppWidget。
+ */
+internal object VivoOriginWidgets {
+    private const val TAG = "VivoOriginWidgets"
+    private const val LAUNCHER_PACKAGE = "com.bbk.launcher2"
+
+    fun isVivoFamily(): Boolean {
+        val manufacturer = Build.MANUFACTURER.lowercase()
+        val brand = Build.BRAND.lowercase()
+        return manufacturer.contains("vivo") ||
+            manufacturer.contains("iqoo") ||
+            brand.contains("vivo") ||
+            brand.contains("iqoo")
+    }
+
+    /** 返回是否已成功拉起 OriginOS 原子组件库；任何异常/不支持返回 false。 */
+    fun openWidgetLibrary(activity: Activity, providerClassName: String): Boolean {
+        if (!isVivoFamily()) return false
+        val uri = Uri.Builder()
+            .scheme("vivo")
+            .authority(LAUNCHER_PACKAGE)
+            .appendPath("origin")
+            .appendQueryParameter("pkg", activity.packageName)
+            .appendQueryParameter("classname", providerClassName)
+            .appendQueryParameter("comType", "0")
+            .appendQueryParameter("locType", "1")
+            .build()
+        val candidates = listOf(
+            Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(LAUNCHER_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+        for (intent in candidates) {
+            try {
+                activity.startActivity(intent)
+                return true
+            } catch (error: Exception) {
+                Log.d(TAG, "open vivo widget library failed: ${error.javaClass.simpleName}")
+            }
+        }
+        return false
+    }
 }
 
 /**

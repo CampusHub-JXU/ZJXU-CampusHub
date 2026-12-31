@@ -4,6 +4,7 @@ import 'package:prism_ui/campus.dart';
 import '../../core/auth/unified_auth.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
+import 'academic_evaluation_page.dart';
 import 'login_widget.dart';
 import 'unified_auth_login_widget.dart';
 
@@ -224,6 +225,9 @@ Future<bool> showUnifiedAuthLoginModal(
       );
     },
   );
+  if (result == true && context.mounted) {
+    await openAcademicEvaluationIfRequired(context);
+  }
   return result == true;
 }
 
@@ -273,5 +277,8 @@ Future<bool> showAcademicSystemLoginModal(
       );
     },
   );
+  if (result == true && context.mounted) {
+    await openAcademicEvaluationIfRequired(context);
+  }
   return result == true;
 }

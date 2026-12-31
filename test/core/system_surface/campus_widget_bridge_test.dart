@@ -116,6 +116,10 @@ void main() {
         CampusWidgetPinResult.fromPlatformValue('rejected'),
         CampusWidgetPinResult.rejected,
       );
+      expect(
+        CampusWidgetPinResult.fromPlatformValue('picker_opened'),
+        CampusWidgetPinResult.pickerOpened,
+      );
     });
 
     test('未知 / 旧版返回值降级为 error', () {

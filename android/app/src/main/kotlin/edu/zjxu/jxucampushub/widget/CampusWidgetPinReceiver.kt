@@ -13,12 +13,17 @@ import android.util.Log
 class CampusWidgetPinReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_PIN_RESULT = "edu.zjxu.jxucampushub.widget.PIN_RESULT"
+        const val ACTION_APPWIDGET_PINNED = "android.appwidget.action.APPWIDGET_PINNED"
         const val EXTRA_SIZE = "size"
         private const val TAG = "CampusWidgetPin"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_PIN_RESULT) return
+        if (intent.action != ACTION_PIN_RESULT &&
+            intent.action != ACTION_APPWIDGET_PINNED
+        ) {
+            return
+        }
         Log.i(TAG, "pin accepted by launcher: size=${intent.getStringExtra(EXTRA_SIZE)}")
         CampusWidgetStore.refreshAll(context)
     }

@@ -286,7 +286,7 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                 dayColumnWidth: dayColumnWidth,
                 currentWeek: widget.currentWeek,
                 isCurrentWeek: editableWeek,
-                selectedDay: widget.selectedDay,
+                selectedDay: editableWeek ? widget.selectedDay : null,
                 onSelectDay: widget.onSelectDay,
               ),
               Expanded(

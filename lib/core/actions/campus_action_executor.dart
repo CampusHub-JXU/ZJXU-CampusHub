@@ -42,9 +42,73 @@ class CampusActionExecutor {
         return const CampusActionResult(CampusActionStatus.success);
       case WechatActionTarget(:final url, :final searchKeyword):
         return _executeWechat(context, action, url, searchKeyword);
+      case WechatScanActionTarget():
+        return _executeWechatScan();
+      case final ExternalAppActionTarget target:
+        return _executeExternalApp(context, action, target);
       case ExternalUrlActionTarget(:final url):
         return _executeExternalUrl(context, action, url);
     }
+  }
+
+  Future<CampusActionResult> _executeWechatScan() async {
+    final result = await WechatLauncher.instance.openUrlDetailed(
+      'weixin://scanqrcode',
+    );
+    switch (result.status) {
+      case WechatLaunchStatus.launched:
+        return const CampusActionResult(CampusActionStatus.success);
+      case WechatLaunchStatus.notInstalled:
+        return const CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: '未检测到微信，请先安装微信或改用支付宝扫一扫',
+        );
+      case WechatLaunchStatus.unsupportedUrl:
+        return const CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: '无法打开微信扫一扫，请手动打开微信扫描饮水机二维码',
+        );
+      case WechatLaunchStatus.noHandler:
+      case WechatLaunchStatus.launchFailed:
+      case WechatLaunchStatus.channelUnavailable:
+        final fallback = await WechatLauncher.instance.openWeChatApp();
+        return CampusActionResult(
+          CampusActionStatus.fallbackAvailable,
+          message: fallback.status == WechatLaunchStatus.launched
+              ? '未能直接进入微信扫一扫，已打开微信，请手动点击扫一扫'
+              : '无法打开微信，请手动打开微信扫一扫扫描饮水机二维码',
+        );
+    }
+  }
+
+  final _appLaunches = <String, Future<CampusActionResult>>{};
+
+  Future<CampusActionResult> _executeExternalApp(
+    BuildContext context,
+    CampusAction action,
+    ExternalAppActionTarget target,
+  ) {
+    // 合并在途请求。系统可能在应用切到后台前就返回成功，短暂保留结果防止连点。
+    return _appLaunches.putIfAbsent(action.id, () async {
+      final launched = await launchExternalUriFromWebView(
+        Uri.parse(target.uri),
+        logPrefix: action.title,
+      );
+      if (launched) {
+        Timer(
+          const Duration(milliseconds: 600),
+          () => _appLaunches.remove(action.id),
+        );
+        // 仅表示启动请求已发出。
+        return const CampusActionResult(CampusActionStatus.success);
+      }
+      _appLaunches.remove(action.id);
+      if (context.mounted) AppFeedback.toast(context, target.failureMessage);
+      return CampusActionResult(
+        CampusActionStatus.fallbackAvailable,
+        message: target.failureMessage,
+      );
+    });
   }
 
   Future<CampusActionResult> _executeExternalUrl(
