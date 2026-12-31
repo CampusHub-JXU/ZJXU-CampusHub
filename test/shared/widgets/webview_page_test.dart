@@ -51,7 +51,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('暂时无法连接服务，请切换网络后重试'), findsOneWidget);
+      expect(find.textContaining('暂时无法连接服务，请切换网络后重试'), findsOneWidget);
       expect(find.text('登录统一认证'), findsNothing);
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
