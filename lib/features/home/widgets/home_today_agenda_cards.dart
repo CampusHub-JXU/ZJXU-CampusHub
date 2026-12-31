@@ -605,7 +605,7 @@ class _AgendaTag extends StatelessWidget {
         decoration: ShapeDecoration(
           color: backgroundColor,
           shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(AppRadius.tagMark),
           ),
         ),
         child: Padding(

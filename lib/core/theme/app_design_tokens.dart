@@ -11,6 +11,9 @@ abstract final class AppRadius {
       badge = tag,
       badgeSmall = tag;
   static const input = control, chip = control;
+
+  /// 小方标圆角（design-guidelines 的 tag=6 档，避免 tag 字牌变胶囊）。
+  static const tagMark = 6.0;
   static const cell = CampusRadius.dense;
   static const card = CampusRadius.lg, tile = card;
   static const sheet = CampusRadius.sheet, floating = sheet;
