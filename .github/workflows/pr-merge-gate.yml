@@ -2,7 +2,7 @@ name: Author Merge Gate
 
 # 服务端硬约束：仅 FHfanshu 自己的 PR 可在 CI 通过后自动合并；
 # 其他作者的 PR 必须获得 FHfanshu 对「当前 head SHA」的 APPROVE 才放行。
-# 他人推送新 commit 后，旧 Approve 的 commit_id 不匹配，本检查自动重新标红。
+# 他人推送新 commit 后，旧 Approve 的 commit_id 不匹配，本检查自动失败重新标红。
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
@@ -13,7 +13,6 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  checks: write
 
 jobs:
   author-merge-gate:
@@ -58,11 +57,16 @@ jobs:
             fi
           fi
 
-          gh api "repos/$REPO/check-runs" \
-            -f name="author-merge-gate" \
-            -f head_sha="$head_sha" \
-            -f status="completed" \
-            -f conclusion="$conclusion" \
-            -f "output[title]=$title" \
-            -f "output[summary]=$summary" >/dev/null
-          echo "author-merge-gate=$conclusion ($title)"
+          {
+            echo "### author-merge-gate: $conclusion"
+            echo ""
+            echo "**$title**"
+            echo ""
+            echo "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error title=$title::$summary"
+            exit 1
+          fi
+          echo "author-merge-gate passed: $title"
