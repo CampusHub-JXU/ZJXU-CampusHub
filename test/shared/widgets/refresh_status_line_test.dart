@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(
       _host(RefreshStatusLine(updatedAt: updated, refreshing: true, now: now)),
     );
-    expect(find.text('10:32 更新 正在刷新'), findsOneWidget);
+    expect(find.text('更新于 10:32  正在刷新'), findsOneWidget);
     expect(find.byType(CampusSpinner), findsOneWidget);
 
     await tester.pumpWidget(
@@ -38,7 +38,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('10:32 更新 登录失效，请重新登录'), findsOneWidget);
+    expect(find.text('更新于 10:32  登录失效，请重新登录'), findsOneWidget);
     expect(find.byType(CampusSpinner), findsNothing);
 
     await tester.pumpWidget(
@@ -71,12 +71,12 @@ void main() {
         ),
       ),
     );
-    expect(find.text('67% · 满电 100 度  10:32 更新'), findsOneWidget);
+    expect(find.text('67% · 满电 100 度  更新于 10:32'), findsOneWidget);
 
     await tester.pumpWidget(
       _host(RefreshStatusLine(updatedAt: updated, prefix: '', now: now)),
     );
-    expect(find.text('10:32 更新'), findsOneWidget);
+    expect(find.text('更新于 10:32'), findsOneWidget);
   });
 
   testWidgets('refresh icon is disabled while refreshing', (tester) async {

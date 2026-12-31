@@ -130,7 +130,7 @@
 全部数据页（校园卡、电费、成绩、考试、课表等）统一遵循「缓存优先、后台补齐」，逐页落地见 `docs/page-redesign-async-plan.md`。
 *   **首帧出内容**：进页同步读 service 已恢复的缓存（bootstrap 负责 `restoreCache` / `restoreBalance`），有缓存直接渲染真实值；**有缓存时禁止整页 spinner**，网络请求一律非阻塞在后台跑。阻塞式加载只允许用于「切换了数据主体」（如刚换寝室）且旧数据不应再显示的场景。
 *   **无缓存首次加载**：主数值位显示 `--`（`outlineVariant` 色）+ 骨架条（`SkeletonBox`，`surfaceContainerHighest` 脉冲，减弱动效时静止）；与数据无关的区块（设置行、充值/主动作、导航）立即可用，不被加载挡住。
-*   **刷新状态行**：刷新中与上次更新时间统一用主数值卡底部一行 12sp `onSurfaceVariant` 小字表达——12px 小 spinner +「HH:mm 更新 · 正在刷新」（非当天带日期）；失败改「· 刷新失败」。共享组件 `RefreshStatusLine`，不要每页自写。
+*   **刷新状态行**：刷新中与上次更新时间统一用主数值卡底部一行 12sp `onSurfaceVariant` 小字表达——纯文本「更新于 HH:mm」（非当天「更新于 M月d日 HH:mm」，正常态不挂打勾图标）；刷新中前缀 12px 小 spinner 并以空格追加「正在刷新」，失败空格追加失败原因。共享组件 `RefreshStatusLine`（UI 库 `CampusRefreshStatus`），行尾紧凑 44×44 刷新小图标，位置统一放在主读数卡下方，不要每页自写。
 *   **刷新入口**：AppBar 图标（带 tooltip）、`RefreshIndicator` 下拉、或状态行尾部 44×44 小图标三选一/组合；**禁止通栏 `FilledButton`「刷新xx / 正在刷新」**——页面底部的主按钮位留给真正的业务主动作（付款码、去充值）。
 *   **失败不清数据**：网络/服务失败保留缓存值，用状态行 + SnackBar（或卡内细横幅带重试）提示；只有明确认证失效才清缓存并给登录引导。不以缓存值冒充本次刷新成功（状态行时间即上次成功时间）。
 *   **迟到结果守卫不可省**：UI 改为非阻塞后，各页既有的 ticket / generation / owner / epoch 守卫必须原样保留，换号、登出、重复刷新的迟到结果一律丢弃。

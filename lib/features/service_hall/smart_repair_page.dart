@@ -27,7 +27,7 @@ class SmartRepairPage extends StatelessWidget {
     final outsideHours = isOutsideRepairHours(DateTime.now());
     final theme = Theme.of(context);
     return WebViewPage(
-      title: '智能报修',
+      title: '寝室报修',
       url: url,
       emulateDingTalkEnvironment: false,
       showHomeButton: true,

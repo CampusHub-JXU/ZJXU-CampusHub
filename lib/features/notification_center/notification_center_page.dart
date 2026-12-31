@@ -417,6 +417,8 @@ class _CampusNoticeTab extends StatefulWidget {
 
 class _CampusNoticeTabState extends State<_CampusNoticeTab>
     with AutomaticKeepAliveClientMixin {
+  /// 上次进教务处公告页触发自动拉取的时间（60 秒内重复进页不重复请求）。
+  static DateTime? _lastPageOpenSyncAt;
   List<Notice> _notices = const [];
   Set<String> _unreadIds = const {};
   bool _loading = true;
@@ -454,6 +456,18 @@ class _CampusNoticeTabState extends State<_CampusNoticeTab>
       _loading = false;
     }
     _reloadFromDisk();
+    // 进页主动拉一次最新公告：先读缓存秒开，再后台更新（manualRefresh 绕过 2h
+    // 前台节流且不弹系统通知）；60 秒防抖避免来回切页连续打接口。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final last = _lastPageOpenSyncAt;
+      if (last != null && now.difference(last) < const Duration(seconds: 60)) {
+        return;
+      }
+      _lastPageOpenSyncAt = now;
+      unawaited(_refresh().catchError((_) {}));
+    });
   }
 
   @override

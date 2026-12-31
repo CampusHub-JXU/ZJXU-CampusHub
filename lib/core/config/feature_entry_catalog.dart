@@ -190,14 +190,14 @@ class AppFeaturesConfig {
     ),
     const FeatureEntryDefinition(
       id: 'smart-repair',
-      title: '智能报修',
+      title: '寝室报修',
       subtitle: '宿舍与校园设施报修',
       icon: Icons.build_circle_outlined,
       accentColor: Color(0xFF00897B),
       primaryActionId: 'smart-repair.open',
       sortOrder: 47,
       category: FeatureEntryCategory.life,
-      keywords: ['报修', '维修', '后勤', '宿舍', '水电'],
+      keywords: ['报修', '维修', '后勤', '寝室报修', '宿舍', '水电'],
     ),
     const FeatureEntryDefinition(
       id: 'service-hall',

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 
 import '../../core/actions/campus_action_executor.dart';
 import '../../core/actions/campus_action_ids.dart';
@@ -83,9 +84,7 @@ class _CampusWaterPageState extends State<CampusWaterPage> {
         children: [
           _ScanOptionCard(
             key: const Key('campus_water_wechat_scan'),
-            icon: Icons.chat_rounded,
-            iconColor: cs.primary,
-            iconBackground: cs.primaryContainer,
+            channel: CampusScanChannel.wechat,
             title: '微信扫一扫',
             detail: '打开卡博士小程序，先充值到项目钱包后消费',
             onTap: _launching ? null : _scanWithWechat,
@@ -93,9 +92,7 @@ class _CampusWaterPageState extends State<CampusWaterPage> {
           const SizedBox(height: AppSpacing.sm),
           _ScanOptionCard(
             key: const Key('campus_water_alipay_scan'),
-            icon: Icons.account_balance_wallet_outlined,
-            iconColor: cs.tertiary,
-            iconBackground: cs.tertiaryContainer,
+            channel: CampusScanChannel.alipay,
             title: '支付宝扫一扫',
             detail: '实时免密支付，按实际用水结算',
             onTap: _launching ? null : _scanWithAlipay,
@@ -116,17 +113,13 @@ class _CampusWaterPageState extends State<CampusWaterPage> {
 class _ScanOptionCard extends StatelessWidget {
   const _ScanOptionCard({
     super.key,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBackground,
+    required this.channel,
     required this.title,
     required this.detail,
     required this.onTap,
   });
 
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBackground;
+  final CampusScanChannel channel;
   final String title;
   final String detail;
   final VoidCallback? onTap;
@@ -140,15 +133,7 @@ class _ScanOptionCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Row(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: iconBackground,
-              borderRadius: BorderRadius.circular(AppRadius.control),
-            ),
-            child: Icon(icon, color: iconColor, size: 22),
-          ),
+          CampusScanIcon(channel: channel, size: 48),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(

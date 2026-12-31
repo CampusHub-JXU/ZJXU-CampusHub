@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/campus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -52,6 +53,13 @@ void main() {
     expect(find.text('扫码打水'), findsOneWidget);
     expect(find.text('微信扫一扫'), findsOneWidget);
     expect(find.text('支付宝扫一扫'), findsOneWidget);
+    final scanIcons = tester
+        .widgetList<CampusScanIcon>(find.byType(CampusScanIcon))
+        .toList();
+    expect(scanIcons.map((w) => w.channel).toList(), [
+      CampusScanChannel.wechat,
+      CampusScanChannel.alipay,
+    ]);
     expect(find.textContaining('开水 0.35 元/升'), findsOneWidget);
     expect(find.textContaining('冷水 0.3 元/升'), findsOneWidget);
     expect(find.text('使用提示'), findsNothing);
