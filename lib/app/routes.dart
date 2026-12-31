@@ -200,14 +200,6 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const CampusCardBillPage(),
     ),
     _appRoute(
-      path: '/campus-card-loss',
-      name: 'campus-card-loss',
-      builder: (context, state) => const ServiceHallCardRecordsPage(
-        url: ServiceHallCardRecordsPage.reportLossUrl,
-        title: ServiceHallCardRecordsPage.reportLossTitleText,
-      ),
-    ),
-    _appRoute(
       path: '/service-hall',
       name: 'service-hall',
       builder: (context, state) => const ServiceHallPage(),
@@ -241,11 +233,6 @@ final GoRouter appRouter = GoRouter(
       path: '/mental-health',
       name: 'mental-health',
       builder: (context, state) => const MentalHealthPage(),
-    ),
-    _appRoute(
-      path: '/jia-ai',
-      name: 'jia-ai',
-      builder: (context, state) => const JiaAiPage(),
     ),
     _appRoute(
       path: '/library',

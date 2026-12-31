@@ -437,7 +437,7 @@ void main() {
 
     // 64dp/节 下 13 节共 832dp，超出 360x800 屏幕：底部提示胶囊应出现，
     // 点击后滚到底部，3 场考试（含两场 18:30-20:30 晚场）全部可见。
-    expect(find.text('下方有考试'), findsOneWidget);
+    expect(find.text('下方有考试'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('schedule-scroll-hint')));
     await tester.pumpAndSettle();
 
@@ -515,7 +515,7 @@ void main() {
         find.byKey(const ValueKey('schedule-scroll-hint')),
         findsOneWidget,
       );
-      expect(find.text('下方有考试'), findsOneWidget);
+      expect(find.text('下方有考试'), findsNothing);
 
       // 晚场考试在折叠线以下。
       final viewport = tester.getRect(find.byType(ScheduleGrid));
@@ -627,7 +627,14 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('下方有课程'), findsOneWidget);
+      expect(find.text('下方有课程'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('schedule-scroll-hint')),
+          matching: find.byIcon(Icons.arrow_downward_rounded),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('下方有考试'), findsNothing);
 
       final viewport = tester.getRect(find.byType(ScheduleGrid));

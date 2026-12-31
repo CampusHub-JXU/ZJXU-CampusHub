@@ -1,16 +1,18 @@
 import 'package:jxu_campus_hub/core/theme/app_design_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_tile_surface.dart';
+
 /// 无缓存首次加载时的占位骨架块（见 design-guidelines 4.5）。
 ///
-/// 刻意做成静态色块而不是无限脉冲：无限动画会让 widget 测试里的
-/// `pumpAndSettle` 永不结束，也省掉首屏多余的重绘。
+/// 使用 squircle 连续曲率细圆角（默认 6dp，避免细条被拉成 MD3 胶囊），
+/// 并保持静态不无限脉冲：`pumpAndSettle` 可正常结束，也省掉多余重绘。
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
     super.key,
     this.width,
     required this.height,
-    this.radius = AppRadius.control,
+    this.radius = 6,
   });
 
   final double? width;
@@ -21,20 +23,24 @@ class SkeletonBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final base = cs.onSurface.withValues(alpha: isDark ? .105 : .065);
-    final highlight = cs.onSurface.withValues(alpha: isDark ? .055 : .028);
+    final base = cs.onSurface.withValues(alpha: isDark ? .10 : .06);
+    final highlight = cs.onSurface.withValues(alpha: isDark ? .06 : .032);
     return ExcludeSemantics(
-      child: Container(
+      child: SizedBox(
         width: width,
         height: height,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [base, highlight, base],
-            stops: const [0, .62, 1],
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [base, highlight, base],
+              stops: const [0, .62, 1],
+            ),
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(radius),
+            ),
           ),
-          borderRadius: BorderRadius.circular(radius),
         ),
       ),
     );
@@ -45,7 +51,7 @@ class SkeletonBox extends StatelessWidget {
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({
     super.key,
-    this.radius = AppRadius.card,
+    this.radius = AppRadius.control,
     this.padding = const EdgeInsets.all(AppSpacing.lg),
     this.lines = 2,
     this.showTrailing = false,
@@ -58,14 +64,11 @@ class SkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return ExcludeSemantics(
-      child: Container(
+      child: AppTileSurface(
+        borderRadius: BorderRadius.circular(radius),
         padding: padding,
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(radius),
-        ),
+        blurred: false,
         child: Row(
           children: [
             Expanded(
@@ -89,11 +92,7 @@ class SkeletonCard extends StatelessWidget {
             ),
             if (showTrailing) ...[
               const SizedBox(width: 12),
-              const SkeletonBox(
-                width: 48,
-                height: 24,
-                radius: AppRadius.control,
-              ),
+              const SkeletonBox(width: 48, height: 24),
             ],
           ],
         ),

@@ -67,7 +67,9 @@ class HomePrimaryStatusHero extends StatelessWidget {
   /// 未开学倒计时 Hero 也可整体点进课表（下方「开学首日」预览同源），
   /// 但不渲染「查看课表」文字入口——入口由预览段落承担。
   bool get _isStatusHeroTappable =>
-      onOpenSchedule != null && hero.kind == HomeHeroKind.beforeSemester;
+      onOpenSchedule != null &&
+      (hero.kind == HomeHeroKind.beforeSemester ||
+          hero.kind == HomeHeroKind.noCourseToday);
 
   bool get _isLoginHero =>
       onLoginTap != null && hero.kind == HomeHeroKind.loggedOut;

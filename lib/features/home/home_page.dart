@@ -1112,7 +1112,7 @@ class _TodayEmptyState extends StatelessWidget {
       button: true,
       label: message,
       child: CampusGlassCard(
-        radius: AppRadius.tile,
+        radius: AppRadius.control,
         padding: const EdgeInsets.all(AppSpacing.md),
         onTap: onOpenSchedule,
         child: Row(

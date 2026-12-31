@@ -423,34 +423,6 @@ void main() {
     expect(find.text('付款码占位页'), findsOneWidget);
   });
 
-  testWidgets('校园卡挂失解挂入口打开对应路由', (tester) async {
-    final router = GoRouter(
-      initialLocation: '/campus-card',
-      routes: [
-        GoRoute(
-          path: '/campus-card',
-          name: 'campus-card',
-          builder: (context, state) => const CampusCardPage(),
-        ),
-        GoRoute(
-          path: '/campus-card-loss',
-          name: 'campus-card-loss',
-          builder: (context, state) => const Scaffold(body: Text('挂失解挂占位页')),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
-
-    expect(find.text('校园卡挂失解挂'), findsOneWidget);
-    await tester.tap(find.text('校园卡挂失解挂'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('挂失解挂占位页'), findsOneWidget);
-  });
-
   testWidgets('overflow menu refresh queries the balance again', (
     tester,
   ) async {

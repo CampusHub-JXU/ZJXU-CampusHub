@@ -24,10 +24,8 @@ import '../../shared/widgets/unified_auth_protected_webview_page.dart';
 import 'campus_card_bill_page.dart';
 import 'campus_card_consumption.dart';
 import 'campus_card_service.dart';
-import '../../shared/widgets/ecard_protected_page.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/app_feedback.dart';
-import '../../shared/widgets/app_tile_surface.dart';
 
 class CampusCardPage extends StatefulWidget {
   const CampusCardPage({super.key});
@@ -86,7 +84,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   /// 消费预览请求在途标记：同一身份重复触发共享同一请求（在途去重）。
   bool _consumptionRequestInFlight = false;
-  bool _consumptionRefreshFailed = false;
 
   /// 在途请求捕获的身份：完成时据此判定迟到结果是否过期。
   ({String? account, int revision})? _consumptionRequestIdentity;
@@ -147,7 +144,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   /// 入场 / 从原生账单页返回时同步服务端内存缓存的最近消费预览。
   void _seedConsumptionStateFromCache() {
-    _consumptionRefreshFailed = false;
     final cached = CampusCardService.instance.cachedConsumptionPreview;
     if (cached == null) {
       _consumptionEntries = const [];
@@ -219,10 +215,9 @@ class _CampusCardPageState extends State<CampusCardPage> {
     }
     final seq = ++_consumptionRequestSeq;
     _consumptionRequestInFlight = true;
-    _consumptionRefreshFailed = false;
     _consumptionRequestIdentity = requestIdentity;
     unawaited(() async {
-      final summary = await CampusCardService.instance.fetchConsumption(
+      await CampusCardService.instance.fetchConsumption(
         forceRefresh: force,
         onCached: (_) {
           if (mounted &&
@@ -235,11 +230,7 @@ class _CampusCardPageState extends State<CampusCardPage> {
       if (!mounted || seq != _consumptionRequestSeq) return;
       _consumptionRequestInFlight = false;
       _consumptionRequestIdentity = null;
-      setState(() {
-        _settleConsumptionToTerminalState();
-        _consumptionRefreshFailed =
-            summary == null && _currentIdentity() == requestIdentity;
-      });
+      setState(_settleConsumptionToTerminalState);
     }());
   }
 
@@ -429,8 +420,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
           _buildReadout(context, balance, lastUpdated),
           const SizedBox(height: AppSpacing.lg),
           _buildActionGrid(context),
-          const SizedBox(height: AppSpacing.sm),
-          _buildCampusCardLossEntry(context),
           const SizedBox(height: AppSpacing.lg),
           _buildConsumptionSection(context),
         ],
@@ -613,12 +602,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
           ),
         ),
         PlainListGroup(children: _consumptionCardChildren(context)),
-        if (CampusCardService.instance.cachedConsumption case final snapshot?)
-          RefreshStatusLine(
-            updatedAt: snapshot.fetchedAt,
-            refreshing: _consumptionRequestInFlight,
-            failed: _consumptionRefreshFailed,
-          ),
       ],
     );
   }
@@ -795,39 +778,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
 
   // ── Action Grid ─────────────────────────────────────────────────────────
 
-  Widget _buildCampusCardLossEntry(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = context.appText;
-    return AppTileSurface(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      onTap: _openCampusCardLossPage,
-      child: Row(
-        children: [
-          Icon(Icons.report_gmailerrorred_outlined, size: 20, color: cs.error),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('校园卡挂失解挂', style: text.rowTitle),
-                const SizedBox(height: 2),
-                Text('卡片丢失先挂失，找回后解挂', style: text.meta),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: cs.onSurfaceVariant,
-          ),
-        ],
-      ),
-    );
-  }
-
   /// 付款码 / 账单 / 充值 三等宽格：付款码是主动作（primary 实底），其余
   /// 两格走亚克力瓦片；与寝室电费页共用 [DetailActionGrid]。
   Widget _buildActionGrid(BuildContext context) {
@@ -871,22 +821,6 @@ class _CampusCardPageState extends State<CampusCardPage> {
     }
     if (!mounted) return;
     setState(_seedConsumptionStateFromCache);
-  }
-
-  Future<void> _openCampusCardLossPage() async {
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      await router.pushNamed('campus-card-loss');
-    } else {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const ServiceHallCardRecordsPage(
-            url: ServiceHallCardRecordsPage.reportLossUrl,
-            title: ServiceHallCardRecordsPage.reportLossTitleText,
-          ),
-        ),
-      );
-    }
   }
 
   Future<void> _openCampusCardWebView({required String title}) async {
