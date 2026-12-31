@@ -16,6 +16,14 @@ void main() {
         'ksxz': '正常考试',
         'khfsmc': '考试',
         'kcxzmc': '必修',
+        'kch': 'MATH101',
+        'jsxm': '张老师',
+        'kclbmc': '公共基础课',
+        'kkbmmc': '理学院',
+        'kccjpm': '12/98',
+        'kcbj': '正常',
+        'bzxx': '缓考',
+        'jxbmc': '2025-2026-1-高等数学-01',
       });
 
       expect(entry.courseName, '高等数学');
@@ -28,6 +36,27 @@ void main() {
       expect(entry.examType, '正常考试');
       expect(entry.assessmentMethod, '考试');
       expect(entry.courseRequirement, '必修');
+      expect(entry.courseCode, 'MATH101');
+      expect(entry.teacherName, '张老师');
+      expect(entry.courseCategory, '公共基础课');
+      expect(entry.collegeName, '理学院');
+      // 教务处不提供排名：即使响应里带旧字段也不应误当作排名。
+      expect(entry.yibanRank, '');
+      expect(entry.toJson().containsKey('kccjpm'), isFalse);
+      expect(entry.courseMark, '正常');
+      expect(entry.remark, '缓考');
+      expect(entry.teachingClassName, '2025-2026-1-高等数学-01');
+      final restored = GradeEntry.fromJson(entry.toJson());
+      expect(restored.yibanRank, '');
+      expect(restored.courseCode, 'MATH101');
+      expect(restored.courseCategory, '公共基础课');
+      expect(restored.collegeName, '理学院');
+      expect(restored.courseMark, '正常');
+      expect(restored.remark, '缓考');
+      expect(restored.teachingClassName, '2025-2026-1-高等数学-01');
+      final merged = restored.withYiban(rank: '3');
+      expect(merged.yibanRank, '3');
+      expect(merged.toJson().containsKey('kccjpm'), isFalse);
     });
 
     test('falls back safely for missing and invalid values', () {
@@ -50,6 +79,13 @@ void main() {
       expect(entry.examType, '');
       expect(entry.assessmentMethod, '');
       expect(entry.courseRequirement, '');
+      expect(entry.yibanRank, '');
+      expect(entry.courseMark, '');
+      expect(entry.remark, '');
+      expect(entry.teachingClassName, '');
+      expect(GradeEntry.fromJson({'pm': 3}).yibanRank, '');
+      expect(GradeEntry.fromJson({'kccjpm': '7/50'}).yibanRank, '');
+      expect(GradeEntry.fromJson({'bjpm': '2/35'}).yibanRank, '');
     });
   });
 

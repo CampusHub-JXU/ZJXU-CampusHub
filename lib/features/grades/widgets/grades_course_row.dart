@@ -8,8 +8,9 @@ import '../grades_score_palette.dart';
 
 /// 成绩列表单列行：左课程名 + 元信息，右成绩（可点击查看明细时附带右向微箭头）。
 ///
-/// 元信息「4 学分 · 考试 · 绩点 4.5」；[termLabel] 非空时（「全部」视图）
-/// 追加学期短标签。成绩色：优 `primary`、不及格 `error`、其余 `onSurface`。
+/// 元信息「4 学分 · 班排名 3 · 考试 · 绩点 4.5」；[termLabel] 非空时（「全部」视图）
+/// 追加学期短标签。班排名来自易班「我的成绩」。成绩色：优 `primary`、不及格
+/// `error`、其余 `onSurface`。
 class GradesCourseRow extends StatelessWidget {
   const GradesCourseRow({
     super.key,
@@ -30,6 +31,7 @@ class GradesCourseRow extends StatelessWidget {
         : grade.examType;
     final meta = [
       '${grade.credits == null ? '--' : _formatNumber(grade.credits!)} 学分',
+      if (grade.yibanRank.isNotEmpty) '班排名 ${grade.yibanRank}',
       if (method.isNotEmpty) method,
       if (grade.gpaPoints > 0) '绩点 ${_formatNumber(grade.gpaPoints)}',
       if (termLabel != null && termLabel!.isNotEmpty) termLabel!,
@@ -66,7 +68,7 @@ class GradesCourseRow extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   meta,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: context.appText.meta,
                 ),

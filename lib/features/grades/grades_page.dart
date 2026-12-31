@@ -23,6 +23,10 @@ import 'grades_model.dart';
 import 'grades_service.dart';
 import 'grades_summary.dart';
 import 'grades_term_resolver.dart';
+import 'yiban_auth_page.dart';
+import 'yiban_grade_gateway.dart';
+import 'yiban_grade_service.dart';
+import 'yiban_grades_model.dart';
 import 'progress/academic_progress_view.dart';
 import 'widgets/grades_course_row.dart';
 import 'widgets/grades_detail_sheet.dart';
@@ -40,6 +44,12 @@ typedef GradesDetailFetcher = Future<GradeDetailResult> Function(
   bool forceRefresh,
 });
 
+typedef YibanGradesFetcher = Future<YibanGradesSnapshot> Function(
+  String studentId,
+  List<YibanTermRef> terms, {
+  bool forceRefresh,
+});
+
 /// 成绩页的两个分段：课程成绩 / 学业进度（原「学业情况」页）。
 enum GradesPageView { grades, progress }
 
@@ -48,6 +58,7 @@ class GradesPage extends StatefulWidget {
     super.key,
     this.fetchGrades,
     this.fetchGradeDetail,
+    this.fetchYiban,
     this.fetchReport,
     this.initialView = GradesPageView.grades,
   });
@@ -56,6 +67,9 @@ class GradesPage extends StatefulWidget {
 
   /// 单科分项成绩详情查询注入点。
   final GradesDetailFetcher? fetchGradeDetail;
+
+  /// 易班班排名快照查询注入点。
+  final YibanGradesFetcher? fetchYiban;
 
   /// 学业进度分段的测试注入点。
   final AcademicProgressFetcher? fetchReport;
@@ -73,6 +87,12 @@ class _GradesPageState extends State<GradesPage>
   bool _loading = false;
   String? _error;
   List<GradeEntry> _grades = [];
+  YibanGradesSnapshot? _yiban;
+  bool _yibanLoading = false;
+  String? _yibanError;
+  bool _yibanAuthRequired = false;
+  bool _yibanAuthOpening = false;
+  int _yibanGeneration = 0;
   bool _loginPromptShown = false;
   bool _loginPromptInFlight = false;
 
@@ -185,6 +205,12 @@ class _GradesPageState extends State<GradesPage>
   /// 仅在身份归属发生变化时调用；同账号刷新失败仍保留既有数据。
   void _clearIdentityBoundState() {
     _grades = const [];
+    _yiban = null;
+    _yibanLoading = false;
+    _yibanError = null;
+    _yibanAuthRequired = false;
+    _yibanAuthOpening = false;
+    _yibanGeneration++;
     _selectedTermKey = null;
     _query = '';
     _error = null;
@@ -305,6 +331,7 @@ class _GradesPageState extends State<GradesPage>
             ? service.updatedAt
             : DateTime.now();
       });
+      unawaited(_syncYibanRanks(grades, forceRefresh: forceRefresh));
       _ensureSelectedTerm();
       // 只有从空到有数据时播入场动画；刷新替换数据不重播，避免闪烁。
       if (!hadRows && grades.isNotEmpty && mounted) {
@@ -344,6 +371,9 @@ class _GradesPageState extends State<GradesPage>
           _refreshFailed = true;
           _refreshFailureMessage = RefreshFailureMessage.from(e);
         });
+        if (_yiban == null && _grades.isNotEmpty) {
+          unawaited(_syncYibanRanks(_grades));
+        }
         NetworkErrorToast.show(context, e);
       } else {
         setState(
@@ -356,6 +386,101 @@ class _GradesPageState extends State<GradesPage>
       if (mounted && generation == _fetchGeneration) {
         setState(() => _loading = false);
       }
+    }
+  }
+
+  Future<void> _syncYibanRanks(
+    List<GradeEntry> grades, {
+    bool forceRefresh = false,
+  }) async {
+    final identity = _identity;
+    final owner = identity.owner;
+    if (owner == null || identity != _identity) return;
+    // 单测只注入教务成绩且未注入易班快照时，不触发真实 WebView 取数。
+    if (widget.fetchYiban == null && widget.fetchGrades != null) return;
+    final terms = YibanTermRef.fromGrades(grades);
+    if (terms.isEmpty) return;
+
+    final generation = ++_yibanGeneration;
+    final fetcher = widget.fetchYiban;
+    final service = YibanGradeService.instance;
+    if (mounted) {
+      setState(() {
+        _yibanError = null;
+        _yibanAuthRequired = false;
+        if (_yiban == null || forceRefresh) _yibanLoading = true;
+      });
+    }
+    try {
+      if (fetcher == null) {
+        await service.restoreCache();
+        if (!mounted ||
+            generation != _yibanGeneration ||
+            identity != _identity) {
+          return;
+        }
+        final cached = service.cached;
+        if (cached != null) {
+          setState(() => _yiban = cached);
+          if (!forceRefresh &&
+              cached.coversAll(terms) &&
+              service.isCacheFresh) {
+            setState(() => _yibanLoading = false);
+            return;
+          }
+        }
+      }
+      final snapshot = fetcher != null
+          ? await fetcher(owner, terms, forceRefresh: forceRefresh)
+          : await service.fetchRanks(
+              studentId: owner,
+              terms: terms,
+              forceRefresh: forceRefresh,
+            );
+      if (!mounted || generation != _yibanGeneration || identity != _identity) {
+        return;
+      }
+      setState(() {
+        _yiban = snapshot;
+        _yibanLoading = false;
+        _yibanError = null;
+        _yibanAuthRequired = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _yibanGeneration || identity != _identity) {
+        return;
+      }
+      setState(() {
+        _yibanLoading = false;
+        _yibanAuthRequired = _yiban == null && e is YibanGradeAuthException;
+        if (_yiban == null) {
+          _yibanError = e is YibanGradeException
+              ? e.message
+              : '易班排名暂未同步，下拉刷新重试';
+        }
+      });
+    }
+  }
+
+  Future<void> _openYibanAuthorization() async {
+    if (_yibanAuthOpening || _identity.owner == null) return;
+    setState(() => _yibanAuthOpening = true);
+    try {
+      final url = await YibanGradeGateway.instance.prepareAuthorizationUrl();
+      if (!mounted) return;
+      setState(() => _yibanAuthOpening = false);
+      await Navigator.of(
+        context,
+      ).push<bool>(MaterialPageRoute(builder: (_) => YibanAuthPage(url: url)));
+      if (!mounted || _identity.owner == null || _grades.isEmpty) return;
+      await _syncYibanRanks(_grades, forceRefresh: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _yibanAuthOpening = false;
+        _yibanAuthRequired = false;
+        _yibanError = e is YibanGradeException ? e.message : '易班授权页打开失败，请稍后重试';
+      });
     }
   }
 
@@ -459,8 +584,18 @@ class _GradesPageState extends State<GradesPage>
   bool get _allTermsSelected =>
       _selectedTermKey == GradesTermResolver.allTermKey;
 
+  List<GradeEntry> get _mergedGrades =>
+      _yiban?.applyToGrades(_grades) ?? _grades;
+
   List<GradeEntry> get _gradesForSelectedTerm =>
-      GradesTermResolver.filterByTermKey(_grades, _selectedTermKey);
+      GradesTermResolver.filterByTermKey(_mergedGrades, _selectedTermKey);
+
+  String? get _selectedTermYibanClassSummary {
+    if (_allTermsSelected) return null;
+    final ref = YibanTermRef.fromGradeTermKey(_selectedTermKey);
+    final summary = _yiban?.forTerm(ref)?.classRankSummary ?? '';
+    return summary.isEmpty ? null : summary;
+  }
 
   void _toggleSearch() {
     setState(() {
@@ -625,6 +760,10 @@ class _GradesPageState extends State<GradesPage>
                     _buildOverview(summary),
                     const SizedBox(height: 12),
                     GradesDistributionBar(bandCounts: summary.bandCounts),
+                    if (_buildYibanStatusLine(cs) case final yibanLine?) ...[
+                      const SizedBox(height: 8),
+                      yibanLine,
+                    ],
                     if (_loading || _updatedAt != null) ...[
                       const SizedBox(height: 8),
                       _buildRefreshStatus(),
@@ -750,6 +889,50 @@ class _GradesPageState extends State<GradesPage>
         },
       ),
     );
+  }
+
+  Widget? _buildYibanStatusLine(ColorScheme cs) {
+    final classSummary = _selectedTermYibanClassSummary;
+    if (classSummary != null) {
+      return Text('当前总分班级排名：$classSummary', style: context.appText.meta);
+    }
+    if (_yibanLoading && _yiban == null) {
+      return Text('正在同步易班排名…', style: context.appText.meta);
+    }
+    if (_yibanAuthOpening && _yibanAuthRequired && _yiban == null) {
+      return Text('正在打开易班授权页…', style: context.appText.meta);
+    }
+    if (_yibanAuthRequired && _yiban == null) {
+      return InkWell(
+        key: const Key('yiban_auth_action'),
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        onTap: _openYibanAuthorization,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+          child: Row(
+            children: [
+              Expanded(child: Text('需完成一次易班授权', style: context.appText.meta)),
+              Text(
+                '去授权',
+                style: context.appText.meta.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xxs),
+              Icon(Icons.chevron_right_rounded, size: 18, color: cs.primary),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_yibanError != null && _yiban == null) {
+      return Text(
+        _yibanError!,
+        style: context.appText.meta.copyWith(color: cs.onSurfaceVariant),
+      );
+    }
+    return null;
   }
 
   /// 概览卡显示绩点、学分、均分与课程数。

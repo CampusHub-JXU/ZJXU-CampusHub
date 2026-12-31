@@ -17,6 +17,10 @@ class GradeEntry {
     this.teacherName = '',
     this.courseCategory = '',
     this.collegeName = '',
+    this.yibanRank = '',
+    this.courseMark = '',
+    this.remark = '',
+    this.teachingClassName = '',
   });
 
   final String courseName;
@@ -36,6 +40,22 @@ class GradeEntry {
   final String teacherName;
   final String courseCategory;
   final String collegeName;
+
+  /// 易班「我的成绩」提供的单门课程班级排名，原样保留（如 `3`）。
+  ///
+  /// 教务处不提供排名；该字段只在展示层由易班快照合并，不写入教务缓存。
+  /// 学期总分排名只保存在易班学期统计快照中，供概览卡「当前总分班级排名」
+  /// 使用，不挂到单门课程上。
+  final String yibanRank;
+
+  /// 课程标记（如重修/补考等教务标记）。
+  final String courseMark;
+
+  /// 教务成绩备注。
+  final String remark;
+
+  /// 教学班名称；部分教务接口只返回教学班 ID，此时为空。
+  final String teachingClassName;
 
   factory GradeEntry.fromJson(Map<String, dynamic> json) {
     final credits = double.tryParse(json['xf']?.toString() ?? '');
@@ -57,6 +77,9 @@ class GradeEntry {
       teacherName: json['jsxm']?.toString() ?? '',
       courseCategory: json['kclbmc']?.toString() ?? '',
       collegeName: json['kkbmmc']?.toString() ?? '',
+      courseMark: json['kcbj']?.toString().trim() ?? '',
+      remark: (json['bzxx'] ?? json['bz'])?.toString().trim() ?? '',
+      teachingClassName: json['jxbmc']?.toString().trim() ?? '',
     );
   }
 
@@ -78,7 +101,35 @@ class GradeEntry {
     if (teacherName.isNotEmpty) 'jsxm': teacherName,
     if (courseCategory.isNotEmpty) 'kclbmc': courseCategory,
     if (collegeName.isNotEmpty) 'kkbmmc': collegeName,
+    if (courseMark.isNotEmpty) 'kcbj': courseMark,
+    if (remark.isNotEmpty) 'bzxx': remark,
+    if (teachingClassName.isNotEmpty) 'jxbmc': teachingClassName,
   };
+
+  /// 复制条目并附加易班单门课程班排名。
+  GradeEntry withYiban({String? rank}) => GradeEntry(
+    courseName: courseName,
+    grade: grade,
+    percentageScore: percentageScore,
+    gpaPoints: gpaPoints,
+    credits: credits,
+    academicYear: academicYear,
+    semester: semester,
+    examType: examType,
+    assessmentMethod: assessmentMethod,
+    courseRequirement: courseRequirement,
+    academicYearCode: academicYearCode,
+    semesterCode: semesterCode,
+    teachingClassId: teachingClassId,
+    courseCode: courseCode,
+    teacherName: teacherName,
+    courseCategory: courseCategory,
+    collegeName: collegeName,
+    yibanRank: rank ?? '',
+    courseMark: courseMark,
+    remark: remark,
+    teachingClassName: teachingClassName,
+  );
 }
 
 /// 单条成绩分项构成（如平时、期中、期末、总评）。
