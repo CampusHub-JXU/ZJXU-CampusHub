@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'qzxy_bath_bills.dart';
 import 'qzxy_bath_protocol.dart';
 
 /// 趣智校园接口异常；[errorCode] 为服务端业务码，本地解析/网络错误用 [localErrorCode]。
@@ -299,6 +300,9 @@ class QzxyBathDeviceInfo {
     this.roomName,
     this.projectName,
     this.withholdMoney,
+    this.operatorName,
+    this.availableTimeText,
+    this.billingModeText,
   });
 
   final String? deviceId;
@@ -320,6 +324,25 @@ class QzxyBathDeviceInfo {
   final String? roomName;
   final String? projectName;
   final String? withholdMoney;
+
+  /// 运营商家（如「浙江正蓝节能科技股份有限公司」）；服务端未返回时为 null。
+  final String? operatorName;
+
+  /// 可使用时间段（如「06:30-08:30，11:30-13:30」）；服务端未返回时为 null。
+  final String? availableTimeText;
+
+  /// 计费方式（如「按使用量计费」）；服务端未返回时为 null。
+  final String? billingModeText;
+
+  /// 嘉兴大学官方小程序设备页的固定展示信息（2026-12-25 抄录，变化时再更新）。
+  static const campusOperatorName = '浙江正蓝节能科技股份有限公司';
+  static const campusAvailableTimeText = '06:30-08:30 11:30-13:30 16:30-23:30';
+  static const campusBillingModeText = '按使用量计费';
+
+  String get displayOperatorName => operatorName ?? campusOperatorName;
+  String get displayAvailableTimeText =>
+      availableTimeText ?? campusAvailableTimeText;
+  String get displayBillingModeText => billingModeText ?? campusBillingModeText;
 
   String get title =>
       deviceName?.trim().isNotEmpty == true ? deviceName!.trim() : '宿舍热水器';
@@ -371,6 +394,9 @@ class QzxyBathDeviceInfo {
     'roomName': roomName,
     'projectName': projectName,
     'withholdMoney': withholdMoney,
+    'operatorName': operatorName,
+    'availableTimeText': availableTimeText,
+    'billingModeText': billingModeText,
   };
 
   static QzxyBathDeviceInfo? fromJson(dynamic value) {
@@ -394,6 +420,17 @@ class QzxyBathDeviceInfo {
       roomName: _str(map['roomName']),
       projectName: _str(map['projectName']),
       withholdMoney: _str(map['withholdMoney']),
+      operatorName: _pickDeviceText(map, const [
+        'operatorName',
+        'operateName',
+        'operateCompany',
+        'companyName',
+        'merchantName',
+        'supplierName',
+        'serviceProvider',
+      ]),
+      availableTimeText: _pickDeviceTimeText(map),
+      billingModeText: _pickDeviceBillingMode(map),
     );
   }
 }
@@ -738,6 +775,71 @@ class QzxyBathApi {
     if (!envelope.isUploadSuccess) envelope.requireSuccess();
     return QzxyBathConsumeResult.fromData(envelope.data);
   }
+
+  /// 月度账单列表。
+  ///
+  /// `billRequestType` 对默认项目按公开实测口径传 2（部分学校 0 表示消费、
+  /// 1 表示充值）；返回项可能是 `consumeBillDTO` / `rechargeBillDTO` 嵌套，
+  /// 解析统一收口在 [QzxyBathBill.listFromData]。
+  Future<List<QzxyBathBill>> billList(
+    QzxyBathSession session, {
+    required String month,
+    int billRequestType = 2,
+  }) async {
+    final envelope = await _get('order/query/account/bill/list', {
+      ...session.authFields(),
+      'month': month,
+      'billRequestType': billRequestType.toString(),
+    }, projectId: session.projectId);
+    envelope.requireSuccess();
+    return QzxyBathBill.listFromData(envelope.data);
+  }
+
+  /// 单笔账单详情；返回结果会与列表项合并，缺字段时仍可展示列表已有信息。
+  Future<QzxyBathBillDetail> billDetail(
+    QzxyBathSession session, {
+    required QzxyBathBill bill,
+  }) async {
+    final orderId = bill.orderId?.trim() ?? '';
+    final consumeDate = bill.consumeDate?.trim() ?? bill.dealDate?.trim() ?? '';
+    if (orderId.isEmpty || consumeDate.isEmpty) {
+      throw const QzxyBathApiException('这条账单缺少订单号或时间，无法查看详情');
+    }
+    final envelope = await _get('order/query/account/bill/detail', {
+      ...session.authFields(),
+      'orderId': orderId,
+      'consumeDate': consumeDate,
+    }, projectId: session.projectId);
+    envelope.requireSuccess();
+    return QzxyBathBillDetail.fromData(envelope.data, base: bill);
+  }
+
+  /// 官方订单申诉资格查询（与 H5 账单详情页「对此订单发起申诉」同一个接口）。
+  ///
+  /// 返回 `errorCode == 48` 表示不可申诉（超过 7 天或已申诉），其余错误按普通
+  /// 失败返回；这里不抛异常，让页面把具体原因提示给用户。
+  Future<QzxyBathAppealCheck> checkBillAppeal(
+    QzxyBathSession session, {
+    required QzxyBathBillDetail detail,
+  }) async {
+    final envelope = await _get('workorder/v3/complain/bill/list', {
+      'loginCode': session.loginCode,
+      if (session.userId.isNotEmpty) 'userId': session.userId,
+      if (session.accountId.isNotEmpty) 'accountId': session.accountId,
+      'projectId': session.projectId,
+      'telPhone': session.telephone,
+      'phoneSystem': qzxyBathPhoneSystem,
+      'dealDate': detail.consumeDateText,
+    }, projectId: session.projectId);
+    if (isQzxyBathSessionExpired(envelope.errorCode, envelope.text)) {
+      throw QzxyBathSessionExpiredException(envelope.text ?? '登录已失效，请重新登录');
+    }
+    return qzxyBathParseAppealCheck(
+      envelope.data,
+      errorCode: envelope.errorCode,
+      message: envelope.text,
+    );
+  }
 }
 
 Map<String, dynamic>? _asMap(dynamic value) {
@@ -752,6 +854,137 @@ String? _str(dynamic value) {
   if (value == null) return null;
   final text = value.toString().trim();
   return text.isEmpty ? null : text;
+}
+
+String? _pickDeviceText(
+  Map<String, dynamic> map,
+  List<String> keys, {
+  bool rejectPureNumber = false,
+}) {
+  for (final key in keys) {
+    final value = map[key];
+    if (value == null) continue;
+    if (value is Map) {
+      for (final nestedKey in const [
+        'name',
+        'text',
+        'desc',
+        'description',
+        'title',
+        'value',
+      ]) {
+        final nested = _str(value[nestedKey]);
+        if (nested != null) return nested;
+      }
+      continue;
+    }
+    if (value is List) {
+      final parts = value
+          .map(_str)
+          .whereType<String>()
+          .where((item) => item.isNotEmpty)
+          .toList();
+      if (parts.isNotEmpty) return parts.join('，');
+      continue;
+    }
+    final text = _str(value);
+    if (text == null) continue;
+    if (rejectPureNumber && RegExp(r'^\d+$').hasMatch(text)) continue;
+    return text;
+  }
+  return null;
+}
+
+String? _pickDeviceBillingMode(Map<String, dynamic> map) {
+  final text = _pickDeviceText(map, const [
+    'feeDescription',
+    'billingModeText',
+    'billingModeName',
+    'billingMode',
+    'chargeModeName',
+    'chargeTypeName',
+    'chargeType',
+    'billingTypeName',
+    'billingType',
+    'chargeWayName',
+    'chargeWay',
+    'deductionMethodName',
+    'chargeDesc',
+    'billingDesc',
+    'priceModeName',
+    'priceMode',
+  ], rejectPureNumber: true);
+  if (text != null) return text;
+  final chargeMode = _int(map['chargeMode']);
+  return switch (chargeMode) {
+    0 => '按使用时长计费',
+    17 => '按使用量计费',
+    _ => null,
+  };
+}
+
+String? _pickDeviceTimeText(Map<String, dynamic> map) {
+  const keys = [
+    'availableTime',
+    'availableTimes',
+    'availableTimeText',
+    'useTime',
+    'useTimes',
+    'useTimeSlot',
+    'useTimeDesc',
+    'timeSlot',
+    'timeSlots',
+    'serviceTime',
+    'serviceTimeDesc',
+    'usableTime',
+    'usePeriod',
+    'usePeriods',
+    'timePeriod',
+    'timePeriods',
+    'openTime',
+  ];
+  for (final key in keys) {
+    final value = map[key];
+    if (value == null) continue;
+    final text = _formatTimeValue(value);
+    if (text != null) return text;
+  }
+  return null;
+}
+
+String? _formatTimeValue(dynamic value) {
+  if (value == null) return null;
+  if (value is String) return _str(value);
+  if (value is List) {
+    final parts = value
+        .map(_formatTimeValue)
+        .whereType<String>()
+        .where((item) => item.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? null : parts.join('，');
+  }
+  final map = _asMap(value);
+  if (map != null) {
+    final start = _str(
+      map['startTime'] ?? map['start'] ?? map['beginTime'] ?? map['begin'],
+    );
+    final end = _str(map['endTime'] ?? map['end'] ?? map['finishTime']);
+    if (start != null && end != null) return '$start-$end';
+    for (final key in const [
+      'time',
+      'text',
+      'desc',
+      'description',
+      'value',
+      'name',
+      'timeSlot',
+      'period',
+    ]) {
+      final nested = _formatTimeValue(map[key]);
+      if (nested != null) return nested;
+    }
+  }
+  return null;
 }
 
 int? _int(dynamic value) {
