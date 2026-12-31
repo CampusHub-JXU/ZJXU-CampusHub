@@ -371,6 +371,20 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
     return result;
   }
 
+  bool _inDialogOrMessage(AstNode node) {
+    for (
+      var p = node.parent;
+      p != null && p is! MethodDeclaration;
+      p = p.parent
+    ) {
+      if (p is NamedArgument &&
+          const {'message', 'builder'}.contains(p.name.lexeme)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void check(StringLiteral literal, _Slot mode, int offset) {
     final raw = literal.stringValue ?? literal.toSource();
     final value = raw.replaceAll(RegExp(r'''[\s'"\u200b]+'''), '');
@@ -384,10 +398,15 @@ class _CopyVisitor extends RecursiveAstVisitor<void> {
       return;
     }
     if ((mode == _Slot.note && value.runes.length >= 20) ||
+        (mode == _Slot.other &&
+            raw.contains('\n') &&
+            value.runes.length >= 30 &&
+            !_inDialogOrMessage(literal)) ||
         (mode == _Slot.subtitle && literal.stringValue != null) ||
         _explanation.hasMatch(value)) {
       final preview = raw.replaceAll('\n', ' ');
-      findings[offset] = 'UI 说明文字请移到文档站（campushub-web/docs/faq/features.md） — $preview';
+      findings[offset] =
+          'UI 说明文字请移到文档站（campushub-web/docs/faq/features.md） — $preview';
     }
   }
 

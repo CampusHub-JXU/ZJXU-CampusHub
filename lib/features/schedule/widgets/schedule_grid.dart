@@ -427,19 +427,13 @@ class _ScheduleGridState extends State<ScheduleGrid> {
                       Positioned(
                         right: AppSpacing.sm,
                         bottom: widget.bottomInset + AppSpacing.sm,
-                        child: CampusButton.icon(
+                        child: CampusGlassIconButton(
                           key: const ValueKey('schedule-scroll-hint'),
-                          variant: CampusButtonVariant.glass,
                           onPressed: _scrollHintTapped,
-                          icon: const Icon(
-                            Icons.arrow_downward_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            _scrollHint == _ScrollHintKind.exam
-                                ? '下方有考试'
-                                : '下方有课程',
-                          ),
+                          icon: Icons.arrow_downward_rounded,
+                          label: _scrollHint == _ScrollHintKind.exam
+                              ? '下方有考试'
+                              : '下方有课程',
                         ),
                       ),
                   ],

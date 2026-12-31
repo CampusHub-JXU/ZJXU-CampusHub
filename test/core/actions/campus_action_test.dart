@@ -39,7 +39,6 @@ void main() {
         CampusActionIds.gradesOpen,
         CampusActionIds.campusCardOpen,
         CampusActionIds.campusCardPayment,
-        CampusActionIds.campusCardLoss,
         CampusActionIds.campusCardRecharge,
         CampusActionIds.campusCardResetPassword,
         CampusActionIds.electricityOpen,
@@ -52,7 +51,6 @@ void main() {
         CampusActionIds.microLifeOpen,
         CampusActionIds.smartRepairOpen,
         CampusActionIds.mentalHealthOpen,
-        CampusActionIds.jiaAiOpen,
         CampusActionIds.shuatiOpen,
       };
       for (final id in required) {
@@ -72,11 +70,6 @@ void main() {
       expect(
         targetOf(CampusActionIds.mentalHealthOpen).routeName,
         'mental-health',
-      );
-      expect(targetOf(CampusActionIds.jiaAiOpen).routeName, 'jia-ai');
-      expect(
-        targetOf(CampusActionIds.campusCardLoss).routeName,
-        'campus-card-loss',
       );
     });
   });

@@ -11,7 +11,7 @@ import '../models/home_today_agenda.dart';
 ///
 /// * **双卡并排模式**（考试与二课均非空）：`IntrinsicHeight + Row + Expanded` 等宽双卡；
 /// * **单卡铺满模式**（仅考试或仅二课）：铺满整行展示清晰条目列表；
-/// * 外框统一为 `AppRadius.card`（20dp）的玻璃卡片，
+/// * 外框统一为 `AppRadius.control`（12dp）的玻璃卡片，
 ///   状态与倒计时标签统一为 `AppRadius.tag`（12dp），零胶囊、零 `BackdropFilter`。
 class HomeTodayAgendaCards extends StatelessWidget {
   const HomeTodayAgendaCards({
@@ -209,9 +209,9 @@ class _AgendaBentoCard extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: CampusGlassCard(
-        radius: AppRadius.card,
+        radius: AppRadius.control,
         onTap: onTap,
-        padding: const EdgeInsets.all(AppSpacing.sm),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.max,
@@ -334,8 +334,8 @@ class _SingleAgendaCard<T> extends StatelessWidget {
     final secondaryTextColor = cs.onSurfaceVariant;
 
     return CampusGlassCard(
-      radius: AppRadius.card,
-      padding: const EdgeInsets.all(AppSpacing.xxs),
+      radius: AppRadius.control,
+      padding: const EdgeInsets.all(AppSpacing.xs),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -348,13 +348,11 @@ class _SingleAgendaCard<T> extends StatelessWidget {
             child: InkWell(
               onTap: onActionTap,
               excludeFromSemantics: true,
-              borderRadius: BorderRadius.circular(AppRadius.control),
+              borderRadius: BorderRadius.circular(AppRadius.cell),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.sm,
-                  AppSpacing.compact,
-                  AppSpacing.compact,
-                  AppSpacing.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.sm,
                 ),
                 child: Row(
                   children: [
@@ -395,9 +393,9 @@ class _SingleAgendaCard<T> extends StatelessWidget {
               ),
             ),
           ),
-          const _AgendaHairlineDivider(indent: 8),
+          const _AgendaHairlineDivider(indent: AppSpacing.sm),
           for (final (index, item) in items.indexed) ...[
-            if (index > 0) const _AgendaHairlineDivider(indent: 8),
+            if (index > 0) const _AgendaHairlineDivider(indent: AppSpacing.sm),
             itemBuilder(item),
           ],
         ],
@@ -530,9 +528,12 @@ class _AgendaRowShell extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         excludeFromSemantics: true,
-        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderRadius: BorderRadius.circular(AppRadius.cell),
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.sm,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -604,7 +605,7 @@ class _AgendaTag extends StatelessWidget {
         decoration: ShapeDecoration(
           color: backgroundColor,
           shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(AppRadius.tag),
+            borderRadius: BorderRadius.circular(AppRadius.tagMark),
           ),
         ),
         child: Padding(

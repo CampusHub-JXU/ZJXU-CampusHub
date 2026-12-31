@@ -103,11 +103,6 @@ class CampusActionRegistry {
       target: RouteActionTarget('campus-card'),
     ),
     const CampusAction(
-      id: CampusActionIds.campusCardLoss,
-      title: '校园卡挂失解挂',
-      target: RouteActionTarget('campus-card-loss'),
-    ),
-    const CampusAction(
       id: CampusActionIds.campusCardPayment,
       title: '付款码',
       target: RouteActionTarget('campus-card-payment'),
@@ -216,11 +211,6 @@ class CampusActionRegistry {
       id: CampusActionIds.mentalHealthOpen,
       title: '心理健康',
       target: RouteActionTarget('mental-health'),
-    ),
-    const CampusAction(
-      id: CampusActionIds.jiaAiOpen,
-      title: '嘉大AI',
-      target: RouteActionTarget('jia-ai'),
     ),
     const CampusAction(
       id: CampusActionIds.physicalTestOpen,

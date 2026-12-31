@@ -30,6 +30,7 @@ void main() {
     bool canShowUpdateAction = false,
     int unreadNoticeCount = 0,
     VoidCallback? onNotificationTap,
+    VoidCallback? onOpenSchedule,
     VoidCallback? onUpdateTap,
     MediaQueryData? mediaQueryData,
   }) async {
@@ -52,7 +53,7 @@ void main() {
                 envStatusText: envStatusText,
                 canShowUpdateAction: canShowUpdateAction,
                 unreadNoticeCount: unreadNoticeCount,
-                onOpenSchedule: () {},
+                onOpenSchedule: onOpenSchedule ?? () {},
                 onNotificationTap: onNotificationTap ?? () {},
                 onUpdateTap: onUpdateTap,
               ),
@@ -369,5 +370,21 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('近期无课 Hero 点击触发进入课表回调', (tester) async {
+    var opened = 0;
+    await pumpHero(
+      tester,
+      hero: const HomeHeroPresentation(
+        kind: HomeHeroKind.noCourseToday,
+        headline: '近期无课',
+        timeText: '',
+      ),
+      onOpenSchedule: () => opened++,
+    );
+
+    await tester.tap(find.text('近期无课'));
+    expect(opened, 1);
   });
 }

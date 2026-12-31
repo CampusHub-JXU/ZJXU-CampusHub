@@ -81,38 +81,6 @@ class _CampusWaterPageState extends State<CampusWaterPage> {
           AppSpacing.xl,
         ),
         children: [
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.water_drop_outlined,
-                      color: cs.primary,
-                      size: 22,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text('直饮水扫码打水', style: text.rowTitleStrong),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '请直接打开微信或支付宝扫一扫，扫描饮水机屏幕上的二维码。'
-                  '二维码会动态刷新，请勿截图或转发。',
-                  style: text.body.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '收费标准：开水 0.35 元/升，冷水 0.3 元/升。',
-                  style: text.meta.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
           _ScanOptionCard(
             key: const Key('campus_water_wechat_scan'),
             icon: Icons.chat_rounded,
@@ -133,19 +101,10 @@ class _CampusWaterPageState extends State<CampusWaterPage> {
             onTap: _launching ? null : _scanWithAlipay,
           ),
           const SizedBox(height: AppSpacing.md),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('使用提示', style: text.rowTitleStrong),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '1. 扫码前请打开手机蓝牙与定位权限，使用期间不要离开卡博士设备详情页。\n'
-                  '2. 用水结束请及时点击“结算”，避免延迟扣款。\n'
-                  '3. 若微信扫一扫无法启动设备，请检查微信定位权限并断开其他蓝牙设备后重试。',
-                  style: text.body.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
+          Center(
+            child: Text(
+              '开水 0.35 元/升，冷水 0.3 元/升',
+              style: text.meta.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
         ],

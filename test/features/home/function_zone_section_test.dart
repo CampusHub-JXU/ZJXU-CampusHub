@@ -520,12 +520,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('常用'), findsNothing);
-    expect(find.text('搜索结果（3）'), findsOneWidget);
+    expect(find.text('搜索结果（2）'), findsOneWidget);
     expect(find.text('一卡通'), findsOneWidget);
-    expect(find.text('挂失解挂'), findsOneWidget);
+    expect(find.text('挂失解挂'), findsNothing);
     expect(find.text('付款码'), findsOneWidget);
     // 结果磁贴；搜索框已改为独立 Prism 液态玻璃，不再计入 AppTileSurface。
-    expect(find.byType(AppTileSurface), findsNWidgets(3));
+    expect(find.byType(AppTileSurface), findsNWidgets(2));
     expect(find.byKey(const Key('function_search_glass')), findsOneWidget);
 
     await tester.enterText(find.byType(EditableText), 'gpa');
@@ -626,7 +626,7 @@ void main() {
       await _pumpSection(tester);
       await tester.enterText(find.byType(EditableText), '校园卡');
       await tester.pumpAndSettle();
-      expect(find.text('搜索结果（3）'), findsOneWidget);
+      expect(find.text('搜索结果（2）'), findsOneWidget);
       expect(_inputFocused(tester), isTrue);
       expect(_ringVisible(_searchRing(tester)), isTrue);
 

@@ -145,10 +145,10 @@ class HomeTodaySection extends StatelessWidget {
     }
 
     final card = CampusGlassCard(
-      radius: AppRadius.card,
+      radius: AppRadius.control,
       onTap: onOpenSchedule,
       child: ClipRSuperellipse(
-        borderRadius: AppRadius.cardBorder,
+        borderRadius: BorderRadius.circular(AppRadius.control),
         child: Stack(
           fit: StackFit.passthrough,
           children: [

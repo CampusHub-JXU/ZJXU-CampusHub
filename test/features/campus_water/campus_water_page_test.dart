@@ -46,17 +46,17 @@ void main() {
     debugResetExternalUrlLauncher();
   });
 
-  testWidgets('展示微信与支付宝双通道、收费标准和使用提示', (tester) async {
+  testWidgets('展示微信与支付宝双通道和收费标准，不堆叠使用说明', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CampusWaterPage()));
 
     expect(find.text('扫码打水'), findsOneWidget);
-    expect(find.text('直饮水扫码打水'), findsOneWidget);
     expect(find.text('微信扫一扫'), findsOneWidget);
     expect(find.text('支付宝扫一扫'), findsOneWidget);
     expect(find.textContaining('开水 0.35 元/升'), findsOneWidget);
     expect(find.textContaining('冷水 0.3 元/升'), findsOneWidget);
-    expect(find.textContaining('二维码会动态刷新'), findsOneWidget);
-    expect(find.textContaining('不要离开卡博士设备详情页'), findsOneWidget);
+    expect(find.text('使用提示'), findsNothing);
+    expect(find.textContaining('二维码会动态刷新'), findsNothing);
+    expect(find.textContaining('不要离开卡博士设备详情页'), findsNothing);
   });
 
   for (final brightness in Brightness.values) {

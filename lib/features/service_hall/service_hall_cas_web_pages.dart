@@ -106,19 +106,3 @@ class MentalHealthPage extends StatelessWidget {
     );
   }
 }
-
-class JiaAiPage extends StatelessWidget {
-  const JiaAiPage({super.key});
-
-  static const serviceUrl = 'https://heling.zjxu.edu.cn/';
-
-  @override
-  Widget build(BuildContext context) {
-    return const CasTicketWebPage(
-      title: '嘉大AI',
-      serviceUrl: serviceUrl,
-      loginDescription: '嘉大AI 需先完成统一认证',
-      preparationFailureMessage: '嘉大AI暂时无法连接',
-    );
-  }
-}
