@@ -50,8 +50,18 @@ class CampusActionExecutor {
       case RouteActionTarget(:final routeName, :final extra):
         await context.pushNamed(routeName, extra: extra);
         return const CampusActionResult(CampusActionStatus.success);
-      case WechatActionTarget(:final url, :final searchKeyword):
-        return _executeWechat(context, action, url, searchKeyword);
+      case WechatActionTarget(
+        :final url,
+        :final searchKeyword,
+        :final officialAccountUsername,
+      ):
+        return _executeWechat(
+          context,
+          action,
+          url,
+          searchKeyword,
+          officialAccountUsername,
+        );
       case WechatScanActionTarget():
         return _executeWechatScan();
       case final ExternalAppActionTarget target:
@@ -152,12 +162,14 @@ class CampusActionExecutor {
     CampusAction action,
     String url,
     String? searchKeyword,
+    String? officialAccountUsername,
   ) {
     return executeWechat(
       context,
       url: url,
       title: action.title,
       searchKeyword: searchKeyword,
+      officialAccountUsername: officialAccountUsername,
     );
   }
 
@@ -185,8 +197,26 @@ class CampusActionExecutor {
     String? failureMessage,
     String? searchKeyword,
     bool autoCopyOnFailure = false,
+    String? officialAccountUsername,
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+
+    // 指定了公众号原始 ID 时优先走 BIZSHORTCUT 直达会话页；未发出 intent 时
+    // 继续走下方原有的 URL / 搜一搜关键词降级链路。
+    if (officialAccountUsername != null &&
+        officialAccountUsername.trim().isNotEmpty) {
+      final accountResult = await WechatLauncher.instance
+          .openOfficialAccountDetailed(officialAccountUsername);
+      if (accountResult.isLaunchRequested) {
+        final label = (searchKeyword != null && searchKeyword.trim().isNotEmpty)
+            ? searchKeyword.trim()
+            : title;
+        final text = '已请求跳转微信「$label」，未关注请先搜索关注';
+        if (messenger != null) AppFeedback.toastOn(messenger, text);
+        return CampusActionResult(CampusActionStatus.success, message: text);
+      }
+    }
+
     final result = await WechatLauncher.instance.openUrlDetailed(url);
 
     // 降级复制物：有搜索关键词写关键词（微信内搜一搜直达服务号/小程序），

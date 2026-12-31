@@ -921,6 +921,42 @@ extension WeChatChannelHandler$$Methods on WeChatChannelHandler {
     ).object<WeChatJniResult>();
   }
 
+  static final _id_openOfficialAccount = WeChatChannelHandler._class
+      .instanceMethodId(
+        r'openOfficialAccount',
+        r'(Ljava/lang/String;)Ledu/zjxu/jxucampushub/platform/wechat/WeChatJniResult;',
+      );
+
+  static final _openOfficialAccount =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
+              )
+            >
+          >('globalEnv_CallObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `public fun openOfficialAccount(username: kotlin.String): edu.zjxu.jxucampushub.platform.wechat.WeChatJniResult`
+  /// The returned object must be released after use, by calling the [release] method.
+  WeChatJniResult openOfficialAccount(jni$_.JString string) {
+    final _$$selfRef = reference;
+    final _$string = string.reference;
+    return _openOfficialAccount(
+      _$$selfRef.pointer,
+      _id_openOfficialAccount.pointer,
+      _$string.pointer,
+    ).object<WeChatJniResult>();
+  }
+
   static final _id_openWeChatApp = WeChatChannelHandler._class.instanceMethodId(
     r'openWeChatApp',
     r'()Ledu/zjxu/jxucampushub/platform/wechat/WeChatJniResult;',

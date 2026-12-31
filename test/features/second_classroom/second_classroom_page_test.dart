@@ -929,6 +929,8 @@ class _FakeWechatGateway implements WechatGateway {
 
   final urls = <String>[];
   int openAppCalls = 0;
+  final officialAccountUsernames = <String>[];
+  WechatLaunchResult? openOfficialAccountResult;
 
   @override
   Future<WechatLaunchResult> openUrl(String sanitizedUrl) async {
@@ -940,6 +942,12 @@ class _FakeWechatGateway implements WechatGateway {
   Future<WechatLaunchResult> openApp() async {
     openAppCalls++;
     return openAppResult;
+  }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    officialAccountUsernames.add(username);
+    return openOfficialAccountResult ?? openUrlResult;
   }
 }
 

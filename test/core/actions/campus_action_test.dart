@@ -59,6 +59,29 @@ void main() {
       }
     });
 
+    test('微信服务号直达目标绑定正确的公众号原始 ID', () {
+      WechatActionTarget targetOf(String id) =>
+          CampusActionRegistry.instance.findById(id)!.target
+              as WechatActionTarget;
+
+      expect(
+        targetOf(CampusActionIds.campusCardRecharge).officialAccountUsername,
+        'gh_e3a27e5de853',
+      );
+      expect(
+        targetOf(CampusActionIds.microLifeOpen).officialAccountUsername,
+        'gh_8f1b1cd49ee8',
+      );
+      expect(
+        targetOf(CampusActionIds.electricityRecharge).officialAccountUsername,
+        'gh_8f1b1cd49ee8',
+      );
+      expect(
+        targetOf(CampusActionIds.landeliWashOpen).officialAccountUsername,
+        'gh_46e8dd4169d6',
+      );
+    });
+
     test('服务大厅移植入口配置正确路由', () {
       RouteActionTarget targetOf(String id) =>
           CampusActionRegistry.instance.findById(id)!.target
@@ -518,6 +541,8 @@ class _FakeWechatGateway implements WechatGateway {
 
   final urls = <String>[];
   int openAppCalls = 0;
+  final officialAccountUsernames = <String>[];
+  WechatLaunchResult? openOfficialAccountResult;
 
   @override
   Future<WechatLaunchResult> openUrl(String sanitizedUrl) async {
@@ -529,5 +554,11 @@ class _FakeWechatGateway implements WechatGateway {
   Future<WechatLaunchResult> openApp() async {
     openAppCalls++;
     return openAppResult;
+  }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    officialAccountUsernames.add(username);
+    return openOfficialAccountResult ?? openUrlResult;
   }
 }

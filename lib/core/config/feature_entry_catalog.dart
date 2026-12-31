@@ -266,6 +266,17 @@ class AppFeaturesConfig {
       keywords: ['后勤', '报修'],
     ),
     const FeatureEntryDefinition(
+      id: 'landeli-wash',
+      title: '兰德力自助洗',
+      subtitle: '洗衣下单、空闲设备查看与在线客服',
+      icon: Icons.local_laundry_service_outlined,
+      accentColor: Color(0xFF1E88E5),
+      primaryActionId: 'landeli-wash.open',
+      sortOrder: 78,
+      category: FeatureEntryCategory.life,
+      keywords: ['洗衣', '兰德力', '洗衣机', '烘干'],
+    ),
+    const FeatureEntryDefinition(
       id: 'one-stop-service',
       title: '校务服务',
       subtitle: '网上办事大厅（WebVPN 访问）',

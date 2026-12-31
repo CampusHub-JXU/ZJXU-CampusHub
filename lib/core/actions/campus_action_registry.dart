@@ -1,5 +1,6 @@
 import '../config/app_config.dart';
 import '../epay100/epay100_gateway.dart';
+import '../wechat/wechat_launcher.dart';
 import 'campus_action.dart';
 import 'campus_action_ids.dart';
 
@@ -113,6 +114,7 @@ class CampusActionRegistry {
       target: WechatActionTarget(
         AppConfig.xiaofubaoRechargeUri.toString(),
         searchKeyword: '嘉兴大学校园卡',
+        officialAccountUsername: WechatOfficialAccounts.campusCard,
       ),
     ),
     const CampusAction(
@@ -142,6 +144,7 @@ class CampusActionRegistry {
       target: WechatActionTarget(
         HeadlessEpay100Gateway.rechargeUrl,
         searchKeyword: '嘉大微生活',
+        officialAccountUsername: WechatOfficialAccounts.microLife,
       ),
     ),
     const CampusAction(
@@ -198,9 +201,22 @@ class CampusActionRegistry {
     const CampusAction(
       id: CampusActionIds.microLifeOpen,
       title: '嘉大微生活',
-      // 后勤 H5 属微信生态：直接拉起微信打开，直达失败时复制「嘉大微生活」
-      // 供搜一搜兜底（与电费充值同一模式），不再走应用内 WebView。
-      target: WechatActionTarget(_microLifeUrl, searchKeyword: '嘉大微生活'),
+      // 直达「嘉大微生活」公众号会话页，底部菜单可进电费/报修等服务；
+      // 直达未发出时降级为复制关键词并拉起微信。
+      target: WechatActionTarget(
+        _microLifeUrl,
+        searchKeyword: '嘉大微生活',
+        officialAccountUsername: WechatOfficialAccounts.microLife,
+      ),
+    ),
+    const CampusAction(
+      id: CampusActionIds.landeliWashOpen,
+      title: '兰德力自助洗',
+      target: WechatActionTarget(
+        'https://mp.weixin.qq.com/s/tivbR29T4j7LWV3QLTVDMw',
+        searchKeyword: '兰德力自助洗',
+        officialAccountUsername: WechatOfficialAccounts.landeliWash,
+      ),
     ),
     const CampusAction(
       id: CampusActionIds.smartRepairOpen,

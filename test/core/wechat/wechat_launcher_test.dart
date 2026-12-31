@@ -19,6 +19,37 @@ void main() {
     expect(uri.queryParameters['thirdAppid'], AppConfig.xiaofubaoThirdAppId);
   });
 
+  group('openOfficialAccountDetailed', () {
+    test('valid gh username goes to official account gateway only', () async {
+      final gateway = _FakeWechatGateway()
+        ..openOfficialAccountResult = const WechatLaunchResult(
+          status: WechatLaunchStatus.launched,
+          sanitizedUrl: '',
+        );
+      WechatLauncher.instance.setGatewayForTesting(gateway);
+
+      final result = await WechatLauncher.instance.openOfficialAccountDetailed(
+        ' gh_e3a27e5de853 ',
+      );
+
+      expect(result.status, WechatLaunchStatus.launched);
+      expect(gateway.officialAccountUsernames, ['gh_e3a27e5de853']);
+      expect(gateway.urls, isEmpty);
+    });
+
+    test('invalid username short-circuits before gateway', () async {
+      final gateway = _FakeWechatGateway();
+      WechatLauncher.instance.setGatewayForTesting(gateway);
+
+      final result = await WechatLauncher.instance.openOfficialAccountDetailed(
+        'not-a-gh',
+      );
+
+      expect(result.status, WechatLaunchStatus.unsupportedUrl);
+      expect(gateway.officialAccountUsernames, isEmpty);
+    });
+  });
+
   group('sanitizeWechatShareUrl', () {
     test('剥离主 URL query 中的一次性认证参数并保留业务参数', () {
       expect(
@@ -217,6 +248,8 @@ void main() {
 class _FakeWechatGateway implements WechatGateway {
   final urls = <String>[];
   int openAppCalls = 0;
+  final officialAccountUsernames = <String>[];
+  WechatLaunchResult? openOfficialAccountResult;
 
   WechatLaunchResult? nextResult;
   WechatLaunchResult? nextAppResult;
@@ -235,6 +268,17 @@ class _FakeWechatGateway implements WechatGateway {
   Future<WechatLaunchResult> openApp() async {
     openAppCalls++;
     return nextAppResult ??
+        const WechatLaunchResult(
+          status: WechatLaunchStatus.launched,
+          sanitizedUrl: '',
+        );
+  }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    officialAccountUsernames.add(username);
+    return openOfficialAccountResult ??
+        nextResult ??
         const WechatLaunchResult(
           status: WechatLaunchStatus.launched,
           sanitizedUrl: '',

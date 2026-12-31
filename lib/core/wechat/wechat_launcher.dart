@@ -114,11 +114,25 @@ String sanitizeWechatShareUrl(String rawUrl) {
       : '$cleanedBase#$cleanedFragment';
 }
 
+/// 已实测直达可用的学校微信公众号原始 ID（gh_）。
+abstract final class WechatOfficialAccounts {
+  /// 嘉兴大学校园卡服务号：底部「校园服务」（充值/余额/挂失）与「消费码」。
+  static const campusCard = 'gh_e3a27e5de853';
+
+  /// 嘉大微生活公众号：底部左菜单进入电费、报修、订水等后勤服务。
+  static const microLife = 'gh_8f1b1cd49ee8';
+
+  /// 兰德力自助洗服务号：底部「开始使用」进入洗衣服务，「在线客服」答疑。
+  static const landeliWash = 'gh_46e8dd4169d6';
+}
+
 /// 微信原生能力网关（默认通过 JNIgen 直调 Kotlin，单测可注入 Fake）。
 abstract interface class WechatGateway {
   Future<WechatLaunchResult> openUrl(String sanitizedUrl);
 
   Future<WechatLaunchResult> openApp();
+
+  Future<WechatLaunchResult> openOfficialAccount(String username);
 }
 
 class _JniWechatGateway implements WechatGateway {
@@ -142,6 +156,28 @@ class _JniWechatGateway implements WechatGateway {
         sanitizedUrl: sanitizedUrl,
       ),
       label: 'JNI 打开微信网页',
+      category: LogCategory.webview,
+    );
+  }
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) async {
+    return AndroidJniBridge.withActivity<WechatLaunchResult>(
+      (arena, activity) {
+        final handler = WeChatChannelHandler(activity)..releasedBy(arena);
+        final jUsername = username.toJString()..releasedBy(arena);
+        final res = handler.openOfficialAccount(jUsername)..releasedBy(arena);
+        return _fromJniResult(res, '', arena);
+      },
+      unavailable: const WechatLaunchResult(
+        status: WechatLaunchStatus.channelUnavailable,
+        sanitizedUrl: '',
+      ),
+      failed: const WechatLaunchResult(
+        status: WechatLaunchStatus.launchFailed,
+        sanitizedUrl: '',
+      ),
+      label: 'JNI 直达微信公众号',
       category: LogCategory.webview,
     );
   }
@@ -203,6 +239,13 @@ class _MethodChannelWechatGateway implements WechatGateway {
   @override
   Future<WechatLaunchResult> openApp() =>
       _invoke(method: 'openWeChatApp', sanitizedUrl: '');
+
+  @override
+  Future<WechatLaunchResult> openOfficialAccount(String username) => _invoke(
+    method: 'openOfficialAccount',
+    arguments: username,
+    sanitizedUrl: '',
+  );
 
   Future<WechatLaunchResult> _invoke({
     required String method,
@@ -284,6 +327,24 @@ class WechatLauncher {
 
     final sanitized = sanitizeWechatShareUrl(trimmedUrl);
     return _gateway.openUrl(sanitized);
+  }
+
+  /// 直达已关注公众号会话页（BIZSHORTCUT 快捷方式，微信侧已关注才进会话页）。
+  Future<WechatLaunchResult> openOfficialAccountDetailed(
+    String username,
+  ) async {
+    final trimmed = username.trim();
+    if (!trimmed.startsWith('gh_') ||
+        trimmed.length < 6 ||
+        trimmed.length > 64 ||
+        !RegExp(r'^[A-Za-z0-9_]+$').hasMatch(trimmed)) {
+      return const WechatLaunchResult(
+        status: WechatLaunchStatus.unsupportedUrl,
+        sanitizedUrl: '',
+        detail: 'invalid official account username',
+      );
+    }
+    return _gateway.openOfficialAccount(trimmed);
   }
 
   /// 只拉起微信 App 本体（不带 URL）。用于 `noHandler` 降级：目标网页在微信

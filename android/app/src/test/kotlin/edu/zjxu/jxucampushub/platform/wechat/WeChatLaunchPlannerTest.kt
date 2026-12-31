@@ -16,11 +16,14 @@ class WeChatLaunchPlannerTest {
         var installed: Boolean = true,
         var handler: Any? = Any(),
         var appLaunchTarget: Any? = Any(),
+        var bizShortcutTarget: Any? = Any(),
         var launchError: Exception? = null,
     ) : WeChatLaunchGateway {
         val launchedTargets = mutableListOf<Any>()
+        val requestedUsernames = mutableListOf<String>()
         var resolveCalls = 0
         var resolveAppCalls = 0
+        var resolveBizCalls = 0
 
         override fun isWeChatInstalled(): Boolean = installed
 
@@ -32,6 +35,12 @@ class WeChatLaunchPlannerTest {
         override fun resolveWeChatAppLaunch(): Any? {
             resolveAppCalls += 1
             return appLaunchTarget
+        }
+
+        override fun resolveOfficialAccountLaunch(username: String): Any? {
+            resolveBizCalls += 1
+            requestedUsernames += username
+            return bizShortcutTarget
         }
 
         override fun launch(resolved: Any) {
@@ -220,6 +229,58 @@ class WeChatLaunchPlannerTest {
         assertEquals(WeChatLaunchPlanner.STATUS_LAUNCH_FAILED, result.status)
         assertEquals(WeChatLaunchPlanner.ROUTE_WECHAT_APP_SCHEME, result.route)
         assertEquals("TestException", result.detail)
+    }
+
+    // ---------- openOfficialAccount ----------
+
+    @Test
+    fun `openOfficialAccount invalid username returns unsupported_url`() {
+        val gateway = FakeGateway()
+        for (raw in listOf("", "  ", "example", "gh_bad!id", "gh_a")) {
+            val result = plannerWith(gateway).openOfficialAccount(raw)
+            assertEquals("username: $raw", WeChatLaunchPlanner.STATUS_UNSUPPORTED_URL, result.status)
+        }
+        assertEquals(0, gateway.resolveBizCalls)
+        assertTrue(gateway.launchedTargets.isEmpty())
+    }
+
+    @Test
+    fun `openOfficialAccount not installed returns not_installed`() {
+        val gateway = FakeGateway(installed = false)
+        val result = plannerWith(gateway).openOfficialAccount("gh_e3a27e5de853")
+        assertEquals(WeChatLaunchPlanner.STATUS_NOT_INSTALLED, result.status)
+        assertEquals(WeChatLaunchPlanner.ROUTE_BIZ_SHORTCUT, result.route)
+        assertEquals(0, gateway.resolveBizCalls)
+        assertTrue(gateway.launchedTargets.isEmpty())
+    }
+
+    @Test
+    fun `openOfficialAccount no handler returns no_handler`() {
+        val gateway = FakeGateway(bizShortcutTarget = null)
+        val result = plannerWith(gateway).openOfficialAccount("gh_8f1b1cd49ee8")
+        assertEquals(WeChatLaunchPlanner.STATUS_NO_HANDLER, result.status)
+        assertEquals(WeChatLaunchPlanner.ROUTE_BIZ_SHORTCUT, result.route)
+        assertTrue(gateway.launchedTargets.isEmpty())
+    }
+
+    @Test
+    fun `openOfficialAccount launches trimmed username with biz_shortcut route`() {
+        val target = Any()
+        val gateway = FakeGateway(bizShortcutTarget = target)
+        val result = plannerWith(gateway).openOfficialAccount(" gh_e3a27e5de853 ")
+        assertEquals(WeChatLaunchPlanner.STATUS_LAUNCHED, result.status)
+        assertEquals(WeChatLaunchPlanner.ROUTE_BIZ_SHORTCUT, result.route)
+        assertEquals(listOf("gh_e3a27e5de853"), gateway.requestedUsernames)
+        assertEquals(listOf(target), gateway.launchedTargets)
+    }
+
+    @Test
+    fun `openOfficialAccount launch exception returns launch_failed`() {
+        val gateway = FakeGateway(launchError = SecurityException("denied"))
+        val result = plannerWith(gateway).openOfficialAccount("gh_e3a27e5de853")
+        assertEquals(WeChatLaunchPlanner.STATUS_LAUNCH_FAILED, result.status)
+        assertEquals(WeChatLaunchPlanner.ROUTE_BIZ_SHORTCUT, result.route)
+        assertEquals("SecurityException", result.detail)
     }
 
     // ---------- channel map shape ----------
