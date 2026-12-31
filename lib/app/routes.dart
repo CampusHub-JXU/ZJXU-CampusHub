@@ -45,6 +45,7 @@ import '../features/home/home_zone_controller.dart';
 import '../features/dorm_electricity/dorm_electricity_page.dart';
 import '../features/dorm_electricity/dorm_electricity_settings_page.dart';
 import '../features/qzxy_bath/qzxy_bath_page.dart';
+import '../features/campus_water/campus_water_page.dart';
 import '../features/second_classroom/second_classroom_page.dart';
 import '../features/second_classroom/second_classroom_rules_page.dart';
 import '../features/changxing_jiada/changxing_back_school_form_page.dart';
@@ -381,6 +382,11 @@ final GoRouter appRouter = GoRouter(
       path: '/qzxy-bath',
       name: 'qzxy-bath',
       builder: (context, state) => const QzxyBathPage(),
+    ),
+    _appRoute(
+      path: '/campus-water',
+      name: 'campus-water',
+      builder: (context, state) => const CampusWaterPage(),
     ),
     _appRoute(
       path: '/external-webview',
