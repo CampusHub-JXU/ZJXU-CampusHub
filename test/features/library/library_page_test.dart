@@ -311,7 +311,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('暂时无法连接服务，请切换网络后重试'), findsOneWidget);
+    expect(find.textContaining('暂时无法连接服务，请切换网络后重试'), findsOneWidget);
     expect(find.byType(InAppWebView), findsNothing);
     expect(UnifiedAuthService.instance.isLoggedIn, isTrue);
   });

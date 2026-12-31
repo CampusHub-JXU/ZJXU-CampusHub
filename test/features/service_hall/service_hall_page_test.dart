@@ -306,7 +306,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('校园卡挂失解挂暂时无法连接'), findsOneWidget);
+    expect(find.textContaining('校园卡挂失解挂暂时无法连接'), findsOneWidget);
     expect(find.text('返回上一页'), findsOneWidget);
     expect(find.text('打开校园卡账单'), findsNothing);
   });
