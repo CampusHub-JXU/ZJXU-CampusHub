@@ -8,9 +8,14 @@ import {
   shiftDay,
 } from '../src/index.js';
 
-function createMockD1({ failOnDailyInsert = false } = {}) {
+function createMockD1({ failOnDailyInsert = false, failOnRateTable = false } = {}) {
   const seen = new Set();
   const daily = new Map();
+  const rate = new Map();
+
+  function sumDayCount(day) {
+    return daily.get(day)?.active_count ?? 0;
+  }
 
   function makeStmt(sql) {
     let bound = [];
@@ -22,8 +27,33 @@ function createMockD1({ failOnDailyInsert = false } = {}) {
         return stmt;
       },
       async run(ctx = { lastChanges: 0 }) {
+        if (sql.includes('CREATE TABLE IF NOT EXISTS dau_rate_bucket')) {
+          if (failOnRateTable) {
+            throw new Error('Simulated D1 failure creating dau_rate_bucket');
+          }
+          ctx.lastChanges = 0;
+          return { meta: { changes: 0 } };
+        }
+        if (sql.includes('INSERT INTO dau_rate_bucket')) {
+          const [windowStartMs, ipHash, updatedAt] = bound;
+          const key = `${windowStartMs}:${ipHash}`;
+          const prev = rate.get(key);
+          rate.set(key, {
+            window_start_ms: windowStartMs,
+            ip_hash: ipHash,
+            hits: (prev?.hits ?? 0) + 1,
+            updated_at: updatedAt,
+          });
+          ctx.lastChanges = 1;
+          return { meta: { changes: 1 } };
+        }
         if (sql.includes('INSERT OR IGNORE INTO dau_seen')) {
-          const [day, tokenHash] = bound;
+          const [day, tokenHash, windowStartMs, ipHash, maxPerWindow, maxDailyInserts] = bound;
+          const bucketHits = rate.get(`${windowStartMs}:${ipHash}`)?.hits ?? 0;
+          if (bucketHits > maxPerWindow || sumDayCount(day) >= maxDailyInserts) {
+            ctx.lastChanges = 0;
+            return { meta: { changes: 0 } };
+          }
           const key = `${day}:${tokenHash}`;
           if (seen.has(key)) {
             ctx.lastChanges = 0;
@@ -60,11 +90,29 @@ function createMockD1({ failOnDailyInsert = false } = {}) {
               removed += 1;
             }
           }
+          ctx.lastChanges = removed;
+          return { meta: { changes: removed } };
+        }
+        if (sql.includes('DELETE FROM dau_rate_bucket')) {
+          const [cutoffMs] = bound;
+          let removed = 0;
+          for (const [key, row] of Array.from(rate.entries())) {
+            if (row.window_start_ms < cutoffMs) {
+              rate.delete(key);
+              removed += 1;
+            }
+          }
+          ctx.lastChanges = removed;
           return { meta: { changes: removed } };
         }
         throw new Error(`Unexpected SQL run: ${sql}`);
       },
       async all() {
+        if (sql.includes('AS window_hits')) {
+          const [windowStartMs, ipHash, day] = bound;
+          const hits = rate.get(`${windowStartMs}:${ipHash}`)?.hits ?? 0;
+          return { results: [{ window_hits: hits, day_count: sumDayCount(day) }] };
+        }
         if (sql.includes('WHERE day >= ?1 AND day <= ?2')) {
           const [from, to] = bound;
           const results = Array.from(daily.values())
@@ -105,6 +153,7 @@ function createMockD1({ failOnDailyInsert = false } = {}) {
   return {
     seen,
     daily,
+    rate,
     prepare(sql) {
       return makeStmt(sql);
     },
@@ -113,11 +162,18 @@ function createMockD1({ failOnDailyInsert = false } = {}) {
       const dailySnapshot = new Map(
         Array.from(daily.entries()).map(([k, v]) => [k, { ...v }]),
       );
+      const rateSnapshot = new Map(
+        Array.from(rate.entries()).map(([k, v]) => [k, { ...v }]),
+      );
       const ctx = { lastChanges: 0 };
       const results = [];
       try {
         for (const stmt of stmts) {
-          results.push(await stmt.run(ctx));
+          results.push(
+            stmt.sql.trimStart().toUpperCase().startsWith('SELECT')
+              ? await stmt.all()
+              : await stmt.run(ctx),
+          );
         }
         return results;
       } catch (err) {
@@ -125,6 +181,8 @@ function createMockD1({ failOnDailyInsert = false } = {}) {
         for (const item of seenSnapshot) seen.add(item);
         daily.clear();
         for (const [k, v] of dailySnapshot.entries()) daily.set(k, v);
+        rate.clear();
+        for (const [k, v] of rateSnapshot.entries()) rate.set(k, v);
         throw err;
       }
     },
@@ -317,6 +375,140 @@ test('GET /api/v1/dau/summary & export.csv enforce auth, compute KPIs, and filte
   assert.match(csv, /^day,active_count,updated_at/);
   assert.match(csv, /"2026-12-05","15"/);
   assert.equal(shiftDay('2026-12-01', -1), '2026-11-30');
+});
+
+test('POST /api/v1/dau rate-limits per CF-Connecting-IP ignoring spoofed XFF and stores no plaintext IP', async () => {
+  const DB = createMockD1();
+  const env = { DB, DAU_RATE_MAX_PER_WINDOW: '5', TELEMETRY_RATE_SALT: 'pepper-1' };
+  const day = shanghaiDay(FIXED_NOW);
+
+  const post = (tokenChar, ip, xff) => {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-App-Client': 'jxu-campushub',
+      ...(ip ? { 'CF-Connecting-IP': ip } : {}),
+      ...(xff ? { 'X-Forwarded-For': xff } : {}),
+    };
+    return handleRequest(
+      new Request('https://telemetry.fhfanshu.xyz/api/v1/dau', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ day, dailyToken: tokenChar.repeat(64) }),
+      }),
+      env,
+      FIXED_NOW,
+    );
+  };
+
+  for (let i = 1; i <= 5; i += 1) {
+    const res = await post(String(i), '203.0.113.10');
+    assert.equal(res.status, 200);
+  }
+  // 伪造 XFF 不影响以 CF-Connecting-IP 为键的限流判定
+  const blocked = await post('6', '203.0.113.10', '198.51.100.99');
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get('Retry-After')) >= 1);
+  assert.equal((await blocked.json()).error, 'Rate limit exceeded');
+
+  // 不同来源 IP 不受牵连
+  const otherIp = await post('7', '203.0.113.11');
+  assert.equal(otherIp.status, 200);
+
+  // 攻击 IP 只计入前 5 个（第 6 个被 429 拦截），另一个 IP 正常计入 1 个，总计 6
+  assert.equal(DB.daily.get(day)?.active_count, 6);
+  for (const row of DB.rate.values()) {
+    assert.equal(JSON.stringify(row).includes('203.0.113.10'), false);
+    assert.equal(JSON.stringify(row).includes('203.0.113.11'), false);
+    assert.match(row.ip_hash, /^[0-9a-f]{64}$/);
+  }
+});
+
+test('POST /api/v1/dau enforces daily insertion cap across distinct IPs', async () => {
+  const DB = createMockD1();
+  const env = { DB, DAU_MAX_DAILY_INSERTS: '2' };
+  const day = shanghaiDay(FIXED_NOW);
+  const tokens = ['a', 'b', 'c'];
+
+  for (let i = 0; i < 2; i += 1) {
+    const res = await handleRequest(
+      new Request('https://telemetry.fhfanshu.xyz/api/v1/dau', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-App-Client': 'jxu-campushub',
+          'CF-Connecting-IP': `203.0.113.${20 + i}`,
+        },
+        body: JSON.stringify({ day, dailyToken: tokens[i].repeat(64) }),
+      }),
+      env,
+      FIXED_NOW,
+    );
+    assert.equal(res.status, 200);
+  }
+
+  const capped = await handleRequest(
+    new Request('https://telemetry.fhfanshu.xyz/api/v1/dau', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-App-Client': 'jxu-campushub',
+        'CF-Connecting-IP': '203.0.113.30',
+      },
+      body: JSON.stringify({ day, dailyToken: tokens[2].repeat(64) }),
+    }),
+    env,
+    FIXED_NOW,
+  );
+  assert.equal(capped.status, 429);
+  assert.equal((await capped.json()).error, 'Daily insertion cap reached');
+  assert.ok(Number(capped.headers.get('Retry-After')) >= 1);
+  assert.equal(DB.daily.get(day)?.active_count, 2);
+});
+
+test('POST /api/v1/dau fails closed when rate-limit storage cannot be prepared', async () => {
+  const DB = createMockD1({ failOnRateTable: true });
+  const res = await handleRequest(
+    new Request('https://telemetry.fhfanshu.xyz/api/v1/dau', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-App-Client': 'jxu-campushub',
+        'CF-Connecting-IP': '203.0.113.40',
+      },
+      body: JSON.stringify({ day: '2026-12-05', dailyToken: TOKEN_A }),
+    }),
+    { DB },
+    FIXED_NOW,
+  );
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).ok, false);
+  assert.equal(DB.seen.size, 0);
+  assert.equal(DB.daily.size, 0);
+  assert.equal(DB.rate.size, 0);
+});
+
+test('POST /api/v1/dau rate-limit batch failure rolls back all writes (fail-closed)', async () => {
+  const DB = createMockD1({ failOnDailyInsert: true });
+  await assert.rejects(
+    () =>
+      handleRequest(
+        new Request('https://telemetry.fhfanshu.xyz/api/v1/dau', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-App-Client': 'jxu-campushub',
+            'CF-Connecting-IP': '203.0.113.50',
+          },
+          body: JSON.stringify({ day: '2026-12-05', dailyToken: TOKEN_A }),
+        }),
+        { DB },
+        FIXED_NOW,
+      ),
+    /Simulated D1 failure/,
+  );
+  assert.equal(DB.seen.size, 0);
+  assert.equal(DB.daily.size, 0);
+  assert.equal(DB.rate.size, 0);
 });
 
 test('GET /dashboard serves responsive admin HTML without embedding admin token', async () => {
