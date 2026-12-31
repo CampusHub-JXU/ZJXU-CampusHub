@@ -28,7 +28,7 @@ void main() {
     expect(notices.first.title, '关于举办2026年嘉兴大学大学生数学建模竞赛校内选拔赛的通知');
     expect(
       notices.first.url,
-      'http://sjjx.zjxu.edu.cn/sjjx/shownews.aspx?ptype=js&newsno=1907',
+      'https://sjjx.zjxu.edu.cn/sjjx/shownews.aspx?ptype=js&newsno=1907',
     );
     expect(notices.first.category, '学科竞赛');
     expect(notices.first.date, '2026-04-09');
@@ -36,7 +36,7 @@ void main() {
     expect(notices.last.category, '毕业设计');
     expect(
       notices.last.url,
-      'http://sjjx.zjxu.edu.cn/sjjx/shownews.aspx?ptype=lw&newsno=203',
+      'https://sjjx.zjxu.edu.cn/sjjx/shownews.aspx?ptype=lw&newsno=203',
     );
     expect(notices.last.date, '2026-04-08');
   });

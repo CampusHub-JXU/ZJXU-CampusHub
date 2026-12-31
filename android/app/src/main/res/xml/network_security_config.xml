@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文 HTTP 白名单（清单、原因与复查记录见 docs/network-cleartext-audit.md）：
+  仅放行仍在使用明文的精确域名，禁止全局放开明文。
+  jwc / zhx 的具体路径前缀由原生 CampusDirectHttpClient 进一步收窄。
+-->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">jdhq.wap.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">ecard.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">job.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">jdxljk.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">lxxt.zjxu.edu.cn</domain>
-        <domain includeSubdomains="true">sjjx.zjxu.edu.cn</domain>
+        <domain includeSubdomains="false">jdhq.wap.zjxu.edu.cn</domain>
+        <!-- 一卡通 8012/8013 端口仅监听 HTTP（HTTPS 连接超时，2026-12-31 实测）。 -->
+        <domain includeSubdomains="false">ecard.zjxu.edu.cn</domain>
+        <!-- 离校系统 HTTPS 握手失败，保留待学校侧确认。 -->
+        <domain includeSubdomains="false">lxxt.zjxu.edu.cn</domain>
+        <!-- 体测学生服务平台 CAS service 绑定 http:// 回调地址，暂保持明文。 -->
         <domain includeSubdomains="false">jkjy.zjxu.edu.cn</domain>
         <!-- 教务处博达站群的 CAS 回调仍使用 http://jwc.zjxu.edu.cn/
-             system/resource/code/auth/clogin.jsp；仅该站点允许明文，
-             具体路径白名单由 CampusDirectHttpClient 强制。 -->
+             system/resource/code/auth/clogin.jsp；仅该路径前缀由原生层放行。 -->
         <domain includeSubdomains="false">jwc.zjxu.edu.cn</domain>
         <!-- 畅行嘉大 CAS 回调仍是 8443 明文；仅该回调路径由原生层放行。 -->
         <domain includeSubdomains="false">zhx.zjxu.edu.cn</domain>

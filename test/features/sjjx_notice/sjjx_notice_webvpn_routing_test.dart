@@ -10,7 +10,7 @@ import 'package:jxu_campus_hub/core/network/webvpn_compat.dart';
 import 'package:jxu_campus_hub/features/sjjx_notice/sjjx_notice_service.dart';
 
 const _directListUrl =
-    'http://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao';
+    'https://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao';
 const _listHtml = '''
 <html>
   <head><title>实践教学通知</title></head>

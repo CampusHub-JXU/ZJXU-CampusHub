@@ -1001,14 +1001,14 @@ class CampusDirectHttpClient(
         /** 畅行嘉大 8443 CAS 回调路径前缀，仅此前缀允许明文。 */
         internal const val CLEARTEXT_ZHX_AUTH_PATH_PREFIX = "/api/wap/cas_login_back"
 
-        /** 与 network_security_config.xml 对齐的明文站点（整站允许）。 */
+        /**
+         * 与 network_security_config.xml 对齐的明文精确域名（仅精确主机、不含子域）。
+         * 审计清单与收紧依据见 docs/network-cleartext-audit.md。
+         */
         internal val CLEARTEXT_HOSTS = setOf(
             "jdhq.wap.zjxu.edu.cn",
             "ecard.zjxu.edu.cn",
-            "job.zjxu.edu.cn",
-            "jdxljk.zjxu.edu.cn",
             "lxxt.zjxu.edu.cn",
-            "sjjx.zjxu.edu.cn",
             "jkjy.zjxu.edu.cn",
         )
 

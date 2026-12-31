@@ -14,9 +14,21 @@ import '../../core/network/route_failure.dart';
 import '../../core/network/webvpn_compat.dart';
 import 'sjjx_notice_model.dart';
 
-const _sjjxNoticeBaseUrl = 'http://sjjx.zjxu.edu.cn/sjjx/';
+const _sjjxNoticeBaseUrl = 'https://sjjx.zjxu.edu.cn/sjjx/';
 const _sjjxNoticeListUrl =
-    'http://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao';
+    'https://sjjx.zjxu.edu.cn/sjjx/morenews.aspx?NewsType=gonggao';
+
+/// 学校 `http://sjjx...` 已 307 跳转到 HTTPS（证书链验证通过，2026-12-31 实测）。
+/// 详情链接统一升级为 HTTPS，避免 WebView/直连再走明文 HTTP。
+String normalizeSjjxNoticeUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri != null &&
+      uri.scheme.toLowerCase() == 'http' &&
+      uri.host.toLowerCase() == 'sjjx.zjxu.edu.cn') {
+    return uri.replace(scheme: 'https').toString();
+  }
+  return rawUrl;
+}
 
 @visibleForTesting
 bool looksLikeSjjxResponseNeedsUnifiedAuth(Response<List<int>> response) {
@@ -149,7 +161,9 @@ List<SjjxNotice> parseSjjxNoticeListHtml(String html) {
     notices.add(
       SjjxNotice(
         title: rawTitle,
-        url: href.startsWith('http') ? href : '$_sjjxNoticeBaseUrl$href',
+        url: normalizeSjjxNoticeUrl(
+          href.startsWith('http') ? href : '$_sjjxNoticeBaseUrl$href',
+        ),
         category: category,
         date: date,
       ),
@@ -307,13 +321,18 @@ class SjjxNoticeService {
 
   static bool _isSjjxBusinessUrl(Uri uri) {
     if (uri.host.toLowerCase() == 'sjjx.zjxu.edu.cn') {
-      return uri.path.startsWith('/sjjx/');
+      return uri.scheme == 'https' && uri.path.startsWith('/sjjx/');
     }
-    final proxyRoot = Uri.parse(
+    final proxyPath = uri.path;
+    final httpProxyRoot = Uri.parse(
       WebVpnCompat.instance.buildProxyUrl('http://sjjx.zjxu.edu.cn/sjjx/'),
     );
-    return uri.host.toLowerCase() == proxyRoot.host &&
-        uri.path.startsWith(proxyRoot.path);
+    final httpsProxyRoot = Uri.parse(
+      WebVpnCompat.instance.buildProxyUrl(_sjjxNoticeBaseUrl),
+    );
+    return uri.host.toLowerCase() == httpProxyRoot.host &&
+        (proxyPath.startsWith(httpProxyRoot.path) ||
+            proxyPath.startsWith(httpsProxyRoot.path));
   }
 
   @visibleForTesting
