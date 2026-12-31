@@ -137,5 +137,28 @@ void main() {
         isFalse,
       );
     });
+
+    test('accepts forced student evaluation redirect as login success', () {
+      expect(
+        ZhengfangAuth.instance.isLoginSuccess(
+          302,
+          '/jwglxt/xspjgl/xspj_cxXspjIndex.html?gnmkdm=index&layout=default',
+          '',
+        ),
+        isTrue,
+      );
+      expect(
+        ZhengfangAuth.instance.isLoginSuccess(
+          200,
+          '',
+          '<form id="requestMap">'
+              '<input type="hidden" id="sessionUserKey" value="x" />'
+              '<input type="hidden" id="gnmkdmKey" value="N105515" />'
+              '</form><script>window.location.href='
+              '"/jwglxt/xspjgl/xspj_cxXspjIndex.html";</script>',
+        ),
+        isTrue,
+      );
+    });
   });
 }

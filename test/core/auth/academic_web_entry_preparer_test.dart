@@ -355,6 +355,38 @@ void main() {
       expect(urls, [_trustedXs]);
     });
 
+    test('直连探测到强制学生评教 -> NeedsEvaluation，并同步评教页请求头', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
+
+      final modes = <ZhengfangMode>[];
+      final urls = <String>[];
+      final result = await _preparer(
+        academicSessionProber: (mode, url, _) async {
+          expect(mode, ZhengfangMode.direct);
+          expect(url, _trustedXs);
+          return AcademicEntrySessionStatus.studentEvaluationRequired;
+        },
+        cookieSyncer: (mode, _) async => modes.add(mode),
+        headerBuilder: (mode, url) async {
+          urls.add(url);
+          return const {'Referer': 'eval'};
+        },
+      ).prepare();
+
+      final evaluation = result as AcademicWebEntryNeedsEvaluation;
+      expect(evaluation.selectedMode, ZhengfangMode.direct);
+      expect(
+        evaluation.url,
+        'https://jwzx.zjxu.edu.cn/jwglxt/xspjgl/xspj_cxXspjIndex.html'
+        '?gnmkdm=index&layout=default',
+      );
+      expect(evaluation.headers['Referer'], 'eval');
+      expect(modes, [ZhengfangMode.direct]);
+      expect(urls, [evaluation.url]);
+      expect(ZhengfangAuth.instance.studentEvaluationRequired, isTrue);
+    });
+
     test('教务会话缺失且 CAS 已登录：自动走 CAS SSO 换票后探测并就绪', () async {
       ZhengfangAuth.instance.debugSetSession(active: false, studentId: null);
       UnifiedAuthService.instance.debugSetSession(active: true, account: 'U');
@@ -710,6 +742,78 @@ void main() {
       expect(result, AcademicEntrySessionStatus.academicLoginRequired);
       expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
       expect(ZhengfangAuth.instance.currentStudentId, 'A');
+    });
+
+    test('302 跳转强制学生评教页 -> studentEvaluationRequired 并记录标记', () async {
+      ZhengfangAuth.instance.debugSetSession(active: true, studentId: 'A');
+      final adapter = await prepareDirectAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        '',
+        statusCode: 302,
+        headers: {
+          'location': [
+            '/jwglxt/xspjgl/xspj_cxXspjIndex.html?gnmkdm=index&layout=default',
+          ],
+        },
+      );
+
+      final result = await ZhengfangAuth.instance.probeTrustedEntrySession(
+        mode: ZhengfangMode.direct,
+        requestUrl: _trustedXs,
+      );
+
+      expect(result, AcademicEntrySessionStatus.studentEvaluationRequired);
+      expect(ZhengfangAuth.instance.studentEvaluationRequired, isTrue);
+      expect(
+        ZhengfangAuth.instance.studentEvaluationUrl,
+        contains('xspj_cxXspjIndex.html'),
+      );
+      expect(ZhengfangAuth.instance.isLoggedIn, isTrue);
+    });
+
+    test('200 正常学生菜单含评教链接 -> authenticated，不误判为评教拦截', () async {
+      final adapter = await prepareDirectAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        '<html><body><form id="requestMap">'
+            '<input type="hidden" id="sessionUserKey" value="x" />'
+            '<input type="hidden" id="gnmkdmKey" value="N105515" />'
+            '</form>'
+            '<a data-url="/kbcx/xskbcx_cxXskbcxIndex.html">学生课表查询</a>'
+            '<a data-url="/xspjgl/xspj_cxXspjIndex.html">学生评教</a>'
+            '</body></html>',
+      );
+
+      final result = await ZhengfangAuth.instance.probeTrustedEntrySession(
+        mode: ZhengfangMode.direct,
+        requestUrl: _trustedXs,
+      );
+
+      expect(result, AcademicEntrySessionStatus.authenticated);
+      expect(ZhengfangAuth.instance.studentEvaluationRequired, isFalse);
+    });
+
+    test('200 强制评教跳转页 -> studentEvaluationRequired', () async {
+      final adapter = await prepareDirectAdapter();
+      adapter.registerText(
+        'GET',
+        '/jwglxt/xtgl/index_initMenu.html',
+        '<html><body><form id="requestMap">'
+            '<input type="hidden" id="sessionUserKey" value="x" />'
+            '<input type="hidden" id="gnmkdmKey" value="N105515" />'
+            '</form><script>window.location.href='
+            '"/jwglxt/xspjgl/xspj_cxXspjIndex.html";</script></body></html>',
+      );
+
+      final result = await ZhengfangAuth.instance.probeTrustedEntrySession(
+        mode: ZhengfangMode.direct,
+        requestUrl: _trustedXs,
+      );
+
+      expect(result, AcademicEntrySessionStatus.studentEvaluationRequired);
     });
 
     test('302 跳转受信 origin 的已认证教务页面 -> authenticated', () async {

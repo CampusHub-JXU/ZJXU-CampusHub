@@ -711,7 +711,9 @@ class DormElectricityService {
 
     final prefs = await _ensurePrefs();
     bool stillOwned() =>
-        identityIntact() && prefs.getString(roomOwnerKey) == owner;
+        identityIntact() &&
+        prefs.getString(roomOwnerKey) == owner &&
+        (prefs.getBool(keyAlertEnabled) ?? false);
     if (!stillOwned()) return;
 
     final today = todayString();

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/unified_auth.dart';
 import '../../core/network/webvpn_compat.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/app_typography.dart';
@@ -38,7 +39,32 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
   @override
   void initState() {
     super.initState();
+    UnifiedAuthService.instance.addListener(_onAuthChanged);
     unawaited(_fetch());
+  }
+
+  @override
+  void dispose() {
+    UnifiedAuthService.instance.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    _gen++;
+    final loggedIn = UnifiedAuthService.instance.isLoggedIn;
+    setState(() {
+      _page = null;
+      _updatedAt = null;
+      _loading = false;
+      _refreshFailed = false;
+      _token = null;
+      _tokenGuard = null;
+      _renewing.clear();
+      _error = loggedIn
+          ? const LibrarySessionChangedException()
+          : const LibraryApiException(_notLoggedIn);
+    });
   }
 
   /// 与 `LibraryService._mapDioError` 的 401 文案一致；命中即清缓存令牌。
@@ -47,6 +73,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
 
   bool _history = false;
   String? _token;
+  LibrarySessionGuard? _tokenGuard;
 
   // 缓存优先：已有数据时刷新不换骨架、不替换列表；仅首次（无数据）显示骨架 /
   // 整页错误。[_gen] 让切换分段 / 重复刷新后的旧结果被丢弃。
@@ -63,6 +90,7 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     final token = await _resolveToken(guard);
     LibrarySession.instance.ensureGuard(guard);
     _token = token;
+    _tokenGuard = guard;
     if (token == null || token.isEmpty) {
       throw const LibraryApiException(_notLoggedIn);
     }
@@ -155,8 +183,8 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
 
   Future<void> _renew(LibraryBorrowItem item) async {
     final token = _token;
-    if (token == null || token.isEmpty) return;
-    final guard = LibrarySession.instance.captureGuard();
+    final guard = _tokenGuard;
+    if (token == null || token.isEmpty || guard == null) return;
     setState(() => _renewing.add(item.renewId));
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -171,6 +199,8 @@ class _LibraryBorrowsPageState extends State<LibraryBorrowsPage> {
     } on LibraryApiException catch (error) {
       if (error.message == _expiredTokenMessage) {
         LibrarySession.instance.clearToken();
+        _token = null;
+        _tokenGuard = null;
       }
       if (messenger != null) AppFeedback.toastOn(messenger, error.message);
     } on LibrarySessionChangedException catch (error) {

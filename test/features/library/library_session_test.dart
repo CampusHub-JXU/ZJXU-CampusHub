@@ -105,6 +105,25 @@ void main() {
     expect(LibrarySession.instance.accessToken, isNull);
   });
 
+  test('捕获轮询期间登出：停止后续读取，不再空转到重试次数用尽', () async {
+    var reads = 0;
+    LibrarySession.instance.debugMaxAttempts = 5;
+    LibrarySession.instance.debugRetryInterval = Duration.zero;
+    LibrarySession.instance.debugTokenReadOverride = () async {
+      reads++;
+      if (reads == 1) {
+        await UnifiedAuthService.instance.markLoggedOut();
+        return '';
+      }
+      return '';
+    };
+
+    await LibrarySession.instance.debugCapture();
+
+    expect(reads, 1);
+    expect(LibrarySession.instance.accessToken, isNull);
+  });
+
   test('捕获轮询期间同账号重登（epoch 变化）：迟到的令牌被丢弃', () async {
     var reads = 0;
     LibrarySession.instance.debugMaxAttempts = 2;

@@ -58,6 +58,39 @@ class _BalanceGateway implements Epay100Gateway {
   Future<void> invalidate() async {}
 }
 
+/// 余额查询挂起在第一轮 RPC，供「请求在途时用户关闭预警」的并发用例使用。
+class _GatedBalanceGateway implements Epay100Gateway {
+  _GatedBalanceGateway(this.balance);
+
+  final String balance;
+  final started = Completer<void>();
+  final gate = Completer<void>();
+
+  @override
+  Future<String> call(String method, Map<String, String> data) async {
+    if (method != 'app.electric.getRoomBalance') {
+      throw StateError('unexpected gateway call: $method');
+    }
+    if (!started.isCompleted) started.complete();
+    await gate.future;
+    return jsonEncode({
+      'code': '200',
+      'msg': 'SUC0000',
+      'data': {
+        'balance_list': [
+          {'id': data['L4_room_id'], 'name': 'room', 'balance': balance},
+        ],
+      },
+    });
+  }
+
+  @override
+  void debugReset() {}
+
+  @override
+  Future<void> invalidate() async {}
+}
+
 /// 轮询等待异步链路推进（测试无 FakeAsync，用真实微任务 + 极短延迟）。
 Future<void> _waitUntil(bool Function() condition) async {
   for (var i = 0; i < 400 && !condition(); i++) {
@@ -534,6 +567,28 @@ void main() {
     final today =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     expect(prefs.getString('dorm_alert_last_notified_date'), today);
+  });
+
+  test('checkAndAlert 查询在途时关闭预警：返回后不得再发低电通知', () async {
+    loginAs('A');
+    await DormElectricityService.instance.saveRoomConfig(_configA);
+    await DormElectricityService.instance.setAlertEnabled(true);
+    await DormElectricityService.instance.setAlertThreshold(20);
+    final gateway = _GatedBalanceGateway('5');
+    DormElectricityService.instance.debugSetGateway(gateway);
+
+    var alerts = 0;
+    final check = DormElectricityService.instance.checkAndAlert(
+      onAlert: ({required value, required threshold}) => alerts++,
+    );
+    await gateway.started.future;
+    await DormElectricityService.instance.setAlertEnabled(false);
+    gateway.gate.complete();
+    await check;
+
+    expect(alerts, 0);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('dorm_alert_last_notified_date'), isFalse);
   });
 
   test('logged-out checkAndAlert does nothing', () async {

@@ -135,6 +135,8 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   String? _refreshFailureMessage;
   bool _openingInWeChat = false;
   int? _detailLoadingId;
+  int _syncGeneration = 0;
+  SecondClassroomActivityQuery? _activeSyncQuery;
   DateTime? _cacheUpdatedAt;
   SecondClassroomAuthState _authState = SecondClassroomAuthState.unavailable;
   bool _authChecked = false;
@@ -370,7 +372,15 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     required bool showInitialLoading,
   }) async {
     final query = _query.copyWith(page: 1);
-    if (!showInitialLoading && _refreshing) return;
+    final active = _activeSyncQuery;
+    if (!showInitialLoading &&
+        _refreshing &&
+        active != null &&
+        _sameQuery(active, query)) {
+      return;
+    }
+    final syncGeneration = ++_syncGeneration;
+    _activeSyncQuery = query;
 
     setState(() {
       _refreshing = true;
@@ -393,7 +403,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       await _cacheStore.saveCatalog(catalog);
       await _cacheStore.saveActivities(query, page.items);
 
-      if (!mounted || !_isCurrentQuery(query)) return;
+      if (!mounted ||
+          syncGeneration != _syncGeneration ||
+          !_isCurrentQuery(query)) {
+        return;
+      }
       setState(() {
         _catalog = catalog;
         _query = query;
@@ -405,13 +419,17 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       });
       unawaited(_checkEligibility());
     } catch (error, stackTrace) {
+      if (!mounted ||
+          syncGeneration != _syncGeneration ||
+          !_isCurrentQuery(query)) {
+        return;
+      }
       AppLogger.instance.ui(
         LogLevel.warn,
         '第二课堂完整活动列表同步失败',
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
       if (_activities.isEmpty) {
         setState(
           () => _error = RefreshFailureMessage.from(
@@ -431,10 +449,11 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         _showSnackBar('$message，已保留本地缓存');
       }
     } finally {
-      if (mounted) {
+      if (mounted && syncGeneration == _syncGeneration) {
         setState(() {
           _refreshing = false;
           _loading = false;
+          _activeSyncQuery = null;
         });
       }
     }
@@ -447,12 +466,19 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   }
 
   bool _isCurrentQuery(SecondClassroomActivityQuery query) {
-    return _query.categoryId == query.categoryId &&
-        _query.status == query.status &&
-        _query.departmentId == query.departmentId &&
-        _query.sort == query.sort &&
-        _query.organizationType == query.organizationType &&
-        _query.keyword == query.keyword;
+    return _sameQuery(_query, query);
+  }
+
+  bool _sameQuery(
+    SecondClassroomActivityQuery left,
+    SecondClassroomActivityQuery right,
+  ) {
+    return left.categoryId == right.categoryId &&
+        left.status == right.status &&
+        left.departmentId == right.departmentId &&
+        left.sort == right.sort &&
+        left.organizationType == right.organizationType &&
+        left.keyword == right.keyword;
   }
 
   Future<void> _openInWeChat(

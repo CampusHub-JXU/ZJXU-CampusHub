@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
@@ -12,6 +13,7 @@ import '../network/webvpn_compat.dart';
 import '../network/route_failure.dart';
 import 'cas_routed_access.dart';
 import 'academic_request_identity.dart';
+import 'academic_evaluation.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
 import 'auth_recovery_state_store.dart';
@@ -1010,6 +1012,121 @@ class AcademicCasSsoAdapter {
     }
   }
 
+  /// 生产诊断用：只记录页面结构标记和字段名，绝不记录 Cookie、学号或页面正文。
+  ///
+  /// 用于定位教务改版后 `xh/sessionUserKey` 提取失败：在认证轨迹里留下
+  /// 200 页面是否登录页、是否带已认证标记、输入框 id/name 以及可疑变量名。
+  static String _describeAcademicPageForDiagnostics(String body) {
+    final markerNames = <String>[];
+    void mark(String name, bool present) {
+      if (present) markerNames.add(name);
+    }
+
+    final lower = body.toLowerCase();
+    mark('login', looksLikeZhengfangLoginHtml(body));
+    mark('auth', looksLikeAuthenticatedAcademicHtml(body));
+    mark('suk', lower.contains('sessionuserkey'));
+    mark('xh', lower.contains('xh'));
+    mark('col_xh', lower.contains('col_xh'));
+    mark('usercode', lower.contains('usercode'));
+    mark('yhm', lower.contains('yhm'));
+    mark('login_slogin', lower.contains('login_slogin'));
+    mark('initmenu', lower.contains('index_initmenu'));
+    mark('cxyhxx', lower.contains('index_cxyhxxindex'));
+    mark(
+      'meta_refresh',
+      lower.contains('http-equiv="refresh"') ||
+          lower.contains("http-equiv='refresh'"),
+    );
+    mark(
+      'js_redirect',
+      lower.contains('location.href') ||
+          lower.contains('location.replace') ||
+          lower.contains('window.location') ||
+          lower.contains('top.location'),
+    );
+
+    final titleMatch = RegExp(
+      r'<title[^>]*>([^<]{0,80})</title>',
+      caseSensitive: false,
+    ).firstMatch(body);
+    final title = (titleMatch?.group(1) ?? '')
+        .replaceAll(RegExp(r'\d'), '#')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    final fieldNames = <String>{};
+    try {
+      final document = html_parser.parse(body);
+      for (final element in document.querySelectorAll(
+        'input,select,textarea,form',
+      )) {
+        for (final key in const ['id', 'name']) {
+          final value = element.attributes[key]?.trim().toLowerCase() ?? '';
+          if (value.isNotEmpty &&
+              value.length <= 32 &&
+              RegExp(r'^[a-z0-9_-]+$').hasMatch(value)) {
+            fieldNames.add(value);
+          }
+        }
+        if (fieldNames.length >= 32) break;
+      }
+    } catch (_) {
+      // 诊断失败不能影响登录主流程。
+    }
+
+    final interestingNames = <String>{};
+    final identifierPattern = RegExp(r'\b[A-Za-z_$][A-Za-z0-9_$]{1,40}\b');
+    for (final match in identifierPattern.allMatches(body)) {
+      final word = match.group(0)!;
+      final wordLower = word.toLowerCase();
+      final interesting =
+          wordLower == 'xh' ||
+          wordLower.startsWith('xh') ||
+          wordLower.contains('userkey') ||
+          wordLower.contains('usercode') ||
+          wordLower.contains('studentid') ||
+          wordLower.contains('studentno') ||
+          wordLower.contains('sessionuser');
+      if (interesting) {
+        interestingNames.add(word);
+        if (interestingNames.length >= 16) break;
+      }
+    }
+
+    return 'len=${body.length} title="${title.isNotEmpty ? title : '-'}" '
+        'markers=[${markerNames.join(',')}] '
+        'fields=[${fieldNames.join(',')}] '
+        'ids=[${interestingNames.join(',')}]';
+  }
+
+  static String _pathOnlyForDiagnostics(String? url) {
+    if (url == null || url.trim().isEmpty) return '-';
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return '-';
+    return uri.path.isEmpty ? '/' : uri.path;
+  }
+
+  /// 已认证教务落地页路径白名单。
+  ///
+  /// 学校开启强制评教时，`index_initMenu.html` 会 302 到学生评教页
+  /// `/jwglxt/xspjgl/xspj_cxXspjIndex.html`；该页同样带有真实
+  /// `sessionUserKey`，必须视为合法已认证落地页，否则会在二次探针上失败。
+  static bool _isAuthenticatedAcademicLandingPath(String path) {
+    return AcademicEvaluation.isAuthenticatedLandingPath(path);
+  }
+
+  static void _noteEvaluationLanding(Uri landingUri, String landingHtml) {
+    if (AcademicEvaluation.isEvaluationPath(landingUri.path) ||
+        AcademicEvaluation.looksLikeEvaluationHtml(landingHtml)) {
+      ZhengfangAuth.instance.markStudentEvaluationRequired(
+        url: AcademicEvaluation.defaultUrl,
+      );
+    } else {
+      ZhengfangAuth.instance.clearStudentEvaluationRequired();
+    }
+  }
+
   Future<String?> _verifyAcademicIdentity({
     required CasRoute route,
     required IsolatedAuthSession academicSession,
@@ -1020,10 +1137,18 @@ class AcademicCasSsoAdapter {
   }) async {
     final fromLanding = extractVerifiedStudentIdFromAcademicPage(landingHtml);
     if (fromLanding != null &&
-        (landingUri.path.toLowerCase().contains('/xtgl/index_initmenu.html') ||
+        (_isAuthenticatedAcademicLandingPath(landingUri.path) ||
             looksLikeAuthenticatedAcademicHtml(landingHtml))) {
+      _noteEvaluationLanding(landingUri, landingHtml);
       return fromLanding;
     }
+
+    AppLogger.instance.auth(
+      LogLevel.info,
+      '教务正向验证落地页 path=${_pathOnlyForDiagnostics(landingUri.toString())} '
+      'extracted=${fromLanding != null} '
+      '${_describeAcademicPageForDiagnostics(landingHtml)}',
+    );
 
     for (final verifyUrl in const [defaultInitMenuUrl, defaultUserInfoUrl]) {
       if (await isStale()) return null;
@@ -1051,10 +1176,25 @@ class AcademicCasSsoAdapter {
           )) {
         throw _AcademicProxyRequired();
       }
-      if (status != 200) continue;
+      if (status != 200) {
+        AppLogger.instance.auth(
+          LogLevel.info,
+          '教务学号验证响应 path=${Uri.parse(verifyUrl).path} status=$status '
+          'location=${_pathOnlyForDiagnostics(resp.headers.value('location'))}',
+        );
+        continue;
+      }
       final body = resp.data ?? '';
       final extracted = extractVerifiedStudentIdFromAcademicPage(body);
-      if (extracted != null) return extracted;
+      if (extracted != null) {
+        _noteEvaluationLanding(Uri.parse(verifyUrl), body);
+        return extracted;
+      }
+      AppLogger.instance.auth(
+        LogLevel.info,
+        '教务学号验证未提取 path=${Uri.parse(verifyUrl).path} '
+        '${_describeAcademicPageForDiagnostics(body)}',
+      );
     }
     return null;
   }

@@ -19,6 +19,7 @@ import '../network/route_failure.dart';
 import '../network/webvpn_compat.dart';
 import 'cas_routed_access.dart';
 import 'academic_cas_sso_adapter.dart';
+import 'academic_evaluation.dart';
 import 'academic_request_identity.dart';
 import 'auth_failure.dart';
 import 'auth_operation_coordinator.dart';
@@ -328,6 +329,25 @@ class ZhengfangAuth extends ChangeNotifier {
 
   /// 身份修订号：login/logout/切账号/恢复时递增，供调用方丢弃过期结果。
   int _sessionRevision = 0;
+
+  bool _studentEvaluationRequired = false;
+  String? _studentEvaluationUrl;
+
+  /// 最近一次已确认的教务会话是否被学校强制评教拦住。
+  bool get studentEvaluationRequired => _studentEvaluationRequired;
+
+  /// 强制评教入口地址（可能为直连或 WebVPN 代理形态）。
+  String? get studentEvaluationUrl => _studentEvaluationUrl;
+
+  void markStudentEvaluationRequired({String? url}) {
+    _studentEvaluationRequired = true;
+    _studentEvaluationUrl = url;
+  }
+
+  void clearStudentEvaluationRequired() {
+    _studentEvaluationRequired = false;
+    _studentEvaluationUrl = null;
+  }
 
   /// 对外只读身份修订号，供其他模块判定账号/epoch 是否变化；
   /// 不改变 [notifyListeners] 契约。
