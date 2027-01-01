@@ -702,6 +702,16 @@ class QzxyBathService extends ChangeNotifier {
     return _transport.discover();
   }
 
+  Future<QzxyBathDeviceInfo?> lookupNearbyDeviceInfo(String rawAddress) async {
+    final session = _requireSession();
+    _requirePageActive();
+    final mac = normalizeQzxyBathMac(rawAddress);
+    if (mac == null || isQzxyProjectCode(mac)) return null;
+    final info = await _guard(() => _api.deviceInfo(session, mac));
+    if (_disposed || !identical(session, _snapshot.session)) return null;
+    return info != null && info.matchesMeter(mac) ? info : null;
+  }
+
   /// 附近搜索弹层关闭时停掉扫描，不主动断开已建立的连接。
   Future<void> disconnectScanOnly() async {
     try {

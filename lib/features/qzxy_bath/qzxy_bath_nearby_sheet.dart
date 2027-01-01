@@ -31,10 +31,14 @@ class QzxyBathNearbySheet extends StatefulWidget {
 class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
   final TextEditingController _manualController = TextEditingController();
   List<QzxyBathNearbyDevice> _devices = const [];
+  final Map<String, QzxyBathDeviceInfo> _deviceInfoByAddress = {};
+  final Set<String> _resolvedAddresses = {};
   bool _scanning = false;
+  bool _resolvingRooms = false;
   bool _scanned = false;
   String? _error;
   String? _bindingAddress;
+  int _scanGeneration = 0;
 
   @override
   void initState() {
@@ -50,12 +54,16 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
   }
 
   Future<void> _scan() async {
-    if (_scanning || _bindingAddress != null) return;
+    if (_scanning || _resolvingRooms || _bindingAddress != null) return;
+    final generation = ++_scanGeneration;
     setState(() {
       _scanning = true;
+      _resolvingRooms = false;
       _scanned = false;
       _error = null;
       _devices = const [];
+      _deviceInfoByAddress.clear();
+      _resolvedAddresses.clear();
     });
     try {
       final devices = await widget.service.scanNearby();
@@ -63,7 +71,23 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
       setState(() {
         _devices = devices;
         _scanned = true;
+        _scanning = false;
+        _resolvingRooms = devices.isNotEmpty;
       });
+      for (final device in devices) {
+        if (!mounted || generation != _scanGeneration) return;
+        QzxyBathDeviceInfo? info;
+        try {
+          info = await widget.service.lookupNearbyDeviceInfo(device.address);
+        } catch (_) {
+          // The row still keeps its address suffix so it remains selectable.
+        }
+        if (!mounted || generation != _scanGeneration) return;
+        setState(() {
+          if (info != null) _deviceInfoByAddress[device.address] = info;
+          _resolvedAddresses.add(device.address);
+        });
+      }
     } on QzxyBathBleException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -77,7 +101,12 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
         _scanned = true;
       });
     } finally {
-      if (mounted) setState(() => _scanning = false);
+      if (mounted && generation == _scanGeneration) {
+        setState(() {
+          _scanning = false;
+          _resolvingRooms = false;
+        });
+      }
     }
   }
 
@@ -130,7 +159,8 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
                   Expanded(child: Text('搜索附近水表', style: text.rowTitleStrong)),
                   IconButton(
                     tooltip: '重新搜索',
-                    onPressed: _scanning || _bindingAddress != null
+                    onPressed:
+                        _scanning || _resolvingRooms || _bindingAddress != null
                         ? null
                         : _scan,
                     icon: const Icon(Icons.refresh_rounded),
@@ -172,18 +202,7 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
                     padding: const EdgeInsets.only(bottom: AppSpacing.md),
                     child: PlainListGroup(
                       children: [
-                        for (final device in _devices)
-                          PlainListRow(
-                            title: bathDeviceLabel(device.name),
-                            subtitle: macSuffix(device.address),
-                            value: _bindingAddress == device.address
-                                ? '正在查询…'
-                                : '${device.rssi} dBm',
-                            showChevron: false,
-                            onTap: _bindingAddress == null
-                                ? () => _bind(device.address)
-                                : null,
-                          ),
+                        for (final device in _devices) _nearbyDeviceRow(device),
                       ],
                     ),
                   ),
@@ -218,6 +237,21 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
       ),
     );
   }
+
+  PlainListRow _nearbyDeviceRow(QzxyBathNearbyDevice device) {
+    final info = _deviceInfoByAddress[device.address];
+    final roomLabel = info == null ? null : bathNearbyRoomLabel(info.title);
+    final resolved = _resolvedAddresses.contains(device.address);
+    return PlainListRow(
+      title: roomLabel ?? (resolved ? '宿舍号不可用' : '正在查询宿舍号…'),
+      subtitle: roomLabel == null ? macSuffix(device.address) : null,
+      value: _bindingAddress == device.address ? '正在查询…' : '${device.rssi} dBm',
+      showChevron: false,
+      onTap: _bindingAddress == null && resolved
+          ? () => _bind(device.address)
+          : null,
+    );
+  }
 }
 
 String macSuffix(String address) {
@@ -235,6 +269,12 @@ String bathDeviceLabel(String name) {
       )
       .trim();
   return label.isEmpty ? '宿舍热水器' : label;
+}
+
+String? bathNearbyRoomLabel(String title) {
+  final label = title.trim();
+  final roomStart = label.indexOf('学生公寓');
+  return roomStart < 0 ? null : label.substring(roomStart);
 }
 
 Future<bool> confirmBathMeter(BuildContext context, QzxyBathDeviceInfo info) {
