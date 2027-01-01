@@ -8,13 +8,16 @@ import 'package:dio/dio.dart';
 import '../network/campus_network_controller.dart';
 import '../network/network_epoch.dart';
 import '../storage/atomic_json_file.dart';
+import 'shared_auth_storage.dart';
 
 /// A single durable image for both session envelopes and their Cookie indexes.
 /// The caller owns the shared auth lock until publication has finished.
 final class AuthSessionImage {
-  AuthSessionImage(this.directory);
+  AuthSessionImage(this.directory, {SharedAuthStorage? sharedStorage})
+    : _sharedStorage = sharedStorage ?? SharedAuthStorage.instance;
 
   final Future<Directory> Function() directory;
+  final SharedAuthStorage _sharedStorage;
   static const _invalidImage = '@invalid-image';
   final _scope = Object();
   _StagedImage? get _staged => Zone.current[_scope] as _StagedImage?;
@@ -29,6 +32,7 @@ final class AuthSessionImage {
   DateTime? _cachedModified;
   int? _cachedLength;
   Map<String, String?>? _cachedEntries;
+  int? _remoteVersion;
 
   Future<T> transaction<T>(
     Future<T> Function() action, {
@@ -40,6 +44,19 @@ final class AuthSessionImage {
     final staged = _StagedImage(Map<String, String?>.from(await _load(file)));
     final result = await runZoned(action, zoneValues: {_scope: staged});
     if (staged.dirty) {
+      for (final check in staged.guards) {
+        check();
+      }
+      final remote = await _sharedStorage.writeImage(
+        expectedVersion: _remoteVersion ?? 0,
+        value: jsonEncode(staged.values),
+      );
+      if (remote != null && !remote.written) {
+        _cachedEntries = null;
+        _remoteVersion = remote.version;
+        throw StateError('Shared authentication state changed concurrently');
+      }
+      if (remote != null) _remoteVersion = remote.version;
       await AtomicJsonFile.write(
         file,
         staged.values,
@@ -118,6 +135,35 @@ final class AuthSessionImage {
   );
 
   Future<Map<String, String?>> _load(File file) async {
+    final remote = await _sharedStorage.readImage();
+    if (remote != null) {
+      if (_remoteVersion == remote.version && _cachedEntries != null) {
+        return _cachedEntries!;
+      }
+      if (remote.value != null) {
+        final loaded = _decode(remote.value!);
+        await _rememberRemote(file, remote.version, loaded);
+        return loaded;
+      }
+
+      final legacy = remote.allowLegacyMigration
+          ? await _readLegacyFile(file)
+          : null;
+      if (legacy != null && legacy.isNotEmpty) {
+        final migrated = await _sharedStorage.writeImage(
+          expectedVersion: remote.version,
+          value: jsonEncode(legacy),
+        );
+        if (migrated?.written == true) {
+          await _rememberRemote(file, migrated!.version, legacy);
+          return legacy;
+        }
+        return _load(file);
+      }
+      await _rememberRemote(file, remote.version, {});
+      return _cachedEntries!;
+    }
+
     var exists = false;
     DateTime? modified;
     int? length;
@@ -144,21 +190,7 @@ final class AuthSessionImage {
       loaded = {};
     } else {
       final raw = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-      Map<String, String?>? decodedEntries;
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic> &&
-            decoded.values.every((value) => value == null || value is String) &&
-            (!decoded.containsKey(_invalidImage) ||
-                int.tryParse(decoded[_invalidImage]?.toString() ?? '') !=
-                    null)) {
-          decodedEntries = Map<String, String?>.from(decoded);
-        }
-      } on FormatException {
-        // Preserve a stable fence for the damage and disable all legacy reads.
-      }
-      loaded =
-          decodedEntries ?? {_invalidImage: recoveryRevision(raw).toString()};
+      loaded = _decode(raw);
     }
     _cachedFile = file;
     _cachedExists = exists;
@@ -167,6 +199,56 @@ final class AuthSessionImage {
     _cachedEntries = loaded;
     _version++;
     return loaded;
+  }
+
+  Future<Map<String, String?>?> _readLegacyFile(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      return _decode(await file.readAsString());
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Map<String, String?> _decode(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> &&
+          decoded.values.every((value) => value == null || value is String) &&
+          (!decoded.containsKey(_invalidImage) ||
+              int.tryParse(decoded[_invalidImage]?.toString() ?? '') != null)) {
+        return Map<String, String?>.from(decoded);
+      }
+    } on FormatException {
+      // Preserve a stable fence for damaged state and disable legacy reads.
+    }
+    return {_invalidImage: recoveryRevision(raw).toString()};
+  }
+
+  Future<void> _rememberRemote(
+    File file,
+    int revision,
+    Map<String, String?> values,
+  ) async {
+    await AtomicJsonFile.write(
+      file,
+      values,
+      synchronousReplace: true,
+      publish: CampusNetworkController.instance.publishesSessionImages
+          ? (temporary) => CampusNetworkController.instance.publishSessionImage(
+              temporary.uri.pathSegments.last,
+              null,
+            )
+          : null,
+    );
+    final stat = await file.stat();
+    _cachedFile = file;
+    _cachedExists = true;
+    _cachedModified = stat.modified;
+    _cachedLength = stat.size;
+    _cachedEntries = Map<String, String?>.from(values);
+    _remoteVersion = revision;
+    _version++;
   }
 
   Future<void> _rememberWritten(File file, Map<String, String?> values) async {

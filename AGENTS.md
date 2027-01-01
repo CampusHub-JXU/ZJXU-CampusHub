@@ -21,7 +21,7 @@
 - 路由从 lib/app/routes.dart 注册；顶层页面走已有 _appRoute 和命名路由。页面 UI 使用 lib/app/theme.dart、现有 AppFeedback、AppDropdown 与共享设计组件。
 - 登录与教务以一卡通 **CAS-first** 为默认链路（`AcademicCasSsoAdapter` → `zfssologin` HTTPS 回调 → 业务正向验证），双 CookieJar 隔离，原生正方保留为手动兼容入口，WebVPN 仅留在 `WebVpnCompat` 按需兼容；修改相关功能时再加载认证/网络文档。
 - Android 校园域名（`*.zjxu.edu.cn`）经原生 MethodChannel `edu.zjxu.jxucampushub/campus_network` 绑定物理非 VPN 网络直连，与外部 AI/更新/图书馆传输隔离，不调用 `bindProcessToNetwork`。
-- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat`、`system_settings`、`download`、`app_icon`、`widget`（前台）已迁为 `AndroidJniBridge` + JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`，单测走 Gateway 注入）；其余通道（`shortcut`、`deeplink`、`calendar_sync`、`app_update`、`campus_network` 及后台插件）走 MethodChannel + 后台队列/独立插件。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
+- 本仓库已升级至 Flutter 3.50：JNIgen（Kotlin/Java）已稳定，`wechat`、`system_settings`、`download`、`app_icon`、`widget`（前台）已迁为 `AndroidJniBridge` + JNIgen 直调（绑定 `lib/core/platform/android_platform_bindings.dart`，生成脚本 `tool/generate_jni_bindings.dart`，单测走 Gateway 注入）；`shortcut`、`deeplink`、`calendar_sync`、`app_update`、`campus_network`、`webview_cookie` 走 MethodChannel，Android 认证共享存储通道 `shared_auth_store` 由 `CampusHubApplication` 注册到主与后台引擎；`captcha_ocr` / `widget_store` 为独立插件。Swift 直接互操作为实验性，Pigeon native interop 仍是 Preview。
 
 ## 三、按需加载索引
 

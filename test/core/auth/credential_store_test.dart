@@ -57,6 +57,8 @@ class _DeleteFailingStorage extends FlutterSecureStoragePlatform {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });

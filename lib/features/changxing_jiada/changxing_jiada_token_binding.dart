@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/auth/unified_auth.dart';
+import '../../core/auth/shared_auth_storage.dart';
 
 /// 畅行嘉大业务 token 的持久 envelope：token 与归属账号（统一认证账号）
 /// 必须在**同一条 JSON、同一次写入**中原子落盘；任何读取都以 owner 为准。
@@ -63,7 +63,7 @@ class ChangxingTokenBinding {
   /// 自动归因；读取时顺带删除，避免无主 token 长期驻留。
   static const legacyStorageKey = 'zjxu_changxing_token';
 
-  static const _storage = FlutterSecureStorage();
+  static final _storage = SharedAuthStorage.instance;
 
   String? _token;
   String? _boundOwner;

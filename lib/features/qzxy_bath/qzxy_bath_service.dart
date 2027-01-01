@@ -189,7 +189,7 @@ class QzxyBathService extends ChangeNotifier {
     QzxyBathBleTransport? transport,
     Future<bool> Function()? permissionRequester,
   }) : _api = api ?? QzxyBathApi(),
-       _store = store ?? const SecureQzxyBathStore(),
+       _store = store ?? SecureQzxyBathStore(),
        _transport = transport ?? FlutterBluePlusTransport(),
        _permissionRequester =
            permissionRequester ?? ensureQzxyBathBlePermissions {

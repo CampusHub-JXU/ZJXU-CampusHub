@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../core/auth/shared_auth_storage.dart';
 
 import 'qzxy_bath_api.dart';
 import 'qzxy_bath_protocol.dart';
@@ -91,11 +91,12 @@ abstract interface class QzxyBathPersistentStore {
 }
 
 class SecureQzxyBathStore implements QzxyBathPersistentStore {
-  const SecureQzxyBathStore({this.storage = const FlutterSecureStorage()});
+  SecureQzxyBathStore({SharedAuthStorage? storage})
+    : storage = storage ?? SharedAuthStorage.instance;
 
   static const String _key = 'qzxy_bath_qzxy_state_v1';
 
-  final FlutterSecureStorage storage;
+  final SharedAuthStorage storage;
 
   @override
   Future<QzxyBathStoredState?> read() async {

@@ -4,19 +4,21 @@
 
 所有通道名统一使用 `edu.zjxu.jxucampushub/` 前缀。当前有两条**不同**的注册路径，不要混为一谈：
 
-- **App 内建原生能力（6 个仍走 MethodChannel + 5 个已迁为 JNIgen 直调）**：
+- **App 内建原生能力（7 个仍走 MethodChannel + 5 个已迁为 JNIgen 直调）**：
   - **已迁为 JNIgen 直调（5 个）**：`wechat` / `system_settings` / `download` / `app_icon` / `widget`（前台）。已彻底移除 `MethodChannel` 胶水与 `MainActivity` 注册，Android 运行时统一通过 `lib/core/platform/android_jni_bridge.dart`（`AndroidJniBridge.withActivity`）直接调用 `android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/` 下对应 `@Keep` 服务类（绑定生成在 `lib/core/platform/android_platform_bindings.dart`）；单测通过各自 `Gateway` 接口（`setGatewayForTesting`）注入 Fake 替身，非 Android 直接降级返回。Kotlin 侧签名变更后先编译 `:app:compileDebugKotlin`，再执行 `dart run tool/generate_jni_bindings.dart`。
-  - **仍走 MethodChannel（6 个）**：`shortcut` / `deeplink` / `calendar_sync` / `app_update` / `campus_network` / `webview_cookie`，在 `MainActivity.kt` 的 `configureFlutterEngine` 中注册（含反向 `invokeMethod` 回调或 `BackgroundTaskQueue` 异步执行）。
+  - **仍走 MethodChannel（7 个）**：`shortcut` / `deeplink` / `calendar_sync` / `app_update` / `campus_network` / `webview_cookie` 在 `MainActivity.kt` 的 `configureFlutterEngine` 中注册；`shared_auth_store` 由 `CampusHubApplication` 注册到主、后台 Flutter 引擎。
 - **本地插件通道（`.../captcha_ocr`、`.../widget_store`）**：属独立 Flutter 插件 `packages/campus_captcha_ocr`、`packages/campus_widget_store`，
   只实现 `FlutterPlugin`、**不依赖 Activity**，由 `GeneratedPluginRegistrant` 自动注册到
   主引擎和 WorkManager 创建的后台引擎。它们**不**在 `MainActivity` 注册。`calendar_sync` 与 `app_update` 仅前台主引擎注册。
 
-Dart 侧必须把 `MissingPluginException`
-（非 Android / 测试环境）与 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。统一降级封装见 `lib/core/platform/safe_invoke.dart`（`safeInvoke`，新通道调用优先复用；不适用于需抛类型化异常的 calendar_sync 与带超时 / 隐私日志的 captcha_ocr）；冷启动动作（快捷方式 / 深链）挂起至导航就绪用 `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`）。
+`.../shared_auth_store` 由 `CampusHubApplication.attachCampusChannels` 注册到主、WorkManager 引擎。Android Release 在主包私有目录的 AES-GCM 加密 SQLite 中托管认证 secret 和带版本号的 auth image；Debug 通过正式包的受保护 ContentProvider 访问。正式包以 `signature|knownSigner` 仅授权当前本机 Android Debug 证书（SHA-256 `274c5a08972a30dae4c8f67762afedf4259a32b47aa65bc4ac3ba5ff771d7c61`）。该证书是公钥指纹，不是签名私钥。Android 12 以下 Debug 保持本地存储；正式包未更新到带 Provider 的版本时也降级为本地存储。Debug 使用同一构建机默认 `debug.keystore` 才能继续被授权；重置或更换该 keystore 需同步更新 Release 的 known signer 指纹。
+
+Dart 侧必须把 `MissingPluginException`（非 Android / 测试环境）与一般 `PlatformException` 当作可降级失败，禁止把平台异常抛给 UI。`shared_auth_store` 的 `shared_auth_denied` 是 fail-closed 权限错误，不能回退到另一份私有登录态。统一降级封装见 `lib/core/platform/safe_invoke.dart`（`safeInvoke`，新通道调用优先复用；不适用于需抛类型化异常的 calendar_sync 与带超时 / 隐私日志的 captcha_ocr）；冷启动动作（快捷方式 / 深链）挂起至导航就绪用 `lib/core/actions/pending_action_inbox.dart`（`PendingActionInbox`）。
 
 | Channel | Dart 入口 | Kotlin 方法 | 用途 |
 |---|---|---|---|
 | `.../wechat` | `lib/core/wechat/wechat_launcher.dart` | `openUrlInWeChat` | 拉起微信打开 URL |
+| `.../shared_auth_store` | `lib/core/auth/shared_auth_storage.dart` | `read` / `write` / `delete` / `readImage` / `writeImage` | Release-owned encrypted auth state for the signed Debug package |
 | `.../shortcut` | `lib/core/shortcut/app_shortcut_service.dart` | `consumeInitialShortcutAction` / `requestPinnedShortcut` / `syncDynamicShortcuts` / `openShortcutPermissionSettings` | 桌面快捷方式（固定 + 动态） |
 | `.../deeplink` | `lib/core/deep_link/campus_deep_link_service.dart` | `consumeInitialDeepLink` / `onDeepLinkAction` | `jxucampushub://action/<action-id>` Deep Link |
 | `.../widget` | `lib/core/system_surface/campus_widget_bridge.dart` | `pushSnapshot` / `requestPin(size)` / `isSupported` / `getStatus` / `getPreview(size, widthPx)` | 桌面组件投影下发与固定（小 / 中 / 大三种固定尺寸）；`getStatus` 只读已放置数量与最近同步时间；`getPreview` 把 launcher 选择器同款 `previewLayout` 按传入物理宽离屏渲染成 PNG（强调色取 `CampusWidgetTheme` 与真实组件一致），设置页预览用，失败返回 null |

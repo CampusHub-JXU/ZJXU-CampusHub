@@ -176,6 +176,19 @@ class AuthSessionPersistence {
           if (bucket.length >= 4) bucket.clear();
           bucket[sealed] = envelope;
         }
+        if (Platform.isAndroid &&
+            !CredentialStore.isSharedSessionEnvelope(sealed)) {
+          final shared = await CredentialStore.instance.sealSessionEnvelope(
+            key,
+            envelope,
+          );
+          if (CredentialStore.isSharedSessionEnvelope(shared)) {
+            await sessionImage.transaction(() async {
+              final current = await sessionImage.read(key, () async => null);
+              if (current == sealed) sessionImage.write(key, shared);
+            });
+          }
+        }
         return envelope;
       }
     } on PlatformException {
