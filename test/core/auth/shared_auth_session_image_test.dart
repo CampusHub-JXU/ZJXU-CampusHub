@@ -50,6 +50,7 @@ void main() {
       sharedStorage: SharedAuthStorage(
         fallback: const FlutterSecureStorage(),
         channel: channel,
+        debugForceChannel: true,
       ),
     );
 
@@ -107,6 +108,7 @@ void main() {
         sharedStorage: SharedAuthStorage(
           fallback: const FlutterSecureStorage(),
           channel: channel,
+          debugForceChannel: true,
         ),
       );
 
@@ -167,6 +169,7 @@ void main() {
       sharedStorage: SharedAuthStorage(
         fallback: const FlutterSecureStorage(),
         channel: channel,
+        debugForceChannel: true,
       ),
     );
 
@@ -215,6 +218,7 @@ void main() {
       sharedStorage: SharedAuthStorage(
         fallback: const FlutterSecureStorage(),
         channel: channel,
+        debugForceChannel: true,
       ),
     );
     var checkCount = 0;

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +11,7 @@ class SharedAuthStorage {
   SharedAuthStorage({
     this._fallback = const FlutterSecureStorage(),
     this._channel = const MethodChannel(_channelName),
+    this.debugForceChannel = false,
   });
 
   static const _channelName = 'edu.zjxu.jxucampushub/shared_auth_store';
@@ -16,6 +19,11 @@ class SharedAuthStorage {
 
   final FlutterSecureStorage _fallback;
   final MethodChannel _channel;
+
+  /// 测试中显式模拟 Android 共享通道时置为 true；默认在 FLUTTER_TEST
+  /// 下跳过未 mock 的平台通道，避免 widget 测试的 fake-async 卡在通道调用。
+  @visibleForTesting
+  final bool debugForceChannel;
 
   Future<String?> read({required String key}) async {
     final Map<String, Object?>? response;
@@ -169,6 +177,9 @@ class SharedAuthStorage {
     int? expectedVersion,
   }) async {
     if (defaultTargetPlatform != TargetPlatform.android) return null;
+    if (!debugForceChannel && Platform.environment['FLUTTER_TEST'] == 'true') {
+      return null;
+    }
     try {
       final arguments = <String, Object?>{};
       if (key != null) arguments['key'] = key;

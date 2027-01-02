@@ -9,8 +9,11 @@ void main() {
   const channel = MethodChannel('edu.zjxu.jxucampushub/shared_auth_store');
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late SharedAuthStorage storage;
+
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    storage = SharedAuthStorage(debugForceChannel: true);
   });
 
   tearDown(() async {
@@ -31,9 +34,7 @@ void main() {
           };
         });
 
-    final value = await SharedAuthStorage.instance.read(
-      key: 'zjxu_ua_session_v2',
-    );
+    final value = await storage.read(key: 'zjxu_ua_session_v2');
 
     expect(value, 'shared-session');
   });
@@ -49,7 +50,7 @@ void main() {
           return {'available': true, 'written': true, 'version': 8};
         });
 
-    final result = await SharedAuthStorage.instance.writeImage(
+    final result = await storage.writeImage(
       expectedVersion: 7,
       value: '{"session/unified":"sealed"}',
     );
@@ -73,7 +74,6 @@ void main() {
             };
           });
 
-      final storage = SharedAuthStorage.instance;
       final sealed = await storage.sealSessionEnvelope(
         domain: 'session/unified',
         value: '{"account":"shared"}',
@@ -107,7 +107,7 @@ void main() {
           };
         });
 
-    final snapshot = await SharedAuthStorage.instance.readImageVersion();
+    final snapshot = await storage.readImageVersion();
 
     expect(snapshot?.version, 9);
     expect(snapshot?.value, isNull);
@@ -123,11 +123,8 @@ void main() {
           throw PlatformException(code: 'shared_auth_denied');
         });
 
-    expect(
-      await SharedAuthStorage.instance.read(key: 'zjxu_ua_session_v2'),
-      isNull,
-    );
-    final image = await SharedAuthStorage.instance.readImage();
+    expect(await storage.read(key: 'zjxu_ua_session_v2'), isNull);
+    final image = await storage.readImage();
     expect(image?.version, 0);
     expect(image?.value, isNull);
     expect(image?.allowLegacyMigration, isFalse);
@@ -142,10 +139,7 @@ void main() {
           throw PlatformException(code: 'shared_auth_failure');
         });
 
-    expect(
-      await SharedAuthStorage.instance.read(key: 'zjxu_ua_session_v2'),
-      'private-fallback',
-    );
+    expect(await storage.read(key: 'zjxu_ua_session_v2'), 'private-fallback');
   });
 
   test('denied write still fails closed', () async {
@@ -155,7 +149,7 @@ void main() {
         });
 
     await expectLater(
-      SharedAuthStorage.instance.write(key: 'zjxu_username', value: 'u'),
+      storage.write(key: 'zjxu_username', value: 'u'),
       throwsA(isA<SharedAuthAccessException>()),
     );
   });
