@@ -37,17 +37,24 @@ void main() {
       'android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/auth/SharedAuthStoreProvider.kt',
     );
     expect(provider, contains('enforceCallingPermission'));
+    expect(provider, contains('SharedAuthCallerPolicy.allows'));
     expect(provider, contains('AES/GCM/NoPadding'));
     expect(provider, contains('AndroidKeyStore'));
     expect(provider, contains('current != expected'));
     expect(provider, contains('MAX_VALUE_LENGTH'));
     expect(provider, contains('sealSessionEnvelope'));
     expect(provider, contains('openSessionEnvelope'));
+    expect(provider, contains('readImageVersion'));
     final handler = read(
       'android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/auth/SharedAuthStoreChannelHandler.kt',
     );
     expect(handler, contains('"sealSessionEnvelope"'));
     expect(handler, contains('"openSessionEnvelope"'));
+    expect(handler, contains('"readImageVersion"'));
+    final policy = read(
+      'android/app/src/main/kotlin/edu/zjxu/jxucampushub/platform/auth/SharedAuthCallerPolicy.kt',
+    );
+    expect(policy, contains('edu.zjxu.jxucampushub.dev'));
   });
 
   test('all module login secrets use the shared secure facade', () {

@@ -18,7 +18,15 @@ class SharedAuthStorage {
   final MethodChannel _channel;
 
   Future<String?> read({required String key}) async {
-    final response = await _invoke('read', key: key);
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke('read', key: key);
+    } on SharedAuthAccessException {
+      // The production provider explicitly denied access (for example a
+      // regenerated debug keystore). Fail closed: never read another private
+      // login state in its place.
+      return null;
+    }
     if (response == null || response['available'] != true) {
       return _fallback.read(key: key);
     }
@@ -32,7 +40,12 @@ class SharedAuthStorage {
     // Move existing credentials from the production package on first use.
     final legacy = await _fallback.read(key: key);
     if (legacy == null) return null;
-    final migrated = await _invoke('write', key: key, value: legacy);
+    final Map<String, Object?>? migrated;
+    try {
+      migrated = await _invoke('write', key: key, value: legacy);
+    } on SharedAuthAccessException {
+      return null;
+    }
     if (migrated?['available'] == true) await _fallback.delete(key: key);
     return legacy;
   }
@@ -47,7 +60,14 @@ class SharedAuthStorage {
   }
 
   Future<void> delete({required String key}) async {
-    final response = await _invoke('delete', key: key);
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke('delete', key: key);
+    } on SharedAuthAccessException {
+      // Access is denied; leaving the inaccessible shared record untouched is
+      // safer than deleting an unrelated private fallback record.
+      return;
+    }
     if (response == null || response['available'] != true) {
       await _fallback.delete(key: key);
       return;
@@ -55,8 +75,33 @@ class SharedAuthStorage {
     await _fallback.delete(key: key);
   }
 
+  Future<SharedAuthImageSnapshot?> readImageVersion() async {
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke('readImageVersion');
+    } on SharedAuthAccessException {
+      return const SharedAuthImageSnapshot(
+        version: 0,
+        allowLegacyMigration: false,
+      );
+    }
+    if (response == null || response['available'] != true) return null;
+    return SharedAuthImageSnapshot(
+      version: response['version'] as int? ?? 0,
+      allowLegacyMigration: response['allowLegacyMigration'] == true,
+    );
+  }
+
   Future<SharedAuthImageSnapshot?> readImage() async {
-    final response = await _invoke('readImage');
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke('readImage');
+    } on SharedAuthAccessException {
+      return const SharedAuthImageSnapshot(
+        version: 0,
+        allowLegacyMigration: false,
+      );
+    }
     if (response == null || response['available'] != true) return null;
     return SharedAuthImageSnapshot(
       version: response['version'] as int? ?? 0,
@@ -85,11 +130,16 @@ class SharedAuthStorage {
     required String domain,
     required String value,
   }) async {
-    final response = await _invoke(
-      'sealSessionEnvelope',
-      key: domain,
-      value: value,
-    );
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke(
+        'sealSessionEnvelope',
+        key: domain,
+        value: value,
+      );
+    } on SharedAuthAccessException {
+      return null;
+    }
     if (response == null || response['available'] != true) return null;
     return response['value'] as String?;
   }
@@ -98,11 +148,16 @@ class SharedAuthStorage {
     required String domain,
     required String value,
   }) async {
-    final response = await _invoke(
-      'openSessionEnvelope',
-      key: domain,
-      value: value,
-    );
+    final Map<String, Object?>? response;
+    try {
+      response = await _invoke(
+        'openSessionEnvelope',
+        key: domain,
+        value: value,
+      );
+    } on SharedAuthAccessException {
+      return null;
+    }
     if (response == null || response['available'] != true) return null;
     return response['value'] as String?;
   }
@@ -124,8 +179,22 @@ class SharedAuthStorage {
       return await _channel.invokeMapMethod<String, Object?>(method, arguments);
     } on MissingPluginException {
       return null;
+    } on FlutterError {
+      // 后台/测试 isolate 可能尚未初始化 Flutter binding；此时没有可用的
+      // 平台通道，按共享存储不可用降级处理。
+      return null;
+    } on StateError {
+      // 手动 spawn 的 isolate 未初始化 BackgroundIsolateBinaryMessenger；
+      // 同样没有可用平台通道，按共享存储不可用降级。
+      return null;
     } on PlatformException catch (error) {
-      throw SharedAuthAccessException(error.code);
+      if (error.code == 'shared_auth_denied') {
+        throw const SharedAuthAccessException('shared_auth_denied');
+      }
+      // Provider/Keystore/SQLite failures are degradable: callers fall back to
+      // existing local behavior or fail closed as if the shared store were
+      // unavailable, but platform exceptions never reach the UI layer.
+      return null;
     }
   }
 }

@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_session_persistence.dart';
 import '../auth/credential_store.dart';
+import '../auth/shared_auth_storage.dart';
 import '../logging/app_logger.dart';
 import 'network_epoch.dart';
 
@@ -112,6 +113,12 @@ class SharedPersistCookieJar extends PersistCookieJar {
       });
       _loadedImageVersion = _sessions.sessionImage.version;
       _loadedLegacySnapshot = _legacySnapshot();
+    } on SharedAuthAccessException {
+      // 共享存储明确拒绝访问：fail-closed，不回退到私有 Cookie 镜像，
+      // 但当前已返回响应的请求不应因为无法落盘 Cookie 而被判失败。
+      _loadedImageVersion = null;
+      _loadedLegacySnapshot = null;
+      AppLogger.instance.auth(LogLevel.warn, '共享 Cookie 镜像写入被拒绝，本次不持久化 Cookie');
     } catch (_) {
       _loadedImageVersion = null;
       _loadedLegacySnapshot = null;

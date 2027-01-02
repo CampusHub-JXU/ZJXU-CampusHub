@@ -17,6 +17,7 @@ class SharedAuthStoreChannelHandler(private val context: Context) {
                         "write" -> "write"
                         "delete" -> "delete"
                         "readImage" -> "readImage"
+                        "readImageVersion" -> "readImageVersion"
                         "writeImage" -> "writeImage"
                         "sealSessionEnvelope" -> "sealSessionEnvelope"
                         "openSessionEnvelope" -> "openSessionEnvelope"

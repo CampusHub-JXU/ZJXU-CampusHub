@@ -40,10 +40,13 @@ final class AuthSessionImage {
   }) async {
     if (_staged != null) return action();
     final file = await _file();
-    // 事务内会修改 map，必须拷贝一份，不能直接改动只读缓存。
-    final staged = _StagedImage(Map<String, String?>.from(await _load(file)));
-    final result = await runZoned(action, zoneValues: {_scope: staged});
-    if (staged.dirty) {
+    const maxConflictRetries = 4;
+    for (var attempt = 0; ; attempt++) {
+      // 事务内会修改 map，必须拷贝一份，不能直接改动只读缓存。
+      final before = Map<String, String?>.from(await _load(file));
+      final staged = _StagedImage(Map<String, String?>.from(before));
+      final result = await runZoned(action, zoneValues: {_scope: staged});
+      if (!staged.dirty) return result;
       for (final check in staged.guards) {
         check();
       }
@@ -52,34 +55,49 @@ final class AuthSessionImage {
         value: jsonEncode(staged.values),
       );
       if (remote != null && !remote.written) {
-        _cachedEntries = null;
+        _invalidateCache();
         _remoteVersion = remote.version;
-        throw StateError('Shared authentication state changed concurrently');
+        if (attempt + 1 >= maxConflictRetries) {
+          throw SharedAuthConflictException();
+        }
+        // 另一个包已提交新镜像：重新加载权威镜像后重放本次事务。
+        await Future<void>.delayed(Duration(milliseconds: 8 * (attempt + 1)));
+        continue;
       }
-      if (remote != null) _remoteVersion = remote.version;
-      await AtomicJsonFile.write(
-        file,
-        staged.values,
-        beforePublish: beforePublish,
-        beforeReplace: () {
-          for (final check in staged.guards) {
-            check();
-          }
-        },
-        synchronousReplace: true,
-        publish: CampusNetworkController.instance.publishesSessionImages
-            ? (temporary) =>
-                  CampusNetworkController.instance.publishSessionImage(
-                    temporary.uri.pathSegments.last,
-                    staged.network,
-                    cancelTokens: staged.tokens.toList(),
-                    remaining: staged.remaining?.call(),
-                  )
-            : null,
-      );
-      await _rememberWritten(file, staged.values);
+      try {
+        // 共享 Provider 已接受本次版本；如果本地镜像/原生发布失败，尽力
+        // 回滚共享镜像到事务前内容，避免只提交了一半的状态。
+        await AtomicJsonFile.write(
+          file,
+          staged.values,
+          beforePublish: beforePublish,
+          beforeReplace: () {
+            for (final check in staged.guards) {
+              check();
+            }
+          },
+          synchronousReplace: true,
+          publish: CampusNetworkController.instance.publishesSessionImages
+              ? (temporary) =>
+                    CampusNetworkController.instance.publishSessionImage(
+                      temporary.uri.pathSegments.last,
+                      staged.network,
+                      cancelTokens: staged.tokens.toList(),
+                      remaining: staged.remaining?.call(),
+                    )
+              : null,
+        );
+        await _rememberWritten(file, staged.values);
+        if (remote != null) _remoteVersion = remote.version;
+        return result;
+      } catch (_) {
+        _invalidateCache();
+        if (remote != null) {
+          await _rollbackRemote(remote.version, before);
+        }
+        rethrow;
+      }
     }
-    return result;
   }
 
   void guard(NetworkEpoch? epoch) {
@@ -135,33 +153,17 @@ final class AuthSessionImage {
   );
 
   Future<Map<String, String?>> _load(File file) async {
-    final remote = await _sharedStorage.readImage();
-    if (remote != null) {
-      if (_remoteVersion == remote.version && _cachedEntries != null) {
+    // 先只取版本号，命中内存缓存时不跨包解密整张镜像。版本变化或缓存
+    // 失效时才读取并校验完整快照。
+    final meta = await _sharedStorage.readImageVersion();
+    if (meta != null) {
+      if (_remoteVersion == meta.version && _cachedEntries != null) {
         return _cachedEntries!;
       }
-      if (remote.value != null) {
-        final loaded = _decode(remote.value!);
-        await _rememberRemote(file, remote.version, loaded);
-        return loaded;
+      final remote = await _sharedStorage.readImage();
+      if (remote != null) {
+        return _loadFromRemote(file, remote);
       }
-
-      final legacy = remote.allowLegacyMigration
-          ? await _readLegacyFile(file)
-          : null;
-      if (legacy != null && legacy.isNotEmpty) {
-        final migrated = await _sharedStorage.writeImage(
-          expectedVersion: remote.version,
-          value: jsonEncode(legacy),
-        );
-        if (migrated?.written == true) {
-          await _rememberRemote(file, migrated!.version, legacy);
-          return legacy;
-        }
-        return _load(file);
-      }
-      await _rememberRemote(file, remote.version, {});
-      return _cachedEntries!;
     }
 
     var exists = false;
@@ -199,6 +201,58 @@ final class AuthSessionImage {
     _cachedEntries = loaded;
     _version++;
     return loaded;
+  }
+
+  Future<Map<String, String?>> _loadFromRemote(
+    File file,
+    SharedAuthImageSnapshot remote,
+  ) async {
+    if (remote.value != null) {
+      final loaded = _decode(remote.value!);
+      await _rememberRemote(file, remote.version, loaded);
+      return loaded;
+    }
+
+    final legacy = remote.allowLegacyMigration
+        ? await _readLegacyFile(file)
+        : null;
+    if (legacy != null && legacy.isNotEmpty) {
+      final migrated = await _sharedStorage.writeImage(
+        expectedVersion: remote.version,
+        value: jsonEncode(legacy),
+      );
+      if (migrated?.written == true) {
+        await _rememberRemote(file, migrated!.version, legacy);
+        return legacy;
+      }
+      return _load(file);
+    }
+    await _rememberRemote(file, remote.version, {});
+    return _cachedEntries!;
+  }
+
+  Future<void> _rollbackRemote(
+    int expectedVersion,
+    Map<String, String?> previous,
+  ) async {
+    try {
+      await _sharedStorage.writeImage(
+        expectedVersion: expectedVersion,
+        value: jsonEncode(previous),
+      );
+    } catch (_) {
+      // Best effort only; cache invalidation makes the next load authoritative.
+    }
+  }
+
+  void _invalidateCache() {
+    _cachedFile = null;
+    _cachedExists = false;
+    _cachedModified = null;
+    _cachedLength = null;
+    _cachedEntries = null;
+    _remoteVersion = null;
+    _version++;
   }
 
   Future<Map<String, String?>?> _readLegacyFile(File file) async {
@@ -270,6 +324,11 @@ final class AuthSessionImage {
     _cachedEntries = null;
     _version++;
   }
+}
+
+final class SharedAuthConflictException extends StateError {
+  SharedAuthConflictException()
+    : super('Shared authentication state changed concurrently');
 }
 
 final class _StagedImage {

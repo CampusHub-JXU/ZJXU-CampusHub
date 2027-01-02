@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Binder
 import android.os.Bundle
 import android.util.Base64
 import java.io.File
@@ -26,10 +27,15 @@ class SharedAuthStoreProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        requireNotNull(context).enforceCallingPermission(
+        val providerContext = requireNotNull(context)
+        providerContext.enforceCallingPermission(
             PERMISSION,
             "Caller is not authorized to access shared auth state",
         )
+        val callingPackages = callingPackages(providerContext)
+        if (!SharedAuthCallerPolicy.allows(providerContext.packageName, callingPackages)) {
+            throw SecurityException("Caller package is not authorized to access shared auth state")
+        }
         val db = database.writableDatabase
         return when (method) {
             "read" -> read(db, requireKey(arg))
@@ -42,6 +48,7 @@ class SharedAuthStoreProvider : ContentProvider() {
                 Bundle().apply { putBoolean("available", true) }
             }
             "readImage" -> readImage(db)
+            "readImageVersion" -> readImageVersion(db)
             "writeImage" -> writeImage(db, requireNotNull(extras))
             "sealSessionEnvelope" -> transformSessionEnvelope(arg, extras, seal = true)
             "openSessionEnvelope" -> transformSessionEnvelope(arg, extras, seal = false)
@@ -118,16 +125,35 @@ class SharedAuthStoreProvider : ContentProvider() {
         }
     }
 
-    private fun readImage(db: SQLiteDatabase): Bundle {
-        val version = db.rawQuery("SELECT version FROM image_meta WHERE id = 1", null).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
-        }
-        val stored = read(db, IMAGE_KEY)
+    private fun readImageVersion(db: SQLiteDatabase): Bundle {
+        val version = readImageVersionValue(db)
         return Bundle().apply {
             putBoolean("available", true)
             putBoolean("allowLegacyMigration", isOwnerCall())
             putLong("version", version)
-            if (stored.getBoolean("present")) putString("value", stored.getString("value"))
+        }
+    }
+
+    private fun readImageVersionValue(db: SQLiteDatabase): Long =
+        db.rawQuery("SELECT version FROM image_meta WHERE id = 1", null).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+        }
+
+    private fun readImage(db: SQLiteDatabase): Bundle {
+        db.beginTransaction()
+        try {
+            val version = readImageVersionValue(db)
+            val stored = read(db, IMAGE_KEY)
+            val result = Bundle().apply {
+                putBoolean("available", true)
+                putBoolean("allowLegacyMigration", isOwnerCall())
+                putLong("version", version)
+                if (stored.getBoolean("present")) putString("value", stored.getString("value"))
+            }
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
         }
     }
 
@@ -189,11 +215,13 @@ class SharedAuthStoreProvider : ContentProvider() {
         }
     }
 
+    private fun callingPackages(providerContext: Context): List<String>? =
+        providerContext.packageManager.getPackagesForUid(Binder.getCallingUid())?.toList()
+
     private fun isOwnerCall(): Boolean {
-        val owner = context?.packageName ?: return false
-        return context?.packageManager
-            ?.getPackagesForUid(android.os.Binder.getCallingUid())
-            ?.contains(owner) == true
+        val providerContext = context ?: return false
+        val owner = providerContext.packageName
+        return callingPackages(providerContext)?.contains(owner) == true
     }
 
     override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?) = null

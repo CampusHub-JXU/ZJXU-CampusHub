@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jxu_campus_hub/core/auth/shared_auth_storage.dart';
@@ -95,14 +96,66 @@ void main() {
     },
   );
 
-  test('surfaces a permission failure instead of falling back privately', () {
+  test('reads only the auth image version for the fast path', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'readImageVersion');
+          return {
+            'available': true,
+            'allowLegacyMigration': true,
+            'version': 9,
+          };
+        });
+
+    final snapshot = await SharedAuthStorage.instance.readImageVersion();
+
+    expect(snapshot?.version, 9);
+    expect(snapshot?.value, isNull);
+    expect(snapshot?.allowLegacyMigration, isTrue);
+  });
+
+  test('permission denial fails closed without private fallback', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'zjxu_ua_session_v2': 'private-fallback',
+    });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (_) async {
           throw PlatformException(code: 'shared_auth_denied');
         });
 
     expect(
-      () => SharedAuthStorage.instance.read(key: 'zjxu_ua_session_v2'),
+      await SharedAuthStorage.instance.read(key: 'zjxu_ua_session_v2'),
+      isNull,
+    );
+    final image = await SharedAuthStorage.instance.readImage();
+    expect(image?.version, 0);
+    expect(image?.value, isNull);
+    expect(image?.allowLegacyMigration, isFalse);
+  });
+
+  test('generic provider failure degrades to local fallback', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'zjxu_ua_session_v2': 'private-fallback',
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: 'shared_auth_failure');
+        });
+
+    expect(
+      await SharedAuthStorage.instance.read(key: 'zjxu_ua_session_v2'),
+      'private-fallback',
+    );
+  });
+
+  test('denied write still fails closed', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: 'shared_auth_denied');
+        });
+
+    await expectLater(
+      SharedAuthStorage.instance.write(key: 'zjxu_username', value: 'u'),
       throwsA(isA<SharedAuthAccessException>()),
     );
   });
