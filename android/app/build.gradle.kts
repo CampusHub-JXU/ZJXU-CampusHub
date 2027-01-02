@@ -61,10 +61,7 @@ android {
         debug {
             // 与 release 包名隔离，便于在真机上与正式版共存并测试微信跳转。
             applicationIdSuffix = ".dev"
-            val ksFilePath = envOrProp("KEYSTORE_FILE", "storeFile")
-            if (ksFilePath.isNotEmpty()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Debug always uses Android's local debug.keystore; Release credentials are not required.
         }
 
         // 独立 .profile 包名后缀，可与正式版及 debug (.dev) 并存；AOT 构建，体积更小、帧率接近正式版。

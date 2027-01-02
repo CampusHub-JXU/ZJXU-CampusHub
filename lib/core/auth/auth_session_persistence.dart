@@ -176,6 +176,10 @@ class AuthSessionPersistence {
           if (bucket.length >= 4) bucket.clear();
           bucket[sealed] = envelope;
         }
+        if (Platform.isAndroid &&
+            !CredentialStore.isSharedSessionEnvelope(sealed)) {
+          await _rewrapLegacySessionEnvelopes(key, sealed, envelope);
+        }
         return envelope;
       }
     } on PlatformException {
@@ -188,6 +192,75 @@ class AuthSessionPersistence {
     return CredentialSessionEnvelope(
       epoch: AuthSessionImage.recoveryRevision(sealed),
     );
+  }
+
+  /// Rewrap any session envelope still protected by an app-local Keystore
+  /// into the shared provider envelope. The production package can open every
+  /// legacy domain with its old key; Debug cannot, so the first production
+  /// read proactively migrates both domains to avoid exposing unreadable
+  /// legacy ciphertext to Debug.
+  Future<void> _rewrapLegacySessionEnvelopes(
+    String currentKey,
+    String currentSealed,
+    CredentialSessionEnvelope currentEnvelope,
+  ) async {
+    try {
+      final replacements = <String, ({String legacy, String shared})>{};
+      Future<void> addReplacement(
+        String key,
+        String legacy,
+        CredentialSessionEnvelope envelope,
+      ) async {
+        final shared = await CredentialStore.instance.sealSessionEnvelope(
+          key,
+          envelope,
+        );
+        if (CredentialStore.isSharedSessionEnvelope(shared)) {
+          replacements[key] = (legacy: legacy, shared: shared);
+        }
+      }
+
+      await addReplacement(currentKey, currentSealed, currentEnvelope);
+      for (final domain in CredentialSessionDomain.values) {
+        final key = _envelopeKey(domain);
+        if (key == currentKey) continue;
+        final other = await sessionImage.read(key, () async => null);
+        if (other == null ||
+            other.startsWith('revoked:') ||
+            CredentialStore.isSharedSessionEnvelope(other)) {
+          continue;
+        }
+        try {
+          final cleartext = await CredentialStore.instance.openSessionEnvelope(
+            key,
+            other,
+          );
+          final parsed = CredentialSessionEnvelope.tryParse(cleartext);
+          if (parsed != null) {
+            await addReplacement(key, other, parsed);
+          }
+        } catch (_) {
+          // 另一个域可能已损坏；保留原值，后续由对应域自己的恢复逻辑处理。
+        }
+      }
+      if (replacements.isEmpty) return;
+      await withCookieFileLock(() async {
+        for (final entry in replacements.entries) {
+          final current = await sessionImage.read(entry.key, () async => null);
+          if (current == entry.value.legacy) {
+            sessionImage.write(entry.key, entry.value.shared);
+          }
+        }
+      });
+    } catch (error, stackTrace) {
+      // 重封失败不能阻断当前会话读取；下次读取或事务仍会重试迁移。
+      AppLogger.instance.auth(
+        LogLevel.warn,
+        '旧版会话 envelope 迁移到共享存储失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _write(

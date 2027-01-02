@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 
 import 'dart:math';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 
 import 'auth_session_persistence.dart';
+import 'shared_auth_storage.dart';
 import '../logging/app_logger.dart';
 import '../network/campus_network_controller.dart';
 
@@ -66,7 +66,7 @@ class CredentialStore {
   CredentialStore._();
   static final CredentialStore instance = CredentialStore._();
 
-  static final _storage = FlutterSecureStorage();
+  static final _storage = SharedAuthStorage.instance;
   static const _keyUsername = 'zjxu_username';
   static const _keyPassword = 'zjxu_password';
   static const _keyUnifiedUsername = 'zjxu_unified_username';
@@ -155,6 +155,7 @@ class CredentialStore {
   ) => writeLegacySessionEnvelope(domain, envelope);
 
   static const _keySessionImage = 'zjxu_session_image_v3_key';
+  static const _sharedSessionEnvelopePrefix = 'shared-v1:';
   static const _sessionChannel = MethodChannel(
     CampusNetworkController.channelName,
   );
@@ -165,6 +166,11 @@ class CredentialStore {
   ) async {
     final json = jsonEncode(envelope.toJson());
     if (Platform.isAndroid) {
+      final shared = await _storage.sealSessionEnvelope(
+        domain: key,
+        value: json,
+      );
+      if (shared != null) return '$_sharedSessionEnvelopePrefix$shared';
       return (await _sessionChannel.invokeMethod<String>(
         'sealSessionEnvelope',
         {'domain': key, 'value': json},
@@ -191,6 +197,18 @@ class CredentialStore {
 
   Future<String> openSessionEnvelope(String key, String sealed) async {
     if (Platform.isAndroid) {
+      if (sealed.startsWith(_sharedSessionEnvelopePrefix)) {
+        final shared = await _storage.openSessionEnvelope(
+          domain: key,
+          value: sealed.substring(_sharedSessionEnvelopePrefix.length),
+        );
+        if (shared == null) {
+          throw const FormatException(
+            'Shared authentication store unavailable',
+          );
+        }
+        return shared;
+      }
       return (await _sessionChannel.invokeMethod<String>(
         'openSessionEnvelope',
         {'domain': key, 'value': sealed},
@@ -214,6 +232,9 @@ class CredentialStore {
       );
     return utf8.decode(cipher.process(Uint8List.sublistView(payload, 12)));
   }
+
+  static bool isSharedSessionEnvelope(String sealed) =>
+      sealed.startsWith(_sharedSessionEnvelopePrefix);
 
   Future<void> retireLegacySession(CredentialSessionDomain domain) async {
     final unified = domain == CredentialSessionDomain.unified;

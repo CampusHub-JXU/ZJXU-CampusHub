@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/network/campus_network_controller.dart';
 import '../../core/network/network_epoch.dart';
@@ -12,6 +11,7 @@ import '../../core/auth/cas_auth_broker.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/auth/protected_web_entry_preparer.dart';
 import '../../core/auth/unified_auth.dart';
+import '../../core/auth/shared_auth_storage.dart';
 import '../../core/cache/cache_policy.dart';
 import '../../core/cache/private_cache_store.dart';
 import '../../core/epay100/epay100_gateway.dart';
@@ -119,7 +119,7 @@ class CampusCardService {
 
   static final CampusCardService instance = CampusCardService._();
 
-  static const _storage = FlutterSecureStorage();
+  static final _storage = SharedAuthStorage.instance;
 
   /// 单条原子 JSON envelope（owner + updatedAt + durable epoch + payload）。
   static const cacheKey = 'zjxu_campus_card_private_v1';

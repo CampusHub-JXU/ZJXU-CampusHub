@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="edu.zjxu.jxucampushub.permission.SHARED_AUTH_STORE"
+        android:protectionLevel="signature|knownSigner"
+        android:knownCerts="@array/campushub_shared_auth_signers" />
+
+    <application>
+        <provider
+            android:name=".platform.auth.SharedAuthStoreProvider"
+            android:authorities="${applicationId}.shared_auth"
+            android:exported="true"
+            android:grantUriPermissions="false"
+            android:readPermission="edu.zjxu.jxucampushub.permission.SHARED_AUTH_STORE"
+            android:writePermission="edu.zjxu.jxucampushub.permission.SHARED_AUTH_STORE" />
+    </application>
+</manifest>
