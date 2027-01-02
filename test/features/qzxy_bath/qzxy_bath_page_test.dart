@@ -55,6 +55,9 @@ class _PageFakeApi extends QzxyBathApi {
   bool failRateOrderWith204 = false;
   String? lastPhone;
   String? lastPassword;
+  int deviceInfoCalls = 0;
+  final Map<String, QzxyBathDeviceInfo> deviceInfosByMac = {};
+  final Set<String> failingDeviceInfoMacs = {};
 
   @override
   Future<void> sendSmsCode(String phone) async {}
@@ -99,7 +102,14 @@ class _PageFakeApi extends QzxyBathApi {
   Future<QzxyBathDeviceInfo?> deviceInfo(
     QzxyBathSession session,
     String macAddress,
-  ) async => _deviceInfo;
+  ) async {
+    deviceInfoCalls++;
+    final mac = normalizeQzxyBathMac(macAddress);
+    if (failingDeviceInfoMacs.contains(mac)) {
+      throw const QzxyBathApiException('设备信息查询失败');
+    }
+    return deviceInfosByMac[mac] ?? _deviceInfo;
+  }
 
   @override
   Future<QzxyBathRateOrderData> rateOrder(
@@ -185,6 +195,7 @@ class _PageFakeTransport implements QzxyBathBleTransport {
   final List<int> sentFunctions = [];
   int exchanges = 0;
   String? connectionFailure;
+  List<QzxyBathNearbyDevice> nearbyDevices = const [];
 
   @override
   bool get isConnected => _connected;
@@ -292,7 +303,7 @@ class _PageFakeTransport implements QzxyBathBleTransport {
   @override
   Future<List<QzxyBathNearbyDevice>> discover({
     Duration timeout = const Duration(seconds: 8),
-  }) async => const [];
+  }) async => nearbyDevices;
 
   @override
   Future<void> stopScan() async {}
@@ -326,10 +337,117 @@ Future<void> _pumpPage(WidgetTester tester, QzxyBathService service) async {
 }
 
 void main() {
-  test('水表名称和附近列表只显示地址尾号', () {
+  test('附近水表名称精简为宿舍号', () {
     expect(macSuffix('C0:11:22:33:44:55'), '尾号 4455');
     expect(bathDeviceLabel('热水-C01122334455'), '热水-尾号 4455');
     expect(bathDeviceLabel('热水-C0:11:22:33:44:55'), '热水-尾号 4455');
+    expect(bathNearbyRoomLabel('热水-嘉兴大学-学生公寓TEST-1层-101房'), '学生公寓TEST-1层-101房');
+    expect(bathNearbyRoomLabel('KLCXKJ-Water'), isNull);
+  });
+
+  testWidgets('附近水表列表用设备查询结果区分相同广播名', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const firstAddress = 'C0:11:22:33:44:55';
+    const secondAddress = 'C0:11:22:33:44:66';
+    final api = _PageFakeApi()
+      ..deviceInfosByMac[normalizeQzxyBathMac(
+        firstAddress,
+      )!] = const QzxyBathDeviceInfo(
+        deviceName: '热水-嘉兴大学-学生公寓TEST-1层-101房',
+        macAddress: 'C01122334455',
+      )
+      ..deviceInfosByMac[normalizeQzxyBathMac(
+        secondAddress,
+      )!] = const QzxyBathDeviceInfo(
+        deviceName: '热水-嘉兴大学-学生公寓TEST-1层-102房',
+        macAddress: 'C01122334466',
+      );
+    final transport = _PageFakeTransport()
+      ..nearbyDevices = const [
+        QzxyBathNearbyDevice(
+          address: firstAddress,
+          name: 'KLCXKJ-Water',
+          rssi: -62,
+        ),
+        QzxyBathNearbyDevice(
+          address: secondAddress,
+          name: 'KLCXKJ-Water',
+          rssi: -79,
+        ),
+      ];
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(session: _session),
+      ),
+    );
+    await service.restore();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: QzxyBathNearbySheet(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('学生公寓TEST-1层-101房'), findsOneWidget);
+    expect(find.text('学生公寓TEST-1层-102房'), findsOneWidget);
+    expect(find.text('KLCXKJ-Water'), findsNothing);
+    expect(find.textContaining('尾号'), findsNothing);
+    expect(api.deviceInfoCalls, 2);
+
+    await tester.tap(find.text('学生公寓TEST-1层-101房'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认宿舍水表'), findsOneWidget);
+    expect(find.text('热水-嘉兴大学-学生公寓TEST-1层-101房'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('学生公寓TEST-1层-101房'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('附近水表宿舍号查询失败时保留尾号占位', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const address = 'C0:11:22:33:44:55';
+    final api = _PageFakeApi()
+      ..failingDeviceInfoMacs.add(normalizeQzxyBathMac(address)!);
+    final transport = _PageFakeTransport()
+      ..nearbyDevices = const [
+        QzxyBathNearbyDevice(address: address, name: 'KLCXKJ-Water', rssi: -62),
+      ];
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(session: _session),
+      ),
+    );
+    await service.restore();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: QzxyBathNearbySheet(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('宿舍号不可用'), findsOneWidget);
+    expect(find.text('尾号 4455'), findsOneWidget);
+    expect(find.text('KLCXKJ-Water'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('未登录时显示登录表单，并可切换到验证码登录', (tester) async {
