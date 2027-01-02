@@ -34,7 +34,6 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
   final Map<String, QzxyBathDeviceInfo> _deviceInfoByAddress = {};
   final Set<String> _resolvedAddresses = {};
   bool _scanning = false;
-  bool _resolvingRooms = false;
   bool _scanned = false;
   String? _error;
   String? _bindingAddress;
@@ -54,11 +53,10 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
   }
 
   Future<void> _scan() async {
-    if (_scanning || _resolvingRooms || _bindingAddress != null) return;
+    if (_scanning || _bindingAddress != null) return;
     final generation = ++_scanGeneration;
     setState(() {
       _scanning = true;
-      _resolvingRooms = false;
       _scanned = false;
       _error = null;
       _devices = const [];
@@ -72,13 +70,19 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
         _devices = devices;
         _scanned = true;
         _scanning = false;
-        _resolvingRooms = devices.isNotEmpty;
       });
       for (final device in devices) {
         if (!mounted || generation != _scanGeneration) return;
         QzxyBathDeviceInfo? info;
         try {
           info = await widget.service.lookupNearbyDeviceInfo(device.address);
+        } on QzxyBathApiException catch (error) {
+          if (error.errorCode == 8) {
+            if (!mounted || generation != _scanGeneration) return;
+            setState(() => _error = qzxyBathThrowableMessage(error));
+            return;
+          }
+          // The row still keeps its address suffix so it remains selectable.
         } catch (_) {
           // The row still keeps its address suffix so it remains selectable.
         }
@@ -102,10 +106,7 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
       });
     } finally {
       if (mounted && generation == _scanGeneration) {
-        setState(() {
-          _scanning = false;
-          _resolvingRooms = false;
-        });
+        setState(() => _scanning = false);
       }
     }
   }
@@ -159,8 +160,7 @@ class _QzxyBathNearbySheetState extends State<QzxyBathNearbySheet> {
                   Expanded(child: Text('搜索附近水表', style: text.rowTitleStrong)),
                   IconButton(
                     tooltip: '重新搜索',
-                    onPressed:
-                        _scanning || _resolvingRooms || _bindingAddress != null
+                    onPressed: _scanning || _bindingAddress != null
                         ? null
                         : _scan,
                     icon: const Icon(Icons.refresh_rounded),

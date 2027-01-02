@@ -57,6 +57,7 @@ class _PageFakeApi extends QzxyBathApi {
   String? lastPassword;
   int deviceInfoCalls = 0;
   final Map<String, QzxyBathDeviceInfo> deviceInfosByMac = {};
+  final Set<String> failingDeviceInfoMacs = {};
 
   @override
   Future<void> sendSmsCode(String phone) async {}
@@ -103,7 +104,11 @@ class _PageFakeApi extends QzxyBathApi {
     String macAddress,
   ) async {
     deviceInfoCalls++;
-    return deviceInfosByMac[normalizeQzxyBathMac(macAddress)] ?? _deviceInfo;
+    final mac = normalizeQzxyBathMac(macAddress);
+    if (failingDeviceInfoMacs.contains(mac)) {
+      throw const QzxyBathApiException('设备信息查询失败');
+    }
+    return deviceInfosByMac[mac] ?? _deviceInfo;
   }
 
   @override
@@ -403,6 +408,43 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('学生公寓TEST-1层-101房'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('附近水表宿舍号查询失败时保留尾号占位', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const address = 'C0:11:22:33:44:55';
+    final api = _PageFakeApi()
+      ..failingDeviceInfoMacs.add(normalizeQzxyBathMac(address)!);
+    final transport = _PageFakeTransport()
+      ..nearbyDevices = const [
+        QzxyBathNearbyDevice(address: address, name: 'KLCXKJ-Water', rssi: -62),
+      ];
+    final service = _buildService(
+      api: api,
+      transport: transport,
+      store: MemoryQzxyBathStore(
+        state: const QzxyBathStoredState(session: _session),
+      ),
+    );
+    await service.restore();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: QzxyBathNearbySheet(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('宿舍号不可用'), findsOneWidget);
+    expect(find.text('尾号 4455'), findsOneWidget);
+    expect(find.text('KLCXKJ-Water'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
